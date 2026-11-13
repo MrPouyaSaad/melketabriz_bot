@@ -10,7 +10,7 @@ import requests
 import telebot
 from telebot import types
 
-from config import BOT_TOKEN
+from config_tel import BOT_TOKEN
 from database import (init_db, save_user_filters, get_user_filters,
                       get_setting, set_setting, is_property_sent, mark_property_sent)
 from api_client import (iter_properties_pages, count_properties,

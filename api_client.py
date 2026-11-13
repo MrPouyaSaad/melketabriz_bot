@@ -1,7 +1,7 @@
 # api_client.py
 import time
 import requests
-from config import API_BASE_URL, IMAGE_PROXY, CDN_BASE
+from config_tel import API_BASE_URL, IMAGE_PROXY, CDN_BASE
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

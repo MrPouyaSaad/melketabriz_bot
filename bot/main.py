@@ -1,0 +1,126 @@
+# bot/main.py
+"""
+نقطه ورود ربات — بارگذاری config + شروع polling.
+"""
+
+import asyncio
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+from baleRobot import AsyncBaleClient
+
+from . import config_loader
+from .send import set_client
+from .images import shutdown as shutdown_images
+from .handler import handle_update
+from .constants import RESTART_FLAG
+
+try:
+    from config import BALE_TOKEN
+except Exception:
+    BALE_TOKEN = ""
+
+
+def log(tag, msg):
+    ts = time.strftime("%H:%M:%S")
+    print(f"[{ts}] [{tag}] {msg}")
+
+
+async def _check_network():
+    import socket
+    try:
+        from config import API_BASE_URL
+        from urllib.parse import urlparse
+        host = urlparse(API_BASE_URL).hostname or "tapi.bale.ai"
+        socket.gethostbyname(host)
+        log("NET", f"DNS resolve OK: {host}")
+        return True
+    except Exception as e:
+        log("NET", f"DNS resolve failed: {e}")
+        return False
+
+
+async def _restart_watcher():
+    restart_path = Path(__file__).parent.parent / RESTART_FLAG
+    while True:
+        try:
+            if restart_path.exists():
+                log("BOT", "restart flag detected, exiting for restart")
+                try:
+                    restart_path.unlink()
+                except Exception:
+                    pass
+                sys.exit(0)
+        except Exception as e:
+            log("BOT", f"restart watcher error: {e}")
+        await asyncio.sleep(2)
+
+
+async def _poll_loop(client: AsyncBaleClient):
+    offset = 0
+    error_count = 0
+    while True:
+        try:
+            updates = await client.get_updates(offset=offset, timeout=30)
+            error_count = 0
+            for upd in updates:
+                offset = upd.update_id + 1
+                try:
+                    await handle_update(upd)
+                except Exception as e:
+                    log("POLL", f"handler error (update_id={upd.update_id}): {e}")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            error_count += 1
+            log("POLL", f"polling error #{error_count}: {e}")
+            await asyncio.sleep(min(30, 3 * error_count))
+
+
+async def main():
+    log("BOT", "v11 starting...")
+
+    config_loader.load_config()
+
+    client = AsyncBaleClient(BALE_TOKEN)
+    set_client(client)
+
+    await _check_network()
+
+    try:
+        me = await client.get_me()
+        log("BOT", f"connected as @{me.username}")
+    except Exception as e:
+        log("BOT", f"get_me failed: {e}")
+
+    loop = asyncio.get_event_loop()
+    stop = asyncio.Event()
+
+    def _stop(*_):
+        stop.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, _stop)
+        except NotImplementedError:
+            pass
+
+    watcher = asyncio.create_task(_restart_watcher())
+    poller = asyncio.create_task(_poll_loop(client))
+    await stop.wait()
+    watcher.cancel()
+    poller.cancel()
+    for t in (watcher, poller):
+        try:
+            await t
+        except asyncio.CancelledError:
+            pass
+    shutdown_images()
+    log("BOT", "stopped.")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

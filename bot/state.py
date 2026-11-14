@@ -1,0 +1,113 @@
+# bot/state.py
+"""
+UserState و نگه‌داری وضعیت کاربران.
+"""
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+@dataclass
+class UserState:
+    trade: Optional[str] = None
+    ptype: Optional[str] = None
+    space_min: Optional[int] = None
+    space_max: Optional[int] = None
+    price_min: Optional[int] = None
+    price_max: Optional[int] = None
+    step: str = "idle"
+    area_ids: list = field(default_factory=list)
+    area_groups_selected: list = field(default_factory=list)
+    area_step: str = "idle"
+    sale_ptype: Optional[str] = None
+    sale_region: Optional[str] = None
+    sale_area: Optional[str] = None
+    sale_rooms: Optional[str] = None
+    sale_floor: Optional[str] = None
+    sale_year: Optional[str] = None
+    sale_parking: Optional[str] = None
+    sale_elevator: Optional[str] = None
+    sale_price: Optional[str] = None
+    sale_price_value: Optional[int] = None
+    sale_phone: Optional[str] = None
+    sale_step: str = "idle"
+    cs_step: str = "idle"
+    profile: dict = field(default_factory=dict)
+    cs_pool: list = field(default_factory=list)
+    cs_seen: set = field(default_factory=set)
+    cs_count: int = 0
+    ho_step: str = "idle"
+    ho_time: str = ""
+    focus_code: Optional[str] = None
+    probe_step: str = "idle"
+    probe_budget: Optional[int] = None
+    code_step: str = "idle"
+    code_prop: dict = field(default_factory=dict)
+    story_step: str = "idle"
+    visit_step: str = "idle"
+    visit_prop: dict = field(default_factory=dict)
+    visit_name: str = ""
+    visit_phone: str = ""
+    visit_note: str = ""
+    visit_candidates: list = field(default_factory=list)
+    # ✅ جدید: چندانتخابی
+    visit_selected_codes: list = field(default_factory=list)
+    visit_quick_mode: bool = False  # اگر از دکمه‌ی یک آگهی آمده باشد
+    name: str = ""
+    phone: str = ""
+    shown: dict = field(default_factory=dict)
+    liked: dict = field(default_factory=dict)
+    disliked: set = field(default_factory=set)
+    prefs: dict = field(default_factory=dict)
+    send_cancel: bool = False
+    send_active: bool = False
+    send_page: int = 1
+    send_buffer: list = None
+    send_sent: int = 0
+    send_failed: int = 0
+    send_total: int = 0
+    send_filters: dict = None
+
+    _SEND_FIELDS = (
+        "send_cancel", "send_active", "send_page", "send_buffer",
+        "send_sent", "send_failed", "send_total", "send_filters",
+    )
+    _KEEP = _SEND_FIELDS + ("name", "phone", "shown", "liked", "disliked", "prefs")
+
+    def reset_forms(self):
+        fresh = UserState()
+        for k, v in fresh.__dict__.items():
+            if k not in self._KEEP:
+                setattr(self, k, v)
+
+    def clear_send(self):
+        fresh = UserState()
+        for k in self._SEND_FIELDS:
+            setattr(self, k, getattr(fresh, k))
+
+
+user_state: dict[int, UserState] = {}
+
+
+def get_state(user_id: int) -> UserState:
+    return user_state.setdefault(user_id, UserState())
+
+
+def is_rental(state: UserState) -> bool:
+    return state.trade == "رهن و اجاره"
+
+
+def display_name(state: UserState) -> str:
+    return f" {state.name}" if state.name else ""
+
+
+def remember_property(state: UserState, prop: dict):
+    code = prop.get("code")
+    if not code:
+        return
+    state.shown[code] = prop
+    if len(state.shown) > 150:
+        for k in list(state.shown):
+            if k not in state.liked:
+                state.shown.pop(k, None)
+                break

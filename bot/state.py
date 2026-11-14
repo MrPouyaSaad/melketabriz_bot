@@ -9,6 +9,7 @@ from typing import Optional
 
 @dataclass
 class UserState:
+    
     trade: Optional[str] = None
     ptype: Optional[str] = None
     space_min: Optional[int] = None
@@ -16,6 +17,7 @@ class UserState:
     price_min: Optional[int] = None
     price_max: Optional[int] = None
     step: str = "idle"
+    visit_session_props: list = field(default_factory=list)   # آگهی‌های جستجوی جاری
     area_ids: list = field(default_factory=list)
     area_groups_selected: list = field(default_factory=list)
     area_step: str = "idle"

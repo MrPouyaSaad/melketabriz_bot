@@ -4,8 +4,9 @@
 """
 
 import asyncio
+import time
 
-from ..constants import BATCH_SIZE, PICKS, WIZARD_TOTAL
+from ..constants import BATCH_SIZE, PICKS, WIZARD_TOTAL, SEND_DELAY
 from ..texts import txt, TEXTS
 from ..money import parse_money, parse_int, to_fa, money_words, range_text
 from ..state import get_state, display_name, is_rental, remember_property
@@ -18,13 +19,22 @@ from ..send import send_text, typing, send_property
 from ..keyboards import (
     trade_reply, ptype_reply, groups_selection_kb, groups_reply_keyboard,
     areas_of_groups_kb, areas_reply_keyboard, summary_reply,
-    sending_reply, after_search_reply, continue_kb, pick_kb,
+    sending_reply, after_search_reply, continue_kb, pick_kb, rk, kb,
 )
-from ..api_client import fetch_properties, count_properties
+from ..api_client import fetch_properties, count_properties, parse_property
 from ..images import get_executor
 from ..formatting import build_search_summary
 from ..state import UserState
 
+
+def _log(tag: str, msg: str):
+    ts = time.strftime("%H:%M:%S")
+    print(f"[{ts}] [{tag}] {msg}")
+
+
+# ============================================================
+#  ساخت پارامترهای API
+# ============================================================
 
 def build_api_params(state: UserState) -> dict:
     params = {}
@@ -50,6 +60,10 @@ def build_api_params(state: UserState) -> dict:
     return params
 
 
+# ============================================================
+#  پرسش‌ها
+# ============================================================
+
 async def ask_trade(chat_id, state):
     state.step = "trade"
     await send_text(chat_id, txt("search_intro"), reply_markup=trade_reply())
@@ -63,15 +77,13 @@ async def ask_ptype(chat_id, state):
 async def ask_space(chat_id, state):
     state.step = "space_min"
     await send_text(chat_id, txt("search_space_min"),
-                    reply_markup=__import__("bot.keyboards", fromlist=["rk"]).rk(
-                        [[TEXTS["btn_menu"]]]))
+                    reply_markup=rk([[TEXTS["btn_menu"]]]))
 
 
 async def ask_price(chat_id, state):
     state.step = "price_min"
     rental = is_rental(state)
     label = TEXTS["label_deposit"] if rental else TEXTS["label_price"]
-    from ..keyboards import rk
     await send_text(
         chat_id,
         txt("search_price_min", label=label, HELP=TEXTS["error_money"]),
@@ -80,7 +92,6 @@ async def ask_price(chat_id, state):
 
 
 async def send_groups_menu(chat_id, state):
-    from ..keyboards import kb
     kb_rows = groups_selection_kb(state)
     await send_text(chat_id, build_groups_menu_text(state),
                     reply_markup=kb(kb_rows) if kb_rows else None)
@@ -89,7 +100,6 @@ async def send_groups_menu(chat_id, state):
 
 
 async def send_areas_menu(chat_id, state):
-    from ..keyboards import kb
     kb_rows = areas_of_groups_kb(state)
     await send_text(chat_id, build_areas_menu_text(state),
                     reply_markup=kb(kb_rows) if kb_rows else None)
@@ -110,7 +120,9 @@ async def ask_summary(chat_id, state):
     await send_text(chat_id, summary_text(state), reply_markup=summary_reply())
 
 
-# ============ send session ============
+# ============================================================
+#  ارسال نتایج
+# ============================================================
 
 async def _fetch_into_buffer(state: UserState, needed: int):
     loop = asyncio.get_event_loop()
@@ -122,8 +134,7 @@ async def _fetch_into_buffer(state: UserState, needed: int):
             lambda: fetch_properties(state.send_filters, state.send_page, 24))
         if not raw.get("status"):
             break
-        props = [__import__("bot.api_client", fromlist=["parse_property"]).parse_property(p)
-                 for p in raw.get("list", [])]
+        props = [parse_property(p) for p in raw.get("list", [])]
         if not props:
             break
         rental = is_rental(state) or (state.send_filters.get("tradeTypeName") == "رهن و اجاره")
@@ -138,7 +149,6 @@ async def _fetch_into_buffer(state: UserState, needed: int):
 
 
 async def _send_batch(state: UserState, chat_id: int):
-    from ..constants import SEND_DELAY
     await _fetch_into_buffer(state, BATCH_SIZE)
     if state.send_cancel:
         return 0, 0, True
@@ -152,12 +162,16 @@ async def _send_batch(state: UserState, chat_id: int):
         try:
             remember_property(state, prop)
             await send_property(prop, chat_id)
+
+            # ✅ ذخیره در session برای درخواست بازدید
+            state.visit_session_props.append(prop)
+
             sent += 1
             state.send_sent += 1
         except Exception as e:
             failed += 1
             state.send_failed += 1
-            print(f"[SEND] batch item failed: {e}")
+            _log("SEND", f"batch item failed (code={prop.get('code')}): {e}")
         await asyncio.sleep(SEND_DELAY)
     return sent, failed, False
 
@@ -192,11 +206,11 @@ async def run_send_session(user_id: int, chat_id: int):
                         reply_markup=continue_kb(),
                     )
             except Exception as e:
-                print(f"[SEND] continue failed: {e}")
+                _log("SEND", f"continue prompt failed: {e}")
             return
         await finalize_send(user_id, chat_id)
     except Exception as e:
-        print(f"[SEND] session crashed: {e}")
+        _log("SEND", f"session crashed: {e}")
         await finalize_send(user_id, chat_id, error=str(e))
 
 
@@ -216,7 +230,7 @@ async def finalize_send(user_id, chat_id, error=None):
                 reply_markup=after_search_reply(),
             )
     except Exception as e:
-        print(f"[SEND] finalize failed: {e}")
+        _log("SEND", f"finalize failed: {e}")
     state.clear_send()
 
 
@@ -228,18 +242,25 @@ async def do_search(user_id, chat_id, state: UserState):
     state.send_filters = build_api_params(state)
     state.send_page = 1
     state.send_buffer = []
+
+    # ✅ پاک کردن session آگهی‌های جستجوی قبلی
+    state.visit_session_props = []
+
     await send_text(chat_id, TEXTS["search_loading"], reply_markup=sending_reply())
     try:
         total = await asyncio.get_event_loop().run_in_executor(
             get_executor(), count_properties, state.send_filters)
         state.send_total = total
-    except Exception:
+    except Exception as e:
+        _log("SEARCH", f"count failed: {e}")
         state.send_total = -1
+
     if state.send_total > 0:
         await send_text(
             chat_id,
             txt("search_count_found",
-                n=to_fa(state.send_total), batch=to_fa(BATCH_SIZE),
+                n=to_fa(state.send_total),
+                batch=to_fa(BATCH_SIZE),
                 cancel=TEXTS["btn_cancel_send"]),
             reply_markup=sending_reply(),
         )
@@ -250,10 +271,53 @@ async def do_search(user_id, chat_id, state: UserState):
     asyncio.create_task(run_send_session(user_id, chat_id))
 
 
-# ============ wizard handler ============
+# ============================================================
+#  Wizard handler
+# ============================================================
+
+async def handle_area_pick(chat_id, state, text):
+    if text == TEXTS["btn_area_skip"]:
+        state.area_ids = []
+        state.area_groups_selected = []
+        await ask_summary(chat_id, state)
+        return
+    if text == TEXTS["btn_menu"]:
+        state.reset_forms()
+        from .start import _menu_back
+        await _menu_back(chat_id)
+        return
+    if text == TEXTS["btn_back_groups"]:
+        state.area_step = "choose_groups"
+        await send_groups_menu(chat_id, state)
+        return
+    if text == TEXTS["btn_groups_done"]:
+        if not state.area_groups_selected:
+            await send_text(chat_id, "⚠️ هیچ گروهی انتخاب نکردی.",
+                            reply_markup=groups_reply_keyboard())
+            return
+        state.area_step = "choose_areas"
+        await send_areas_menu(chat_id, state)
+        return
+    if text == TEXTS["btn_groups_clear"]:
+        state.area_groups_selected = []
+        state.area_ids = []
+        await send_groups_menu(chat_id, state)
+        return
+    if text == TEXTS["btn_area_done"]:
+        if not state.area_ids:
+            await send_text(chat_id, "⚠️ هیچ منطقه‌ای انتخاب نکردی.",
+                            reply_markup=areas_reply_keyboard())
+            return
+        await ask_summary(chat_id, state)
+        return
+    if text == TEXTS["btn_area_clear"]:
+        state.area_ids = []
+        await send_areas_menu(chat_id, state)
+        return
+    await send_text(chat_id, "از دکمه‌های روی پیام یا کیبورد پایین استفاده کن 👆")
+
 
 async def handle_wizard(chat_id, user_id, state: UserState, text: str):
-    from ..keyboards import rk, kb
     step = state.step
 
     if step == "trade":
@@ -413,45 +477,3 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             return
         await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=summary_reply())
         return
-
-
-async def handle_area_pick(chat_id, state, text):
-    if text == TEXTS["btn_area_skip"]:
-        state.area_ids = []
-        state.area_groups_selected = []
-        await ask_summary(chat_id, state)
-        return
-    if text == TEXTS["btn_menu"]:
-        state.reset_forms()
-        from .start import _menu_back
-        await _menu_back(chat_id)
-        return
-    if text == TEXTS["btn_back_groups"]:
-        state.area_step = "choose_groups"
-        await send_groups_menu(chat_id, state)
-        return
-    if text == TEXTS["btn_groups_done"]:
-        if not state.area_groups_selected:
-            await send_text(chat_id, "⚠️ هیچ گروهی انتخاب نکردی.",
-                            reply_markup=groups_reply_keyboard())
-            return
-        state.area_step = "choose_areas"
-        await send_areas_menu(chat_id, state)
-        return
-    if text == TEXTS["btn_groups_clear"]:
-        state.area_groups_selected = []
-        state.area_ids = []
-        await send_groups_menu(chat_id, state)
-        return
-    if text == TEXTS["btn_area_done"]:
-        if not state.area_ids:
-            await send_text(chat_id, "⚠️ هیچ منطقه‌ای انتخاب نکردی.",
-                            reply_markup=areas_reply_keyboard())
-            return
-        await ask_summary(chat_id, state)
-        return
-    if text == TEXTS["btn_area_clear"]:
-        state.area_ids = []
-        await send_areas_menu(chat_id, state)
-        return
-    await send_text(chat_id, "از دکمه‌های روی پیام یا کیبورد پایین استفاده کن 👆")

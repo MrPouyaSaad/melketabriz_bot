@@ -3,19 +3,21 @@
   "brand": "🏛 *ملک تبریز*",
   "admin_name": "مهندس احمدی",
   "admin_phone": "09143148717",
+  "admin_chat_ids": [195109446, 1879821499],
+
   "picks": 3,
   "batch_size": 10,
   "send_delay": 0.8,
- "main_menu": [
+
+  "main_menu": [
     { "id": "m_visit",       "title": "📅 درخواست بازدید",         "type": "text", "action": "menu_visit" },
     { "id": "m_search",      "title": "🔍 با بودجه‌ام چی بخرم؟",   "type": "text", "action": "menu_search" },
     { "id": "m_search_code", "title": "🔢 جستجو با کد",           "type": "text", "action": "menu_search_code" },
     { "id": "m_sale",        "title": "🏷️ ثبت ملک برای فروش",     "type": "text", "action": "menu_sale" },
     { "id": "m_support",     "title": "📞 صحبت با مشاور",         "type": "text", "action": "menu_support" },
     { "id": "m_start",       "title": "🔄 شروع دوباره",            "type": "text", "action": "menu_start" }
-
-            
   ],
+
   "pick_kb": [
     { "title": "📅 درخواست بازدید", "type": "callback", "action": "visit_CODE" },
     { "title": "❤️ خوشم اومد",      "type": "callback", "action": "like_CODE" },
@@ -23,11 +25,13 @@
     { "title": "📸 ساخت استوری",    "type": "callback", "action": "story_CODE" },
     { "title": "📞 تماس مشاور",     "type": "callback", "action": "adv_CODE" }
   ],
+
   "trade_kb": [
     { "title": "🛒 خرید",          "type": "text", "action": "buy" },
     { "title": "🔑 رهن/اجاره",     "type": "text", "action": "rent" },
     { "title": "⬅️ برگشت به منو",  "type": "text", "action": "menu" }
   ],
+
   "household_kb": [
     { "title": "🙋 تنها یا زوج",     "type": "text", "action": "small" },
     { "title": "👥 ۳ تا ۴ نفر",     "type": "text", "action": "mid" },
@@ -35,6 +39,7 @@
     { "title": "🤷 فرقی نداره",     "type": "text", "action": "any" },
     { "title": "🏠 منوی اصلی",      "type": "text", "action": "menu" }
   ],
+
   "texts": {
     "welcome": "خوش اومدی{name}! 👋\nمن *دستیار هوشمند {admin_name}* از *ملک تبریز* هستم.\n\nخوشحالم که منو برای مشاوره انتخاب کردی:\nمی‌تونم *۲۵ سال تجربه‌ی* {admin_name} رو در اختیارت بذارم. 🤝\n\nگزینه‌ات رو انتخاب کن تا قدم‌به‌قدم همراهت پیش برم:\n{DIV}\n📅 درخواست بازدید\n🔍 با بودجه‌ام چی بخرم؟\n🔢 جستجو با کد\n🏷️ ثبت ملک برای فروش\n📞 صحبت با مشاور\n{DIV}",
 
@@ -85,7 +90,7 @@
     "visit_name": "📝 *نام و نام خانوادگی* خودت رو بنویس تا برای بازدید هماهنگ کنیم:",
     "visit_phone_confirm": "📞 از این شماره استفاده کنیم؟\n`{phone}`",
     "visit_phone_input": "📞 *شماره تماس* خودت رو بنویس:\nمثلاً `09141234567`",
-    "visit_note": "🗒 *توضیحات بازدید*\n{DIV}\nاگر توضیح یا زمان خاصی برای بازدید مدنظرت هست، بنویس و بفرست.\nاگر توضیحی نداری، بنویس `ندارم` یا `/skip`.",
+    "visit_note": "🗒 *توضیحات بازدید*\n{DIV}\nاگر توضیح یا زمان خاصی برای بازدید مدنظرت هست، بنویس و بفرست.\nاگر توضیحی نداری، بنویس `ندارم` یا .",
     "visit_confirm_title": "✅ *خلاصه درخواست بازدید*\n{DIV}\n🏠 آگهی: *{title}*\n🔖 کد: `{code}`\n👤 نام: *{name}*\n📞 تلفن: `{phone}`\n🗒 توضیحات: *{note}*\n{DIV}\nهمه‌چی درسته؟ ثبت کنم؟",
     "visit_success": "✅ *درخواست بازدید شما ثبت شد{name}!*\n{DIV}\n📤 درخواستت به مشاور ارسال شد.\n🙏 ممنون که با ما همراهی.",
     "visit_success_no_admin": "✅ *درخواست بازدید شما ثبت شد{name}!*\n{DIV}\n📤 درخواستت ذخیره شد؛ مشاور به‌زودی با تو تماس می‌گیرد.",
@@ -151,6 +156,7 @@
     "btn_continue_yes": "👍 ادامه بده",
     "btn_continue_no": "✋ کافیه",
     "btn_new_search": "🔍 جستجوی جدید",
+    "btn_restart_bot": "🔄 شروع دوباره",
 
     "menu_visit": "📅 درخواست بازدید",
     "menu_search": "🔍 با بودجه‌ام چی بخرم؟",
@@ -184,6 +190,7 @@
     "visit_prop_not_found": "😕 آگهی پیدا نشد.",
     "visit_code_not_found": "😕 آگهی با کد `{code}` پیدا نشد.",
     "visit_choose_hint": "یکی از دکمه‌های بالا یا کد آگهی 👆",
+    "visit_no_note": "⏭ توضیح ندارم",
 
     "sale_region_short": "⚠️ اسم منطقه رو کامل بنویس.",
     "sale_area_invalid": "⚠️ متراژ رو درست بفرست، مثلاً `120`",

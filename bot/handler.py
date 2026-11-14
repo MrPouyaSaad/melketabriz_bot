@@ -1,9 +1,12 @@
 # bot/handler.py
 """
-مسیریابی پیام‌ها به جریان‌های مناسب.
+مسیریابی پیام‌ها به جریان‌های مناسب + ثبت کاربران.
 """
 
+import json
+import os
 import time
+from pathlib import Path
 
 from .texts import TEXTS, txt
 from .state import get_state, display_name
@@ -21,20 +24,76 @@ from .constants import GREETING_WORDS
 from .formatting import esc
 
 
+USERS_FILE = Path(__file__).parent.parent / "users.jsonl"
+
+
+def _log(tag: str, msg: str):
+    ts = time.strftime("%H:%M:%S")
+    print(f"[{ts}] [{tag}] {msg}")
+
+
+def _save_user(user_id: int, chat_id: int, username: str, first_name: str, last_name: str):
+    """ثبت یا به‌روزرسانی کاربر در users.jsonl."""
+    try:
+        # اگر همان کاربر در 1 ساعت اخیر ثبت شده، دوباره ثبت نکن
+        if USERS_FILE.exists():
+            try:
+                last_user_rec = None
+                with open(USERS_FILE, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            rec = json.loads(line)
+                            if rec.get("user_id") == user_id:
+                                last_user_rec = rec
+                        except Exception:
+                            pass
+                if last_user_rec:
+                    try:
+                        last_ts = time.mktime(time.strptime(last_user_rec.get("ts", ""), "%Y-%m-%d %H:%M:%S"))
+                        if time.time() - last_ts < 3600:
+                            return
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
+        record = {
+            "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "user_id": user_id,
+            "chat_id": chat_id,
+            "username": username or "",
+            "first_name": first_name or "",
+            "last_name": last_name or "",
+        }
+        with open(USERS_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        _log("USER", f"new: id={user_id} chat={chat_id} "
+                     f"name={first_name} {last_name} username=@{username or '?'}")
+    except Exception as e:
+        _log("USER", f"save failed: {e}")
+
+
 async def handle_message(msg):
     text = (msg.text or "").strip()
     user_id = msg.from_user.id
     chat_id = msg.chat_id
-
-    print(f"[{time.strftime('%H:%M:%S')}] [CHAT_ID] User: {msg.from_user.first_name} | Chat ID: {chat_id} | Text: {text[:20]}")
-
     state = get_state(user_id)
     if not state.name:
         fn = getattr(msg.from_user, "first_name", None)
         if fn:
             state.name = esc(fn)[:30]
 
-    # ===== دستورات =====
+    _save_user(
+        user_id=user_id,
+        chat_id=chat_id,
+        username=getattr(msg.from_user, "username", "") or "",
+        first_name=getattr(msg.from_user, "first_name", "") or "",
+        last_name=getattr(msg.from_user, "last_name", "") or "",
+    )
+
     if text == "/start":
         await flow_start.handle_start(msg)
         return
@@ -45,13 +104,21 @@ async def handle_message(msg):
         await send_text(chat_id, TEXTS["error_cancelled"], reply_markup=main_reply())
         return
 
-    # ===== منوی config =====
     if CFG.MAIN_MENU_CFG:
         for btn in CFG.MAIN_MENU_CFG:
             if text == btn.get("title"):
                 action = btn.get("action", "")
                 if action == "menu_visit":
-                    state.reset_forms()
+                    if state.visit_session_props:
+                        state.visit_step = "idle"
+                        state.visit_name = ""
+                        state.visit_phone = state.phone or ""
+                        state.visit_note = ""
+                        state.visit_selected_codes = []
+                        state.visit_selected_props = {}
+                        state.visit_quick_mode = False
+                    else:
+                        state.reset_forms()
                     await flow_visit.start(chat_id, state)
                     return
                 if action == "menu_search":
@@ -83,9 +150,17 @@ async def handle_message(msg):
                     await flow_start.handle_start(msg)
                     return
 
-    # ===== fallback دکمه‌های پیش‌فرض =====
     if text == TEXTS["btn_visit_start"]:
-        state.reset_forms()
+        if state.visit_session_props:
+            state.visit_step = "idle"
+            state.visit_name = ""
+            state.visit_phone = state.phone or ""
+            state.visit_note = ""
+            state.visit_selected_codes = []
+            state.visit_selected_props = {}
+            state.visit_quick_mode = False
+        else:
+            state.reset_forms()
         await flow_visit.start(chat_id, state)
         return
     if text == TEXTS["menu_search"]:
@@ -135,7 +210,6 @@ async def handle_message(msg):
         await send_text(chat_id, txt("sale_cancelled"), reply_markup=main_reply())
         return
 
-    # ===== جریان‌های فعال =====
     if state.visit_step != "idle":
         await flow_visit.handle(chat_id, state, text)
         return
@@ -158,7 +232,6 @@ async def handle_message(msg):
         await flow_search.handle_wizard(chat_id, user_id, state, text)
         return
 
-    # ===== سلام =====
     if any(w in text.lower() for w in GREETING_WORDS) and len(text) < 25:
         await send_text(chat_id, TEXTS["greeting_any"],
                         reply_markup=main_reply())

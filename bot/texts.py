@@ -115,8 +115,8 @@ DEFAULT_TEXTS = {
     "visit_phone_confirm_no": "✏️ شماره دیگه",
     "visit_phone_input": "📞 *شماره تماس* خودت رو بنویس:\nمثلاً `09141234567`",
     "visit_phone_invalid": "⚠️ شماره رو درست بفرست، مثلاً `09141234567`",
-    "visit_note": "🗒 *توضیحات بازدید*\n{DIV}\nاگر توضیح یا زمان خاصی برای بازدید مدنظرت هست، بنویس و بفرست.\nاگر توضیحی نداری، بنویس `ندارم` یا `/skip`.",
-    "visit_confirm_title": "✅ *خلاصه درخواست بازدید*\n{DIV}\n🏠 آگهی: *{title}*\n🔖 کد: `{code}`\n👤 نام: *{name}*\n📞 تلفن: `{phone}`\n🗒 توضیحات: *{note}*\n{DIV}\nهمه‌چی درسته؟ ثبت کنم؟",
+"visit_note": "🗒 *توضیحات بازدید*\n{DIV}\nاگر توضیح یا زمان خاصی برای بازدید مدنظرت هست، بنویس و بفرست.\nاگر توضیحی نداری، دکمه‌ی زیر را بزن.",    "visit_confirm_title": "✅ *خلاصه درخواست بازدید*\n{DIV}\n🏠 آگهی: *{title}*\n🔖 کد: `{code}`\n👤 نام: *{name}*\n📞 تلفن: `{phone}`\n🗒 توضیحات: *{note}*\n{DIV}\nهمه‌چی درسته؟ ثبت کنم؟",
+ "visit_no_note": "⏭ توضیح ندارم",
     "visit_confirm_yes": "✅ ثبت و ارسال",
     "visit_confirm_edit": "✏️ ویرایش توضیحات",
     "visit_confirm_hint": "از دکمه‌های بالا استفاده کن 👆",
@@ -234,6 +234,8 @@ DEFAULT_TEXTS = {
     "label_buy": "خرید",
     "btn_restart_bot": "🔄 شروع دوباره",
     "visit_no_note": "⏭ توضیح ندارم",
+    "visit_from_seen": "📋 از آگهی‌های دیده‌شده",
+"visit_direct_code": "🔢 مستقیم با کد",
 }
 
 # این‌ها در config_loader.py پر می‌شوند

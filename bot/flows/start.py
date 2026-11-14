@@ -38,6 +38,7 @@ async def handle_start(message, greeting_only=False):
     fn = getattr(message.from_user, "first_name", None)
     if fn and not state.name:
         state.name = esc(fn)[:30]
+
     await send_text(
         message.chat_id,
         txt("welcome", name=display_name(state)),

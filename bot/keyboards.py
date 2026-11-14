@@ -11,7 +11,6 @@ from .texts import TEXTS, txt
 from .money import to_fa
 from .areas import AREAS_GROUPS
 
-# از config_loader پویا خوانده می‌شود
 from . import config_loader as CFG
 
 
@@ -26,10 +25,6 @@ def rk(rows):
 
 def kb(rows):
     return InlineKeyboardMarkup.quick(rows)
-
-
-def _btn(key: str) -> str:
-    return TEXTS.get(key, "?")
 
 
 # ============ main menu ============
@@ -76,6 +71,8 @@ def ptype_reply():
         [TEXTS["btn_menu"]],
     ])
 
+
+# ============ area ============
 
 def groups_selection_kb(state):
     rows, row = [], []
@@ -182,6 +179,38 @@ def visit_props_kb(state):
     return rows
 
 
+def visit_direct_reply():
+    """منوی انتخاب روش درخواست بازدید."""
+    return rk([
+        [TEXTS.get("visit_from_seen", "📋 از آگهی‌های دیده‌شده")],
+        [TEXTS.get("visit_direct_code", "🔢 مستقیم با کد")],
+        [TEXTS["btn_menu"]],
+    ])
+
+
+def visit_multi_kb(state):
+    """
+    کیبورد چندانتخابی آگهی‌ها — لیست ردیف‌ها برمی‌گرداند
+    (نه kb)، چون فراخوان kb(rows) می‌زند.
+    """
+    rows = []
+    selected = set(state.visit_selected_codes)
+    for i, prop in enumerate(state.visit_candidates, start=1):
+        code = str(prop.get("code", ""))
+        title = str(prop.get("title", ""))[:30] or f"کد {code}"
+        mark = "✅" if code in selected else "▫️"
+        rows.append([(f"{mark} {i}. {title}", f"vm_{code}")])
+    rows.append([
+        ("✅ تایید انتخاب", "vm_done"),
+        ("📋 انتخاب‌شده‌ها", "vm_show"),
+    ])
+    rows.append([
+        ("🗑 پاک کردن", "vm_clear"),
+        ("⏭ فعلاً نه", "vm_skip"),
+    ])
+    return rows
+
+
 # ============ pick / actions on a property ============
 
 def pick_kb(code: str):
@@ -213,8 +242,6 @@ def dislike_reason_kb(code: str):
         [("📍 محله‌ش نه", f"dr3_{code}"), ("🖼 اطلاعاتش کم", f"dr4_{code}")],
     ])
 
-
-# ============ code result (بدون استوری) ============
 
 def code_result_kb(code: str):
     """نتیجه جستجو با کد — بدون دکمه استوری."""
@@ -269,7 +296,31 @@ def sale_summary_reply():
     ])
 
 
-# ============ cs ============
+# ============ handoff ============
+
+def ho_time_reply():
+    times = TEXTS.get("ho_times", ["📞 هر وقت زودتر"])
+    rows, row = [], []
+    for t in times:
+        row.append(t)
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([TEXTS["btn_menu"]])
+    return rk(rows)
+
+
+def ho_phone_confirm_reply():
+    return rk([
+        [TEXTS["ho_phone_yes"]],
+        [TEXTS["ho_phone_no"]],
+        [TEXTS["btn_menu"]],
+    ])
+
+
+# ============ cs / probe ============
 
 def cs_goal_reply():
     return rk([
@@ -346,8 +397,6 @@ def cs_edit_reply():
     ])
 
 
-# ============ probe ============
-
 def probe_money_reply():
     return rk([
         ["۱ میلیارد", "۲ میلیارد", "۳ میلیارد"],
@@ -358,47 +407,3 @@ def probe_money_reply():
 
 def probe_done_reply():
     return rk([["💬 مشاوره با همین بودجه"], [TEXTS["btn_menu"]]])
-
-
-# ============ handoff ============
-
-def ho_time_reply():
-    times = TEXTS.get("ho_times", ["📞 هر وقت زودتر"])
-    rows, row = [], []
-    for t in times:
-        row.append(t)
-        if len(row) == 2:
-            rows.append(row)
-            row = []
-    if row:
-        rows.append(row)
-    rows.append([TEXTS["btn_menu"]])
-    return rk(rows)
-
-
-def ho_phone_confirm_reply():
-    return rk([
-        [TEXTS["ho_phone_yes"]],
-        [TEXTS["ho_phone_no"]],
-        [TEXTS["btn_menu"]],
-    ])
-
-# ============ visit multi-select ============
-
-def visit_multi_kb(state):
-    """کیبورد چندانتخابی آگهی‌ها — لیست برمی‌گرداند."""
-    rows = []
-    for i, prop in enumerate(state.visit_candidates, start=1):
-        code = str(prop.get("code", ""))
-        title = str(prop.get("title", ""))[:30] or f"کد {code}"
-        mark = "✅" if code in state.visit_selected_codes else "▫️"
-        rows.append([(f"{mark} {i}. {title}", f"vm_{code}")])
-    rows.append([
-        ("✅ تایید انتخاب", "vm_done"),
-        ("📋 انتخاب‌شده‌ها", "vm_show"),
-    ])
-    rows.append([
-        ("🗑 پاک کردن", "vm_clear"),
-        ("⏭ فعلاً نه", "vm_skip"),
-    ])
-    return rows   # ← لیست

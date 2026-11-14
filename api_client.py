@@ -1,7 +1,16 @@
 # api_client.py
+"""
+کلاینت API سایت ملک تبریز
+=========================
+توابع کمکی برای دریافت، شمارش و فرمت کردن آگهی‌ها.
+این فایل عمدتاً برای استفاده‌ی مستقل یا تست است؛
+نسخه‌ی درون‌ربات همان توابع داخل main_bale_v5.py هستند.
+"""
+
 import time
 import requests
-from config_tel import API_BASE_URL, IMAGE_PROXY, CDN_BASE
+
+from config import API_BASE_URL, IMAGE_PROXY, CDN_BASE
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -16,6 +25,7 @@ NO_PROXY = {"http": None, "https": None}
 
 
 def fetch_properties(filters: dict, page=1, limit=24, max_retries=3) -> dict:
+    """دریافت لیست آگهی‌ها با فیلترهای داده‌شده."""
     params = {"page": page, "limit": limit}
     params.update(filters)
 
@@ -36,7 +46,26 @@ def fetch_properties(filters: dict, page=1, limit=24, max_retries=3) -> dict:
     return {"status": False, "error": "All retries failed"}
 
 
+def fetch_property_by_code(code: str) -> dict:
+    """
+    دریافت یک آگهی با کد آن.
+    خروجی: dict خام آگهی یا {} در صورت نبود.
+    """
+    result = fetch_properties({"code": str(code)}, page=1, limit=24)
+    if not result.get("status"):
+        return {}
+    lst = result.get("data", {}).get("list", [])
+    if not lst:
+        return {}
+    target = str(code)
+    for raw in lst:
+        if str(raw.get("code")) == target:
+            return raw
+    return {}
+
+
 def count_properties(filters: dict) -> int:
+    """شمارش آگهی‌ها (اول با totalCount، بعد با صفحه‌بندی)."""
     result = fetch_properties(filters, page=1, limit=1)
     if result.get("status"):
         data = result.get("data", {})
@@ -66,6 +95,7 @@ def count_properties(filters: dict) -> int:
 
 def iter_properties_pages(filters: dict, limit=24, max_pages=20,
                           cancel_check=None):
+    """ژنراتور صفحه‌به‌صفحه."""
     for page in range(1, max_pages + 1):
         if cancel_check and cancel_check():
             return
@@ -88,21 +118,23 @@ def iter_properties_pages(filters: dict, limit=24, max_pages=20,
 
 
 def build_image_url(image_path: str, width=750, quality=70) -> str:
+    """ساخت URL عکس از مسیر خام."""
     return f"{IMAGE_PROXY}?url={CDN_BASE}/{image_path}&w={width}&q={quality}"
 
 
 def format_property_message(prop: dict) -> str:
+    """فرمت HTML ساده برای استفاده‌ی مستقل."""
     title = prop.get("title", "بدون عنوان")
     code = prop.get("code", "-")
-    area = prop.get("area", {}).get("name", "-")
-    city = prop.get("city", {}).get("name", "-")
+    area = (prop.get("area") or {}).get("name", "-")
+    city = (prop.get("city") or {}).get("name", "-")
     space = prop.get("space", "-")
     realtor = prop.get("relatedRealtor", "-")
     link = prop.get("link", "")
     full_link = f"https://www.melketabriz.com{link}" if link else ""
 
     is_rental = prop.get("isRental", False)
-    trade_name = prop.get("tradeType", {}).get("name", "")
+    trade_name = (prop.get("tradeType") or {}).get("name", "")
 
     text = (
         f"🏠 <b>{title}</b>\n"

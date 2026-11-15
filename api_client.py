@@ -330,3 +330,6 @@ def parse_property(raw: dict) -> dict:
         p["deposit"] = None
         p["rent"] = None
     return p
+
+
+    

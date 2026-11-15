@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import time
 
 from .formatting import esc
 from .texts import TEXTS, txt
@@ -13,31 +14,27 @@ from .areas import ALL_AREAS, area_name, build_areas_menu_text, AREAS_GROUPS
 from .keyboards import kb, groups_selection_kb, areas_of_groups_kb, main_reply
 from .send import send_text, typing, get_client
 from .api_client import fetch_property_by_code
-from .images import _log, get_executor
+from .images import get_executor
 from . import config_loader as CFG
+from .constants import DIV
 
 
-async def cb_restart_bot(call):
-    uid, chat_id = call.from_user.id, call.message.chat.id
-    state = get_state(uid)
-    state.reset_forms()
-    await answer(call, "🔄")
-    from .flows.start import handle_start
-    # ساخت یک شبه‌message برای handle_start
-    class FakeMsg:
-        pass
-    fake = FakeMsg()
-    fake.chat_id = chat_id
-    fake.from_user = call.from_user
-    await handle_start(fake)
+# ============ لاگ محلی ============
 
+def _log(tag: str, msg: str):
+    ts = time.strftime("%H:%M:%S")
+    print(f"[{ts}] [{tag}] {msg}")
+
+
+# ============ helpers ============
 
 async def set_markup(call, markup):
     try:
         cl = get_client()
         if cl:
             await cl.edit_message_reply_markup(
-                call.message.chat.id, call.message.message_id, reply_markup=markup)
+                call.message.chat.id, call.message.message_id,
+                reply_markup=markup)
     except Exception:
         pass
 
@@ -49,6 +46,23 @@ async def answer(call, text: str = ""):
             await cl.answer_callback_query(call.id, text=text)
     except Exception:
         pass
+
+
+# ============ restart ============
+
+async def cb_restart_bot(call):
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    state.reset_forms()
+    await answer(call, "🔄")
+    from .flows.start import handle_start
+
+    class FakeMsg:
+        pass
+    fake = FakeMsg()
+    fake.chat_id = chat_id
+    fake.from_user = call.from_user
+    await handle_start(fake)
 
 
 # ============ area ============
@@ -103,7 +117,7 @@ async def cb_area_pick(call):
         pass
 
 
-# ============ visit single (از دکمه‌ی آگهی) ============
+# ============ visit single ============
 
 async def cb_visit_prop(call):
     uid, chat_id = call.from_user.id, call.message.chat.id
@@ -126,8 +140,8 @@ async def cb_visit_prop(call):
         await set_markup(call, None)
     except Exception:
         pass
-    from .flows.visit import _ask_name
-    await _ask_name(chat_id, state)
+    from .flows.visit import _step_name
+    await _step_name(chat_id, state)
 
 
 async def cb_visit_skip(call):
@@ -146,7 +160,7 @@ async def cb_visit_from_prop(call):
     await start(chat_id, state, prop_code=code)
 
 
-# ============ visit multi (چندانتخابی) ============
+# ============ visit multi ============
 
 async def cb_visit_multi_toggle(call):
     uid, chat_id = call.from_user.id, call.message.chat.id
@@ -168,25 +182,45 @@ async def cb_visit_multi_toggle(call):
         state.visit_selected_codes.append(code)
         if prop:
             state.visit_selected_props[code] = prop
-        await answer(call, f"✅ اضافه شد ({to_fa(len(state.visit_selected_codes))})")
+        await answer(call, f"✅ ({to_fa(len(state.visit_selected_codes))})")
 
     _log("CB", f"vm toggle: code={code} selected={len(state.visit_selected_codes)}")
 
-    # ✅ بازسازی کل کیبورد
+    from .keyboards import visit_multi_kb
+    count = len(state.visit_selected_codes)
+    new_text = (
+        f"📅 *درخواست بازدید*\n"
+        f"{DIV}\n"
+        f"از بین آگهی‌های جستجوی اخیر، کدوم‌ها رو برای بازدید مدنظر داری؟\n"
+        f"می‌تونی چند تا انتخاب کنی.\n\n"
+        f"_(تا الان {to_fa(count)} آگهی انتخاب شده)_"
+    )
+    new_markup = kb(visit_multi_kb(state))
+
+    cl = get_client()
+    if not cl:
+        return
+
     try:
-        from .keyboards import visit_multi_kb
-        cl = get_client()
-        if cl:
+        await cl.edit_message_text(
+            chat_id=chat_id,
+            message_id=call.message.message_id,
+            text=new_text,
+            reply_markup=new_markup,
+        )
+        _log("CB", f"edit_message_text OK (selected={count})")
+    except Exception as e:
+        _log("CB", f"edit_message_text failed: {e}")
+        try:
             await cl.edit_message_reply_markup(
                 chat_id, call.message.message_id,
-                reply_markup=kb(visit_multi_kb(state)))
-    except Exception as e:
-        _log("CB", f"edit_markup failed: {e}")
+                reply_markup=new_markup,
+            )
+        except Exception as e2:
+            _log("CB", f"both failed: {e2}")
 
-        
 
 async def cb_visit_multi_show(call):
-    """نمایش لیست انتخاب‌شده‌ها."""
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
     if not state.visit_selected_codes:
@@ -202,24 +236,34 @@ async def cb_visit_multi_show(call):
 
 
 async def cb_visit_multi_clear(call):
-    """پاک کردن همه انتخاب‌ها."""
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
     state.visit_selected_codes = []
+    state.visit_selected_props = {}
     await answer(call, "پاک شد")
+
     from .keyboards import visit_multi_kb
+    new_text = (
+        f"📅 *درخواست بازدید*\n"
+        f"{DIV}\n"
+        f"از بین آگهی‌های جستجوی اخیر، کدوم‌ها رو برای بازدید مدنظر داری؟\n"
+        f"می‌تونی چند تا انتخاب کنی.\n\n"
+        f"_(تا الان ۰ آگهی انتخاب شده)_"
+    )
     try:
         cl = get_client()
         if cl:
-            await cl.edit_message_reply_markup(
-                chat_id, call.message.message_id,
-                reply_markup=kb(visit_multi_kb(state)))
-    except Exception:
-        pass
+            await cl.edit_message_text(
+                chat_id=chat_id,
+                message_id=call.message.message_id,
+                text=new_text,
+                reply_markup=kb(visit_multi_kb(state)),
+            )
+    except Exception as e:
+        _log("CB", f"clear edit failed: {e}")
 
 
 async def cb_visit_multi_done(call):
-    """تایید انتخاب‌ها → نام."""
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
     if not state.visit_selected_codes:
@@ -230,16 +274,16 @@ async def cb_visit_multi_done(call):
         await set_markup(call, None)
     except Exception:
         pass
-    from .flows.visit import _ask_name
-    await _ask_name(chat_id, state)
+    from .flows.visit import _step_name
+    await _step_name(chat_id, state)
 
 
 async def cb_visit_multi_skip(call):
-    """رد کردن کامل."""
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
     state.visit_step = "idle"
     state.visit_selected_codes = []
+    state.visit_selected_props = {}
     await answer(call, "باشه")
     try:
         await set_markup(call, None)
@@ -275,7 +319,8 @@ async def cb_like(call):
     from .state import display_name
     await send_text(
         chat_id,
-        f"خوشحالم که پسندیدی{display_name(state)} 😊\nبرای بازدید، «{TEXTS['btn_visit_start']}» رو بزن."
+        f"خوشحالم که پسندیدی{display_name(state)} 😊\n"
+        f"برای بازدید، «{TEXTS['btn_visit_start']}» رو بزن."
     )
 
 
@@ -304,22 +349,48 @@ async def cb_dislike_reason(call):
     await send_text(chat_id, "یادداشت شد. پیشنهادهای بعدی رو با سلیقه‌ی تو می‌چینم.")
 
 
-# ============ advisor / remove ============
+# ============ advisor ============
 
 async def cb_advisor(call):
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
     code = call.data[len("adv_"):].strip()
     await answer(call, "📞")
+
     if code not in state.shown:
         if state.code_prop and str(state.code_prop.get("code", "")).strip() == code:
             remember_property(state, state.code_prop)
         elif code in state.liked:
             remember_property(state, state.liked[code])
+
     state.reset_forms()
     from .flows.handoff import start as ho_start
-    await ho_start(chat_id, state, code)
+    await ho_start(chat_id, state, code=code)
 
+
+# ============ copy phone ============
+
+async def cb_copy_phone(call):
+    phone = call.data[len("copyphone_"):].strip()
+    if not phone:
+        await answer(call, "شماره‌ای موجود نیست")
+        return
+    await answer(call, f"📱 {to_fa(phone)}")
+
+
+async def cb_back_menu(call):
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    state.reset_forms()
+    await answer(call, "🏠")
+    try:
+        await set_markup(call, None)
+    except Exception:
+        pass
+    await send_text(chat_id, txt("menu_help"), reply_markup=main_reply())
+
+
+# ============ remove ============
 
 async def cb_remove(call):
     state = get_state(call.from_user.id)
@@ -364,13 +435,12 @@ async def cb_visit_direct_ok(call):
     state = get_state(uid)
     await answer(call, "✅")
     if state.visit_selected_codes:
-        state.visit_step = "name"
         try:
             await set_markup(call, None)
         except Exception:
             pass
-        from .flows.visit import _ask_name
-        await _ask_name(chat_id, state)
+        from .flows.visit import _step_name
+        await _step_name(chat_id, state)
     else:
         await send_text(chat_id, "فایلی انتخاب نشده.")
 
@@ -380,41 +450,35 @@ async def cb_visit_direct_again(call):
     state = get_state(uid)
     state.visit_selected_codes = []
     state.visit_selected_props = {}
-    state.visit_step = "direct_codes"
     await answer(call, "🔁")
     try:
         await set_markup(call, None)
     except Exception:
         pass
-    from .flows.visit import _ask_direct_codes
-    await _ask_direct_codes(chat_id, state)
+    from .flows.visit import _step_ask_codes
+    await _step_ask_codes(chat_id, state)
 
 
 # ============ handler map ============
-# ⚠️ ترتیب مهم است:
-#   1. continue_* (ساده)
-#   2. vm_* (visit multi) — قبل از visit_
-#   3. visit_* (visit single)
-#   4. بقیه
 
 CALLBACK_HANDLERS = [
-        (lambda d: d == "restart_bot", cb_restart_bot),
+    (lambda d: d == "restart_bot", cb_restart_bot),
+    (lambda d: d == "back_menu", cb_back_menu),
     (lambda d: d == "continue_yes", handle_continue_yes),
     (lambda d: d == "continue_no", handle_continue_no),
     (lambda d: d == "arno", cb_area_noop),
     (lambda d: d.startswith("arpickg_"), cb_area_pick_group),
     (lambda d: d.startswith("arpick_"), cb_area_pick),
-    
-    # ✅ visit multi — قبل از visit_
+
+    # visit multi — قبل از visit_
     (lambda d: d == "vm_done", cb_visit_multi_done),
     (lambda d: d == "vm_clear", cb_visit_multi_clear),
     (lambda d: d == "vm_show", cb_visit_multi_show),
     (lambda d: d == "vm_skip", cb_visit_multi_skip),
     (lambda d: d.startswith("vm_"), cb_visit_multi_toggle),
-    
+
     (lambda d: d == "v_direct_ok", cb_visit_direct_ok),
     (lambda d: d == "v_direct_again", cb_visit_direct_again),
-    # visit single
     (lambda d: d.startswith("vprop_"), cb_visit_prop),
     (lambda d: d == "vskip", cb_visit_skip),
     (lambda d: d.startswith("visit_"), cb_visit_from_prop),
@@ -424,6 +488,7 @@ CALLBACK_HANDLERS = [
     (lambda d: len(d) > 4 and d.startswith("dr") and d[2] in "1234" and d[3] == "_",
      cb_dislike_reason),
     (lambda d: d.startswith("adv_"), cb_advisor),
+    (lambda d: d.startswith("copyphone_"), cb_copy_phone),
     (lambda d: d.startswith("rm_"), cb_remove),
 ]
 
@@ -442,4 +507,3 @@ async def handle_callback(call):
                     pass
             return
     await answer(call, TEXTS["cb_unknown"])
-

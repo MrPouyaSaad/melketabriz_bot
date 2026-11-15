@@ -8,6 +8,7 @@ import re
 from .constants import DIV, SITE_BASE, SITE_PROP_PATH
 from .money import to_fa, money_words, range_text, price_per_meter
 from .texts import txt, TEXTS
+from . import texts as _texts_module  # ⚠️ برای خواندن پویای ADMIN_NAME/PHONE
 
 
 def esc(s) -> str:
@@ -63,10 +64,9 @@ def format_property_local(prop: dict) -> str:
 def format_share_template(raw_template: str, code: str, prop: dict = None) -> str:
     """
     تبدیل متن خام API share/by-code به فرمت تمیز دلخواه.
-    قیمت + قیمت هر متر + کد + مشاور ادمین + لینک + هشدار.
+    ⚠️ ADMIN_NAME و ADMIN_PHONE از module-level texts خوانده می‌شوند
+    تا بعد از config_loader درست نمایش داده شوند.
     """
-    from .texts import ADMIN_NAME, ADMIN_PHONE
-
     prop = prop or {}
 
     if not raw_template:
@@ -97,7 +97,6 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
         if s.startswith("🌟"):
             in_specs = True
             continue
-        # خط جداکننده
         if in_specs and set(s) <= {"—", "─", "-", " ", "❉", "⊱", "•", "═", "⊰"}:
             in_specs = False
             continue
@@ -121,7 +120,7 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
                     continue
                 specs.append(s)
 
-    # ===== استخراج مقادیر قیمت / ودیعه / اجاره =====
+    # استخراج مقادیر قیمت
     from .api_client import _fa_to_en_digits
 
     price_val = prop.get("price")
@@ -129,9 +128,7 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     rent_val = prop.get("rent")
     space_val = prop.get("space")
 
-    # اگر prop قیمت ندارد، از متن خام استخراج کن
     if not price_val and not deposit_val and not rent_val and price_line_raw:
-        # قیمت کل
         m = re.search(r"قیمت:\s*([\d۰-۹٬,]+)", price_line_raw)
         if m:
             cleaned = _fa_to_en_digits(m.group(1)).replace(",", "")
@@ -140,7 +137,6 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
             except ValueError:
                 price_val = None
 
-    # اگر space نداریم، از specs استخراج کن
     if not space_val:
         for s in specs:
             m = re.search(r"متراژ:\s*([\d۰-۹]+)", s)
@@ -150,7 +146,7 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
 
     is_rental = prop.get("is_rental", False)
 
-    # ===== ساخت بخش قیمت =====
+    # ساخت بخش قیمت
     if is_rental:
         price_parts = []
         if deposit_val:
@@ -166,13 +162,15 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     else:
         price_line = price_line_raw
 
-    # اگر هشدار پیدا نشد
     if not warning:
         warning = txt("prop_warning")
 
-    # ===== ساخت خروجی =====
-    out = []
+    # ⚠️ ADMIN_NAME و ADMIN_PHONE را از module-level بخوان
+    admin_name = _texts_module.ADMIN_NAME or "—"
+    admin_phone = _texts_module.ADMIN_PHONE or "—"
 
+    # ساخت خروجی
+    out = []
     if title:
         out.append(title)
     out.append(DIV)
@@ -187,11 +185,9 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
 
     out.append("")
     out.append(DIV)
-
     out.append(f"🔖 کد آگهی: {to_fa(code)}")
-    out.append(f"👤 مشاور: {ADMIN_NAME}")
-    out.append(f"📞 شماره: {to_fa(ADMIN_PHONE)}")
-
+    out.append(f"👤 مشاور: {admin_name}")
+    out.append(f"📞 شماره: {to_fa(admin_phone)}")
     out.append("")
     out.append(f"🔗 [مشاهده کامل در سایت]({site_link})")
 
@@ -229,10 +225,11 @@ def summary_text(state) -> str:
 
 
 def build_sale_summary(state) -> str:
+    """برای flow_sale (کد نگه‌داشته شده)."""
     from .money import price_per_meter
     land = state.sale_ptype == "زمین"
     lines = [
-        TEXTS["sale_summary_title"],
+        TEXTS.get("sale_summary_title", "📋 *خلاصه فایل شما*\n{DIV}"),
         f"🏢 نوع ملک: *{state.sale_ptype or '؟'}*",
         f"📍 منطقه: *{esc(state.sale_region) or '؟'}*",
         f"📐 متراژ: *{to_fa(state.sale_area or '؟')}* متر",
@@ -250,5 +247,5 @@ def build_sale_summary(state) -> str:
     if ppm:
         lines.append(f"📊 هر متر: {money_words(ppm)}")
     lines.append(f"📞 تماس: *{to_fa(state.sale_phone or '؟')}*")
-    lines.append(TEXTS["sale_summary_confirm"])
+    lines.append(TEXTS.get("sale_summary_confirm", ""))
     return "\n".join(lines)

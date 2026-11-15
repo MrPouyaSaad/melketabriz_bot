@@ -1,31 +1,32 @@
 # admin_server.py
 """
-سرور پنل مدیریت ربات ملک تبریز
-====================================
-- ذخیره/بارگذاری تنظیمات در config.json
-- خواندن leads.jsonl برای لیست مخاطبین
-- ارسال پیام گروهی از طریق ربات بله
-- ری‌استارت ربات
+سرور پنل مدیریت + اجرای ربات ملک تبریز
+==========================================
+- پنل وب بصری برای کاربران غیرفنی
+- اجرای ربات با subprocess (شروع + ری‌استارت)
+- ذخیره‌ی config.json و ری‌استارت خودکار
+- خواندن leads.jsonl برای مخاطبین
+- خواندن users.jsonl برای آمار کاربران
+- ارسال پیام گروهی
 
 اجرا:
-    pip install fastapi uvicorn python-multipart
     python admin_server.py
-
-پنل در http://127.0.0.1:8000
 """
 
 import asyncio
 import json
 import os
-import re
+import platform
+import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, UploadFile, File
-from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -35,19 +36,25 @@ import requests
 
 BASE_DIR = Path(__file__).parent.resolve()
 CONFIG_FILE = BASE_DIR / "config.json"
+CONFIG_EXAMPLE = BASE_DIR / "config.json.example"
 LEADS_FILE = BASE_DIR / "leads.jsonl"
+USERS_FILE = BASE_DIR / "users.jsonl"
+MESSAGES_FILE = BASE_DIR / "messages.jsonl"
 PANEL_HTML = BASE_DIR / "admin_panel.html"
 BOT_SCRIPT = BASE_DIR / "main_bale_v5.py"
+RESTART_FLAG = BASE_DIR / "restart.flag"
+
+# ==================== BALE TOKEN ====================
 
 BALE_TOKEN = os.getenv("BALE_TOKEN", "")
 if not BALE_TOKEN:
     try:
         from config import BALE_TOKEN as _BT
-        BALE_TOKEN = _BT
+        BALE_TOKEN = _BT or ""
     except Exception:
         pass
 
-ADMIN_PHONE = "09145797099"
+# ==================== FASTAPI ====================
 
 app = FastAPI(title="پنل مدیریت ملک تبریز")
 app.add_middleware(
@@ -57,99 +64,210 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ==================== DEFAULTS ====================
+# ==================== BOT PROCESS ====================
+
+USE_SYSTEMD = platform.system() == "Linux"
+
+_bot_process: Optional[subprocess.Popen] = None
+_bot_started_at: float = 0.0
+_bot_lock = threading.Lock()
+
+
+def _is_bot_alive() -> bool:
+    global _bot_process
+    if USE_SYSTEMD:
+        try:
+            r = subprocess.run(
+                ["systemctl", "is-active", "melketabriz-bot"],
+                capture_output=True, text=True, timeout=5
+            )
+            return r.stdout.strip() == "active"
+        except Exception:
+            return False
+    if _bot_process is None:
+        return False
+    return _bot_process.poll() is None
+
+
+def _start_bot():
+    global _bot_process, _bot_started_at
+    with _bot_lock:
+        if USE_SYSTEMD:
+            try:
+                r = subprocess.run(
+                    ["sudo", "systemctl", "start", "melketabriz-bot"],
+                    capture_output=True, text=True, timeout=30
+                )
+                if r.returncode == 0:
+                    print("[BOT] started via systemctl")
+                    return True
+                print(f"[BOT] systemctl start failed: {r.stderr}")
+                return False
+            except Exception as e:
+                print(f"[BOT] systemctl failed: {e}")
+                return False
+
+        if _bot_process is not None and _bot_process.poll() is None:
+            print(f"[START] bot already running (pid={_bot_process.pid})")
+            return True
+        if _bot_process is not None:
+            _bot_process = None
+
+        try:
+            env = os.environ.copy()
+            env["PYTHONUNBUFFERED"] = "1"
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["PYTHONUTF8"] = "1"
+            kwargs = {}
+            if sys.platform == "win32":
+                kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+            else:
+                kwargs["start_new_session"] = True
+
+            log_file = open(BASE_DIR / "bot_stdout.log", "a", encoding="utf-8")
+            _bot_process = subprocess.Popen(
+                [sys.executable, str(BOT_SCRIPT)],
+                cwd=str(BASE_DIR),
+                env=env,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                **kwargs,
+            )
+            _bot_started_at = time.time()
+            print(f"[START] started pid={_bot_process.pid}")
+            return True
+        except Exception as e:
+            print(f"[START] failed: {e}")
+            import traceback
+            traceback.print_exc()
+            _bot_process = None
+            return False
+
+
+def _stop_bot():
+    global _bot_process
+    with _bot_lock:
+        if USE_SYSTEMD:
+            try:
+                subprocess.run(
+                    ["sudo", "systemctl", "stop", "melketabriz-bot"],
+                    capture_output=True, text=True, timeout=30
+                )
+                print("[BOT] stopped via systemctl")
+            except Exception as e:
+                print(f"[BOT] systemctl stop failed: {e}")
+            return
+
+        if _bot_process is None or _bot_process.poll() is not None:
+            _bot_process = None
+            return
+        try:
+            print(f"[STOP] terminating pid={_bot_process.pid}")
+            if sys.platform == "win32":
+                _bot_process.terminate()
+            else:
+                _bot_process.send_signal(signal.SIGTERM)
+            try:
+                _bot_process.wait(timeout=10)
+                print("[STOP] stopped gracefully")
+            except subprocess.TimeoutExpired:
+                print("[STOP] timeout, killing...")
+                _bot_process.kill()
+                _bot_process.wait(timeout=5)
+        except Exception as e:
+            print(f"[STOP] error: {e}")
+        finally:
+            _bot_process = None
+
+
+def _restart_bot():
+    if USE_SYSTEMD:
+        try:
+            r = subprocess.run(
+                ["sudo", "systemctl", "restart", "melketabriz-bot"],
+                capture_output=True, text=True, timeout=30
+            )
+            print(f"[RESTART] systemctl result: {r.returncode}")
+            return r.returncode == 0
+        except Exception as e:
+            print(f"[RESTART] systemctl failed: {e}")
+            return False
+
+    with _bot_lock:
+        pass
+    _stop_bot()
+    time.sleep(1)
+    return _start_bot()
+
+
+# ==================== CONFIG HELPERS ====================
 
 DEFAULT_CONFIG = {
-    "advisor": "مشاور هوشمند ملک تبریز",
+    "advisor": "دستیار هوشمند ملک تبریز",
     "brand": "🏛 *ملک تبریز*",
     "picks": 3,
     "batch_size": 10,
-    "admin_phone": ADMIN_PHONE,
     "send_delay": 0.8,
-    "main_menu": [
-        {"id": "m_cs", "title": "💬 مشاوره با مشاور", "type": "text", "action": "menu_cs"},
-        {"id": "m_search", "title": "🔍 جستجوی دقیق", "type": "text", "action": "menu_search"},
-        {"id": "m_search_code", "title": "🔢 جستجو با کد", "type": "text", "action": "menu_search_code"},
-        {"id": "m_budget", "title": "💰 با بودجه‌ام چی بخرم؟", "type": "text", "action": "menu_budget"},
-        {"id": "m_story", "title": "📸 ساخت استوری", "type": "text", "action": "menu_story"},
-        {"id": "m_sale", "title": "🏷 ثبت فایل (فروش)", "type": "text", "action": "menu_sale"},
-        {"id": "m_fav", "title": "⭐ علاقه‌مندی‌ها", "type": "text", "action": "menu_fav"},
-        {"id": "m_support", "title": "📞 صحبت با مشاور", "type": "text", "action": "menu_support"},
-    ],
-    "pick_kb": [
-        {"title": "❤️ خوشم اومد", "type": "callback", "action": "like_CODE"},
-        {"title": "👎 نه", "type": "callback", "action": "dis_CODE"},
-        {"title": "📅 درخواست بازدید", "type": "callback", "action": "visit_CODE"},
-        {"title": "📸 ساخت استوری", "type": "callback", "action": "story_CODE"},
-        {"title": "📞 تماس مشاور", "type": "callback", "action": "adv_CODE"},
-    ],
-    "trade_kb": [
-        {"title": "🛒 خرید", "type": "text", "action": "buy"},
-        {"title": "🔑 رهن/اجاره", "type": "text", "action": "rent"},
-        {"title": "⬅️ برگشت به منو", "type": "text", "action": "menu"},
-    ],
-    "household_kb": [
-        {"title": "🙋 تنها یا زوج", "type": "text", "action": "small"},
-        {"title": "👥 ۳ تا ۴ نفر", "type": "text", "action": "mid"},
-        {"title": "👪 ۵ نفر یا بیشتر", "type": "text", "action": "big"},
-        {"title": "🤷 فرقی نداره", "type": "text", "action": "any"},
-        {"title": "🏠 منوی اصلی", "type": "text", "action": "menu"},
-    ],
-    "texts": {
-        "greet_morning": "صبح بخیر ☀️",
-        "greet_noon": "ظهر بخیر 🌤",
-        "greet_evening": "عصر بخیر 🌇",
-        "greet_night": "شب بخیر 🌙",
-        "welcome": "{BRAND}\n{DIV}\n{greet}{name} 👋\nمن *{ADVISOR}* هستم.\n\nفیلتر خشک نمی‌زنم؛ اول می‌شنوم دنبال چی هستی، بعد بین فایل‌ها فقط {PICKS} تا بهترین رو با دلیلش بهت نشون می‌دم. 🎯\n\n🔢 اگه کد آگهی داری، با «جستجو با کد» سریع پیداش کن.\n📸 و با «ساخت استوری» می‌تونی از هر آگهی یه استوری خوشگل برای اینستاگرام بسازی.\n📅 بعد از دیدن آگهی‌ها، با «درخواست بازدید» می‌تونی برای بازدید هماهنگ کنی.\n\n👈 «{M_CS}» رو بزن، یا همین‌جا آزاد بنویس.\n{DIV}",
-        "search_intro": "چند تا سوال کوتاه می‌پرسم تا فایل‌های دقیق بهت معرفی کنم:\nحدود یک دقیقه وقتت رو می‌گیره ⏱\n\nاول بگو دنبال چی هستی: 👇",
-        "search_space_min": "📐 *حداقل متراژ* چقدر باشه؟\nفقط عدد بنویس (مثلاً `80`) 👇",
-        "search_space_max": "✅ حداقل ثبت شد.\n\n📐 *حداکثر متراژ* چقدر باشه؟\nعدد بنویس یا «مهم نیست» 👇",
-        "search_price_min": "💰 *حداقل {label}* چقدر باشه؟\nدستی بنویس (مثلاً `3 میلیارد`). 👇",
-        "search_price_max": "✅ حداقل ثبت شد.\n\n💰 *حداکثر {label}* چقدر باشه؟\nعدد بنویس یا «مهم نیست» 👇",
-        "search_areas_groups": "📍 *مناطق زیر در دسترس است.*\n\nاول یک یا چند گروه را انتخاب کن، بعد «✅ تایید گروه‌ها» را بزن.",
-        "search_areas": "📍 *مناطق گروه‌های انتخاب‌شده*\n\nهر تعداد منطقه‌ای که می‌خواهی انتخاب کن، بعد «✅ تایید مناطق» را بزن.",
-        "search_summary": "🧾 *خلاصه جستجوی شما*\n{DIV}\n{summary}\n{DIV}\nاگه همه‌چی درسته، شروع کنم؟",
-        "search_finalize": "🏁 *پایان ارسال*\n{DIV}\nاز بین این آگهی‌ها، کدوم رو پسندیدی؟",
-        "cs_intro": "عالیه{name}! 😊\nچند تا سؤال کوتاه ازت می‌پرسم تا مثل یه مشاور واقعی راهنماییت کنم.",
-        "cs_goal": "{DIV}\nاول بگو دنبال چی هستی؟ 🙂",
-        "cs_household": "🏡 چند نفرید تو خونه؟",
-        "cs_budget": "بودجه‌ی تقریبی‌ت چقدره؟ 💰",
-        "cs_priority": "آخرین سؤال! ✨\nاگه مجبور باشی انتخاب کنی، کدوم برات مهم‌تره؟",
-        "cs_tail": "با دکمه‌های ❤️ و 👎 بهم بگو چی می‌پسندی.",
-        "visit_name": "📝 *نام و نام خانوادگی* خودت رو بنویس تا برای بازدید هماهنگ کنیم:",
-        "visit_phone_confirm": "📞 از این شماره استفاده کنیم؟\n`{phone}`",
-        "visit_note": "🗒 *توضیحات بازدید*\n{DIV}\nاگر توضیح یا زمان خاصی برای بازدید مدنظرت هست، بنویس و بفرست.",
-        "visit_success": "✅ *درخواست بازدید شما ثبت شد{name}!*\n{DIV}\n📤 درخواستت به مشاور ارسال شد.",
-        "error_generic": "دقیق متوجه نشدم 🤔",
-        "error_money": "💡 *صفرها رو ننویس!*\n• `2 میلیارد`\n• `2.5 میلیارد`\n• `3 میلیارد و 200 میلیون`\n• `800 میلیون`",
-        "error_code_not_found": "😕 آگهی با این کد پیدا نشد.",
+    "admins": [],
+    "office": {
+        "address": "",
+        "phone": "",
+        "latitude": 0.0,
+        "longitude": 0.0,
+        "hours": "",
     },
-    "restart_timeout": 30,
+    "main_menu": [],
+    "pick_kb": [],
+    "trade_kb": [],
+    "household_kb": [],
+    "texts": {},
 }
 
 
-# ==================== STORAGE ====================
+def _deep_merge(base: dict, override: dict) -> dict:
+    result = dict(base)
+    for k, v in override.items():
+        if k in result and isinstance(result[k], dict) and isinstance(v, dict):
+            result[k] = _deep_merge(result[k], v)
+        else:
+            result[k] = v
+    return result
+
 
 def load_config() -> dict:
-    if CONFIG_FILE.exists():
-        try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-            # merge with defaults
-            merged = {**DEFAULT_CONFIG, **cfg}
-            for k in ("texts",):
-                if k in cfg:
-                    merged[k] = {**DEFAULT_CONFIG[k], **cfg[k]}
-            return merged
-        except Exception as e:
-            print(f"[CFG] load failed: {e}")
-    return dict(DEFAULT_CONFIG)
+    if not CONFIG_FILE.exists():
+        if CONFIG_EXAMPLE.exists():
+            try:
+                import shutil
+                shutil.copy(CONFIG_EXAMPLE, CONFIG_FILE)
+                print("[CFG] created config.json from example")
+            except Exception as e:
+                print(f"[CFG] copy example failed: {e}")
+        else:
+            save_config(dict(DEFAULT_CONFIG))
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        return _deep_merge(DEFAULT_CONFIG, cfg)
+    except Exception as e:
+        print(f"[CFG] load failed: {e}")
+        return dict(DEFAULT_CONFIG)
 
 
 def save_config(cfg: dict):
     with open(CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
 
+
+def get_primary_admin(cfg: dict) -> Optional[dict]:
+    admins = cfg.get("admins", [])
+    for a in admins:
+        if a.get("is_primary"):
+            return a
+    return admins[0] if admins else None
+
+
+# ==================== LEADS ====================
 
 def read_leads() -> list:
     if not LEADS_FILE.exists():
@@ -162,13 +280,31 @@ def read_leads() -> list:
                 if not line:
                     continue
                 try:
-                    obj = json.loads(line)
-                    leads.append(obj)
+                    leads.append(json.loads(line))
                 except Exception:
                     pass
     except Exception as e:
         print(f"[LEADS] read failed: {e}")
     return leads
+
+
+def read_users() -> list:
+    if not USERS_FILE.exists():
+        return []
+    users = []
+    try:
+        with open(USERS_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    users.append(json.loads(line))
+                except Exception:
+                    pass
+    except Exception as e:
+        print(f"[USERS] read failed: {e}")
+    return users
 
 
 # ==================== MODELS ====================
@@ -183,11 +319,7 @@ class BroadcastRequest(BaseModel):
     delay: float = 1.0
 
 
-class RestartRequest(BaseModel):
-    confirm: bool = False
-
-
-# ==================== API ====================
+# ==================== API: PANEL ====================
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
@@ -195,6 +327,8 @@ async def root():
         return HTMLResponse(PANEL_HTML.read_text(encoding="utf-8"))
     return HTMLResponse("<h1>admin_panel.html پیدا نشد</h1>")
 
+
+# ==================== API: CONFIG ====================
 
 @app.get("/api/config")
 async def api_get_config():
@@ -210,13 +344,84 @@ async def api_save_config(payload: ConfigUpdate):
         raise HTTPException(500, str(e))
 
 
+@app.post("/api/save-and-restart")
+async def api_save_and_restart(payload: ConfigUpdate):
+    try:
+        save_config(payload.config)
+    except Exception as e:
+        raise HTTPException(500, f"ذخیره ناموفق: {e}")
+
+    try:
+        _restart_bot()
+        return {
+            "ok": True,
+            "message": "ذخیره شد و ربات ری‌استارت شد",
+            "bot_alive": _is_bot_alive(),
+        }
+    except Exception as e:
+        return {
+            "ok": True,
+            "message": f"ذخیره شد ولی ری‌استارت ناموفق: {e}",
+            "bot_alive": _is_bot_alive(),
+        }
+
+
+# ==================== API: OFFICE ====================
+
+@app.get("/api/office")
+async def api_get_office():
+    cfg = load_config()
+    return JSONResponse(cfg.get("office", {}))
+
+
+@app.post("/api/office")
+async def api_save_office(payload: dict):
+    cfg = load_config()
+    cfg["office"] = payload
+    save_config(cfg)
+    _restart_bot()
+    return {"ok": True, "message": "ذخیره شد و ربات ری‌استارت شد"}
+
+
+# ==================== API: ADMINS ====================
+
+@app.get("/api/admins")
+async def api_get_admins():
+    cfg = load_config()
+    return JSONResponse({"admins": cfg.get("admins", [])})
+
+
+@app.post("/api/admins")
+async def api_save_admins(payload: dict):
+    cfg = load_config()
+    admins = payload.get("admins", [])
+    if not isinstance(admins, list):
+        raise HTTPException(400, "admins باید لیست باشد")
+    primaries = [a for a in admins if a.get("is_primary")]
+    if len(primaries) > 1:
+        raise HTTPException(400, "فقط یک ادمین می‌تواند اصلی باشد")
+    for a in admins:
+        if not a.get("chat_id"):
+            raise HTTPException(400, "chat_id اجباری است")
+        try:
+            int(a["chat_id"])
+        except (ValueError, TypeError):
+            raise HTTPException(400, f"chat_id نامعتبر: {a.get('chat_id')}")
+    cfg["admins"] = admins
+    save_config(cfg)
+    _restart_bot()
+    return {"ok": True, "message": "ذخیره شد و ربات ری‌استارت شد"}
+
+
+# ==================== API: CONTACTS ====================
+
 @app.get("/api/contacts")
 async def api_contacts():
     leads = read_leads()
     contacts = {}
     for lead in leads:
-        phone = lead.get("phone", "").strip()
-        name = lead.get("name", "").strip()
+        phone = str(lead.get("phone", "")).strip()
+        name = str(lead.get("name", "")).strip()
         if not phone:
             continue
         if phone not in contacts:
@@ -225,17 +430,31 @@ async def api_contacts():
                 "name": name,
                 "types": set(),
                 "count": 0,
+                "last_ts": "",
             }
         contacts[phone]["count"] += 1
-        t = lead.get("type", "lead")
-        contacts[phone]["types"].add(t)
+        contacts[phone]["types"].add(lead.get("type", "lead"))
+        ts = lead.get("ts", "")
+        if ts and ts > contacts[phone]["last_ts"]:
+            contacts[phone]["last_ts"] = ts
+
+    users = read_users()
+    users_by_name = {}
+    for u in users:
+        uname = (u.get("first_name", "") + " " + u.get("last_name", "")).strip()
+        if uname:
+            users_by_name[uname] = u.get("chat_id")
+
     result = []
     for c in contacts.values():
+        chat_id = users_by_name.get(c["name"])
         result.append({
             "phone": c["phone"],
             "name": c["name"],
             "types": list(c["types"]),
             "count": c["count"],
+            "last_ts": c["last_ts"],
+            "chat_id": chat_id,
         })
     result.sort(key=lambda x: x["count"], reverse=True)
     return JSONResponse({"contacts": result, "total": len(result)})
@@ -245,6 +464,117 @@ async def api_contacts():
 async def api_leads():
     return JSONResponse({"leads": read_leads()})
 
+
+# ==================== API: USERS ====================
+
+@app.get("/api/users")
+async def api_users():
+    """
+    لیست کاربران با آمار کامل:
+    - از users.jsonl (تنها یک رکورد در ساعت هر کاربر)
+    - از leads.jsonl (درخواست‌ها)
+    - از messages.jsonl (اگر وجود داشته باشد — تعداد پیام واقعی)
+    """
+    users = read_users()
+    leads = read_leads()
+
+    # شمارش پیام واقعی از messages.jsonl (اگر وجود دارد)
+    message_counts = {}
+    if MESSAGES_FILE.exists():
+        try:
+            with open(MESSAGES_FILE, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        m = json.loads(line)
+                        cid = str(m.get("chat_id", ""))
+                        if cid:
+                            message_counts[cid] = message_counts.get(cid, 0) + 1
+                    except Exception:
+                        pass
+        except Exception as e:
+            print(f"[MESSAGES] read failed: {e}")
+
+    # جمع‌آوری کاربران یکتا
+    user_stats = {}
+    for u in users:
+        uid = u.get("user_id")
+        cid = u.get("chat_id")
+        if not cid:
+            continue
+        key = str(cid)
+        if key not in user_stats:
+            user_stats[key] = {
+                "user_id": uid,
+                "chat_id": cid,
+                "username": u.get("username", "") or "",
+                "first_name": u.get("first_name", "") or "",
+                "last_name": u.get("last_name", "") or "",
+                "messages": 0,
+                "leads": 0,
+                "first_seen": u.get("ts", "") or "",
+                "last_seen": u.get("ts", "") or "",
+            }
+        else:
+            ts = u.get("ts", "") or ""
+            if ts and ts < user_stats[key]["first_seen"]:
+                user_stats[key]["first_seen"] = ts
+            if ts and ts > user_stats[key]["last_seen"]:
+                user_stats[key]["last_seen"] = ts
+            if u.get("first_name"):
+                user_stats[key]["first_name"] = u.get("first_name", "")
+            if u.get("last_name"):
+                user_stats[key]["last_name"] = u.get("last_name", "")
+            if u.get("username"):
+                user_stats[key]["username"] = u.get("username", "")
+
+    # اگر messages.jsonl داریم، تعداد پیام واقعی
+    for key, us in user_stats.items():
+        if key in message_counts:
+            us["messages"] = message_counts[key]
+        else:
+            # fallback: تعداد رکوردهای users.jsonl
+            count = sum(1 for u in users if str(u.get("chat_id")) == key)
+            us["messages"] = count
+
+    # نسبت دادن leads به کاربران (بر اساس phone → chat_id از users)
+    # ساخت نگاشت phone → chat_id
+    phone_to_chat = {}
+    for lead in leads:
+        phone = str(lead.get("phone", "")).strip()
+        cid = lead.get("chat_id") or lead.get("user_id")
+        if phone and cid:
+            phone_to_chat[phone] = str(cid)
+
+    # شمارش leads هر کاربر
+    for lead in leads:
+        phone = str(lead.get("phone", "")).strip()
+        cid = lead.get("chat_id") or lead.get("user_id")
+        if not cid and phone:
+            cid = phone_to_chat.get(phone)
+        if cid and str(cid) in user_stats:
+            user_stats[str(cid)]["leads"] += 1
+
+    # مرتب‌سازی بر اساس last_seen
+    result = list(user_stats.values())
+    result.sort(key=lambda x: x.get("last_seen", ""), reverse=True)
+
+    total_users = len(result)
+    total_messages = sum(u["messages"] for u in result)
+    total_leads = sum(u["leads"] for u in result)
+
+    return JSONResponse({
+        "users": result,
+        "total": total_users,
+        "total_messages": total_messages,
+        "total_leads": total_leads,
+        "has_messages_file": MESSAGES_FILE.exists(),
+    })
+
+
+# ==================== API: BROADCAST ====================
 
 @app.post("/api/broadcast")
 async def api_broadcast(req: BroadcastRequest):
@@ -281,46 +611,66 @@ async def api_broadcast(req: BroadcastRequest):
     })
 
 
-@app.post("/api/restart")
-async def api_restart(req: RestartRequest):
-    """ری‌استارت ربات — فقط پیام به ربات ادمین (اگر در حال اجراست)"""
-    if not req.confirm:
-        raise HTTPException(400, "confirm لازم است")
-    # ارسال سیگنال به ربات: با نوشتن یک فایل touch، ربات در حلقه‌اش متوجه می‌شود
-    flag = BASE_DIR / "restart.flag"
-    flag.write_text(str(time.time()))
-    return {"ok": True, "message": "سیگنال ری‌استارت ارسال شد"}
-
+# ==================== API: STATUS ====================
 
 @app.get("/api/status")
 async def api_status():
-    restart_flag = (BASE_DIR / "restart.flag").exists()
     return {
         "config_exists": CONFIG_FILE.exists(),
         "leads_exists": LEADS_FILE.exists(),
         "leads_count": len(read_leads()),
+        "users_count": len(read_users()),
         "bot_token_set": bool(BALE_TOKEN),
-        "restart_pending": restart_flag,
-        "admin_phone": ADMIN_PHONE,
+        "bot_alive": _is_bot_alive(),
+        "bot_pid": _bot_process.pid if (not USE_SYSTEMD and _is_bot_alive()) else None,
+        "bot_uptime": int(time.time() - _bot_started_at) if _is_bot_alive() else 0,
+        "primary_admin": get_primary_admin(load_config()),
     }
 
 
-@app.get("/api/areas")
-async def api_areas():
-    """لیست گروه‌های مناطق (برای ویرایش در پنل)."""
-    cfg = load_config()
-    return JSONResponse({"areas_groups": cfg.get("areas_groups", {})})
+# ==================== API: BOT CONTROL ====================
+
+@app.post("/api/bot/start")
+async def api_bot_start():
+    ok = _start_bot()
+    return {"ok": ok, "bot_alive": _is_bot_alive()}
+
+
+@app.post("/api/bot/stop")
+async def api_bot_stop():
+    _stop_bot()
+    return {"ok": True, "bot_alive": _is_bot_alive()}
+
+
+@app.post("/api/bot/restart")
+async def api_bot_restart():
+    _restart_bot()
+    return {"ok": True, "bot_alive": _is_bot_alive()}
+
+
+# ==================== STARTUP / SHUTDOWN ====================
+
+@app.on_event("startup")
+async def on_startup():
+    print("\n" + "=" * 60)
+    print("🏛  پنل مدیریت ربات ملک تبریز")
+    print("=" * 60)
+    print(f"📂 config: {CONFIG_FILE}")
+    print(f"🌐 پنل:    http://127.0.0.1:8000")
+    print(f"🤖 ربات:   {'در حال اجرا' if _is_bot_alive() else 'متوقف'}")
+    print("=" * 60 + "\n")
+    _start_bot()
+
+
+@app.on_event("shutdown")
+async def on_shutdown():
+    _stop_bot()
 
 
 # ==================== MAIN ====================
 
 if __name__ == "__main__":
     import uvicorn
-    print("\n" + "="*50)
-    print("🏛  پنل مدیریت ربات ملک تبریز")
-    print("="*50)
-    print(f"📂 مسیر پیکربندی: {CONFIG_FILE}")
-    print(f"📞 ادمین: {ADMIN_PHONE}")
-    print(f"🌐 آدرس پنل: http://127.0.0.1:8000")
-    print("="*50 + "\n")
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
+    host = os.getenv("PANEL_HOST", "0.0.0.0")
+    port = int(os.getenv("PANEL_PORT", "8000"))
+    uvicorn.run(app, host=host, port=port, log_level="info")

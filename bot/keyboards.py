@@ -24,7 +24,27 @@ def rk(rows):
 
 
 def kb(rows):
-    return InlineKeyboardMarkup.quick(rows)
+    if not rows:
+        return None
+    try:
+        return InlineKeyboardMarkup.quick(rows)
+    except Exception as e:
+        print(f"[KB] quick failed: {e}")
+        try:
+            from baleRobot import InlineKeyboardButton
+            keyboard = []
+            for row in rows:
+                kb_row = []
+                for btn in row:
+                    if isinstance(btn, (list, tuple)) and len(btn) >= 2:
+                        kb_row.append(InlineKeyboardButton(
+                            text=str(btn[0]), callback_data=str(btn[1])))
+                if kb_row:
+                    keyboard.append(kb_row)
+            return InlineKeyboardMarkup(inline_keyboard=keyboard)
+        except Exception as e2:
+            print(f"[KB] manual build failed: {e2}")
+            return None
 
 
 # ============ main menu ============
@@ -42,8 +62,7 @@ def main_reply():
         return rk(rows)
     return rk([
         [TEXTS["menu_visit"], TEXTS["menu_search"]],
-        [TEXTS["menu_search_code"], TEXTS["menu_sale"]],
-        [TEXTS["menu_support"]],
+        [TEXTS["menu_search_code"], TEXTS["menu_support"]],
     ])
 
 
@@ -59,14 +78,14 @@ def trade_reply():
             rows.append(row)
         return rk(rows)
     return rk([
-        [TEXTS["search_trade_buy"], TEXTS["search_trade_rent"]],
+        [TEXTS["search_trade_buy"]],
         [TEXTS["search_trade_back"]],
     ])
 
 
 def ptype_reply():
     return rk([
-        [TEXTS["search_ptype_apartment"], TEXTS["search_ptype_house"]],
+        [TEXTS["search_ptype_apartment"]],
         [TEXTS["search_ptype_any"]],
         [TEXTS["btn_menu"]],
     ])
@@ -164,6 +183,20 @@ def visit_confirm_reply():
     ])
 
 
+def visit_name_confirm_reply():
+    """تأیید نام ذخیره‌شده."""
+    return rk([
+        [TEXTS.get("visit_name_confirm_yes", "✅ همین نام")],
+        [TEXTS.get("visit_name_confirm_no", "✏️ نام دیگه")],
+        [TEXTS["btn_menu"]],
+    ])
+
+
+def visit_codes_skip_reply():
+    """کیبورد درخواست کد — فقط منو."""
+    return rk([[TEXTS["btn_menu"]]])
+
+
 def visit_props_kb(state):
     rows, row = [], []
     for prop in state.visit_candidates:
@@ -180,7 +213,6 @@ def visit_props_kb(state):
 
 
 def visit_direct_reply():
-    """منوی انتخاب روش درخواست بازدید."""
     return rk([
         [TEXTS.get("visit_from_seen", "📋 از آگهی‌های دیده‌شده")],
         [TEXTS.get("visit_direct_code", "🔢 مستقیم با کد")],
@@ -189,10 +221,6 @@ def visit_direct_reply():
 
 
 def visit_multi_kb(state):
-    """
-    کیبورد چندانتخابی آگهی‌ها — لیست ردیف‌ها برمی‌گرداند
-    (نه kb)، چون فراخوان kb(rows) می‌زند.
-    """
     rows = []
     selected = set(state.visit_selected_codes)
     for i, prop in enumerate(state.visit_candidates, start=1):
@@ -211,7 +239,7 @@ def visit_multi_kb(state):
     return rows
 
 
-# ============ pick / actions on a property ============
+# ============ pick / actions ============
 
 def pick_kb(code: str):
     if CFG.PICK_KB_CFG:
@@ -244,7 +272,6 @@ def dislike_reason_kb(code: str):
 
 
 def code_result_kb(code: str):
-    """نتیجه جستجو با کد — بدون دکمه استوری."""
     return kb([
         [("📅 درخواست بازدید", f"visit_{code}")],
         [("❤️ خوشم اومد", f"like_{code}"), ("👎 نه", f"dis_{code}")],
@@ -298,25 +325,27 @@ def sale_summary_reply():
 
 # ============ handoff ============
 
-def ho_time_reply():
-    times = TEXTS.get("ho_times", ["📞 هر وقت زودتر"])
-    rows, row = [], []
-    for t in times:
-        row.append(t)
-        if len(row) == 2:
-            rows.append(row)
-            row = []
-    if row:
-        rows.append(row)
-    rows.append([TEXTS["btn_menu"]])
-    return rk(rows)
-
-
-def ho_phone_confirm_reply():
+def handoff_start_reply():
     return rk([
-        [TEXTS["ho_phone_yes"]],
-        [TEXTS["ho_phone_no"]],
+        [TEXTS["handoff_btn_office"]],
+        [TEXTS["handoff_btn_free"]],
+        [TEXTS["handoff_btn_direct"]],
         [TEXTS["btn_menu"]],
+    ])
+
+
+def handoff_free_phone_confirm_reply():
+    return rk([
+        [TEXTS["handoff_free_phone_yes"]],
+        [TEXTS["handoff_free_phone_no"]],
+        [TEXTS["btn_menu"]],
+    ])
+
+
+def handoff_direct_kb(phone: str):
+    return kb([
+        [("📋 کپی شماره", f"copyphone_{phone}")],
+        [("🏠 منوی اصلی", "back_menu")],
     ])
 
 

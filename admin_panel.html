@@ -3,50 +3,46 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>پنل ساده مدیریت ربات ملک تبریز</title>
+<title>مدیریت ربات ملک تبریز</title>
 <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet">
 <style>
 :root {
   --navy:#172b4d; --navy2:#223e67; --gold:#e7b64d;
   --ink:#253247; --muted:#718096; --line:#e5eaf1;
   --page:#f3f6fb; --white:#fff; --green:#16845b; --red:#c43d4b;
+  --blue:#2f6fd0;
 }
 * { box-sizing:border-box; }
 body {
   background:var(--page); color:var(--ink); font-family:'Vazirmatn',Tahoma,sans-serif;
-  font-size:14px; line-height:1.85; padding:22px 14px 90px;
+  font-size:14px; line-height:1.85; padding:22px 14px 90px; margin:0;
 }
-.container { max-width:1120px; margin:auto; }
+.container { max-width:1180px; margin:auto; }
 .header {
   background:linear-gradient(120deg,var(--navy),var(--navy2));
   border-radius:22px; padding:28px 30px; margin-bottom:18px;
   text-align:right; box-shadow:0 12px 32px rgba(23,43,77,.13);
   position:relative; overflow:hidden;
 }
-.header:after {
-  content:""; position:absolute; width:190px; height:190px; border:30px solid rgba(255,255,255,.045);
-  border-radius:50%; left:-50px; top:-95px; pointer-events:none;
-}
 .header h1 { font-size:23px; margin:0 0 5px; color:#fff; }
 .header .subtitle { color:#dce6f4; font-size:13px; }
-.header-tip { color:#dce6f4; font-size:12px; margin-top:10px; opacity:.9; }
 .header .status-pill {
   display:inline-flex; margin-top:14px; padding:5px 13px; border-radius:30px;
   background:rgba(255,255,255,.13); color:#fff; font-size:12px;
 }
 .tabs {
-  display:flex; gap:8px; padding:7px; margin-bottom:18px; background:#fff;
+  display:flex; gap:6px; padding:7px; margin-bottom:18px; background:#fff;
   border:1px solid var(--line); border-radius:16px; overflow-x:auto;
   box-shadow:0 3px 12px rgba(23,43,77,.04);
 }
 .tab {
-  flex:1 0 auto; min-width:125px; border:0; border-radius:11px; background:transparent;
-  color:#65748a; padding:11px 14px; font:600 13px 'Vazirmatn',sans-serif;
-  cursor:pointer; transition:.18s;
+  flex:1 0 auto; min-width:100px; border:0; border-radius:11px; background:transparent;
+  color:#65748a; padding:11px 12px; font:600 13px 'Vazirmatn',sans-serif;
+  cursor:pointer; transition:.18s; white-space:nowrap;
 }
 .tab:hover { background:#f4f6fa; }
 .tab.active { color:#fff; background:var(--navy); box-shadow:0 4px 12px rgba(23,43,77,.16); }
-.tab-icon { display:inline-block; margin-left:6px; font-size:17px; vertical-align:middle; }
+.tab-icon { display:inline-block; margin-left:5px; font-size:16px; vertical-align:middle; }
 .panel { display:none; }
 .panel.active { display:block; animation:fadeIn .2s ease; }
 @keyframes fadeIn { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:none} }
@@ -62,19 +58,19 @@ body {
 .helper, .field-help { display:block; color:var(--muted); font-size:12px; margin:-7px 0 15px; }
 .field-help { margin:5px 0 0; line-height:1.6; }
 .field { margin-bottom:16px; min-width:0; }
-.field label, .text-item label {
+.field label {
   display:block; color:#43536a; font-size:13px; font-weight:700; margin-bottom:6px;
 }
-.field input, .field select, .field textarea, .text-item textarea {
+.field input, .field select, .field textarea {
   width:100%; min-width:0; padding:11px 13px; border:1px solid #dce3ed;
   border-radius:10px; background:#fbfcfe; color:var(--ink);
   font:400 13px 'Vazirmatn',Tahoma,sans-serif; transition:.18s;
 }
-.field input:focus, .field select:focus, .field textarea:focus, .text-item textarea:focus {
+.field input:focus, .field select:focus, .field textarea:focus {
   outline:none; border-color:#6b8fbd; background:#fff;
   box-shadow:0 0 0 3px rgba(74,119,174,.11);
 }
-.field textarea, .text-item textarea { min-height:105px; resize:vertical; line-height:1.8; }
+.field textarea { min-height:105px; resize:vertical; line-height:1.8; }
 .grid-2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 16px; }
 .btn {
   display:inline-flex; align-items:center; justify-content:center; gap:7px;
@@ -101,7 +97,7 @@ body {
 .alert-icon { font-size:18px; }
 .kb-list { display:flex; flex-direction:column; gap:10px; margin-bottom:14px; }
 .kb-item {
-  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) 42px;
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 42px;
   align-items:end; gap:10px; padding:13px; background:#f8fafd;
   border:1px solid var(--line); border-radius:13px;
 }
@@ -111,21 +107,57 @@ body {
   background:#fff3f4; color:var(--red); cursor:pointer; font-size:17px;
 }
 .kb-item .del-btn:hover { background:#ffe4e7; }
-.text-item { margin-bottom:15px; padding-bottom:15px; border-bottom:1px solid #edf0f5; }
-.text-item:last-child { border:0; padding-bottom:0; }
-.text-item .field { margin:0; }
-.text-key { display:inline-block; font:600 10px monospace; direction:ltr; background:#f0f3f8; color:#687991; padding:2px 7px; border-radius:5px; margin-right:6px; }
-.contact-row { display:grid; grid-template-columns:55px minmax(100px,1fr) minmax(120px,1fr) minmax(120px,1.4fr); gap:10px; padding:13px 8px; border-bottom:1px solid #edf0f5; align-items:center; font-size:13px; }
-.contact-row:last-child { border:0; }
+.admin-item {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto 42px;
+  align-items:end; gap:10px; padding:14px; background:#f8fafd;
+  border:2px solid var(--line); border-radius:13px; margin-bottom:10px;
+}
+.admin-item.primary { border-color:var(--gold); background:#fffdf5; }
+.admin-item .field { margin:0; }
+.admin-item .primary-toggle {
+  padding:10px 14px; border-radius:10px; font-size:12px; font-weight:700;
+  border:1px solid #dce3ed; background:#fff; cursor:pointer; white-space:nowrap;
+}
+.admin-item.primary .primary-toggle {
+  background:var(--gold); color:#fff; border-color:var(--gold);
+}
+.admin-item .del-btn {
+  width:42px; height:42px; border:1px solid #f1d7da; border-radius:10px;
+  background:#fff3f4; color:var(--red); cursor:pointer; font-size:17px;
+}
 .badge { display:inline-block; padding:3px 8px; border-radius:20px; font-size:10px; font-weight:700; margin:2px; }
 .badge-visit { background:#fff2d8;color:#80550a; }
 .badge-sale { background:#ffebed;color:#963b46; }
 .badge-lead { background:#eaf0ff;color:#3c5790; }
 .badge-consult { background:#e8f7ef;color:#28704f; }
+.badge-free_consult { background:#e8f7ef;color:#28704f; }
 .stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
 .stat-box { background:#f8fafd; border:1px solid var(--line); border-radius:12px; padding:15px 10px; text-align:center; }
 .stat-box .num { font-size:25px; font-weight:800; color:var(--navy); }
 .stat-box .lbl { color:var(--muted); font-size:11px; }
+.contact-row { display:grid; grid-template-columns:55px minmax(100px,1fr) minmax(120px,1fr) minmax(120px,1.4fr); gap:10px; padding:13px 8px; border-bottom:1px solid #edf0f5; align-items:center; font-size:13px; }
+.contact-row:last-child { border:0; }
+
+/* Users */
+.user-row {
+  display: grid;
+  grid-template-columns: 1.8fr 1fr 1fr 0.7fr 0.7fr 1.2fr;
+  gap: 8px;
+  padding: 12px 10px;
+  border-bottom: 1px solid #edf0f5;
+  align-items: center;
+  font-size: 13px;
+}
+.user-row:last-child { border: 0; }
+.user-row.header {
+  font-weight: 800;
+  color: #fff;
+  background: var(--navy);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.user-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .empty { text-align:center; padding:28px 15px; color:#8996a8; background:#fafbfd; border:1px dashed #dce3ed; border-radius:12px; font-size:13px; }
 .toast {
   position:fixed; bottom:20px; left:50%; transform:translate(-50%,80px); opacity:0;
@@ -141,6 +173,58 @@ body {
 select[multiple] { padding:8px!important; }
 select[multiple] option { padding:7px; border-radius:5px; }
 #broadcast-count { font-weight:800; color:var(--navy); }
+
+/* راهنما */
+.guide {
+  background:linear-gradient(135deg,#fef9e7,#fff8e9);
+  border:1px solid #f3e2b8; border-radius:14px;
+  padding:18px 20px; margin-bottom:18px;
+}
+.guide h3 { margin:0 0 10px; color:#78530c; font-size:15px; }
+.guide ol { margin:8px 0 0; padding-right:20px; color:#5c4a1a; font-size:13px; }
+.guide li { margin-bottom:6px; }
+
+/* هشدار وضعیت */
+.bot-status {
+  display:flex; align-items:center; gap:12px;
+  padding:14px 18px; border-radius:12px; margin-bottom:16px;
+}
+.bot-status.alive { background:#e8f7f0; border:1px solid #b8e5cd; }
+.bot-status.dead { background:#fff0f1; border:1px solid #f4d5d9; }
+.bot-status .dot {
+  width:14px; height:14px; border-radius:50%;
+  animation:pulse 2s infinite;
+}
+.bot-status.alive .dot { background:var(--green); }
+.bot-status.dead .dot { background:var(--red); animation:none; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+.bot-status .label { font-weight:800; font-size:14px; }
+.bot-status.alive .label { color:var(--green); }
+.bot-status.dead .label { color:var(--red); }
+.bot-status .details { font-size:12px; color:var(--muted); }
+
+/* نقشه */
+.map-preview {
+  width:100%; height:220px; border-radius:12px; border:1px solid var(--line);
+  margin-bottom:12px; overflow:hidden; background:#f0f3f8;
+  display:flex; align-items:center; justify-content:center;
+  color:var(--muted); font-size:13px;
+}
+.map-preview iframe { width:100%; height:100%; border:0; }
+
+/* چک‌باکس اصلی */
+.primary-check {
+  display:flex; align-items:center; gap:8px;
+  padding:8px 12px; background:#fff; border:1px solid #dce3ed;
+  border-radius:10px; cursor:pointer; font-size:13px;
+}
+.primary-check input { margin:0; }
+.primary-check.checked { background:#fff8e9; border-color:var(--gold); }
+
+@media(max-width:900px) {
+  .user-row { grid-template-columns: 1.5fr 1fr 1fr 0.6fr 0.6fr; font-size:12px; }
+  .user-row .user-cell:nth-child(6) { display:none; }
+}
 @media(max-width:700px) {
   body { padding:12px 10px 80px; }
   .header { padding:22px 18px; border-radius:16px; }
@@ -148,14 +232,16 @@ select[multiple] option { padding:7px; border-radius:5px; }
   .card { padding:16px 14px; border-radius:14px; }
   .grid-2 { grid-template-columns:1fr; }
   .kb-item { grid-template-columns:1fr 1fr; }
-  .kb-item .field:nth-child(3) { grid-column:1/-1; }
   .kb-item .del-btn { width:100%; }
+  .admin-item { grid-template-columns:1fr; }
   .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .contact-row { grid-template-columns:1fr 1fr; gap:5px 10px; }
   .contact-row > div:nth-child(4) { grid-column:1/-1; }
   .tabs { border-radius:12px; }
-  .tab { min-width:115px; padding:9px 10px; }
+  .tab { min-width:95px; padding:9px 10px; font-size:11px; }
   .btn-row .btn { flex:1 1 auto; }
+  .user-row { grid-template-columns: 1fr 1fr; }
+  .user-row .user-cell:nth-child(n+4) { display:none; }
 }
 </style>
 </head>
@@ -164,49 +250,152 @@ select[multiple] option { padding:7px; border-radius:5px; }
 
   <div class="header">
     <h1>🏛 مدیریت ربات ملک تبریز</h1>
-    <div class="subtitle">همه تنظیمات ربات را از همین‌جا، ساده و بدون نیاز به کدنویسی مدیریت کن.</div>
-    <div class="status-pill" id="status">در حال اتصال...</div>
-    <p class="header-tip">راهنمای سریع: از منوی بالا یک بخش را انتخاب کن، تغییراتت را انجام بده و در پایان روی «ذخیره» بزن.</p>
+    <div class="subtitle">هر تغییری بده — ربات خودش ری‌استارت می‌شه. بدون کدنویسی.</div>
+    <div class="status-pill" id="status-pill">در حال اتصال...</div>
   </div>
 
   <div class="tabs">
-    <button class="tab active" data-tab="buttons"><span class="tab-icon">🎛</span> دکمه‌ها</button>
+    <button class="tab active" data-tab="home"><span class="tab-icon">🏠</span> خانه</button>
+    <button class="tab" data-tab="admins"><span class="tab-icon">👤</span> ادمین‌ها</button>
+    <button class="tab" data-tab="office"><span class="tab-icon">📍</span> دفتر</button>
+    <button class="tab" data-tab="buttons"><span class="tab-icon">🎛</span> دکمه‌ها</button>
     <button class="tab" data-tab="texts"><span class="tab-icon">📝</span> متن‌ها</button>
     <button class="tab" data-tab="contacts"><span class="tab-icon">👥</span> مخاطبین</button>
-    <button class="tab" data-tab="broadcast"><span class="tab-icon">📤</span> ارسال پیام</button>
+    <button class="tab" data-tab="users"><span class="tab-icon">📊</span> کاربران</button>
     <button class="tab" data-tab="system"><span class="tab-icon">⚙️</span> سیستم</button>
   </div>
 
-  <!-- ========== BUTTONS ========== -->
-  <div class="panel active" id="panel-buttons">
-    <div class="alert alert-info">
-      <span class="alert-icon">💡</span>
-      <div>بعد از هر تغییر، دکمه‌ی «💾 ذخیره» پایین صفحه را بزن. بعد در تب «⚙️ سیستم» ربات را ری‌استارت کن.</div>
+  <!-- ========== HOME ========== -->
+  <div class="panel active" id="panel-home">
+    <div class="bot-status" id="bot-status-box">
+      <div class="dot"></div>
+      <div>
+        <div class="label" id="bot-status-label">در حال بررسی...</div>
+        <div class="details" id="bot-status-details"></div>
+      </div>
     </div>
 
+    <div class="guide">
+      <h3>👋 خوش اومدی!</h3>
+      <p style="margin:0 0 10px; color:#5c4a1a;">این پنل برای این طراحی شده که <strong>بدون هیچ دانش برنامه‌نویسی</strong> بتونی ربات رو مدیریت کنی. فقط این ۳ قدم رو یادت باشه:</p>
+      <ol>
+        <li><strong>تغییر بده</strong> — از تب‌های بالا هر چیزی که می‌خوای عوض کن (اسم، دکمه، متن، آدرس دفتر)</li>
+        <li><strong>ذخیره کن</strong> — دکمه‌ی «💾 ذخیره» پایین هر تب</li>
+        <li><strong>همه‌چیز خودکاره</strong> — ربات خودش ری‌استارت می‌شه و تغییرات اعمال می‌شه</li>
+      </ol>
+    </div>
+
+    <div class="stats" id="home-stats"></div>
+
     <div class="card">
-      <div class="card-title"><span class="icon">⚙️</span> تنظیمات کلی</div>
-      <p class="helper">این موارد را معمولاً فقط یک‌بار تنظیم می‌کنی. اگر مطمئن نیستی، مقدار فعلی را تغییر نده.</p>
-      <div class="grid-2">
-        <div class="field"><label>نام مشاور</label><input id="cfg-advisor" placeholder="مثلاً مشاور هوشمند ملک تبریز"></div>
-        <div class="field"><label>برند (با ایموجی)</label><input id="cfg-brand" placeholder="🏛 ملک تبریز"></div>
-        <div class="field"><label>در هر جستجو چند ملک نشان داده شود؟</label><input id="cfg-picks" type="number" min="1" max="10"></div>
-        <div class="field"><label>هر بار چند آگهی بررسی شود؟</label><input id="cfg-batch" type="number" min="1" max="20"></div>
-        <div class="field"><label>شماره ادمین</label><input id="cfg-admin-phone" placeholder="09145797099"></div>
-        <div class="field"><label>مکث بین ارسال پیام‌ها (ثانیه)</label><input id="cfg-delay" type="number" step="0.1"></div>
+      <div class="card-title"><span class="icon">⚡</span> اقدام سریع</div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="goTab('admins')">👤 ویرایش ادمین‌ها</button>
+        <button class="btn btn-gold" onclick="goTab('office')">📍 ویرایش دفتر</button>
+        <button class="btn btn-ghost" onclick="goTab('buttons')">🎛 ویرایش دکمه‌ها</button>
+        <button class="btn btn-ghost" onclick="goTab('texts')">📝 ویرایش متن‌ها</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== ADMINS ========== -->
+  <div class="panel" id="panel-admins">
+    <div class="alert alert-info">
+      <span class="alert-icon">💡</span>
+      <div>
+        <strong>چطور Chat ID رو پیدا کنم؟</strong><br>
+        ۱. در بله، به ربات <code>@userinfobot</code> یا <code>@myidbot</code> پیام بده<br>
+        ۲. عددی که برمی‌گردونه، همان <strong>Chat ID</strong> است<br>
+        ۳. آن را در فیلد زیر کپی کن
       </div>
     </div>
 
     <div class="card">
+      <div class="card-title"><span class="icon">👤</span> ادمین‌ها</div>
+      <p class="helper">هر کسی که پیام‌های درخواست (بازدید، جلسه، فروش) را دریافت می‌کند. یکی از آن‌ها باید <strong>«ادمین اصلی»</strong> باشد — اسم و شماره‌اش در آگهی‌ها و پیام‌های ربات نمایش داده می‌شود.</p>
+      <div id="admins-list"></div>
+      <button class="btn btn-gold btn-sm" onclick="addAdmin()">➕ افزودن ادمین جدید</button>
+      <div class="btn-row">
+        <button class="btn btn-primary btn-block" onclick="saveAdmins()">💾 ذخیره ادمین‌ها و ری‌استارت</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== OFFICE ========== -->
+  <div class="panel" id="panel-office">
+    <div class="card">
+      <div class="card-title"><span class="icon">📍</span> اطلاعات دفتر</div>
+      <p class="helper">این اطلاعات در بخش «صحبت با مشاور → لوکیشن دفتر» نمایش داده می‌شود.</p>
+
+      <div class="field">
+        <label>آدرس دفتر</label>
+        <textarea id="office-address" placeholder="تبریز، اول چایکنار، جنب ورودی شهربازی باغلارباغی" style="min-height:70px"></textarea>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label>تلفن دفتر</label>
+          <input id="office-phone" placeholder="0414101">
+        </div>
+        <div class="field">
+          <label>ساعات کاری</label>
+          <input id="office-hours" placeholder="شنبه تا پنجشنبه ۹ صبح تا ۹ شب">
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label>عرض جغرافیایی (Latitude)</label>
+          <input id="office-lat" type="number" step="0.0000001" placeholder="38.0609875">
+          <small class="field-help">از نقشه‌ی نشان یا گوگل بگیر</small>
+        </div>
+        <div class="field">
+          <label>طول جغرافیایی (Longitude)</label>
+          <input id="office-lng" type="number" step="0.0000001" placeholder="46.3431397">
+          <small class="field-help">از نقشه‌ی نشان یا گوگل بگیر</small>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>📍 پیش‌نمایش موقعیت روی نقشه</label>
+        <div class="map-preview" id="map-preview">
+          مختصات را وارد کنید تا نقشه نمایش داده شود
+        </div>
+      </div>
+
+      <div class="alert alert-warning">
+        <span class="alert-icon">🗺</span>
+        <div>
+          <strong>چطور مختصات بگیرم؟</strong><br>
+          ۱. <a href="https://neshan.org" target="_blank">neshan.org</a> را باز کن<br>
+          ۲. روی محل دفتر کلیک کن → مختصات پایین صفحه نمایش داده می‌شود<br>
+          ۳. دو عدد را در فیلدهای بالا کپی کن
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-primary btn-block" onclick="saveOffice()">💾 ذخیره دفتر و ری‌استارت</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== BUTTONS ========== -->
+  <div class="panel" id="panel-buttons">
+    <div class="alert alert-info">
+      <span class="alert-icon">🎛</span>
+      <div>دکمه‌ها به صورت <strong>لیست کشویی</strong> هستند — لازم نیست کد بنویسی. کافیست بگویی دکمه چه کاری انجام دهد.</div>
+    </div>
+
+    <div class="card">
       <div class="card-title"><span class="icon">📱</span> دکمه‌های منوی اصلی</div>
-      <p class="helper">این‌ها گزینه‌هایی هستند که کاربر هنگام ورود به ربات می‌بیند.</p>
+      <p class="helper">گزینه‌هایی که کاربر هنگام ورود به ربات می‌بیند.</p>
       <div class="kb-list" id="main-menu-list"></div>
       <button class="btn btn-gold btn-sm" onclick="addButton('main_menu')">➕ افزودن دکمه</button>
     </div>
 
     <div class="card">
       <div class="card-title"><span class="icon">🎯</span> دکمه‌های زیر هر آگهی</div>
-      <p class="helper">این دکمه‌ها زیر هر ملک نمایش داده می‌شوند. در کد دکمه‌ها می‌توانی از <code>CODE</code> استفاده کنی — خودکار با کد آگهی جایگزین می‌شود.</p>
+      <p class="helper">این دکمه‌ها زیر هر ملک نمایش داده می‌شوند.</p>
       <div class="kb-list" id="pick-kb-list"></div>
       <button class="btn btn-gold btn-sm" onclick="addButton('pick_kb')">➕ افزودن دکمه</button>
     </div>
@@ -226,7 +415,7 @@ select[multiple] option { padding:7px; border-radius:5px; }
     </div>
 
     <div class="btn-row">
-      <button class="btn btn-primary btn-block" onclick="saveConfig()">💾 ذخیره همه تنظیمات</button>
+      <button class="btn btn-primary btn-block" onclick="saveButtons()">💾 ذخیره دکمه‌ها و ری‌استارت</button>
     </div>
   </div>
 
@@ -234,7 +423,12 @@ select[multiple] option { padding:7px; border-radius:5px; }
   <div class="panel" id="panel-texts">
     <div class="alert alert-info">
       <span class="alert-icon">📝</span>
-      <div>متن‌های ربات. متغیرهای قابل استفاده: <strong>{name}</strong>، <strong>{DIV}</strong>، <strong>{ADVISOR}</strong>، <strong>{PICKS}</strong>، <strong>{groups}</strong>، <strong>{gid}</strong>، <strong>{mark}</strong>، <strong>{n}</strong>، <strong>{label}</strong>، <strong>{HELP}</strong>، <strong>{phone}</strong>، <strong>{summary}</strong></div>
+      <div>
+        متن‌های ربات. متغیرهای قابل استفاده:
+        <strong>{name}</strong>، <strong>{DIV}</strong>،
+        <strong>{admin_name}</strong>، <strong>{admin_phone}</strong>،
+        <strong>{PICKS}</strong>، <strong>{address}</strong>، <strong>{hours}</strong>
+      </div>
     </div>
 
     <div class="card">
@@ -250,390 +444,170 @@ select[multiple] option { padding:7px; border-radius:5px; }
         <textarea id="txt-welcome" style="min-height:180px"></textarea>
       </div>
       <div class="field">
-        <label>وقتی کاربر سلام می‌کند <span class="text-key">greeting_any</span></label>
+        <label>وقتی کاربر سلام می‌کند</label>
         <textarea id="txt-greeting_any"></textarea>
       </div>
       <div class="field">
-        <label>پیام منوی اصلی <span class="text-key">menu_help</span></label>
+        <label>پیام منوی اصلی</label>
         <textarea id="txt-menu_help"></textarea>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-title"><span class="icon">🔍</span> جستجوی دقیق</div>
-
-      <div class="text-item">
-        <label>معرفی <span class="text-key">search_intro</span></label>
-        <textarea id="txt-search_intro"></textarea>
+      <div class="card-title"><span class="icon">📞</span> صحبت با مشاور</div>
+      <div class="field">
+        <label>معرفی (شروع بخش)</label>
+        <textarea id="txt-handoff_intro"></textarea>
       </div>
-      <div class="text-item">
-        <label>عنوان انتخاب نوع ملک <span class="text-key">search_ptype_title</span></label>
-        <textarea id="txt-search_ptype_title"></textarea>
+      <div class="grid-2">
+        <div class="field"><label>دکمه لوکیشن دفتر</label><input id="txt-handoff_btn_office"></div>
+        <div class="field"><label>دکمه جلسه رایگان</label><input id="txt-handoff_btn_free"></div>
+        <div class="field"><label>دکمه تماس مستقیم</label><input id="txt-handoff_btn_direct"></div>
       </div>
-      <div class="text-item">
-        <label>حداقل متراژ <span class="text-key">search_space_min</span></label>
-        <textarea id="txt-search_space_min"></textarea>
+      <div class="field">
+        <label>متن لوکیشن دفتر</label>
+        <textarea id="txt-handoff_office_text"></textarea>
+        <small class="field-help">متغیرها: <code>{address}</code>، <code>{office_phone}</code>، <code>{hours}</code>، <code>{DIV}</code></small>
       </div>
-      <div class="text-item">
-        <label>حداکثر متراژ <span class="text-key">search_space_max</span></label>
-        <textarea id="txt-search_space_max"></textarea>
+      <div class="field">
+        <label>متن تماس مستقیم</label>
+        <textarea id="txt-handoff_direct_text"></textarea>
+        <small class="field-help">متغیرها: <code>{admin_name}</code>، <code>{admin_phone}</code>، <code>{hours}</code></small>
       </div>
-      <div class="text-item">
-        <label>حداقل قیمت <span class="text-key">search_price_min</span></label>
-        <textarea id="txt-search_price_min"></textarea>
+      <div class="field">
+        <label>درخواست نام (جلسه رایگان)</label>
+        <textarea id="txt-handoff_free_name"></textarea>
       </div>
-      <div class="text-item">
-        <label>حداکثر قیمت <span class="text-key">search_price_max</span></label>
-        <textarea id="txt-search_price_max"></textarea>
-      </div>
-      <div class="text-item">
-        <label>تایید بازه قیمت <span class="text-key">search_price_range_confirm</span></label>
-        <textarea id="txt-search_price_range_confirm"></textarea>
-        <small class="field-help">متغیرها: <code>{label}</code> (قیمت یا ودیعه)، <code>{range}</code>، <code>{DIV}</code></small>
+      <div class="field">
+        <label>پیام موفقیت (جلسه رایگان)</label>
+        <textarea id="txt-handoff_free_success"></textarea>
+        <small class="field-help">متغیرها: <code>{name}</code>، <code>{admin_name}</code></small>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-title"><span class="icon">📍</span> مناطق</div>
-
-      <div class="text-item">
-        <label>عنوان صفحه گروه‌ها <span class="text-key">search_areas_groups</span></label>
-        <textarea id="txt-search_areas_groups"></textarea>
-        <small class="field-help">بالای صفحه‌ی انتخاب گروه‌ها نمایش داده می‌شود.</small>
-      </div>
-      <div class="text-item">
-        <label>راهنمای صفحه گروه‌ها <span class="text-key">search_areas_groups_hint</span></label>
-        <textarea id="txt-search_areas_groups_hint"></textarea>
-        <small class="field-help">زیر عنوان گروه‌ها نمایش داده می‌شود.</small>
-      </div>
-      <div class="text-item">
-        <label>عنوان صفحه مناطق <span class="text-key">search_areas_title</span></label>
-        <textarea id="txt-search_areas_title"></textarea>
-        <small class="field-help">متغیر: <code>{groups}</code> — لیست گروه‌های انتخاب‌شده</small>
-      </div>
-      <div class="text-item">
-        <label>راهنمای صفحه مناطق <span class="text-key">search_areas_hint</span></label>
-        <textarea id="txt-search_areas_hint"></textarea>
-        <small class="field-help">زیر عنوان مناطق نمایش داده می‌شود.</small>
-      </div>
-      <div class="text-item">
-        <label>برچسب هر گروه <span class="text-key">search_group_label</span></label>
-        <textarea id="txt-search_group_label"></textarea>
-        <small class="field-help">متغیرها: <code>{gid}</code> (شماره گروه) و <code>{mark}</code> (✅ یا ▫️)</small>
-      </div>
-      <div class="text-item">
-        <label>خط جداکننده <span class="text-key">search_separator</span></label>
-        <textarea id="txt-search_separator"></textarea>
-        <small class="field-help">بین گروه‌ها نمایش داده می‌شود.</small>
-      </div>
-      <div class="text-item">
-        <label>شمارنده‌ی گروه‌ها <span class="text-key">search_groups_count</span></label>
-        <textarea id="txt-search_groups_count"></textarea>
-        <small class="field-help">متغیر: <code>{n}</code></small>
-      </div>
-      <div class="text-item">
-        <label>عنوان مناطق انتخاب‌شده <span class="text-key">search_areas_selected_title</span></label>
-        <textarea id="txt-search_areas_selected_title"></textarea>
-        <small class="field-help">متغیر: <code>{n}</code></small>
-      </div>
-      <div class="text-item">
-        <label>وقتی هنوز منطقه‌ای انتخاب نشده <span class="text-key">search_areas_selected_none</span></label>
-        <textarea id="txt-search_areas_selected_none"></textarea>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title"><span class="icon">🧾</span> خلاصه و نتیجه</div>
-      <div class="text-item">
-        <label>خلاصه‌ی جستجو <span class="text-key">search_summary</span></label>
-        <textarea id="txt-search_summary"></textarea>
-        <small class="field-help">متغیر: <code>{summary}</code></small>
-      </div>
-      <div class="text-item">
-        <label>پایان ارسال <span class="text-key">search_finalize</span></label>
-        <textarea id="txt-search_finalize"></textarea>
-      </div>
-      <div class="text-item">
-        <label>تعداد آگهی پیدا شد <span class="text-key">search_count_found</span></label>
-        <textarea id="txt-search_count_found"></textarea>
-        <small class="field-help">متغیرها: <code>{n}</code>، <code>{batch}</code>، <code>{cancel}</code></small>
-      </div>
-      <div class="text-item">
-        <label>چیزی پیدا نشد <span class="text-key">search_not_found</span></label>
-        <textarea id="txt-search_not_found"></textarea>
-      </div>
-      <div class="text-item">
-        <label>گزارش هر بچ <span class="text-key">search_batch_done</span></label>
-        <textarea id="txt-search_batch_done"></textarea>
-        <small class="field-help">متغیرها: <code>{n}</code>، <code>{sent}</code>، <code>{failed}</code>، <code>{remaining}</code></small>
-      </div>
-      <div class="text-item">
-        <label>متن در حال جستجو <span class="text-key">search_loading</span></label>
-        <textarea id="txt-search_loading"></textarea>
-      </div>
+      <div class="card-title"><span class="icon">🔍</span> جستجو</div>
+      <div class="field"><label>معرفی</label><textarea id="txt-search_intro"></textarea></div>
+      <div class="field"><label>حداقل متراژ</label><textarea id="txt-search_space_min"></textarea></div>
+      <div class="field"><label>حداکثر متراژ</label><textarea id="txt-search_space_max"></textarea></div>
+      <div class="field"><label>حداقل قیمت</label><textarea id="txt-search_price_min"></textarea></div>
+      <div class="field"><label>حداکثر قیمت</label><textarea id="txt-search_price_max"></textarea></div>
+      <div class="field"><label>خلاصه جستجو</label><textarea id="txt-search_summary"></textarea></div>
+      <div class="field"><label>پایان ارسال</label><textarea id="txt-search_finalize"></textarea></div>
+      <div class="field"><label>تعداد آگهی پیدا شد</label><textarea id="txt-search_count_found"></textarea></div>
+      <div class="field"><label>چیزی پیدا نشد</label><textarea id="txt-search_not_found"></textarea></div>
+      <div class="field"><label>گزارش بچ</label><textarea id="txt-search_batch_done"></textarea></div>
+      <div class="field"><label>در حال جستجو</label><textarea id="txt-search_loading"></textarea></div>
     </div>
 
     <div class="card">
       <div class="card-title"><span class="icon">📅</span> بازدید</div>
-      <div class="text-item">
-        <label>عنوان درخواست بازدید <span class="text-key">visit_choose_title</span></label>
-        <textarea id="txt-visit_choose_title"></textarea>
-      </div>
-      <div class="text-item">
-        <label>هنوز آگهی ندیده <span class="text-key">visit_no_props</span></label>
-        <textarea id="txt-visit_no_props"></textarea>
-      </div>
-      <div class="text-item">
-        <label>درخواست نام <span class="text-key">visit_name</span></label>
-        <textarea id="txt-visit_name"></textarea>
-      </div>
-      <div class="text-item">
-        <label>تایید شماره <span class="text-key">visit_phone_confirm</span></label>
-        <textarea id="txt-visit_phone_confirm"></textarea>
-        <small class="field-help">متغیر: <code>{phone}</code></small>
-      </div>
-      <div class="text-item">
-        <label>ورود شماره جدید <span class="text-key">visit_phone_input</span></label>
-        <textarea id="txt-visit_phone_input"></textarea>
-      </div>
-      <div class="text-item">
-        <label>توضیحات <span class="text-key">visit_note</span></label>
-        <textarea id="txt-visit_note"></textarea>
-      </div>
-      <div class="text-item">
-        <label>خلاصه تایید <span class="text-key">visit_confirm_title</span></label>
-        <textarea id="txt-visit_confirm_title"></textarea>
-        <small class="field-help">متغیرها: <code>{title}</code>، <code>{code}</code>، <code>{name}</code>، <code>{phone}</code>، <code>{note}</code></small>
-      </div>
-      <div class="text-item">
-        <label>پیام موفقیت <span class="text-key">visit_success</span></label>
-        <textarea id="txt-visit_success"></textarea>
-        <small class="field-help">متغیر: <code>{name}</code></small>
-      </div>
+      <div class="field"><label>درخواست نام</label><textarea id="txt-visit_name"></textarea></div>
+      <div class="field"><label>تایید شماره</label><textarea id="txt-visit_phone_confirm"></textarea></div>
+      <div class="field"><label>ورود شماره</label><textarea id="txt-visit_phone_input"></textarea></div>
+      <div class="field"><label>توضیحات</label><textarea id="txt-visit_note"></textarea></div>
+      <div class="field"><label>خلاصه تایید</label><textarea id="txt-visit_confirm_title"></textarea></div>
+      <div class="field"><label>پیام موفقیت</label><textarea id="txt-visit_success"></textarea></div>
     </div>
 
     <div class="card">
       <div class="card-title"><span class="icon">🔢</span> جستجو با کد</div>
-      <div class="text-item">
-        <label>درخواست کد <span class="text-key">code_prompt</span></label>
-        <textarea id="txt-code_prompt"></textarea>
-      </div>
-      <div class="text-item">
-        <label>کد نامعتبر <span class="text-key">code_invalid</span></label>
-        <textarea id="txt-code_invalid"></textarea>
-      </div>
-      <div class="text-item">
-        <label>در حال جستجو <span class="text-key">code_searching</span></label>
-        <textarea id="txt-code_searching"></textarea>
-        <small class="field-help">متغیر: <code>{code}</code></small>
-      </div>
-      <div class="text-item">
-        <label>سوال بعد از پیدا شدن <span class="text-key">code_found_ask</span></label>
-        <textarea id="txt-code_found_ask"></textarea>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title"><span class="icon">🏷️</span> ثبت ملک برای فروش</div>
-      <div class="text-item">
-        <label>نوع ملک <span class="text-key">sale_ptype</span></label>
-        <textarea id="txt-sale_ptype"></textarea>
-      </div>
-      <div class="text-item">
-        <label>منطقه <span class="text-key">sale_region</span></label>
-        <textarea id="txt-sale_region"></textarea>
-      </div>
-      <div class="text-item">
-        <label>متراژ <span class="text-key">sale_area</span></label>
-        <textarea id="txt-sale_area"></textarea>
-      </div>
-      <div class="text-item">
-        <label>اتاق <span class="text-key">sale_rooms</span></label>
-        <textarea id="txt-sale_rooms"></textarea>
-      </div>
-      <div class="text-item">
-        <label>طبقه <span class="text-key">sale_floor</span></label>
-        <textarea id="txt-sale_floor"></textarea>
-      </div>
-      <div class="text-item">
-        <label>سال ساخت <span class="text-key">sale_year</span></label>
-        <textarea id="txt-sale_year"></textarea>
-      </div>
-      <div class="text-item">
-        <label>پارکینگ <span class="text-key">sale_parking</span></label>
-        <textarea id="txt-sale_parking"></textarea>
-      </div>
-      <div class="text-item">
-        <label>آسانسور <span class="text-key">sale_elevator</span></label>
-        <textarea id="txt-sale_elevator"></textarea>
-      </div>
-      <div class="text-item">
-        <label>قیمت <span class="text-key">sale_price</span></label>
-        <textarea id="txt-sale_price"></textarea>
-      </div>
-      <div class="text-item">
-        <label>شماره تماس <span class="text-key">sale_phone</span></label>
-        <textarea id="txt-sale_phone"></textarea>
-      </div>
-      <div class="text-item">
-        <label>موفقیت ثبت <span class="text-key">sale_success</span></label>
-        <textarea id="txt-sale_success"></textarea>
-        <small class="field-help">متغیر: <code>{ref}</code></small>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title"><span class="icon">📞</span> صحبت با مشاور</div>
-      <div class="text-item">
-        <label>سوال زمان تماس <span class="text-key">ho_time_ask</span></label>
-        <textarea id="txt-ho_time_ask"></textarea>
-      </div>
-      <div class="text-item">
-        <label>سوال زمان برای آگهی خاص <span class="text-key">ho_time_ask_for_prop</span></label>
-        <textarea id="txt-ho_time_ask_for_prop"></textarea>
-        <small class="field-help">متغیر: <code>{title}</code></small>
-      </div>
-      <div class="text-item">
-        <label>تایید شماره <span class="text-key">ho_phone_confirm</span></label>
-        <textarea id="txt-ho_phone_confirm"></textarea>
-      </div>
-      <div class="text-item">
-        <label>پیام موفقیت <span class="text-key">ho_success</span></label>
-        <textarea id="txt-ho_success"></textarea>
-        <small class="field-help">متغیرها: <code>{name}</code>، <code>{time}</code></small>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title"><span class="icon">💬</span> مشاوره هوشمند</div>
-      <div class="text-item">
-        <label>شروع مشاوره <span class="text-key">cs_intro</span></label>
-        <textarea id="txt-cs_intro"></textarea>
-      </div>
-      <div class="text-item">
-        <label>سوال هدف <span class="text-key">cs_goal</span></label>
-        <textarea id="txt-cs_goal"></textarea>
-      </div>
-      <div class="text-item">
-        <label>سوال خانواده <span class="text-key">cs_household</span></label>
-        <textarea id="txt-cs_household"></textarea>
-      </div>
-      <div class="text-item">
-        <label>سوال بودجه <span class="text-key">cs_budget</span></label>
-        <textarea id="txt-cs_budget"></textarea>
-      </div>
-      <div class="text-item">
-        <label>سوال اولویت <span class="text-key">cs_priority</span></label>
-        <textarea id="txt-cs_priority"></textarea>
-      </div>
-      <div class="text-item">
-        <label>پایان پیشنهادها <span class="text-key">cs_tail</span></label>
-        <textarea id="txt-cs_tail"></textarea>
-      </div>
+      <div class="field"><label>درخواست کد</label><textarea id="txt-code_prompt"></textarea></div>
+      <div class="field"><label>کد نامعتبر</label><textarea id="txt-code_invalid"></textarea></div>
+      <div class="field"><label>در حال جستجو</label><textarea id="txt-code_searching"></textarea></div>
+      <div class="field"><label>سوال بعد از پیدا شدن</label><textarea id="txt-code_found_ask"></textarea></div>
     </div>
 
     <div class="card">
       <div class="card-title"><span class="icon">📸</span> استوری</div>
-      <div class="text-item">
-        <label>درخواست کد <span class="text-key">story_prompt</span></label>
-        <textarea id="txt-story_prompt"></textarea>
-      </div>
-      <div class="text-item">
-        <label>کد نامعتبر <span class="text-key">story_invalid</span></label>
-        <textarea id="txt-story_invalid"></textarea>
-      </div>
-      <div class="text-item">
-        <label>بعد از پیدا شدن <span class="text-key">story_found_ask</span></label>
-        <textarea id="txt-story_found_ask"></textarea>
-      </div>
+      <div class="field"><label>درخواست کد</label><textarea id="txt-story_prompt"></textarea></div>
+      <div class="field"><label>کد نامعتبر</label><textarea id="txt-story_invalid"></textarea></div>
+      <div class="field"><label>بعد از پیدا شدن</label><textarea id="txt-story_found_ask"></textarea></div>
     </div>
 
     <div class="card">
-      <div class="card-title"><span class="icon">❌</span> خطاها و پیام‌های عمومی</div>
-      <div class="text-item">
-        <label>عمومی <span class="text-key">error_generic</span></label>
-        <textarea id="txt-error_generic"></textarea>
-      </div>
-      <div class="text-item">
-        <label>مبلغ نامفهوم <span class="text-key">error_money</span></label>
-        <textarea id="txt-error_money"></textarea>
-      </div>
-      <div class="text-item">
-        <label>کد آگهی پیدا نشد <span class="text-key">error_code_not_found</span></label>
-        <textarea id="txt-error_code_not_found"></textarea>
-      </div>
-      <div class="text-item">
-        <label>لغو شد <span class="text-key">error_cancelled</span></label>
-        <textarea id="txt-error_cancelled"></textarea>
-      </div>
-      <div class="text-item">
-        <label>ارسالی در جریان نیست <span class="text-key">error_no_send</span></label>
-        <textarea id="txt-error_no_send"></textarea>
-      </div>
-      <div class="text-item">
-        <label>در حال توقف ارسال <span class="text-key">error_send_stopping</span></label>
-        <textarea id="txt-error_send_stopping"></textarea>
-      </div>
+      <div class="card-title"><span class="icon">❌</span> خطاها</div>
+      <div class="field"><label>عمومی</label><textarea id="txt-error_generic"></textarea></div>
+      <div class="field"><label>مبلغ نامفهوم</label><textarea id="txt-error_money"></textarea></div>
+      <div class="field"><label>کد پیدا نشد</label><textarea id="txt-error_code_not_found"></textarea></div>
+      <div class="field"><label>لغو شد</label><textarea id="txt-error_cancelled"></textarea></div>
     </div>
 
     <div class="btn-row">
-      <button class="btn btn-primary btn-block" onclick="saveConfig()">💾 ذخیره همه متن‌ها</button>
+      <button class="btn btn-primary btn-block" onclick="saveTexts()">💾 ذخیره متن‌ها و ری‌استارت</button>
     </div>
   </div>
 
   <!-- ========== CONTACTS ========== -->
   <div class="panel" id="panel-contacts">
     <div class="card">
-      <div class="card-title"><span class="icon">👥</span> مخاطب‌هایی که ربات را شروع کرده‌اند</div>
+      <div class="card-title"><span class="icon">👥</span> مخاطبین</div>
       <div class="alert alert-info">
         <span class="alert-icon">📌</span>
-        <div>این لیست از فایل <code>leads.jsonl</code> ربات ساخته می‌شود. هر کسی که با ربات تعامل کرده، اینجا نمایش داده می‌شود.</div>
+        <div>این لیست از فایل <code>leads.jsonl</code> ساخته می‌شود — هر کسی که با ربات تعامل کرده.</div>
       </div>
-      <button class="btn btn-ghost btn-sm" onclick="loadContacts()">🔄 بروزرسانی لیست</button>
+      <button class="btn btn-ghost btn-sm" onclick="loadContacts()">🔄 بروزرسانی</button>
       <div id="contacts-stats" class="stats" style="margin-top:16px"></div>
       <div id="contacts-list" style="margin-top:16px"></div>
     </div>
-  </div>
 
-  <!-- ========== BROADCAST ========== -->
-  <div class="panel" id="panel-broadcast">
     <div class="card">
-      <div class="card-title"><span class="icon">📤</span> ارسال پیام به مخاطبین</div>
+      <div class="card-title"><span class="icon">📤</span> ارسال پیام گروهی</div>
       <div class="alert alert-warning">
         <span class="alert-icon">⚠️</span>
-        <div>پیام واقعاً از طرف ربات برای کاربران ارسال می‌شود. مطمئن شو متن را درست نوشتی.</div>
+        <div>پیام واقعاً از طرف ربات برای کاربران ارسال می‌شود.</div>
       </div>
-
       <div class="field">
         <label>متن پیام</label>
-        <textarea id="broadcast-text" placeholder="سلام {name} عزیز! ..." style="min-height:150px"></textarea>
+        <textarea id="broadcast-text" placeholder="سلام! ..." style="min-height:130px"></textarea>
       </div>
-
       <div class="field">
-        <label>پیام برای چه کسانی ارسال شود؟</label>
-        <select id="broadcast-recipients" multiple style="min-height:220px"></select>
+        <label>گیرندگان</label>
+        <select id="broadcast-recipients" multiple style="min-height:200px"></select>
       </div>
-
       <div class="grid-2">
         <div class="field">
           <label>فاصله بین پیام‌ها (ثانیه)</label>
           <input id="broadcast-delay" type="number" value="1" step="0.2">
         </div>
         <div class="field">
-          <label>تعداد افراد انتخاب‌شده</label>
+          <label>تعداد انتخاب‌شده</label>
           <input id="broadcast-count" readonly value="0">
         </div>
       </div>
-
       <div class="btn-row">
         <button class="btn btn-ghost btn-sm" onclick="selectAllContacts()">✅ انتخاب همه</button>
         <button class="btn btn-ghost btn-sm" onclick="deselectAllContacts()">❌ لغو همه</button>
       </div>
       <div class="btn-row">
-        <button class="btn btn-gold btn-block" onclick="sendBroadcast()">🚀 ارسال پیام</button>
+        <button class="btn btn-gold btn-block" onclick="sendBroadcast()">🚀 ارسال</button>
+      </div>
+      <div id="broadcast-result" style="margin-top:16px"></div>
+    </div>
+  </div>
+
+  <!-- ========== USERS ========== -->
+  <div class="panel" id="panel-users">
+    <div class="card">
+      <div class="card-title"><span class="icon">📊</span> کاربران ربات</div>
+      <div class="alert alert-info">
+        <span class="alert-icon">📌</span>
+        <div>
+          لیست همه‌ی کاربرانی که با ربات تعامل کرده‌اند (از <code>users.jsonl</code>).
+          ستون «تعاملات» = تعداد پیام‌های ثبت‌شده (اگر <code>messages.jsonl</code> وجود داشته باشد، تعداد دقیق پیام؛ وگرنه تعداد روزهای فعالیت).
+        </div>
       </div>
 
-      <div id="broadcast-result" style="margin-top:16px"></div>
+      <button class="btn btn-ghost btn-sm" onclick="loadUsers()">🔄 بروزرسانی</button>
+
+      <div id="users-stats" class="stats" style="margin-top:16px"></div>
+
+      <div class="field" style="margin-top:16px">
+        <label>🔍 جستجو (نام، یوزرنیم، Chat ID)</label>
+        <input id="users-search" placeholder="مثلاً: Pouya یا 123456" oninput="filterUsers()">
+      </div>
+
+      <div id="users-list" style="margin-top:16px"></div>
     </div>
   </div>
 
@@ -645,18 +619,23 @@ select[multiple] option { padding:7px; border-radius:5px; }
     </div>
 
     <div class="card">
-      <div class="card-title"><span class="icon">🔄</span> راه‌اندازی دوباره ربات</div>
-      <div class="alert alert-warning">
-        <span class="alert-icon">⚠️</span>
-        <div>بعد از هر تغییر در دکمه‌ها یا متن‌ها، ربات را ری‌استارت کن تا تغییرات اعمال شوند.</div>
+      <div class="card-title"><span class="icon">🔄</span> کنترل ربات</div>
+      <div class="btn-row">
+        <button class="btn btn-success" onclick="botAction('start')">▶️ روشن</button>
+        <button class="btn btn-danger" onclick="botAction('stop')">⏹ خاموش</button>
+        <button class="btn btn-gold" onclick="botAction('restart')">🔄 ری‌استارت</button>
       </div>
-      <button class="btn btn-danger btn-block" onclick="restartBot()">🔄 راه‌اندازی دوباره ربات</button>
+      <small class="field-help" style="margin-top:10px">اگر ربات قطع شد، «روشن» را بزن.</small>
     </div>
 
     <div class="card">
-      <div class="card-title"><span class="icon">💾</span> ذخیره نسخه پشتیبان</div>
-      <p style="font-size:13px;color:#7a8a9a;margin-bottom:14px">تنظیمات فعلی را دانلود کن تا اگر مشکلی پیش آمد، بازگردانی کنی.</p>
-      <button class="btn btn-primary btn-block" onclick="exportJSON()">📥 دانلود پشتیبان</button>
+      <div class="card-title"><span class="icon">💾</span> پشتیبان‌گیری</div>
+      <p class="helper">تنظیمات فعلی را دانلود کن تا اگر مشکلی پیش آمد، بازگردانی کنی.</p>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="exportJSON()">📥 دانلود پشتیبان</button>
+        <button class="btn btn-ghost" onclick="document.getElementById('import-file').click()">📤 بازگردانی از فایل</button>
+        <input type="file" id="import-file" accept=".json" style="display:none" onchange="importJSON(event)">
+      </div>
     </div>
   </div>
 
@@ -665,18 +644,54 @@ select[multiple] option { padding:7px; border-radius:5px; }
 <div class="toast" id="toast"></div>
 
 <script>
+// ============ Config ============
 const API = window.location.origin;
 let CONFIG = null;
 let CONTACTS = [];
+let USERS = [];
+
+const ACTION_OPTIONS = {
+  main_menu: [
+    { value: "menu_visit",       label: "📅 درخواست بازدید" },
+    { value: "menu_search",      label: "🔍 جستجو با بودجه" },
+    { value: "menu_search_code", label: "🔢 جستجو با کد" },
+    { value: "menu_support",     label: "📞 صحبت با مشاور" },
+    { value: "menu_sale",        label: "🏷️ ثبت ملک برای فروش" },
+    { value: "menu_story",       label: "📸 ساخت استوری" },
+    { value: "menu_start",       label: "🔄 شروع دوباره" },
+  ],
+  pick_kb: [
+    { value: "visit_CODE", label: "📅 درخواست بازدید" },
+    { value: "like_CODE",  label: "❤️ خوشم اومد" },
+    { value: "dis_CODE",   label: "👎 نه" },
+    { value: "story_CODE", label: "📸 ساخت استوری" },
+    { value: "adv_CODE",   label: "📞 تماس مشاور" },
+  ],
+  trade_kb: [
+    { value: "buy",  label: "🛒 خرید" },
+    { value: "rent", label: "🔑 رهن/اجاره" },
+    { value: "menu", label: "⬅️ برگشت به منو" },
+  ],
+  household_kb: [
+    { value: "small", label: "🙋 تنها یا زوج" },
+    { value: "mid",   label: "👥 ۳ تا ۴ نفر" },
+    { value: "big",   label: "👪 ۵ نفر یا بیشتر" },
+    { value: "any",   label: "🤷 فرقی نداره" },
+    { value: "menu",  label: "🏠 منوی اصلی" },
+  ],
+};
 
 // ============ Helpers ============
-
 async function api(path, opts = {}) {
   const r = await fetch(API + path, {
     headers: { "Content-Type": "application/json" },
     ...opts,
   });
-  if (!r.ok) throw new Error(await r.text());
+  if (!r.ok) {
+    let msg = await r.text();
+    try { msg = JSON.parse(msg).detail || msg; } catch(e) {}
+    throw new Error(msg);
+  }
   return r.json();
 }
 
@@ -685,13 +700,7 @@ function toast(msg, isError = false) {
   t.textContent = msg;
   t.className = "toast show" + (isError ? " error" : "");
   clearTimeout(window._t);
-  window._t = setTimeout(() => t.className = "toast", 3000);
-}
-
-function setStatus(txt, ok = true) {
-  const el = document.getElementById("status");
-  el.textContent = txt;
-  el.style.background = ok ? "rgba(76,175,80,0.3)" : "rgba(231,76,60,0.3)";
+  window._t = setTimeout(() => t.className = "toast", 4000);
 }
 
 function toFa(n) {
@@ -702,75 +711,205 @@ function escAttr(s) {
   return String(s || "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-// ============ Tabs ============
+function uid() {
+  return "adm_" + Date.now() + "_" + Math.floor(Math.random()*1000);
+}
 
+// ============ Tabs ============
 document.querySelectorAll(".tab").forEach(t => {
-  t.onclick = () => {
-    document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
-    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
-    t.classList.add("active");
-    document.getElementById("panel-" + t.dataset.tab).classList.add("active");
-    if (t.dataset.tab === "contacts") loadContacts();
-    if (t.dataset.tab === "broadcast") loadContacts();
-    if (t.dataset.tab === "system") loadSystemStatus();
-  };
+  t.onclick = () => goTab(t.dataset.tab);
 });
 
-// ============ Config ============
+function goTab(name) {
+  document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+  document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+  const btn = document.querySelector(`.tab[data-tab="${name}"]`);
+  if (btn) btn.classList.add("active");
+  const panel = document.getElementById("panel-" + name);
+  if (panel) panel.classList.add("active");
+  if (name === "contacts") loadContacts();
+  if (name === "users") loadUsers();
+  if (name === "system") loadSystemStatus();
+  if (name === "home") loadStatus();
+}
 
+// ============ Config ============
 async function loadConfig() {
   try {
     CONFIG = await api("/api/config");
     fillConfigUI();
     renderAllButtons();
-    setStatus("✅ متصل");
+    renderAdmins();
+    setStatus("✅ متصل", true);
   } catch (e) {
-    toast("خطا در اتصال به سرور", true);
+    toast("خطا در اتصال: " + e.message, true);
     setStatus("❌ قطع", false);
   }
 }
 
+function setStatus(txt, ok = true) {
+  const el = document.getElementById("status-pill");
+  el.textContent = txt;
+  el.style.background = ok ? "rgba(22,132,91,0.3)" : "rgba(196,61,75,0.3)";
+}
+
 function fillConfigUI() {
-  document.getElementById("cfg-advisor").value = CONFIG.advisor || "";
-  document.getElementById("cfg-brand").value = CONFIG.brand || "";
-  document.getElementById("cfg-picks").value = CONFIG.picks || 3;
-  document.getElementById("cfg-batch").value = CONFIG.batch_size || 10;
-  document.getElementById("cfg-admin-phone").value = CONFIG.admin_phone || "";
-  document.getElementById("cfg-delay").value = CONFIG.send_delay || 0.8;
+  const o = CONFIG.office || {};
+  document.getElementById("office-address").value = o.address || "";
+  document.getElementById("office-phone").value = o.phone || "";
+  document.getElementById("office-hours").value = o.hours || "";
+  document.getElementById("office-lat").value = o.latitude || "";
+  document.getElementById("office-lng").value = o.longitude || "";
+  updateMapPreview();
+
   Object.keys(CONFIG.texts || {}).forEach(k => {
     const el = document.getElementById("txt-" + k);
     if (el) el.value = CONFIG.texts[k] || "";
   });
 }
 
-function collectConfigFromUI() {
-  CONFIG.advisor = document.getElementById("cfg-advisor").value.trim();
-  CONFIG.brand = document.getElementById("cfg-brand").value.trim();
-  CONFIG.picks = parseInt(document.getElementById("cfg-picks").value) || 3;
-  CONFIG.batch_size = parseInt(document.getElementById("cfg-batch").value) || 10;
-  CONFIG.admin_phone = document.getElementById("cfg-admin-phone").value.trim();
-  CONFIG.send_delay = parseFloat(document.getElementById("cfg-delay").value) || 0.8;
-  Object.keys(CONFIG.texts || {}).forEach(k => {
-    const el = document.getElementById("txt-" + k);
-    if (el) CONFIG.texts[k] = el.value;
+function collectTextsFromUI() {
+  if (!CONFIG.texts) CONFIG.texts = {};
+  document.querySelectorAll("[id^='txt-']").forEach(el => {
+    const key = el.id.substring(4);
+    CONFIG.texts[key] = el.value;
   });
 }
 
-async function saveConfig() {
-  collectConfigFromUI();
+async function saveAndRestart(message = "✅ ذخیره شد و ربات ری‌استارت شد") {
   try {
-    await api("/api/config", {
+    collectTextsFromUI();
+    const res = await api("/api/save-and-restart", {
       method: "POST",
       body: JSON.stringify({ config: CONFIG }),
     });
-    toast("✅ ذخیره شد");
+    toast(message);
+    loadStatus();
+    return res;
   } catch (e) {
-    toast("خطا در ذخیره", true);
+    toast("خطا در ذخیره: " + e.message, true);
+    throw e;
   }
 }
 
-// ============ Buttons ============
+// ============ Admins ============
+function renderAdmins() {
+  const container = document.getElementById("admins-list");
+  const admins = CONFIG.admins || [];
+  if (!admins.length) {
+    container.innerHTML = '<div class="empty">هنوز ادمینی نداری. «افزودن ادمین» را بزن.</div>';
+    return;
+  }
+  container.innerHTML = "";
+  admins.forEach((a, idx) => {
+    const item = document.createElement("div");
+    item.className = "admin-item" + (a.is_primary ? " primary" : "");
+    item.innerHTML = `
+      <div class="field">
+        <label>نام</label>
+        <input value="${escAttr(a.name)}" data-idx="${idx}" data-field="name" placeholder="مهندس احمدی">
+      </div>
+      <div class="field">
+        <label>شماره موبایل</label>
+        <input value="${escAttr(a.phone)}" data-idx="${idx}" data-field="phone" placeholder="09143148717" style="direction:ltr;text-align:left">
+      </div>
+      <div class="field">
+        <label>Chat ID</label>
+        <input value="${escAttr(a.chat_id)}" data-idx="${idx}" data-field="chat_id" placeholder="460550453" style="direction:ltr;text-align:left">
+      </div>
+      <button class="primary-toggle" onclick="setPrimary(${idx})" title="ادمین اصلی = اسم/شماره‌اش در ربات استفاده می‌شود">
+        ${a.is_primary ? "⭐ اصلی" : "☆ اصلی کن"}
+      </button>
+      <button class="del-btn" onclick="deleteAdmin(${idx})" title="حذف">🗑</button>
+    `;
+    container.appendChild(item);
+  });
 
+  container.querySelectorAll("input").forEach(el => {
+    el.onchange = e => {
+      const idx = parseInt(e.target.dataset.idx);
+      const field = e.target.dataset.field;
+      CONFIG.admins[idx][field] = e.target.value;
+    };
+  });
+}
+
+function addAdmin() {
+  if (!CONFIG.admins) CONFIG.admins = [];
+  CONFIG.admins.push({
+    id: uid(),
+    name: "",
+    phone: "",
+    chat_id: "",
+    is_primary: CONFIG.admins.length === 0,
+  });
+  renderAdmins();
+}
+
+function deleteAdmin(idx) {
+  if (!confirm("این ادمین حذف شود؟")) return;
+  CONFIG.admins.splice(idx, 1);
+  if (CONFIG.admins.length && !CONFIG.admins.some(a => a.is_primary)) {
+    CONFIG.admins[0].is_primary = true;
+  }
+  renderAdmins();
+}
+
+function setPrimary(idx) {
+  CONFIG.admins.forEach((a, i) => a.is_primary = (i === idx));
+  renderAdmins();
+}
+
+async function saveAdmins() {
+  const admins = CONFIG.admins || [];
+  if (!admins.length) {
+    toast("حداقل یک ادمین لازم است", true);
+    return;
+  }
+  if (!admins.some(a => a.is_primary)) {
+    toast("یکی را به عنوان «ادمین اصلی» انتخاب کن", true);
+    return;
+  }
+  for (const a of admins) {
+    if (!a.chat_id) {
+      toast("Chat ID همه ادمین‌ها را پر کن", true);
+      return;
+    }
+    try { parseInt(a.chat_id); } catch(e) {
+      toast("Chat ID نامعتبر: " + a.chat_id, true);
+      return;
+    }
+  }
+  await saveAndRestart("✅ ادمین‌ها ذخیره و ربات ری‌استارت شد");
+}
+
+// ============ Office ============
+function updateMapPreview() {
+  const lat = parseFloat(document.getElementById("office-lat").value);
+  const lng = parseFloat(document.getElementById("office-lng").value);
+  const box = document.getElementById("map-preview");
+  if (!lat || !lng) {
+    box.innerHTML = "مختصات را وارد کنید تا نقشه نمایش داده شود";
+    return;
+  }
+  box.innerHTML = `<iframe src="https://neshan.org/maps/iframe/places/x/${lat}/${lng}" loading="lazy"></iframe>`;
+}
+
+document.getElementById("office-lat").onchange = updateMapPreview;
+document.getElementById("office-lng").onchange = updateMapPreview;
+
+async function saveOffice() {
+  CONFIG.office = {
+    address: document.getElementById("office-address").value.trim(),
+    phone: document.getElementById("office-phone").value.trim(),
+    hours: document.getElementById("office-hours").value.trim(),
+    latitude: parseFloat(document.getElementById("office-lat").value) || 0,
+    longitude: parseFloat(document.getElementById("office-lng").value) || 0,
+  };
+  await saveAndRestart("✅ دفتر ذخیره و ربات ری‌استارت شد");
+}
+
+// ============ Buttons ============
 function renderAllButtons() {
   renderButtons("main_menu");
   renderButtons("pick_kb");
@@ -779,9 +918,10 @@ function renderAllButtons() {
 }
 
 function renderButtons(listKey) {
-  const container = document.getElementById(listKey.replace("_", "-") + "-list");
+  const container = document.getElementById(listKey.replace(/_/g, "-") + "-list");
   if (!container) return;
   const list = CONFIG[listKey] || [];
+  const opts = ACTION_OPTIONS[listKey] || [];
   if (list.length === 0) {
     container.innerHTML = '<div class="empty">هنوز دکمه‌ای اضافه نکردی</div>';
     return;
@@ -790,23 +930,19 @@ function renderButtons(listKey) {
   list.forEach((btn, idx) => {
     const item = document.createElement("div");
     item.className = "kb-item";
+    const optionsHtml = opts.map(o =>
+      `<option value="${o.value}" ${btn.action === o.value ? "selected" : ""}>${o.label}</option>`
+    ).join("");
     item.innerHTML = `
       <div class="field">
-        <label>عنوان</label>
-        <input value="${escAttr(btn.title)}" data-idx="${idx}" data-field="title" data-list="${listKey}">
+        <label>عنوان دکمه</label>
+        <input value="${escAttr(btn.title)}" data-idx="${idx}" data-field="title" data-list="${listKey}" placeholder="مثلاً 📅 درخواست بازدید">
       </div>
       <div class="field">
-        <label>نوع</label>
-        <select data-idx="${idx}" data-field="type" data-list="${listKey}">
-          <option value="text" ${btn.type === "text" ? "selected" : ""}>باز کردن بخش داخل ربات</option>
-          <option value="callback" ${btn.type === "callback" ? "selected" : ""}>عملیات روی آگهی</option>
-          <option value="url" ${btn.type === "url" ? "selected" : ""}>باز کردن یک لینک</option>
+        <label>کاری که انجام می‌دهد</label>
+        <select data-idx="${idx}" data-field="action" data-list="${listKey}">
+          ${optionsHtml}
         </select>
-      </div>
-      <div class="field">
-        <label>کاری که دکمه انجام می‌دهد</label>
-        <small class="field-help">این قسمت فنی است؛ فقط اگر دقیقاً می‌دانی چه کاری باید انجام شود، آن را تغییر بده.</small>
-        <input value="${escAttr(btn.action)}" data-idx="${idx}" data-field="action" data-list="${listKey}" placeholder="menu_cs یا like_CODE">
       </div>
       <button class="del-btn" data-del="${idx}" data-list="${listKey}" title="حذف">🗑</button>
     `;
@@ -835,17 +971,79 @@ function renderButtons(listKey) {
 function addButton(listKey) {
   const title = prompt("عنوان دکمه‌ی جدید:", "🔹 دکمه جدید");
   if (!title) return;
-  const btn = { title, type: "text", action: "" };
-  if (listKey === "pick_kb") {
-    btn.type = "callback";
-    btn.action = "action_CODE";
-  }
-  CONFIG[listKey].push(btn);
+  const opts = ACTION_OPTIONS[listKey] || [];
+  const defaultAction = opts.length ? opts[0].value : "";
+  CONFIG[listKey].push({
+    id: "btn_" + Date.now(),
+    title,
+    type: listKey === "pick_kb" ? "callback" : "text",
+    action: defaultAction,
+  });
   renderButtons(listKey);
 }
 
-// ============ Contacts ============
+async function saveButtons() {
+  await saveAndRestart("✅ دکمه‌ها ذخیره و ربات ری‌استارت شد");
+}
 
+// ============ Texts ============
+async function saveTexts() {
+  await saveAndRestart("✅ متن‌ها ذخیره و ربات ری‌استارت شد");
+}
+
+// ============ Status / System ============
+async function loadStatus() {
+  try {
+    const s = await api("/api/status");
+    const box = document.getElementById("bot-status-box");
+    const label = document.getElementById("bot-status-label");
+    const details = document.getElementById("bot-status-details");
+    if (s.bot_alive) {
+      box.className = "bot-status alive";
+      label.textContent = "✅ ربات روشن است";
+      details.textContent = `PID: ${s.bot_pid || "—"} | فعال از ${toFa(Math.floor(s.bot_uptime/60))} دقیقه پیش`;
+    } else {
+      box.className = "bot-status dead";
+      label.textContent = "❌ ربات خاموش است";
+      details.textContent = "دکمه‌ی «روشن» در تب سیستم را بزن";
+    }
+    document.getElementById("home-stats").innerHTML = `
+      <div class="stat-box"><div class="num">${toFa(s.leads_count)}</div><div class="lbl">درخواست‌ها</div></div>
+      <div class="stat-box"><div class="num">${toFa(s.users_count)}</div><div class="lbl">کاربران</div></div>
+      <div class="stat-box"><div class="num">${toFa((s.primary_admin?.name || "—"))}</div><div class="lbl">ادمین اصلی</div></div>
+      <div class="stat-box"><div class="num">${s.bot_token_set ? "✅" : "❌"}</div><div class="lbl">توکن ربات</div></div>
+    `;
+  } catch (e) {
+    console.warn("status failed", e);
+  }
+}
+
+async function loadSystemStatus() {
+  try {
+    const s = await api("/api/status");
+    document.getElementById("system-status").innerHTML = `
+      <div class="field"><label>فایل تنظیمات</label><div>${s.config_exists ? "✅ موجود" : "❌ وجود ندارد"}</div></div>
+      <div class="field"><label>فایل مخاطبین</label><div>${s.leads_exists ? "✅ " + toFa(s.leads_count) + " خط" : "❌"}</div></div>
+      <div class="field"><label>توکن ربات</label><div>${s.bot_token_set ? "✅ تنظیم شده" : "❌ تنظیم نشده"}</div></div>
+      <div class="field"><label>وضعیت ربات</label><div>${s.bot_alive ? "✅ روشن (PID: " + (s.bot_pid || "—") + ")" : "❌ خاموش"}</div></div>
+      <div class="field"><label>ادمین اصلی</label><div>${s.primary_admin?.name || "—"} (${s.primary_admin?.phone || "—"})</div></div>
+    `;
+  } catch (e) {
+    document.getElementById("system-status").textContent = "خطا";
+  }
+}
+
+async function botAction(action) {
+  try {
+    await api("/api/bot/" + action, { method: "POST" });
+    toast("✅ دستور ارسال شد");
+    setTimeout(loadStatus, 1500);
+  } catch (e) {
+    toast("خطا: " + e.message, true);
+  }
+}
+
+// ============ Contacts ============
 async function loadContacts() {
   try {
     const data = await api("/api/contacts");
@@ -861,14 +1059,14 @@ async function loadContacts() {
 function renderContactsStats() {
   const el = document.getElementById("contacts-stats");
   const total = CONTACTS.length;
-  const visits = CONTACTS.filter(c => (c.types || []).includes("visit")).length;
+  const visits = CONTACTS.filter(c => (c.types || []).includes("visit") || (c.types || []).includes("visit_multi")).length;
+  const freec = CONTACTS.filter(c => (c.types || []).includes("free_consult")).length;
   const sales = CONTACTS.filter(c => (c.types || []).includes("sale")).length;
-  const consults = CONTACTS.filter(c => (c.types || []).includes("consult")).length;
   el.innerHTML = `
-    <div class="stat-box"><div class="num">${toFa(total)}</div><div class="lbl">کل مخاطبین</div></div>
-    <div class="stat-box"><div class="num">${toFa(visits)}</div><div class="lbl">درخواست بازدید</div></div>
-    <div class="stat-box"><div class="num">${toFa(sales)}</div><div class="lbl">ثبت فایل</div></div>
-    <div class="stat-box"><div class="num">${toFa(consults)}</div><div class="lbl">مشاوره تلفنی</div></div>
+    <div class="stat-box"><div class="num">${toFa(total)}</div><div class="lbl">کل</div></div>
+    <div class="stat-box"><div class="num">${toFa(visits)}</div><div class="lbl">بازدید</div></div>
+    <div class="stat-box"><div class="num">${toFa(freec)}</div><div class="lbl">جلسه رایگان</div></div>
+    <div class="stat-box"><div class="num">${toFa(sales)}</div><div class="lbl">فروش</div></div>
   `;
 }
 
@@ -883,7 +1081,7 @@ function renderContactsList() {
     const row = document.createElement("div");
     row.className = "contact-row";
     const badges = (c.types || []).map(t =>
-      `<span class="badge badge-${t}">${t === "visit" ? "بازدید" : t === "sale" ? "فروش" : t === "consult" ? "مشاوره" : "لید"}</span>`
+      `<span class="badge badge-${t}">${t}</span>`
     ).join("");
     row.innerHTML = `
       <div style="font-weight:700;color:#0c1e3a">${toFa(c.count)}</div>
@@ -912,12 +1110,10 @@ function selectAllContacts() {
   document.querySelectorAll("#broadcast-recipients option").forEach(o => o.selected = true);
   updateBroadcastCount();
 }
-
 function deselectAllContacts() {
   document.querySelectorAll("#broadcast-recipients option").forEach(o => o.selected = false);
   updateBroadcastCount();
 }
-
 function updateBroadcastCount() {
   const sel = document.getElementById("broadcast-recipients");
   const n = Array.from(sel.options).filter(o => o.selected).length;
@@ -949,36 +1145,101 @@ async function sendBroadcast() {
   }
 }
 
-// ============ System ============
-
-async function loadSystemStatus() {
+// ============ Users ============
+async function loadUsers() {
   try {
-    const s = await api("/api/status");
-    document.getElementById("system-status").innerHTML = `
-      <div class="field"><label>فایل تنظیمات</label><div>${s.config_exists ? "✅ موجود" : "❌ وجود ندارد"}</div></div>
-      <div class="field"><label>فایل مخاطبین (leads.jsonl)</label><div>${s.leads_exists ? "✅ " + toFa(s.leads_count) + " خط" : "❌ وجود ندارد"}</div></div>
-      <div class="field"><label>توکن ربات</label><div>${s.bot_token_set ? "✅ تنظیم شده" : "❌ تنظیم نشده"}</div></div>
-      <div class="field"><label>شماره ادمین</label><div>${toFa(s.admin_phone)}</div></div>
-    `;
+    const data = await api("/api/users");
+    USERS = data.users || [];
+    renderUsersStats(data);
+    renderUsersList();
   } catch (e) {
-    document.getElementById("system-status").textContent = "خطا در بارگذاری";
+    toast("خطا در بارگذاری کاربران", true);
   }
 }
 
-async function restartBot() {
-  if (!confirm("ربات ری‌استارت شود؟")) return;
-  try {
-    await api("/api/restart", {
-      method: "POST",
-      body: JSON.stringify({ confirm: true }),
-    });
-    toast("✅ ری‌استارت انجام شد");
-    loadSystemStatus();
-  } catch (e) {
-    toast("خطا", true);
-  }
+function renderUsersStats(data) {
+  const el = document.getElementById("users-stats");
+  el.innerHTML = `
+    <div class="stat-box"><div class="num">${toFa(data.total || 0)}</div><div class="lbl">کل کاربران</div></div>
+    <div class="stat-box"><div class="num">${toFa(data.total_messages || 0)}</div><div class="lbl">تعاملات</div></div>
+    <div class="stat-box"><div class="num">${toFa(data.total_leads || 0)}</div><div class="lbl">درخواست‌ها</div></div>
+    <div class="stat-box"><div class="num">${toFa((data.users || []).filter(u => u.username).length)}</div><div class="lbl">با یوزرنیم</div></div>
+  `;
 }
 
+function renderUserRow(u) {
+  const name = [u.first_name, u.last_name].filter(Boolean).join(" ") || "—";
+  const username = u.username ? `@${u.username}` : "—";
+  return `
+    <div class="user-cell" style="font-weight:700;color:#0c1e3a">${escAttr(name)}</div>
+    <div class="user-cell" style="font-family:monospace;direction:ltr">${toFa(u.chat_id || "—")}</div>
+    <div class="user-cell" style="font-family:monospace;direction:ltr">${escAttr(username)}</div>
+    <div class="user-cell" style="text-align:center">${toFa(u.messages || 0)}</div>
+    <div class="user-cell" style="text-align:center">${toFa(u.leads || 0)}</div>
+    <div class="user-cell" style="font-size:11px;color:#718096">${toFa(u.last_seen || "—")}</div>
+  `;
+}
+
+function renderUsersList() {
+  const el = document.getElementById("users-list");
+  if (!USERS.length) {
+    el.innerHTML = '<div class="empty">هنوز کاربری ثبت نشده</div>';
+    return;
+  }
+  el.innerHTML = `
+    <div class="user-row header">
+      <div class="user-cell">نام</div>
+      <div class="user-cell">Chat ID</div>
+      <div class="user-cell">یوزرنیم</div>
+      <div class="user-cell" style="text-align:center">تعاملات</div>
+      <div class="user-cell" style="text-align:center">درخواست</div>
+      <div class="user-cell">آخرین فعالیت</div>
+    </div>
+  `;
+  USERS.forEach(u => {
+    const row = document.createElement("div");
+    row.className = "user-row";
+    row.innerHTML = renderUserRow(u);
+    el.appendChild(row);
+  });
+}
+
+function filterUsers() {
+  const q = document.getElementById("users-search").value.trim().toLowerCase();
+  const el = document.getElementById("users-list");
+  if (!q) {
+    renderUsersList();
+    return;
+  }
+  const filtered = USERS.filter(u => {
+    const name = [u.first_name, u.last_name].join(" ").toLowerCase();
+    const uname = (u.username || "").toLowerCase();
+    const cid = String(u.chat_id || "");
+    return name.includes(q) || uname.includes(q) || cid.includes(q);
+  });
+  if (!filtered.length) {
+    el.innerHTML = '<div class="empty">نتیجه‌ای پیدا نشد</div>';
+    return;
+  }
+  el.innerHTML = `
+    <div class="user-row header">
+      <div class="user-cell">نام</div>
+      <div class="user-cell">Chat ID</div>
+      <div class="user-cell">یوزرنیم</div>
+      <div class="user-cell" style="text-align:center">تعاملات</div>
+      <div class="user-cell" style="text-align:center">درخواست</div>
+      <div class="user-cell">آخرین فعالیت</div>
+    </div>
+  `;
+  filtered.forEach(u => {
+    const row = document.createElement("div");
+    row.className = "user-row";
+    row.innerHTML = renderUserRow(u);
+    el.appendChild(row);
+  });
+}
+
+// ============ Backup ============
 function exportJSON() {
   const blob = new Blob([JSON.stringify(CONFIG, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -989,9 +1250,30 @@ function exportJSON() {
   URL.revokeObjectURL(url);
 }
 
-// ============ Init ============
+function importJSON(ev) {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!confirm("این فایل جایگزین تنظیمات فعلی شود؟")) return;
+      CONFIG = data;
+      saveAndRestart("✅ بازگردانی انجام شد و ربات ری‌استارت شد");
+      fillConfigUI();
+      renderAllButtons();
+      renderAdmins();
+    } catch (err) {
+      toast("فایل نامعتبر", true);
+    }
+  };
+  reader.readAsText(file);
+}
 
+// ============ Init ============
 loadConfig();
+loadStatus();
+setInterval(loadStatus, 30000);
 </script>
 </body>
 </html>

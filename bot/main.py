@@ -17,6 +17,17 @@ from .send import set_client
 from .images import shutdown as shutdown_images
 from .handler import handle_update
 from .constants import RESTART_FLAG
+# bot/main.py — بالای فایل، بعد از import ها
+
+import sys
+
+# ⚠️ روی ویندوز، stdout را UTF-8 کن (قبل از هر print)
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 try:
     from config import BALE_TOKEN
@@ -79,10 +90,68 @@ async def _poll_loop(client: AsyncBaleClient):
             log("POLL", f"polling error #{error_count}: {e}")
             await asyncio.sleep(min(30, 3 * error_count))
 
+LOCK_FILE = Path(__file__).parent.parent / "bot.lock"
+_lock_handle = None
+
+def _acquire_lock():
+    global _lock_handle
+    if sys.platform == "win32":
+        try:
+            import msvcrt
+            _lock_handle = open(LOCK_FILE, "w")
+            try:
+                msvcrt.locking(_lock_handle.fileno(), msvcrt.LK_NBLCK, 1)
+                return True
+            except (IOError, OSError):
+                _lock_handle.close()
+                _lock_handle = None
+                return False
+        except Exception as e:
+            print(f"[BOT] lock error: {e}")
+            return False
+    else:
+        try:
+            import fcntl
+            _lock_handle = open(LOCK_FILE, "w")
+            try:
+                fcntl.flock(_lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except (IOError, OSError):
+                _lock_handle.close()
+                _lock_handle = None
+                return False
+        except Exception as e:
+            print(f"[BOT] lock error: {e}")
+            return False
+
+def _release_lock():
+    global _lock_handle
+    if _lock_handle is None:
+        return
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            try:
+                msvcrt.locking(_lock_handle.fileno(), msvcrt.LK_UNLCK, 1)
+            except Exception:
+                pass
+        else:
+            import fcntl
+            try:
+                fcntl.flock(_lock_handle.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+        _lock_handle.close()
+    except Exception:
+        pass
+    _lock_handle = None
 
 async def main():
     log("BOT", "v11 starting...")
-
+    if not _acquire_lock():
+            log("BOT", "❌ Another bot instance is already running. Exiting.")
+            sys.exit(0)
+            log("BOT", "v11 starting...")
     config_loader.load_config()
 
     client = AsyncBaleClient(BALE_TOKEN)

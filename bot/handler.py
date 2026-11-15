@@ -32,10 +32,9 @@ def _log(tag: str, msg: str):
     print(f"[{ts}] [{tag}] {msg}")
 
 
-def _save_user(user_id: int, chat_id: int, username: str, first_name: str, last_name: str):
-    """ثبت یا به‌روزرسانی کاربر در users.jsonl."""
+def _save_user(user_id: int, chat_id: int, username: str,
+               first_name: str, last_name: str):
     try:
-        # اگر همان کاربر در 1 ساعت اخیر ثبت شده، دوباره ثبت نکن
         if USERS_FILE.exists():
             try:
                 last_user_rec = None
@@ -52,7 +51,8 @@ def _save_user(user_id: int, chat_id: int, username: str, first_name: str, last_
                             pass
                 if last_user_rec:
                     try:
-                        last_ts = time.mktime(time.strptime(last_user_rec.get("ts", ""), "%Y-%m-%d %H:%M:%S"))
+                        last_ts = time.mktime(time.strptime(
+                            last_user_rec.get("ts", ""), "%Y-%m-%d %H:%M:%S"))
                         if time.time() - last_ts < 3600:
                             return
                     except Exception:
@@ -76,6 +76,10 @@ def _save_user(user_id: int, chat_id: int, username: str, first_name: str, last_
         _log("USER", f"save failed: {e}")
 
 
+def _t(key: str, default: str = "") -> str:
+    return TEXTS.get(key, default)
+
+
 async def handle_message(msg):
     text = (msg.text or "").strip()
     user_id = msg.from_user.id
@@ -94,6 +98,7 @@ async def handle_message(msg):
         last_name=getattr(msg.from_user, "last_name", "") or "",
     )
 
+    # ========== /start و /cancel ==========
     if text == "/start":
         await flow_start.handle_start(msg)
         return
@@ -101,25 +106,47 @@ async def handle_message(msg):
         if state.send_active:
             state.send_cancel = True
         state.reset_forms()
-        await send_text(chat_id, TEXTS["error_cancelled"], reply_markup=main_reply())
+        await send_text(chat_id, _t("error_cancelled", "✅ لغو شد."),
+                        reply_markup=main_reply())
         return
 
+    # ============================================================
+    #  ⚠️ دکمه‌ی «درخواست بازدید» — قبل از منو، با تشخیص props
+    #  چون دو دکمه title یکسان دارند (menu_visit و btn_visit_start)
+    #  این بلوک قبل از MAIN_MENU_CFG چک می‌شود.
+    # ============================================================
+    visit_titles = set()
+    if _t("btn_visit_start"):
+        visit_titles.add(_t("btn_visit_start"))
+    if _t("menu_visit"):
+        visit_titles.add(_t("menu_visit"))
+
+    if text in visit_titles:
+        if state.visit_session_props:
+            # ✅ از جستجو آمده → چندانتخابی
+            _log("HANDLER", f"visit: from search (props={len(state.visit_session_props)})")
+            state.visit_step = "idle"
+            state.visit_note = ""
+            state.visit_selected_codes = []
+            state.visit_selected_props = {}
+            state.visit_quick_mode = False
+            await flow_visit.start(chat_id, state, from_menu=False)
+        else:
+            # ✅ props خالی → درخواست کد
+            _log("HANDLER", "visit: no props → ask codes")
+            state.reset_forms()
+            await flow_visit.start(chat_id, state, from_menu=True)
+        return
+
+    # ========== منوی اصلی (از config) ==========
     if CFG.MAIN_MENU_CFG:
         for btn in CFG.MAIN_MENU_CFG:
             if text == btn.get("title"):
                 action = btn.get("action", "")
                 if action == "menu_visit":
-                    if state.visit_session_props:
-                        state.visit_step = "idle"
-                        state.visit_name = ""
-                        state.visit_phone = state.phone or ""
-                        state.visit_note = ""
-                        state.visit_selected_codes = []
-                        state.visit_selected_props = {}
-                        state.visit_quick_mode = False
-                    else:
-                        state.reset_forms()
-                    await flow_visit.start(chat_id, state)
+                    # ⚠️ این action دیگر اینجا نمی‌رسد (بالا چک شد)
+                    state.reset_forms()
+                    await flow_visit.start(chat_id, state, from_menu=True)
                     return
                 if action == "menu_search":
                     state.reset_forms()
@@ -129,7 +156,7 @@ async def handle_message(msg):
                     state.reset_forms()
                     state.code_step = "waiting"
                     await send_text(chat_id, txt("code_prompt"),
-                                    reply_markup=rk([[TEXTS["btn_menu"]]]))
+                                    reply_markup=rk([[_t("btn_menu", "🏠 منوی اصلی")]]))
                     return
                 if action == "menu_sale":
                     state.reset_forms()
@@ -143,73 +170,63 @@ async def handle_message(msg):
                     state.reset_forms()
                     state.story_step = "waiting"
                     await send_text(chat_id, txt("story_prompt"),
-                                    reply_markup=rk([[TEXTS["btn_menu"]]]))
+                                    reply_markup=rk([[_t("btn_menu", "🏠 منوی اصلی")]]))
                     return
                 if action == "menu_start":
                     state.reset_forms()
                     await flow_start.handle_start(msg)
                     return
 
-    if text == TEXTS["btn_visit_start"]:
-        if state.visit_session_props:
-            state.visit_step = "idle"
-            state.visit_name = ""
-            state.visit_phone = state.phone or ""
-            state.visit_note = ""
-            state.visit_selected_codes = []
-            state.visit_selected_props = {}
-            state.visit_quick_mode = False
-        else:
-            state.reset_forms()
-        await flow_visit.start(chat_id, state)
-        return
-    if text == TEXTS["menu_search"]:
+    # ========== دکمه‌های میان‌بر ==========
+    if text == _t("menu_search"):
         state.reset_forms()
         await flow_search.ask_trade(chat_id, state)
         return
-    if text == TEXTS["btn_new_search"]:
+    if text == _t("btn_new_search"):
         state.reset_forms()
         await flow_search.ask_trade(chat_id, state)
         return
-    if text == TEXTS["menu_search_code"]:
+    if text == _t("menu_search_code"):
         state.reset_forms()
         state.code_step = "waiting"
         await send_text(chat_id, txt("code_prompt"),
-                        reply_markup=rk([[TEXTS["btn_menu"]]]))
+                        reply_markup=rk([[_t("btn_menu", "🏠 منوی اصلی")]]))
         return
-    if text == TEXTS["menu_sale"]:
+    if text == _t("menu_sale"):
         state.reset_forms()
         await flow_sale.ask(chat_id, state, "ptype")
         return
-    if text == TEXTS["menu_support"]:
+    if text == _t("menu_support"):
         state.reset_forms()
         await flow_handoff.start(chat_id, state)
         return
-    if text == TEXTS["menu_story"]:
+    if text == _t("menu_story"):
         state.reset_forms()
         state.story_step = "waiting"
         await send_text(chat_id, txt("story_prompt"),
-                        reply_markup=rk([[TEXTS["btn_menu"]]]))
+                        reply_markup=rk([[_t("btn_menu", "🏠 منوی اصلی")]]))
         return
-    if text == TEXTS["btn_menu"]:
+    if text == _t("btn_menu"):
         state.clear_send()
         state.reset_forms()
         await send_text(chat_id, txt("menu_help"), reply_markup=main_reply())
         return
-    if text == TEXTS["btn_cancel_send"]:
+    if text == _t("btn_cancel_send"):
         if state.send_active:
             state.send_cancel = True
-            await send_text(chat_id, TEXTS["error_send_stopping"],
+            await send_text(chat_id, _t("error_send_stopping", "🛑 در حال توقف..."),
                             reply_markup=main_reply())
         else:
-            await send_text(chat_id, TEXTS["error_no_send"],
+            await send_text(chat_id, _t("error_no_send", "ارسالی در جریان نیست."),
                             reply_markup=main_reply())
         return
-    if text == TEXTS["btn_cancel_sale"]:
+    if text == _t("btn_cancel_sale"):
         state.reset_forms()
-        await send_text(chat_id, txt("sale_cancelled"), reply_markup=main_reply())
+        await send_text(chat_id, txt("sale_cancelled"),
+                        reply_markup=main_reply())
         return
 
+    # ========== جریان‌های فعال ==========
     if state.visit_step != "idle":
         await flow_visit.handle(chat_id, state, text)
         return
@@ -219,7 +236,7 @@ async def handle_message(msg):
     if state.story_step != "idle":
         await flow_story.handle(chat_id, state, text)
         return
-    if state.ho_step != "idle":
+    if state.handoff_step != "idle":
         await flow_handoff.handle(chat_id, state, text)
         return
     if state.sale_step != "idle":
@@ -232,11 +249,13 @@ async def handle_message(msg):
         await flow_search.handle_wizard(chat_id, user_id, state, text)
         return
 
+    # ========== آزاد ==========
     if any(w in text.lower() for w in GREETING_WORDS) and len(text) < 25:
-        await send_text(chat_id, TEXTS["greeting_any"],
+        await send_text(chat_id, _t("greeting_any", "سلام! 👋"),
                         reply_markup=main_reply())
         return
-    await send_text(chat_id, TEXTS["error_generic"], reply_markup=main_reply())
+    await send_text(chat_id, _t("error_generic", "دقیق متوجه نشدم 🤔"),
+                    reply_markup=main_reply())
 
 
 async def handle_update(update):

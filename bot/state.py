@@ -9,7 +9,7 @@ from typing import Optional
 
 @dataclass
 class UserState:
-    
+    # ========== جستجو (wizard) ==========
     trade: Optional[str] = None
     ptype: Optional[str] = None
     space_min: Optional[int] = None
@@ -17,10 +17,13 @@ class UserState:
     price_min: Optional[int] = None
     price_max: Optional[int] = None
     step: str = "idle"
-    visit_session_props: list = field(default_factory=list)   # آگهی‌های جستجوی جاری
+
+    # ========== مناطق ==========
     area_ids: list = field(default_factory=list)
     area_groups_selected: list = field(default_factory=list)
     area_step: str = "idle"
+
+    # ========== ثبت فروش ==========
     sale_ptype: Optional[str] = None
     sale_region: Optional[str] = None
     sale_area: Optional[str] = None
@@ -33,34 +36,55 @@ class UserState:
     sale_price_value: Optional[int] = None
     sale_phone: Optional[str] = None
     sale_step: str = "idle"
+
+    # ========== مشاوره (استفاده نمی‌شود) ==========
     cs_step: str = "idle"
     profile: dict = field(default_factory=dict)
     cs_pool: list = field(default_factory=list)
     cs_seen: set = field(default_factory=set)
     cs_count: int = 0
-    ho_step: str = "idle"
-    ho_time: str = ""
-    focus_code: Optional[str] = None
     probe_step: str = "idle"
     probe_budget: Optional[int] = None
+
+    # ========== کد ==========
     code_step: str = "idle"
     code_prop: dict = field(default_factory=dict)
+
+    # ========== استوری ==========
     story_step: str = "idle"
+
+    # ========== بازدید ==========
     visit_step: str = "idle"
+    #   idle | choose_from_session | ask_codes | direct_confirm
+    #   | name_confirm | name_input | phone_choice | phone_input
+    #   | note | confirm
     visit_prop: dict = field(default_factory=dict)
-    visit_name: str = ""
-    visit_phone: str = ""
+    visit_name: str = ""                # ← در _KEEP می‌ماند
+    visit_phone: str = ""               # ← در _KEEP می‌ماند
     visit_note: str = ""
     visit_candidates: list = field(default_factory=list)
-    # ✅ جدید: چندانتخابی
     visit_selected_codes: list = field(default_factory=list)
-    visit_quick_mode: bool = False  # اگر از دکمه‌ی یک آگهی آمده باشد
+    visit_selected_props: dict = field(default_factory=dict)
+    visit_quick_mode: bool = False
+    visit_session_props: list = field(default_factory=list)
+    visit_multi_msg_id: int = 0
+
+    # ========== Handoff ==========
+    handoff_step: str = "idle"
+    handoff_action: str = ""
+    handoff_free_name: str = ""
+    handoff_free_phone: str = ""
+    focus_code: Optional[str] = None
+
+    # ========== کاربر ==========
     name: str = ""
     phone: str = ""
     shown: dict = field(default_factory=dict)
     liked: dict = field(default_factory=dict)
     disliked: set = field(default_factory=set)
     prefs: dict = field(default_factory=dict)
+
+    # ========== ارسال ==========
     send_cancel: bool = False
     send_active: bool = False
     send_page: int = 1
@@ -70,11 +94,17 @@ class UserState:
     send_total: int = 0
     send_filters: dict = None
 
+    # ========== _KEEP ==========
     _SEND_FIELDS = (
         "send_cancel", "send_active", "send_page", "send_buffer",
         "send_sent", "send_failed", "send_total", "send_filters",
     )
-    _KEEP = _SEND_FIELDS + ("name", "phone", "shown", "liked", "disliked", "prefs")
+    _KEEP = _SEND_FIELDS + (
+        "name", "phone", "shown", "liked", "disliked", "prefs",
+        "visit_session_props",
+        "visit_name",      # ← نام بین جلسات حفظ
+        "visit_phone",     # ← شماره بین جلسات حفظ
+    )
 
     def reset_forms(self):
         fresh = UserState()

@@ -6,7 +6,8 @@
 import asyncio
 import time
 
-from ..constants import BATCH_SIZE, PICKS, WIZARD_TOTAL, SEND_DELAY
+from ..constants import WIZARD_TOTAL
+from .. import constants as _const
 from ..texts import txt, TEXTS
 from ..money import parse_money, parse_int, to_fa, money_words, range_text
 from ..state import get_state, display_name, is_rental, remember_property
@@ -149,11 +150,11 @@ async def _fetch_into_buffer(state: UserState, needed: int):
 
 
 async def _send_batch(state: UserState, chat_id: int):
-    await _fetch_into_buffer(state, BATCH_SIZE)
+    await _fetch_into_buffer(state, _const.BATCH_SIZE)
     if state.send_cancel:
         return 0, 0, True
-    batch = state.send_buffer[:BATCH_SIZE]
-    state.send_buffer = state.send_buffer[BATCH_SIZE:]
+    batch = state.send_buffer[:_const.BATCH_SIZE]
+    state.send_buffer = state.send_buffer[_const.BATCH_SIZE:]
     sent = failed = 0
     for idx, prop in enumerate(batch):
         if state.send_cancel:
@@ -172,7 +173,7 @@ async def _send_batch(state: UserState, chat_id: int):
             failed += 1
             state.send_failed += 1
             _log("SEND", f"batch item failed (code={prop.get('code')}): {e}")
-        await asyncio.sleep(SEND_DELAY)
+        await asyncio.sleep(_const.SEND_DELAY)
     return sent, failed, False
 
 
@@ -189,7 +190,7 @@ async def run_send_session(user_id: int, chat_id: int):
             if remaining == 0 and not state.send_buffer:
                 break
             if not state.send_buffer and remaining > 0:
-                await _fetch_into_buffer(state, BATCH_SIZE)
+                await _fetch_into_buffer(state, _const.BATCH_SIZE)
             if not state.send_buffer and remaining == 0:
                 break
             try:
@@ -260,7 +261,7 @@ async def do_search(user_id, chat_id, state: UserState):
             chat_id,
             txt("search_count_found",
                 n=to_fa(state.send_total),
-                batch=to_fa(BATCH_SIZE),
+                batch=to_fa(_const.BATCH_SIZE),
                 cancel=TEXTS["btn_cancel_send"]),
             reply_markup=sending_reply(),
         )

@@ -94,15 +94,15 @@ def ptype_reply():
 # ============ area ============
 
 def groups_selection_kb(state):
-    rows, row = [], []
+    """
+    کیبورد inline انتخاب گزینه‌ها — تک‌ستونه، متن کامل.
+    """
+    from .areas import group_short_name
+    rows = []
     for gid in sorted(AREAS_GROUPS.keys()):
         mark = "✅" if gid in state.area_groups_selected else "▫️"
-        row.append((f"{mark} گروه {to_fa(gid)}", f"arpickg_{gid}"))
-        if len(row) == 2:
-            rows.append(row)
-            row = []
-    if row:
-        rows.append(row)
+        title = f"{mark} {to_fa(gid)}: {group_short_name(gid)}"
+        rows.append([(title, f"arpickg_{gid}")])
     return rows
 
 
@@ -115,20 +115,15 @@ def groups_reply_keyboard():
 
 
 def areas_of_groups_kb(state):
+    """کیبورد inline انتخاب مناطق — تک‌ستونه."""
     selected = set(state.area_ids)
     rows = []
     for gid in state.area_groups_selected:
         items = AREAS_GROUPS.get(gid, [])
-        rows.append([(f"— گروه {to_fa(gid)} —", "arno")])
-        row = []
+        rows.append([(f"— گزینه {to_fa(gid)} —", "arno")])
         for name, aid in items:
             mark = "✅" if aid in selected else "▫️"
-            row.append((f"{mark} {name}", f"arpick_{aid}"))
-            if len(row) == 2:
-                rows.append(row)
-                row = []
-        if row:
-            rows.append(row)
+            rows.append([(f"{mark} {name}", f"arpick_{aid}")])
     return rows
 
 

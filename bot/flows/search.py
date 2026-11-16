@@ -40,7 +40,8 @@ def _log(tag: str, msg: str):
 def build_api_params(state: UserState) -> dict:
     params = {}
     if state.trade:
-        mapping = {"خرید": "فروش", "رهن و اجاره": "رهن و اجاره"}
+        # فقط خرید پشتیبانی می‌شود (رهن و اجاره حذف شد)
+        mapping = {"خرید": "فروش"}
         params["tradeTypeName"] = mapping.get(state.trade, "فروش")
     if state.ptype and state.ptype != "any":
         params["buildingTypeName"] = "مسکونی"
@@ -67,18 +68,51 @@ def build_api_params(state: UserState) -> dict:
 
 async def ask_trade(chat_id, state):
     state.step = "trade"
-    await send_text(chat_id, txt("search_intro"), reply_markup=trade_reply())
+    await send_text(
+        chat_id,
+        txt("search_intro"),
+        reply_markup=rk([
+            [TEXTS["search_trade_buy"]],
+            [TEXTS["search_trade_back"]],
+        ]),
+    )
 
 
 async def ask_ptype(chat_id, state):
     state.step = "ptype"
-    await send_text(chat_id, txt("search_ptype_title"), reply_markup=ptype_reply())
+    await send_text(
+        chat_id,
+        txt("search_ptype_title"),
+        reply_markup=rk([
+            [TEXTS["search_ptype_apartment"]],
+            [TEXTS["btn_back"]],
+        ]),
+    )
 
 
 async def ask_space(chat_id, state):
     state.step = "space_min"
-    await send_text(chat_id, txt("search_space_min"),
-                    reply_markup=rk([[TEXTS["btn_menu"]]]))
+    await send_text(
+        chat_id,
+        txt("search_space_min"),
+        reply_markup=rk([
+            [TEXTS["btn_back"]],
+            [TEXTS["btn_menu"]],
+        ]),
+    )
+
+
+async def ask_space_max(chat_id, state):
+    state.step = "space_max"
+    await send_text(
+        chat_id,
+        f"✅ حداقل: *{to_fa(state.space_min)}* متر\n\n" + txt("search_space_max"),
+        reply_markup=rk([
+            [TEXTS["btn_any"]],
+            [TEXTS["btn_back"]],
+            [TEXTS["btn_menu"]],
+        ]),
+    )
 
 
 async def ask_price(chat_id, state):
@@ -88,7 +122,26 @@ async def ask_price(chat_id, state):
     await send_text(
         chat_id,
         txt("search_price_min", label=label, HELP=TEXTS["error_money"]),
-        reply_markup=rk([[TEXTS["btn_any"]], [TEXTS["btn_menu"]]]),
+        reply_markup=rk([
+            [TEXTS["btn_any"]],
+            [TEXTS["btn_back"]],
+            [TEXTS["btn_menu"]],
+        ]),
+    )
+
+
+async def ask_price_max(chat_id, state):
+    state.step = "price_max"
+    rental = is_rental(state)
+    label = TEXTS["label_deposit"] if rental else TEXTS["label_price"]
+    await send_text(
+        chat_id,
+        f"💰 *حداکثر {label}* چقدر باشه؟\nعدد بنویس یا «مهم نیست» 👇",
+        reply_markup=rk([
+            [TEXTS["btn_any"]],
+            [TEXTS["btn_back"]],
+            [TEXTS["btn_menu"]],
+        ]),
     )
 
 
@@ -96,16 +149,33 @@ async def send_groups_menu(chat_id, state):
     kb_rows = groups_selection_kb(state)
     await send_text(chat_id, build_groups_menu_text(state),
                     reply_markup=kb(kb_rows) if kb_rows else None)
-    await send_text(chat_id, "👇 از کیبورد پایین استفاده کن:",
-                    reply_markup=groups_reply_keyboard())
+    await send_text(
+        chat_id,
+        "👇 از کیبورد پایین استفاده کن:",
+        reply_markup=rk([
+            [TEXTS["btn_area_skip"]],
+            [TEXTS["btn_groups_done"]],
+            [TEXTS["btn_groups_clear"]],
+            [TEXTS["btn_back"]],
+            [TEXTS["btn_menu"]],
+        ]),
+    )
 
 
 async def send_areas_menu(chat_id, state):
     kb_rows = areas_of_groups_kb(state)
     await send_text(chat_id, build_areas_menu_text(state),
                     reply_markup=kb(kb_rows) if kb_rows else None)
-    await send_text(chat_id, "👇 از کیبورد پایین استفاده کن:",
-                    reply_markup=areas_reply_keyboard())
+    await send_text(
+        chat_id,
+        "👇 از کیبورد پایین استفاده کن:",
+        reply_markup=rk([
+            [TEXTS["btn_back_groups"]],
+            [TEXTS["btn_area_done"]],
+            [TEXTS["btn_area_clear"]],
+            [TEXTS["btn_menu"]],
+        ]),
+    )
 
 
 async def ask_area(chat_id, state):
@@ -277,6 +347,14 @@ async def do_search(user_id, chat_id, state: UserState):
 # ============================================================
 
 async def handle_area_pick(chat_id, state, text):
+    if text == TEXTS["btn_back"]:
+        if state.area_step == "choose_groups":
+            # بازگشت به price_max
+            await ask_price_max(chat_id, state)
+            return
+        else:
+            # در choose_areas دکمه btn_back وجود ندارد
+            pass
     if text == TEXTS["btn_area_skip"]:
         state.area_ids = []
         state.area_groups_selected = []
@@ -294,7 +372,13 @@ async def handle_area_pick(chat_id, state, text):
     if text == TEXTS["btn_groups_done"]:
         if not state.area_groups_selected:
             await send_text(chat_id, "⚠️ هیچ گروهی انتخاب نکردی.",
-                            reply_markup=groups_reply_keyboard())
+                            reply_markup=rk([
+                                [TEXTS["btn_area_skip"]],
+                                [TEXTS["btn_groups_done"]],
+                                [TEXTS["btn_groups_clear"]],
+                                [TEXTS["btn_back"]],
+                                [TEXTS["btn_menu"]],
+                            ]))
             return
         state.area_step = "choose_areas"
         await send_areas_menu(chat_id, state)
@@ -307,7 +391,12 @@ async def handle_area_pick(chat_id, state, text):
     if text == TEXTS["btn_area_done"]:
         if not state.area_ids:
             await send_text(chat_id, "⚠️ هیچ منطقه‌ای انتخاب نکردی.",
-                            reply_markup=areas_reply_keyboard())
+                            reply_markup=rk([
+                                [TEXTS["btn_back_groups"]],
+                                [TEXTS["btn_area_done"]],
+                                [TEXTS["btn_area_clear"]],
+                                [TEXTS["btn_menu"]],
+                            ]))
             return
         await ask_summary(chat_id, state)
         return
@@ -327,33 +416,45 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             from .start import _menu_back
             await _menu_back(chat_id)
             return
-        mapping = {TEXTS["search_trade_buy"]: "خرید", TEXTS["search_trade_rent"]: "رهن و اجاره"}
+        # فقط خرید پشتیبانی می‌شود (رهن و اجاره حذف شد)
+        mapping = {TEXTS["search_trade_buy"]: "خرید"}
         if text in mapping:
             state.trade = mapping[text]
             await ask_ptype(chat_id, state)
             return
-        await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=trade_reply())
+        await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=rk([
+            [TEXTS["search_trade_buy"]],
+            [TEXTS["search_trade_back"]],
+        ]))
         return
 
     if step == "ptype":
+        if text == TEXTS["btn_back"]:
+            await ask_trade(chat_id, state)
+            return
         if text == TEXTS["btn_menu"]:
             state.reset_forms()
             from .start import _menu_back
             await _menu_back(chat_id)
             return
+        # فقط آپارتمان پشتیبانی می‌شود (خانه و مهم نیست حذف شدند)
         ptype_map = {
             TEXTS["search_ptype_apartment"]: "آپارتمان",
-            TEXTS["search_ptype_house"]: "خانه",
-            TEXTS["search_ptype_any"]: "any",
         }
         if text in ptype_map:
             state.ptype = ptype_map[text]
             await ask_space(chat_id, state)
             return
-        await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=ptype_reply())
+        await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=rk([
+            [TEXTS["search_ptype_apartment"]],
+            [TEXTS["btn_back"]],
+        ]))
         return
 
     if step == "space_min":
+        if text == TEXTS["btn_back"]:
+            await ask_ptype(chat_id, state)
+            return
         if text == TEXTS["btn_menu"]:
             state.reset_forms()
             from .start import _menu_back
@@ -363,18 +464,19 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
         if n is None or n <= 0:
             await send_text(chat_id,
                             "⚠️ حداقل متراژ رو با عدد بفرست، مثلاً `80`",
-                            reply_markup=rk([[TEXTS["btn_menu"]]]))
+                            reply_markup=rk([
+                                [TEXTS["btn_back"]],
+                                [TEXTS["btn_menu"]],
+                            ]))
             return
         state.space_min = n
-        state.step = "space_max"
-        await send_text(
-            chat_id,
-            f"✅ حداقل: *{to_fa(n)}* متر\n\n" + txt("search_space_max"),
-            reply_markup=rk([[TEXTS["btn_any"]], [TEXTS["btn_menu"]]]),
-        )
+        await ask_space_max(chat_id, state)
         return
 
     if step == "space_max":
+        if text == TEXTS["btn_back"]:
+            await ask_space(chat_id, state)
+            return
         if text == TEXTS["btn_menu"]:
             state.reset_forms()
             from .start import _menu_back
@@ -387,13 +489,21 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             if n is None or n <= 0:
                 await send_text(chat_id,
                                 "⚠️ حداکثر با عدد یا «مهم نیست» 👇",
-                                reply_markup=rk([[TEXTS["btn_any"]], [TEXTS["btn_menu"]]]))
+                                reply_markup=rk([
+                                    [TEXTS["btn_any"]],
+                                    [TEXTS["btn_back"]],
+                                    [TEXTS["btn_menu"]],
+                                ]))
                 return
             if state.space_min and n < state.space_min:
                 await send_text(
                     chat_id,
                     f"⚠️ حداکثر نمی‌تونه از حداقل ({to_fa(state.space_min)}) کمتر باشه.",
-                    reply_markup=rk([[TEXTS["btn_any"]], [TEXTS["btn_menu"]]]),
+                    reply_markup=rk([
+                        [TEXTS["btn_any"]],
+                        [TEXTS["btn_back"]],
+                        [TEXTS["btn_menu"]],
+                    ]),
                 )
                 return
             state.space_max = n
@@ -402,6 +512,9 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
 
     if step == "price_min":
         rental = is_rental(state)
+        if text == TEXTS["btn_back"]:
+            await ask_space_max(chat_id, state)
+            return
         if text == TEXTS["btn_menu"]:
             state.reset_forms()
             from .start import _menu_back
@@ -414,21 +527,22 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             n = parse_money(text, rental)
             if n is None:
                 await send_text(chat_id, f"⚠️ متوجه نشدم 🤔\n\n{TEXTS['error_money']}",
-                                reply_markup=rk([[TEXTS["btn_any"]], [TEXTS["btn_menu"]]]))
+                                reply_markup=rk([
+                                    [TEXTS["btn_any"]],
+                                    [TEXTS["btn_back"]],
+                                    [TEXTS["btn_menu"]],
+                                ]))
                 return
             state.price_min = n
             got = f"✅ حداقل: *{money_words(n)}*\n\n"
-        state.step = "price_max"
-        label = TEXTS["label_deposit"] if rental else TEXTS["label_price"]
-        await send_text(
-            chat_id,
-            f"{got}💰 *حداکثر {label}* چقدر باشه؟\nعدد بنویس یا «مهم نیست» 👇",
-            reply_markup=rk([[TEXTS["btn_any"]], [TEXTS["btn_menu"]]]),
-        )
+        await ask_price_max(chat_id, state)
         return
 
     if step == "price_max":
         rental = is_rental(state)
+        if text == TEXTS["btn_back"]:
+            await ask_price(chat_id, state)
+            return
         if text == TEXTS["btn_menu"]:
             state.reset_forms()
             from .start import _menu_back
@@ -440,13 +554,21 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             n = parse_money(text, rental)
             if n is None:
                 await send_text(chat_id, f"⚠️ متوجه نشدم 🤔\n\n{TEXTS['error_money']}",
-                                reply_markup=rk([[TEXTS["btn_any"]], [TEXTS["btn_menu"]]]))
+                                reply_markup=rk([
+                                    [TEXTS["btn_any"]],
+                                    [TEXTS["btn_back"]],
+                                    [TEXTS["btn_menu"]],
+                                ]))
                 return
             if state.price_min and n < state.price_min:
                 await send_text(
                     chat_id,
                     f"⚠️ حداکثر ({money_words(n)}) از حداقل ({money_words(state.price_min)}) کمتره.",
-                    reply_markup=rk([[TEXTS["btn_any"]], [TEXTS["btn_menu"]]]),
+                    reply_markup=rk([
+                        [TEXTS["btn_any"]],
+                        [TEXTS["btn_back"]],
+                        [TEXTS["btn_menu"]],
+                    ]),
                 )
                 return
             state.price_max = n
@@ -456,7 +578,10 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             txt("search_price_range_confirm",
                 label=label,
                 range=range_text(state.price_min, state.price_max)),
-            reply_markup=rk([[TEXTS["btn_menu"]]]),
+            reply_markup=rk([
+                [TEXTS["btn_back"]],
+                [TEXTS["btn_menu"]],
+            ]),
         )
         await ask_area(chat_id, state)
         return

@@ -1,6 +1,6 @@
 # bot/leads.py
 """
-ذخیره leads + ارسال به ادمین.
+ذخیره leads + ارسال به ادمین + ارسال به کاربر.
 ⚠️ admin_chat_ids فقط از config.json خوانده می‌شود (چندتایی).
 """
 
@@ -47,7 +47,7 @@ def save_lead(lead: dict):
         _log("LEAD", f"save failed: {e}")
 
 
-async def notify_admins(text: str) -> int:
+async def notify_admins(text: str, reply_markup=None) -> int:
     """ارسال به همه ادمین‌ها + لاگ."""
     admin_ids = get_admin_chat_ids()
     if not admin_ids:
@@ -60,7 +60,10 @@ async def notify_admins(text: str) -> int:
     failed = 0
     for admin_id in admin_ids:
         t0 = time.time()
-        result = await send_text(admin_id, text)
+        if reply_markup is not None:
+            result = await send_text(admin_id, text, reply_markup=reply_markup)
+        else:
+            result = await send_text(admin_id, text)
         elapsed = time.time() - t0
         if result is not None:
             ok += 1
@@ -71,3 +74,23 @@ async def notify_admins(text: str) -> int:
 
     _log("LEAD", f"result: {ok} ok, {failed} failed")
     return ok
+
+
+async def send_to_user(user_chat_id: int, text: str, reply_markup=None) -> bool:
+    """ارسال پیام مستقیم به کاربر (از طرف ادمین)."""
+    if not user_chat_id:
+        _log("LEAD", "send_to_user: no chat_id")
+        return False
+    try:
+        if reply_markup is not None:
+            result = await send_text(user_chat_id, text, reply_markup=reply_markup)
+        else:
+            result = await send_text(user_chat_id, text)
+        if result is not None:
+            _log("LEAD", f"✅ message sent to user {user_chat_id}")
+            return True
+        _log("LEAD", f"❌ failed to send to user {user_chat_id}")
+        return False
+    except Exception as e:
+        _log("LEAD", f"send_to_user error: {e}")
+        return False

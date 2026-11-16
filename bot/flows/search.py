@@ -1,9 +1,10 @@
 # bot/flows/search.py
 """
-جریان جستجوی دقیق.
+جریان جستجوی دقیق — با PDF (HTML → PDF) و ارسال آگهی‌ها.
 """
 
 import asyncio
+import os
 import time
 
 from ..constants import WIZARD_TOTAL
@@ -16,7 +17,7 @@ from ..areas import (
     build_groups_menu_text, build_areas_menu_text,
 )
 from ..formatting import progress_text, summary_text
-from ..send import send_text, typing, send_property
+from ..send import send_text, typing, send_property, get_client
 from ..keyboards import (
     trade_reply, ptype_reply, groups_selection_kb, groups_reply_keyboard,
     areas_of_groups_kb, areas_reply_keyboard, summary_reply,
@@ -40,12 +41,23 @@ def _log(tag: str, msg: str):
 def build_api_params(state: UserState) -> dict:
     params = {}
     if state.trade:
-        # فقط خرید پشتیبانی می‌شود (رهن و اجاره حذف شد)
-        mapping = {"خرید": "فروش"}
+        mapping = {"خرید": "فروش", "رهن و اجاره": "رهن و اجاره"}
         params["tradeTypeName"] = mapping.get(state.trade, "فروش")
+
     if state.ptype and state.ptype != "any":
-        params["buildingTypeName"] = "مسکونی"
-        params["propertyTypeName"] = state.ptype
+        ptype_config = {
+            "آپارتمان": ("مسکونی", "آپارتمان"),
+            "خانه": ("مسکونی", "خانه،حیاط،ویلایی"),
+            "مغازه": ("تجاری-خدماتی", "مغازه"),
+        }
+        if state.ptype in ptype_config:
+            btype, ptype_name = ptype_config[state.ptype]
+            params["buildingTypeName"] = btype
+            params["propertyTypeName"] = ptype_name
+        else:
+            params["buildingTypeName"] = "مسکونی"
+            params["propertyTypeName"] = state.ptype
+
     if state.space_min is not None:
         params["inputs[space][gte]"] = state.space_min
     if state.space_max is not None:
@@ -80,14 +92,7 @@ async def ask_trade(chat_id, state):
 
 async def ask_ptype(chat_id, state):
     state.step = "ptype"
-    await send_text(
-        chat_id,
-        txt("search_ptype_title"),
-        reply_markup=rk([
-            [TEXTS["search_ptype_apartment"]],
-            [TEXTS["btn_back"]],
-        ]),
-    )
+    await send_text(chat_id, txt("search_ptype_title"), reply_markup=ptype_reply())
 
 
 async def ask_space(chat_id, state):
@@ -95,10 +100,7 @@ async def ask_space(chat_id, state):
     await send_text(
         chat_id,
         txt("search_space_min"),
-        reply_markup=rk([
-            [TEXTS["btn_back"]],
-            [TEXTS["btn_menu"]],
-        ]),
+        reply_markup=rk([[TEXTS["btn_back"]], [TEXTS["btn_menu"]]]),
     )
 
 
@@ -108,9 +110,7 @@ async def ask_space_max(chat_id, state):
         chat_id,
         f"✅ حداقل: *{to_fa(state.space_min)}* متر\n\n" + txt("search_space_max"),
         reply_markup=rk([
-            [TEXTS["btn_any"]],
-            [TEXTS["btn_back"]],
-            [TEXTS["btn_menu"]],
+            [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
         ]),
     )
 
@@ -123,9 +123,7 @@ async def ask_price(chat_id, state):
         chat_id,
         txt("search_price_min", label=label, HELP=TEXTS["error_money"]),
         reply_markup=rk([
-            [TEXTS["btn_any"]],
-            [TEXTS["btn_back"]],
-            [TEXTS["btn_menu"]],
+            [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
         ]),
     )
 
@@ -138,9 +136,7 @@ async def ask_price_max(chat_id, state):
         chat_id,
         f"💰 *حداکثر {label}* چقدر باشه؟\nعدد بنویس یا «مهم نیست» 👇",
         reply_markup=rk([
-            [TEXTS["btn_any"]],
-            [TEXTS["btn_back"]],
-            [TEXTS["btn_menu"]],
+            [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
         ]),
     )
 
@@ -192,39 +188,128 @@ async def ask_summary(chat_id, state):
 
 
 # ============================================================
+#  دریافت همه‌ی آگهی‌ها (pagination)
+# ============================================================
+
+async def _fetch_all_properties(state: UserState) -> list:
+    """دریافت همه‌ی آگهی‌ها با pagination + جزئیات کامل."""
+    from ..api_client import enrich_property
+
+    loop = asyncio.get_event_loop()
+    all_props = []
+    page = 1
+    total = state.send_total if state.send_total > 0 else 100
+
+    while page <= 30:
+        try:
+            raw = await loop.run_in_executor(
+                get_executor(),
+                lambda p=page: fetch_properties(state.send_filters, p, 24))
+        except Exception as e:
+            _log("FETCH", f"page {page} failed: {e}")
+            break
+
+        if not raw.get("status"):
+            break
+        batch = [parse_property(p) for p in raw.get("list", [])]
+        if not batch:
+            break
+
+        # ✅ دریافت جزئیات کامل برای هر آگهی
+        for prop in batch:
+            try:
+                await loop.run_in_executor(
+                    get_executor(),
+                    enrich_property,
+                    prop,
+                )
+            except Exception as e:
+                _log("FETCH", f"enrich failed for {prop.get('code')}: {e}")
+
+        all_props.extend(batch)
+        _log("FETCH", f"page {page}: {len(batch)} items → total {len(all_props)}/{total}")
+
+        if len(batch) < 24:
+            break
+        page += 1
+
+    return all_props
+
+
+# ============================================================
+#  PDF — از همه‌ی آگهی‌ها
+# ============================================================
+
+async def _send_summary_pdf(properties: list, state: UserState, chat_id: int):
+    """ساخت Word از همه‌ی آگهی‌ها و ارسال."""
+    try:
+        from ..word_export import create_properties_docx
+    except ImportError as e:
+        _log("DOCX", f"word_export not found: {e}")
+        return
+
+    if not properties:
+        _log("DOCX", "no properties")
+        return
+
+    # اضافه کردن ptype
+    for prop in properties:
+        if not prop.get("ptype"):
+            prop["ptype"] = state.ptype or ""
+
+    _log("DOCX", f"building Word for {len(properties)} properties (ptype={state.ptype})...")
+
+    loop = asyncio.get_event_loop()
+    try:
+        docx_path = await loop.run_in_executor(
+            get_executor(),
+            create_properties_docx,
+            properties,
+        )
+    except Exception as e:
+        _log("DOCX", f"create failed: {e}")
+        return
+
+    _log("DOCX", f"Word created: {docx_path}")
+
+    cl = get_client()
+    if not cl:
+        return
+
+    try:
+        with open(docx_path, "rb") as f:
+            await cl.send_document(
+                chat_id,
+                document=f,
+                filename="properties.docx",
+                caption=(
+                    f"📄 *خلاصه‌ی آگهی‌های جستجو*\n"
+                    f"تعداد: {to_fa(len(properties))} آگهی\n"
+                    f"{'━' * 12}\n"
+                    f"📤 حالا آگهی‌ها را یکی‌یکی می‌فرستم..."
+                ),
+            )
+    except Exception as e:
+        _log("DOCX", f"send_document failed: {e}")
+
+    try:
+        os.remove(docx_path)
+    except Exception:
+        pass
+# ============================================================
 #  ارسال نتایج
 # ============================================================
 
-async def _fetch_into_buffer(state: UserState, needed: int):
-    loop = asyncio.get_event_loop()
-    if state.send_buffer is None:
-        state.send_buffer = []
-    while len(state.send_buffer) < needed:
-        raw = await loop.run_in_executor(
-            get_executor(),
-            lambda: fetch_properties(state.send_filters, state.send_page, 24))
-        if not raw.get("status"):
-            break
-        props = [parse_property(p) for p in raw.get("list", [])]
-        if not props:
-            break
-        rental = is_rental(state) or (state.send_filters.get("tradeTypeName") == "رهن و اجاره")
-        key = "deposit" if rental else "price"
-        props.sort(key=lambda p: (
-            __import__("bot.money", fromlist=["to_float"]).to_float(p.get(key)) or 0
-        ), reverse=True)
-        state.send_buffer.extend(props)
-        state.send_page += 1
-        if state.send_page > 20:
-            break
-
-
 async def _send_batch(state: UserState, chat_id: int):
-    await _fetch_into_buffer(state, _const.BATCH_SIZE)
+    """ارسال یک batch از send_buffer."""
     if state.send_cancel:
         return 0, 0, True
+    if not state.send_buffer:
+        return 0, 0, False
+
     batch = state.send_buffer[:_const.BATCH_SIZE]
     state.send_buffer = state.send_buffer[_const.BATCH_SIZE:]
+
     sent = failed = 0
     for idx, prop in enumerate(batch):
         if state.send_cancel:
@@ -233,10 +318,7 @@ async def _send_batch(state: UserState, chat_id: int):
         try:
             remember_property(state, prop)
             await send_property(prop, chat_id)
-
-            # ✅ ذخیره در session برای درخواست بازدید
             state.visit_session_props.append(prop)
-
             sent += 1
             state.send_sent += 1
         except Exception as e:
@@ -248,6 +330,7 @@ async def _send_batch(state: UserState, chat_id: int):
 
 
 async def run_send_session(user_id: int, chat_id: int):
+    """ارسال آگهی‌ها یکی‌یکی (از send_buffer که قبلاً پر شده)."""
     state = get_state(user_id)
     state.send_active = True
     try:
@@ -255,16 +338,15 @@ async def run_send_session(user_id: int, chat_id: int):
             sent, failed, cancelled = await _send_batch(state, chat_id)
             if cancelled or state.send_cancel:
                 break
+
             current = state.send_sent + state.send_failed
             remaining = max(0, state.send_total - current) if state.send_total > 0 else 0
             if remaining == 0 and not state.send_buffer:
                 break
-            if not state.send_buffer and remaining > 0:
-                await _fetch_into_buffer(state, _const.BATCH_SIZE)
             if not state.send_buffer and remaining == 0:
                 break
+
             try:
-                from ..send import get_client
                 cl = get_client()
                 if cl:
                     await cl.send_message(
@@ -279,6 +361,7 @@ async def run_send_session(user_id: int, chat_id: int):
             except Exception as e:
                 _log("SEND", f"continue prompt failed: {e}")
             return
+
         await finalize_send(user_id, chat_id)
     except Exception as e:
         _log("SEND", f"session crashed: {e}")
@@ -292,7 +375,6 @@ async def finalize_send(user_id, chat_id, error=None):
         note = TEXTS.get("search_final_cancel_note", "")
     if error:
         note = txt("search_final_error_note", error=error)
-    from ..send import get_client
     cl = get_client()
     try:
         if cl:
@@ -306,15 +388,15 @@ async def finalize_send(user_id, chat_id, error=None):
 
 
 async def do_search(user_id, chat_id, state: UserState):
+    """شروع جستجو: دریافت همه → PDF → ارسال یکی‌یکی."""
     if state.send_active:
         await send_text(chat_id, "⏳ ارسال قبلی در جریانه...")
         return
+
     state.clear_send()
     state.send_filters = build_api_params(state)
     state.send_page = 1
     state.send_buffer = []
-
-    # ✅ پاک کردن session آگهی‌های جستجوی قبلی
     state.visit_session_props = []
 
     await send_text(chat_id, TEXTS["search_loading"], reply_markup=sending_reply())
@@ -326,19 +408,39 @@ async def do_search(user_id, chat_id, state: UserState):
         _log("SEARCH", f"count failed: {e}")
         state.send_total = -1
 
-    if state.send_total > 0:
-        await send_text(
-            chat_id,
-            txt("search_count_found",
-                n=to_fa(state.send_total),
-                batch=to_fa(_const.BATCH_SIZE),
-                cancel=TEXTS["btn_cancel_send"]),
-            reply_markup=sending_reply(),
-        )
-    else:
+    if state.send_total <= 0:
         await send_text(chat_id, TEXTS["search_not_found"],
                         reply_markup=after_search_reply())
         return
+
+    # 1. دریافت همه‌ی آگهی‌ها
+    _log("SEARCH", f"fetching {state.send_total} properties...")
+    all_props = await _fetch_all_properties(state)
+    _log("SEARCH", f"fetched {len(all_props)} properties")
+
+    if not all_props:
+        await send_text(chat_id, TEXTS["search_not_found"],
+                        reply_markup=after_search_reply())
+        return
+
+    # # 2. PDF از همه
+    # try:
+    #     await _send_summary_pdf(all_props, state, chat_id)
+    # except Exception as e:
+    #     _log("PDF", f"failed: {e}")
+
+    # 3. شمارش و شروع ارسال
+    await send_text(
+        chat_id,
+        txt("search_count_found",
+            n=to_fa(state.send_total),
+            batch=to_fa(_const.BATCH_SIZE),
+            cancel=TEXTS["btn_cancel_send"]),
+        reply_markup=sending_reply(),
+    )
+
+    # 4. پر کردن send_buffer با همه‌ی آگهی‌ها
+    state.send_buffer = all_props[:]
     asyncio.create_task(run_send_session(user_id, chat_id))
 
 
@@ -349,12 +451,8 @@ async def do_search(user_id, chat_id, state: UserState):
 async def handle_area_pick(chat_id, state, text):
     if text == TEXTS["btn_back"]:
         if state.area_step == "choose_groups":
-            # بازگشت به price_max
             await ask_price_max(chat_id, state)
             return
-        else:
-            # در choose_areas دکمه btn_back وجود ندارد
-            pass
     if text == TEXTS["btn_area_skip"]:
         state.area_ids = []
         state.area_groups_selected = []
@@ -416,7 +514,6 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             from .start import _menu_back
             await _menu_back(chat_id)
             return
-        # فقط خرید پشتیبانی می‌شود (رهن و اجاره حذف شد)
         mapping = {TEXTS["search_trade_buy"]: "خرید"}
         if text in mapping:
             state.trade = mapping[text]
@@ -429,26 +526,30 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
         return
 
     if step == "ptype":
-        if text == TEXTS["btn_back"]:
-            await ask_trade(chat_id, state)
-            return
         if text == TEXTS["btn_menu"]:
             state.reset_forms()
             from .start import _menu_back
             await _menu_back(chat_id)
             return
-        # فقط آپارتمان پشتیبانی می‌شود (خانه و مهم نیست حذف شدند)
+        if text == TEXTS["btn_back"]:
+            state.trade = None
+            await ask_trade(chat_id, state)
+            return
         ptype_map = {
             TEXTS["search_ptype_apartment"]: "آپارتمان",
+            TEXTS.get("search_ptype_house_shop", "🏠 خانه، حیاط، ویلایی"): "خانه",
+            TEXTS.get("search_ptype_shop", "🏪 مغازه"): "مغازه",
         }
         if text in ptype_map:
             state.ptype = ptype_map[text]
-            await ask_space(chat_id, state)
+            if state.ptype == "آپارتمان":
+                await ask_space(chat_id, state)
+            else:
+                state.space_min = None
+                state.space_max = None
+                await ask_price(chat_id, state)
             return
-        await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=rk([
-            [TEXTS["search_ptype_apartment"]],
-            [TEXTS["btn_back"]],
-        ]))
+        await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=ptype_reply())
         return
 
     if step == "space_min":
@@ -464,10 +565,7 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
         if n is None or n <= 0:
             await send_text(chat_id,
                             "⚠️ حداقل متراژ رو با عدد بفرست، مثلاً `80`",
-                            reply_markup=rk([
-                                [TEXTS["btn_back"]],
-                                [TEXTS["btn_menu"]],
-                            ]))
+                            reply_markup=rk([[TEXTS["btn_back"]], [TEXTS["btn_menu"]]]))
             return
         state.space_min = n
         await ask_space_max(chat_id, state)
@@ -490,21 +588,15 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
                 await send_text(chat_id,
                                 "⚠️ حداکثر با عدد یا «مهم نیست» 👇",
                                 reply_markup=rk([
-                                    [TEXTS["btn_any"]],
-                                    [TEXTS["btn_back"]],
-                                    [TEXTS["btn_menu"]],
+                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
                                 ]))
                 return
             if state.space_min and n < state.space_min:
-                await send_text(
-                    chat_id,
-                    f"⚠️ حداکثر نمی‌تونه از حداقل ({to_fa(state.space_min)}) کمتر باشه.",
-                    reply_markup=rk([
-                        [TEXTS["btn_any"]],
-                        [TEXTS["btn_back"]],
-                        [TEXTS["btn_menu"]],
-                    ]),
-                )
+                await send_text(chat_id,
+                                f"⚠️ حداکثر نمی‌تونه از حداقل ({to_fa(state.space_min)}) کمتر باشه.",
+                                reply_markup=rk([
+                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
+                                ]))
                 return
             state.space_max = n
         await ask_price(chat_id, state)
@@ -513,7 +605,10 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
     if step == "price_min":
         rental = is_rental(state)
         if text == TEXTS["btn_back"]:
-            await ask_space_max(chat_id, state)
+            if state.ptype == "آپارتمان":
+                await ask_space_max(chat_id, state)
+            else:
+                await ask_ptype(chat_id, state)
             return
         if text == TEXTS["btn_menu"]:
             state.reset_forms()
@@ -528,9 +623,7 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             if n is None:
                 await send_text(chat_id, f"⚠️ متوجه نشدم 🤔\n\n{TEXTS['error_money']}",
                                 reply_markup=rk([
-                                    [TEXTS["btn_any"]],
-                                    [TEXTS["btn_back"]],
-                                    [TEXTS["btn_menu"]],
+                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
                                 ]))
                 return
             state.price_min = n
@@ -555,21 +648,15 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             if n is None:
                 await send_text(chat_id, f"⚠️ متوجه نشدم 🤔\n\n{TEXTS['error_money']}",
                                 reply_markup=rk([
-                                    [TEXTS["btn_any"]],
-                                    [TEXTS["btn_back"]],
-                                    [TEXTS["btn_menu"]],
+                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
                                 ]))
                 return
             if state.price_min and n < state.price_min:
-                await send_text(
-                    chat_id,
-                    f"⚠️ حداکثر ({money_words(n)}) از حداقل ({money_words(state.price_min)}) کمتره.",
-                    reply_markup=rk([
-                        [TEXTS["btn_any"]],
-                        [TEXTS["btn_back"]],
-                        [TEXTS["btn_menu"]],
-                    ]),
-                )
+                await send_text(chat_id,
+                                f"⚠️ حداکثر ({money_words(n)}) از حداقل ({money_words(state.price_min)}) کمتره.",
+                                reply_markup=rk([
+                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
+                                ]))
                 return
             state.price_max = n
         label = TEXTS["label_deposit"] if rental else TEXTS["label_price"]
@@ -578,10 +665,7 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             txt("search_price_range_confirm",
                 label=label,
                 range=range_text(state.price_min, state.price_max)),
-            reply_markup=rk([
-                [TEXTS["btn_back"]],
-                [TEXTS["btn_menu"]],
-            ]),
+            reply_markup=rk([[TEXTS["btn_back"]], [TEXTS["btn_menu"]]]),
         )
         await ask_area(chat_id, state)
         return

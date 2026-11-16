@@ -64,8 +64,7 @@ def format_property_local(prop: dict) -> str:
 def format_share_template(raw_template: str, code: str, prop: dict = None) -> str:
     """
     تبدیل متن خام API share/by-code به فرمت تمیز دلخواه.
-    ⚠️ ADMIN_NAME و ADMIN_PHONE از module-level texts خوانده می‌شوند
-    تا بعد از config_loader درست نمایش داده شوند.
+    ⚠️ ADMIN_NAME و ADMIN_PHONE از module-level texts خوانده می‌شوند.
     """
     prop = prop or {}
 
@@ -97,6 +96,7 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
         if s.startswith("🌟"):
             in_specs = True
             continue
+        # خط جداکننده
         if in_specs and set(s) <= {"—", "─", "-", " ", "❉", "⊱", "•", "═", "⊰"}:
             in_specs = False
             continue
@@ -108,14 +108,13 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
             warning = s
             continue
         if in_specs:
-            if s.startswith("🔸") and any(k in s for k in [
-                "پارکینگ", "آسانسور", "انباری", "لابی", "بالکن",
-                "استخر", "سونا", "جکوزی", "روف", "تراس", "حیاط", "باغ"
-            ]):
+            # ✅ فقط خطی که صریحاً «امکانات:» دارد، به amenities می‌رود
+            if s.startswith("🔸") and "امکانات:" in s:
                 amenities = s.replace("🔸", "").strip()
                 if amenities.startswith("امکانات:"):
                     amenities = amenities.replace("امکانات:", "").strip()
             elif s.startswith("🔸"):
+                # «معاوضه: مایل نیستم» را نادیده بگیر
                 if "معاوضه" in s and "مایل نیستم" in s:
                     continue
                 specs.append(s)

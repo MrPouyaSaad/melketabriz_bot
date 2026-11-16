@@ -1,6 +1,6 @@
 # bot/handler.py
 """
-مسیریابی پیام‌ها به جریان‌های مناسب + ثبت کاربران.
+مسیریابی پیام‌ها به جریان‌های مناسب + ثبت کاربران + messages.jsonl.
 """
 
 import json
@@ -22,9 +22,12 @@ from .flows import story as flow_story
 from .flows import handoff as flow_handoff
 from .constants import GREETING_WORDS
 from .formatting import esc
+from .leads import save_lead, notify_admins, send_to_user
 
 
-USERS_FILE = Path(__file__).parent.parent / "users.jsonl"
+BASE_DIR = Path(__file__).parent.parent
+USERS_FILE = BASE_DIR / "users.jsonl"
+MESSAGES_FILE = BASE_DIR / "messages.jsonl"
 
 
 def _log(tag: str, msg: str):
@@ -34,6 +37,7 @@ def _log(tag: str, msg: str):
 
 def _save_user(user_id: int, chat_id: int, username: str,
                first_name: str, last_name: str):
+    """ثبت یا به‌روزرسانی کاربر در users.jsonl (حداکثر هر ۱ ساعت)."""
     try:
         if USERS_FILE.exists():
             try:
@@ -76,6 +80,18 @@ def _save_user(user_id: int, chat_id: int, username: str,
         _log("USER", f"save failed: {e}")
 
 
+def _save_message(chat_id: int):
+    """ثبت هر پیام در messages.jsonl (برای آمار دقیق تعاملات)."""
+    try:
+        with open(MESSAGES_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "chat_id": chat_id,
+            }, ensure_ascii=False) + "\n")
+    except Exception as e:
+        _log("MSG", f"save failed: {e}")
+
+
 def _t(key: str, default: str = "") -> str:
     return TEXTS.get(key, default)
 
@@ -97,6 +113,8 @@ async def handle_message(msg):
         first_name=getattr(msg.from_user, "first_name", "") or "",
         last_name=getattr(msg.from_user, "last_name", "") or "",
     )
+    # ✅ ثبت هر پیام برای آمار دقیق
+    _save_message(chat_id)
 
     # ========== /start و /cancel ==========
     if text == "/start":
@@ -111,9 +129,89 @@ async def handle_message(msg):
         return
 
     # ============================================================
-    #  ⚠️ دکمه‌ی «درخواست بازدید» — قبل از منو، با تشخیص props
-    #  چون دو دکمه title یکسان دارند (menu_visit و btn_visit_start)
-    #  این بلوک قبل از MAIN_MENU_CFG چک می‌شود.
+    #  ادمین در حال پاسخ به lead
+    # ============================================================
+    if state.lead_reply_step == "waiting_text":
+        admin_ids = CFG.get_admin_chat_ids()
+        if user_id not in admin_ids:
+            state.lead_reply_step = "idle"
+            state.lead_reply_to = None
+            await send_text(chat_id, "⛔ فقط ادمین", reply_markup=main_reply())
+            return
+
+        if text == "❌ لغو":
+            state.lead_reply_step = "idle"
+            state.lead_reply_to = None
+            await send_text(chat_id, "لغو شد.", reply_markup=main_reply())
+            return
+
+        target = state.lead_reply_to
+        if not target:
+            state.lead_reply_step = "idle"
+            await send_text(chat_id, "❌ چت‌آی‌دی موجود نیست.", reply_markup=main_reply())
+            return
+
+        ok = await send_to_user(target, text)
+        state.lead_reply_step = "idle"
+        state.lead_reply_to = None
+
+        if ok:
+            await send_text(
+                chat_id,
+                f"✅ پیام به کاربر `{target}` ارسال شد.",
+                reply_markup=main_reply(),
+            )
+        else:
+            await send_text(
+                chat_id,
+                f"❌ ارسال به کاربر `{target}` ناموفق بود.",
+                reply_markup=main_reply(),
+            )
+        return
+
+    # ============================================================
+    #  ⚠️ مرحله‌ی ptype — قبل از منو
+    # ============================================================
+    if state.step == "ptype":
+        _log("HANDLER", f"ptype step: text={text!r}")
+
+        if text == _t("btn_back"):
+            state.trade = None
+            await flow_search.ask_trade(chat_id, state)
+            return
+        if text == _t("btn_menu"):
+            state.reset_forms()
+            from .flows.start import _menu_back
+            await _menu_back(chat_id)
+            return
+
+        ptype_map = {
+            TEXTS.get("search_ptype_apartment", "🏢 آپارتمان"): "آپارتمان",
+            TEXTS.get("search_ptype_house_shop", "🏠 خانه، حیاط، ویلایی"): "خانه",
+            TEXTS.get("search_ptype_shop", "🏪 مغازه"): "مغازه",
+        }
+
+        if text in ptype_map:
+            state.ptype = ptype_map[text]
+            _log("HANDLER", f"ptype selected: {state.ptype}")
+            if state.ptype == "آپارتمان":
+                await flow_search.ask_space(chat_id, state)
+            else:
+                state.space_min = None
+                state.space_max = None
+                await flow_search.ask_price(chat_id, state)
+            return
+
+        # fallback
+        try:
+            from .keyboards import ptype_reply
+            await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=ptype_reply())
+        except Exception:
+            await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=main_reply())
+        return
+
+    # ============================================================
+    #  دکمه‌ی «درخواست بازدید» — قبل از منو
     # ============================================================
     visit_titles = set()
     if _t("btn_visit_start"):
@@ -123,7 +221,6 @@ async def handle_message(msg):
 
     if text in visit_titles:
         if state.visit_session_props:
-            # ✅ از جستجو آمده → چندانتخابی
             _log("HANDLER", f"visit: from search (props={len(state.visit_session_props)})")
             state.visit_step = "idle"
             state.visit_note = ""
@@ -132,19 +229,17 @@ async def handle_message(msg):
             state.visit_quick_mode = False
             await flow_visit.start(chat_id, state, from_menu=False)
         else:
-            # ✅ props خالی → درخواست کد
             _log("HANDLER", "visit: no props → ask codes")
             state.reset_forms()
             await flow_visit.start(chat_id, state, from_menu=True)
         return
 
-    # ========== منوی اصلی (از config) ==========
+    # ========== منوی اصلی ==========
     if CFG.MAIN_MENU_CFG:
         for btn in CFG.MAIN_MENU_CFG:
             if text == btn.get("title"):
                 action = btn.get("action", "")
                 if action == "menu_visit":
-                    # ⚠️ این action دیگر اینجا نمی‌رسد (بالا چک شد)
                     state.reset_forms()
                     await flow_visit.start(chat_id, state, from_menu=True)
                     return

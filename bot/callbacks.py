@@ -10,8 +10,14 @@ from .formatting import esc
 from .texts import TEXTS, txt
 from .money import to_fa
 from .state import get_state, remember_property
-from .areas import ALL_AREAS, area_name, build_areas_menu_text, AREAS_GROUPS
-from .keyboards import kb, groups_selection_kb, areas_of_groups_kb, main_reply
+from .areas import (
+    ALL_AREAS, area_name, build_areas_menu_text,
+    AREAS_GROUPS, build_groups_menu_text,
+)
+from .keyboards import (
+    kb, groups_selection_kb, areas_of_groups_kb, main_reply,
+    visit_multi_kb,
+)
 from .send import send_text, typing, get_client
 from .api_client import fetch_property_by_code
 from .images import get_executor
@@ -48,6 +54,21 @@ async def answer(call, text: str = ""):
         pass
 
 
+async def edit_message(call, text, markup):
+    """ویرایش متن + کیبورد با هم."""
+    try:
+        cl = get_client()
+        if cl:
+            await cl.edit_message_text(
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                text=text,
+                reply_markup=markup,
+            )
+    except Exception as e:
+        _log("CB", f"edit_message failed: {e}")
+
+
 # ============ restart ============
 
 async def cb_restart_bot(call):
@@ -65,34 +86,119 @@ async def cb_restart_bot(call):
     await handle_start(fake)
 
 
-# ============ area ============
+# ============ area — گروه‌ها (Inline) ============
 
 async def cb_area_noop(call):
     await answer(call, "—")
 
 
 async def cb_area_pick_group(call):
+    """
+    انتخاب/حذف گزینه (Inline).
+    بعد از هر کلیک، کیبورد را بازسازی می‌کند.
+    """
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
     gid = int(call.data[len("arpickg_"):])
     if gid in state.area_groups_selected:
         state.area_groups_selected.remove(gid)
-        await answer(call, f"گروه {to_fa(gid)} حذف شد")
+        await answer(call, f"گزینه {to_fa(gid)} حذف شد")
     else:
         state.area_groups_selected.append(gid)
-        await answer(call, TEXTS["cb_added"])
-    kb_rows = groups_selection_kb(state)
-    try:
-        cl = get_client()
-        if cl:
-            await cl.edit_message_reply_markup(
-                chat_id, call.message.message_id,
-                reply_markup=kb(kb_rows) if kb_rows else None)
-    except Exception:
-        pass
+        await answer(call, f"✅ گزینه {to_fa(gid)}")
 
+    # بازسازی کیبورد با دکمه‌های عملیات
+    kb_rows = groups_selection_kb(state)
+    action_rows = [
+        [("✅ تایید گزینه‌ها", "grp_done")],
+        [("🔄 پاک کردن", "grp_clear"), ("➡️ بدون فیلتر", "grp_skip")],
+        [("⬅️ برگشت", "grp_back"), ("🏠 منو", "back_menu")],
+    ]
+    all_rows = kb_rows + action_rows
+    new_text = build_groups_menu_text(state)
+    await edit_message(call, new_text, kb(all_rows))
+
+
+async def cb_grp_done(call):
+    """
+    ✅ تایید گزینه‌ها → همه‌ی مناطق داخل گزینه‌های انتخاب‌شده
+    به‌طور خودکار به state.area_ids اضافه می‌شوند → مستقیم به summary.
+    """
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+
+    if not state.area_groups_selected:
+        await answer(call, "⚠️ هیچ گزینه‌ای انتخاب نکردی")
+        return
+
+    # جمع‌آوری همه‌ی مناطق از گزینه‌های انتخاب‌شده
+    state.area_ids = []
+    for gid in state.area_groups_selected:
+        items = AREAS_GROUPS.get(gid, [])
+        for name, aid in items:
+            if aid and aid not in state.area_ids:
+                state.area_ids.append(aid)
+
+    _log("CB", f"grp_done: {len(state.area_groups_selected)} groups → "
+               f"{len(state.area_ids)} areas selected")
+
+    await answer(call, f"✅ {to_fa(len(state.area_ids))} منطقه انتخاب شد")
+
+    # حذف کیبورد
+    await set_markup(call, None)
+
+    # مستقیم به summary
+    from .flows.search import ask_summary
+    await ask_summary(chat_id, state)
+
+
+async def cb_grp_clear(call):
+    """🔄 پاک کردن گزینه‌ها."""
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    state.area_groups_selected = []
+    state.area_ids = []
+    await answer(call, "پاک شد")
+
+    kb_rows = groups_selection_kb(state)
+    action_rows = [
+        [("✅ تایید گزینه‌ها", "grp_done")],
+        [("🔄 پاک کردن", "grp_clear"), ("➡️ بدون فیلتر", "grp_skip")],
+        [("⬅️ برگشت", "grp_back"), ("🏠 منو", "back_menu")],
+    ]
+    all_rows = kb_rows + action_rows
+    new_text = build_groups_menu_text(state)
+    await edit_message(call, new_text, kb(all_rows))
+
+
+async def cb_grp_skip(call):
+    """➡️ بدون فیلتر → area_ids خالی → مستقیم به summary."""
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    state.area_ids = []
+    state.area_groups_selected = []
+    await answer(call, "بدون فیلتر")
+    await set_markup(call, None)
+    from .flows.search import ask_summary
+    await ask_summary(chat_id, state)
+
+
+async def cb_grp_back(call):
+    """⬅️ برگشت به مرحله‌ی قیمت."""
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    state.price_min = None
+    state.price_max = None
+    await answer(call, "⬅️")
+    await set_markup(call, None)
+    from .flows.search import ask_price
+    await ask_price(chat_id, state)
+
+
+# ============ area — مناطق (Inline) — legacy ============
 
 async def cb_area_pick(call):
+    """انتخاب/حذف منطقه (legacy)."""
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
     aid = call.data[len("arpick_"):]
@@ -106,15 +212,56 @@ async def cb_area_pick(call):
         state.area_ids.append(aid)
         await answer(call, f"✅ {area_name(aid)}")
     kb_rows = areas_of_groups_kb(state)
-    try:
-        cl = get_client()
-        if cl:
-            await cl.edit_message_text(
-                chat_id, call.message.message_id,
-                build_areas_menu_text(state),
-                reply_markup=kb(kb_rows) if kb_rows else None)
-    except Exception:
-        pass
+    action_rows = [
+        [("✅ تایید مناطق", "ar_done")],
+        [("🔄 پاک کردن", "ar_clear"), ("⬅️ تغییر گزینه‌ها", "ar_back_groups")],
+        [("⬅️ برگشت", "ar_back"), ("🏠 منو", "back_menu")],
+    ]
+    all_rows = kb_rows + action_rows
+    new_text = build_areas_menu_text(state)
+    await edit_message(call, new_text, kb(all_rows))
+
+
+# ============ ar_* (legacy — برای سازگاری) ============
+
+async def cb_ar_done(call):
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    if not state.area_ids:
+        await answer(call, "⚠️ هیچ منطقه‌ای انتخاب نکردی")
+        return
+    await answer(call, "✅")
+    await set_markup(call, None)
+    from .flows.search import ask_summary
+    await ask_summary(chat_id, state)
+
+
+async def cb_ar_clear(call):
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    state.area_ids = []
+    await answer(call, "پاک شد")
+    from .flows.search import send_areas_menu
+    await send_areas_menu(chat_id, state)
+
+
+async def cb_ar_back_groups(call):
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    state.area_step = "choose_groups"
+    await answer(call, "⬅️")
+    from .flows.search import send_groups_menu
+    await send_groups_menu(chat_id, state)
+
+
+async def cb_ar_back(call):
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    state.price_min = None
+    state.price_max = None
+    await answer(call, "⬅️")
+    from .flows.search import ask_price
+    await ask_price(chat_id, state)
 
 
 # ============ visit single ============
@@ -186,7 +333,6 @@ async def cb_visit_multi_toggle(call):
 
     _log("CB", f"vm toggle: code={code} selected={len(state.visit_selected_codes)}")
 
-    from .keyboards import visit_multi_kb
     count = len(state.visit_selected_codes)
     new_text = (
         f"📅 *درخواست بازدید*\n"
@@ -196,28 +342,7 @@ async def cb_visit_multi_toggle(call):
         f"_(تا الان {to_fa(count)} آگهی انتخاب شده)_"
     )
     new_markup = kb(visit_multi_kb(state))
-
-    cl = get_client()
-    if not cl:
-        return
-
-    try:
-        await cl.edit_message_text(
-            chat_id=chat_id,
-            message_id=call.message.message_id,
-            text=new_text,
-            reply_markup=new_markup,
-        )
-        _log("CB", f"edit_message_text OK (selected={count})")
-    except Exception as e:
-        _log("CB", f"edit_message_text failed: {e}")
-        try:
-            await cl.edit_message_reply_markup(
-                chat_id, call.message.message_id,
-                reply_markup=new_markup,
-            )
-        except Exception as e2:
-            _log("CB", f"both failed: {e2}")
+    await edit_message(call, new_text, new_markup)
 
 
 async def cb_visit_multi_show(call):
@@ -242,7 +367,6 @@ async def cb_visit_multi_clear(call):
     state.visit_selected_props = {}
     await answer(call, "پاک شد")
 
-    from .keyboards import visit_multi_kb
     new_text = (
         f"📅 *درخواست بازدید*\n"
         f"{DIV}\n"
@@ -250,17 +374,7 @@ async def cb_visit_multi_clear(call):
         f"می‌تونی چند تا انتخاب کنی.\n\n"
         f"_(تا الان ۰ آگهی انتخاب شده)_"
     )
-    try:
-        cl = get_client()
-        if cl:
-            await cl.edit_message_text(
-                chat_id=chat_id,
-                message_id=call.message.message_id,
-                text=new_text,
-                reply_markup=kb(visit_multi_kb(state)),
-            )
-    except Exception as e:
-        _log("CB", f"clear edit failed: {e}")
+    await edit_message(call, new_text, kb(visit_multi_kb(state)))
 
 
 async def cb_visit_multi_done(call):
@@ -469,6 +583,16 @@ CALLBACK_HANDLERS = [
     (lambda d: d == "arno", cb_area_noop),
     (lambda d: d.startswith("arpickg_"), cb_area_pick_group),
     (lambda d: d.startswith("arpick_"), cb_area_pick),
+
+    # area actions (Inline)
+    (lambda d: d == "grp_done", cb_grp_done),
+    (lambda d: d == "grp_clear", cb_grp_clear),
+    (lambda d: d == "grp_skip", cb_grp_skip),
+    (lambda d: d == "grp_back", cb_grp_back),
+    (lambda d: d == "ar_done", cb_ar_done),
+    (lambda d: d == "ar_clear", cb_ar_clear),
+    (lambda d: d == "ar_back_groups", cb_ar_back_groups),
+    (lambda d: d == "ar_back", cb_ar_back),
 
     # visit multi — قبل از visit_
     (lambda d: d == "vm_done", cb_visit_multi_done),

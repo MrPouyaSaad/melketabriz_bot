@@ -55,12 +55,9 @@ class UserState:
 
     # ========== بازدید ==========
     visit_step: str = "idle"
-    #   idle | choose_from_session | ask_codes | direct_confirm
-    #   | name_confirm | name_input | phone_choice | phone_input
-    #   | note | confirm
     visit_prop: dict = field(default_factory=dict)
-    visit_name: str = ""                # ← در _KEEP می‌ماند
-    visit_phone: str = ""               # ← در _KEEP می‌ماند
+    visit_name: str = ""
+    visit_phone: str = ""
     visit_note: str = ""
     visit_candidates: list = field(default_factory=list)
     visit_selected_codes: list = field(default_factory=list)
@@ -75,6 +72,10 @@ class UserState:
     handoff_free_name: str = ""
     handoff_free_phone: str = ""
     focus_code: Optional[str] = None
+
+    # ========== ادمین: پاسخ به lead ==========
+    lead_reply_to: Optional[int] = None
+    lead_reply_step: str = "idle"   # idle / waiting_text
 
     # ========== کاربر ==========
     name: str = ""
@@ -102,8 +103,8 @@ class UserState:
     _KEEP = _SEND_FIELDS + (
         "name", "phone", "shown", "liked", "disliked", "prefs",
         "visit_session_props",
-        "visit_name",      # ← نام بین جلسات حفظ
-        "visit_phone",     # ← شماره بین جلسات حفظ
+        "visit_name",
+        "visit_phone",
     )
 
     def reset_forms(self):

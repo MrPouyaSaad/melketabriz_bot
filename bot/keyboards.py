@@ -85,9 +85,15 @@ def trade_reply():
 
 def ptype_reply():
     return rk([
-        [TEXTS["search_ptype_apartment"]],
-        [TEXTS["search_ptype_any"]],
-        [TEXTS["btn_menu"]],
+        [
+            TEXTS["search_ptype_apartment"],
+            TEXTS.get("search_ptype_house_shop", "🏠 خانه، حیاط، ویلایی"),
+            TEXTS.get("search_ptype_shop", "🏪 مغازه"),
+        ],
+        [
+            TEXTS["btn_back"],
+            TEXTS["btn_menu"],
+        ],
     ])
 
 

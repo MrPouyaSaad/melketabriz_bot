@@ -1,20 +1,6 @@
 # admin_server.py
 """
 سرور پنل مدیریت (فقط پنل — ربات جداگانه اجرا می‌شود)
-==========================================
-- پنل وب بصری برای کاربران غیرفنی
-- ذخیره‌ی config.json
-- خواندن leads.jsonl برای مخاطبین
-- خواندن users.jsonl برای آمار کاربران
-- ارسال پیام گروهی
-
-اجرا:
-    python admin_server.py
-
-اجرای ربات (جداگانه):
-    python main_bale_v5.py
-    یا
-    sudo systemctl start melketabriz-bot
 """
 
 import asyncio
@@ -68,156 +54,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ==================== BOT PROCESS ====================
-# ⚠️ بخش اجرای ربات کامنت شده است.
-#    ربات را جداگانه اجرا کنید:
-#      python main_bale_v5.py
-#    یا با systemd:
-#      sudo systemctl start melketabriz-bot
-# ============================================================
-
-# USE_SYSTEMD = platform.system() == "Linux"
-#
-# _bot_process: Optional[subprocess.Popen] = None
-# _bot_started_at: float = 0.0
-# _bot_lock = threading.Lock()
-#
-#
-# def _is_bot_alive() -> bool:
-#     global _bot_process
-#     if USE_SYSTEMD:
-#         try:
-#             r = subprocess.run(
-#                 ["systemctl", "is-active", "melketabriz-bot"],
-#                 capture_output=True, text=True, timeout=5
-#             )
-#             return r.stdout.strip() == "active"
-#         except Exception:
-#             return False
-#     if _bot_process is None:
-#         return False
-#     return _bot_process.poll() is None
-#
-#
-# def _start_bot():
-#     global _bot_process, _bot_started_at
-#     with _bot_lock:
-#         if USE_SYSTEMD:
-#             try:
-#                 r = subprocess.run(
-#                     ["sudo", "systemctl", "start", "melketabriz-bot"],
-#                     capture_output=True, text=True, timeout=30
-#                 )
-#                 if r.returncode == 0:
-#                     print("[BOT] started via systemctl")
-#                     return True
-#                 print(f"[BOT] systemctl start failed: {r.stderr}")
-#                 return False
-#             except Exception as e:
-#                 print(f"[BOT] systemctl failed: {e}")
-#                 return False
-#
-#         if _bot_process is not None and _bot_process.poll() is None:
-#             print(f"[START] bot already running (pid={_bot_process.pid})")
-#             return True
-#         if _bot_process is not None:
-#             _bot_process = None
-#
-#         try:
-#             env = os.environ.copy()
-#             env["PYTHONUNBUFFERED"] = "1"
-#             env["PYTHONIOENCODING"] = "utf-8"
-#             env["PYTHONUTF8"] = "1"
-#             kwargs = {}
-#             if sys.platform == "win32":
-#                 kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-#             else:
-#                 kwargs["start_new_session"] = True
-#
-#             log_file = open(BASE_DIR / "bot_stdout.log", "a", encoding="utf-8")
-#             _bot_process = subprocess.Popen(
-#                 [sys.executable, str(BOT_SCRIPT)],
-#                 cwd=str(BASE_DIR),
-#                 env=env,
-#                 stdout=log_file,
-#                 stderr=subprocess.STDOUT,
-#                 **kwargs,
-#             )
-#             _bot_started_at = time.time()
-#             print(f"[START] started pid={_bot_process.pid}")
-#             return True
-#         except Exception as e:
-#             print(f"[START] failed: {e}")
-#             import traceback
-#             traceback.print_exc()
-#             _bot_process = None
-#             return False
-#
-#
-# def _stop_bot():
-#     global _bot_process
-#     with _bot_lock:
-#         if USE_SYSTEMD:
-#             try:
-#                 subprocess.run(
-#                     ["sudo", "systemctl", "stop", "melketabriz-bot"],
-#                     capture_output=True, text=True, timeout=30
-#                 )
-#                 print("[BOT] stopped via systemctl")
-#             except Exception as e:
-#                 print(f"[BOT] systemctl stop failed: {e}")
-#             return
-#
-#         if _bot_process is None or _bot_process.poll() is not None:
-#             _bot_process = None
-#             return
-#         try:
-#             print(f"[STOP] terminating pid={_bot_process.pid}")
-#             if sys.platform == "win32":
-#                 _bot_process.terminate()
-#             else:
-#                 _bot_process.send_signal(signal.SIGTERM)
-#             try:
-#                 _bot_process.wait(timeout=10)
-#                 print("[STOP] stopped gracefully")
-#             except subprocess.TimeoutExpired:
-#                 print("[STOP] timeout, killing...")
-#                 _bot_process.kill()
-#                 _bot_process.wait(timeout=5)
-#         except Exception as e:
-#             print(f"[STOP] error: {e}")
-#         finally:
-#             _bot_process = None
-#
-#
-# def _restart_bot():
-#     if USE_SYSTEMD:
-#         try:
-#             r = subprocess.run(
-#                 ["sudo", "systemctl", "restart", "melketabriz-bot"],
-#                 capture_output=True, text=True, timeout=30
-#             )
-#             print(f"[RESTART] systemctl result: {r.returncode}")
-#             return r.returncode == 0
-#         except Exception as e:
-#             print(f"[RESTART] systemctl failed: {e}")
-#             return False
-#
-#     with _bot_lock:
-#         pass
-#     _stop_bot()
-#     time.sleep(1)
-#     return _start_bot()
-
-
-# ==================== BOT HELPERS (بدون اجرا) ====================
+# ==================== BOT HELPERS ====================
 
 def _is_bot_alive() -> bool:
-    """
-    چک می‌کند ربات زنده است یا نه — بدون اجرای آن.
-    فقط در لینوکس با systemctl چک می‌کند.
-    در ویندوز همیشه False برمی‌گرداند (چون ربات جداگانه اجرا می‌شود).
-    """
     if platform.system() == "Linux":
         try:
             r = subprocess.run(
@@ -227,41 +66,44 @@ def _is_bot_alive() -> bool:
             return r.stdout.strip() == "active"
         except Exception:
             return False
-    # ویندوز: ربات جداگانه اجرا می‌شود، ما نمی‌توانیم چک کنیم
     return False
 
 
-def _restart_bot() -> bool:
+def _restart_bot() -> dict:
     """
-    سیگنال ری‌استارت به ربات می‌فرستد (با نوشتن restart.flag).
-    ربات خودش با restart watcher این فایل را می‌بیند و exit می‌کند.
-    ⚠️ در ویندوز، ربات جداگانه اجرا می‌شود — این فقط flag را می‌نویسد.
+    سیگنال ری‌استارت به ربات:
+    1. در لینوکس: systemctl restart melketabriz-bot
+    2. fallback: نوشتن restart.flag (ربات خودش می‌بیند)
     """
+    result = {"method": None, "ok": False, "message": ""}
+
     if platform.system() == "Linux":
         try:
             r = subprocess.run(
                 ["sudo", "systemctl", "restart", "melketabriz-bot"],
                 capture_output=True, text=True, timeout=30
             )
-            print(f"[RESTART] systemctl result: {r.returncode}")
-            return r.returncode == 0
+            if r.returncode == 0:
+                result = {"method": "systemctl", "ok": True, "message": "ربات با systemctl ری‌استارت شد"}
+                print("[RESTART] via systemctl: OK")
+                return result
+            else:
+                result["message"] = f"systemctl failed: {r.stderr}"
+                print(f"[RESTART] systemctl failed: {r.stderr}")
         except Exception as e:
-            print(f"[RESTART] systemctl failed: {e}")
-            # fallback: نوشتن restart.flag
-            try:
-                (BASE_DIR / "restart.flag").write_text(str(time.time()))
-                return True
-            except Exception:
-                return False
+            result["message"] = f"systemctl error: {e}"
+            print(f"[RESTART] systemctl error: {e}")
 
-    # ویندوز: فقط flag را بنویس
+    # fallback: نوشتن restart.flag
     try:
         (BASE_DIR / "restart.flag").write_text(str(time.time()))
-        print("[RESTART] restart.flag written")
-        return True
+        result = {"method": "flag", "ok": True, "message": "restart.flag نوشته شد"}
+        print("[RESTART] flag written")
     except Exception as e:
+        result = {"method": "flag", "ok": False, "message": f"flag write failed: {e}"}
         print(f"[RESTART] flag write failed: {e}")
-        return False
+
+    return result
 
 
 # ==================== CONFIG HELPERS ====================
@@ -371,6 +213,25 @@ def read_users() -> list:
     return users
 
 
+def read_messages() -> list:
+    if not MESSAGES_FILE.exists():
+        return []
+    msgs = []
+    try:
+        with open(MESSAGES_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    msgs.append(json.loads(line))
+                except Exception:
+                    pass
+    except Exception as e:
+        print(f"[MESSAGES] read failed: {e}")
+    return msgs
+
+
 # ==================== MODELS ====================
 
 class ConfigUpdate(BaseModel):
@@ -410,28 +271,23 @@ async def api_save_config(payload: ConfigUpdate):
 
 @app.post("/api/save-and-restart")
 async def api_save_and_restart(payload: ConfigUpdate):
-    """
-    ذخیره‌ی تنظیمات + ارسال سیگنال ری‌استارت به ربات.
-    ⚠️ ربات جداگانه اجرا می‌شود. این endpoint فقط restart.flag را می‌نویسد
-    (یا systemctl restart می‌زند در لینوکس).
-    """
     try:
         save_config(payload.config)
     except Exception as e:
         raise HTTPException(500, f"ذخیره ناموفق: {e}")
 
     try:
-        ok = _restart_bot()
+        result = _restart_bot()
         return {
             "ok": True,
-            "message": "ذخیره شد. سیگنال ری‌استارت به ربات ارسال شد" if ok else "ذخیره شد ولی سیگنال ری‌استارت ناموفق",
-            "restart_sent": ok,
+            "message": "ذخیره شد. " + result["message"],
+            "restart": result,
         }
     except Exception as e:
         return {
             "ok": True,
             "message": f"ذخیره شد ولی ری‌استارت ناموفق: {e}",
-            "restart_sent": False,
+            "restart": {"ok": False, "message": str(e)},
         }
 
 
@@ -449,7 +305,7 @@ async def api_save_office(payload: dict):
     cfg["office"] = payload
     save_config(cfg)
     _restart_bot()
-    return {"ok": True, "message": "ذخیره شد و سیگنال ری‌استارت ارسال شد"}
+    return {"ok": True, "message": "ذخیره شد و ری‌استارت شد"}
 
 
 # ==================== API: ADMINS ====================
@@ -479,53 +335,87 @@ async def api_save_admins(payload: dict):
     cfg["admins"] = admins
     save_config(cfg)
     _restart_bot()
-    return {"ok": True, "message": "ذخیره شد و سیگنال ری‌استارت ارسال شد"}
+    return {"ok": True, "message": "ذخیره شد و ری‌استارت شد"}
 
 
-# ==================== API: CONTACTS ====================
+# ==================== API: CONTACTS (جدید) ====================
 
 @app.get("/api/contacts")
 async def api_contacts():
+    users = read_users()
     leads = read_leads()
+    messages = read_messages()
+
     contacts = {}
+    for u in users:
+        cid = u.get("chat_id")
+        if not cid:
+            continue
+        key = str(cid)
+        if key not in contacts:
+            contacts[key] = {
+                "chat_id": cid,
+                "user_id": u.get("user_id"),
+                "name": f"{u.get('first_name', '')} {u.get('last_name', '')}".strip(),
+                "username": u.get("username", "") or "",
+                "phone": "",
+                "types": set(),
+                "leads_count": 0,
+                "first_seen": u.get("ts", "") or "",
+                "last_seen": u.get("ts", "") or "",
+                "messages": 0,
+            }
+        else:
+            ts = u.get("ts", "") or ""
+            if ts and ts < contacts[key]["first_seen"]:
+                contacts[key]["first_seen"] = ts
+            if ts and ts > contacts[key]["last_seen"]:
+                contacts[key]["last_seen"] = ts
+            if u.get("first_name"):
+                contacts[key]["name"] = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip()
+            if u.get("username"):
+                contacts[key]["username"] = u.get("username", "")
+
+    # شمارش پیام‌ها
+    for m in messages:
+        cid = str(m.get("chat_id", ""))
+        if cid in contacts:
+            contacts[cid]["messages"] += 1
+
+    # نگاشت phone → chat_id
+    phone_to_chat = {}
     for lead in leads:
         phone = str(lead.get("phone", "")).strip()
-        name = str(lead.get("name", "")).strip()
-        if not phone:
-            continue
-        if phone not in contacts:
-            contacts[phone] = {
-                "phone": phone,
-                "name": name,
-                "types": set(),
-                "count": 0,
-                "last_ts": "",
-            }
-        contacts[phone]["count"] += 1
-        contacts[phone]["types"].add(lead.get("type", "lead"))
-        ts = lead.get("ts", "")
-        if ts and ts > contacts[phone]["last_ts"]:
-            contacts[phone]["last_ts"] = ts
+        cid = lead.get("chat_id") or lead.get("user_id")
+        if phone and cid:
+            phone_to_chat[phone] = str(cid)
 
-    users = read_users()
-    users_by_name = {}
-    for u in users:
-        uname = (u.get("first_name", "") + " " + u.get("last_name", "")).strip()
-        if uname:
-            users_by_name[uname] = u.get("chat_id")
+    for lead in leads:
+        phone = str(lead.get("phone", "")).strip()
+        cid = lead.get("chat_id") or lead.get("user_id")
+        if not cid and phone:
+            cid = phone_to_chat.get(phone)
+        if cid and str(cid) in contacts:
+            contacts[str(cid)]["leads_count"] += 1
+            contacts[str(cid)]["types"].add(lead.get("type", "lead"))
+            if phone:
+                contacts[str(cid)]["phone"] = phone
 
     result = []
     for c in contacts.values():
-        chat_id = users_by_name.get(c["name"])
         result.append({
-            "phone": c["phone"],
+            "chat_id": c["chat_id"],
             "name": c["name"],
+            "username": c["username"],
+            "phone": c["phone"],
             "types": list(c["types"]),
-            "count": c["count"],
-            "last_ts": c["last_ts"],
-            "chat_id": chat_id,
+            "leads_count": c["leads_count"],
+            "messages": c["messages"],
+            "first_seen": c["first_seen"],
+            "last_seen": c["last_seen"],
         })
-    result.sort(key=lambda x: x["count"], reverse=True)
+
+    result.sort(key=lambda x: x.get("last_seen", ""), reverse=True)
     return JSONResponse({"contacts": result, "total": len(result)})
 
 
@@ -540,24 +430,13 @@ async def api_leads():
 async def api_users():
     users = read_users()
     leads = read_leads()
+    messages = read_messages()
 
     message_counts = {}
-    if MESSAGES_FILE.exists():
-        try:
-            with open(MESSAGES_FILE, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        m = json.loads(line)
-                        cid = str(m.get("chat_id", ""))
-                        if cid:
-                            message_counts[cid] = message_counts.get(cid, 0) + 1
-                    except Exception:
-                        pass
-        except Exception as e:
-            print(f"[MESSAGES] read failed: {e}")
+    for m in messages:
+        cid = str(m.get("chat_id", ""))
+        if cid:
+            message_counts[cid] = message_counts.get(cid, 0) + 1
 
     user_stats = {}
     for u in users:
@@ -670,17 +549,20 @@ async def api_broadcast(req: BroadcastRequest):
 
 @app.get("/api/status")
 async def api_status():
+    cfg = load_config()
     return {
         "config_exists": CONFIG_FILE.exists(),
         "leads_exists": LEADS_FILE.exists(),
         "leads_count": len(read_leads()),
         "users_count": len(read_users()),
+        "messages_count": len(read_messages()),
         "bot_token_set": bool(BALE_TOKEN),
         "bot_alive": _is_bot_alive(),
-        "bot_pid": None,  # ربات جداگانه اجرا می‌شود
+        "bot_pid": None,
         "bot_uptime": 0,
-        "primary_admin": get_primary_admin(load_config()),
-        "bot_managed_externally": True,  # ⚠️ ربات جداگانه اجرا می‌شود
+        "primary_admin": get_primary_admin(cfg),
+        "batch_size": cfg.get("batch_size", 10),
+        "send_delay": cfg.get("send_delay", 0.8),
     }
 
 
@@ -688,33 +570,32 @@ async def api_status():
 
 @app.post("/api/bot/start")
 async def api_bot_start():
-    """
-    ربات جداگانه اجرا می‌شود — این endpoint فقط راهنما برمی‌گرداند.
-    """
-    return {
-        "ok": False,
-        "message": "ربات جداگانه اجرا می‌شود. از terminal یا systemd استفاده کنید.",
-        "hint": "python main_bale_v5.py  یا  sudo systemctl start melketabriz-bot",
-    }
+    if platform.system() == "Linux":
+        try:
+            subprocess.run(["sudo", "systemctl", "start", "melketabriz-bot"],
+                           timeout=30)
+        except Exception:
+            pass
+    return {"ok": True, "message": "دستور ارسال شد"}
 
 
 @app.post("/api/bot/stop")
 async def api_bot_stop():
-    return {
-        "ok": False,
-        "message": "ربات جداگانه اجرا می‌شود. برای توقف: Ctrl+C یا systemctl stop",
-    }
+    if platform.system() == "Linux":
+        try:
+            subprocess.run(["sudo", "systemctl", "stop", "melketabriz-bot"],
+                           timeout=30)
+        except Exception:
+            pass
+    return {"ok": True, "message": "دستور ارسال شد"}
 
 
 @app.post("/api/bot/restart")
 async def api_bot_restart():
-    """
-    فقط restart.flag را می‌نویسد. ربات خودش با watcher این را می‌بیند.
-    """
-    ok = _restart_bot()
+    result = _restart_bot()
     return {
-        "ok": ok,
-        "message": "سیگنال ری‌استارت ارسال شد" if ok else "ارسال سیگنال ناموفق",
+        "ok": result["ok"],
+        "message": result["message"],
         "bot_alive": _is_bot_alive(),
     }
 
@@ -728,19 +609,8 @@ async def on_startup():
     print("=" * 60)
     print(f"📂 config: {CONFIG_FILE}")
     print(f"🌐 پنل:    http://127.0.0.1:8000")
-    print(f"🤖 ربات:   جداگانه اجرا شود (این پنل ربات را اجرا نمی‌کند)")
-    print(f"   → python main_bale_v5.py")
-    print(f"   → یا sudo systemctl start melketabriz-bot")
+    print(f"🤖 ربات:   جداگانه اجرا می‌شود")
     print("=" * 60 + "\n")
-    # ⚠️ ربات اجرا نمی‌شود
-    # _start_bot()
-
-
-@app.on_event("shutdown")
-async def on_shutdown():
-    # ⚠️ ربات متوقف نمی‌شود
-    # _stop_bot()
-    print("[SHUTDOWN] panel stopped. Bot is still running separately.")
 
 
 # ==================== MAIN ====================

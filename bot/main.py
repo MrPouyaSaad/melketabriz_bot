@@ -39,6 +39,21 @@ def log(tag, msg):
     ts = time.strftime("%H:%M:%S")
     print(f"[{ts}] [{tag}] {msg}")
 
+async def _restart_watcher():
+    restart_path = Path(__file__).parent.parent / RESTART_FLAG
+    while True:
+        try:
+            if restart_path.exists():
+                print("[BOT] restart flag detected, exiting...")
+                try:
+                    restart_path.unlink()
+                except Exception:
+                    pass
+                sys.exit(0)
+        except Exception as e:
+            print(f"[BOT] watcher error: {e}")
+        await asyncio.sleep(2)
+
 
 async def _check_network():
     import socket

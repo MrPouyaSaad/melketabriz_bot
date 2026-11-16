@@ -10,237 +10,343 @@
   --navy:#172b4d; --navy2:#223e67; --gold:#e7b64d;
   --ink:#253247; --muted:#718096; --line:#e5eaf1;
   --page:#f3f6fb; --white:#fff; --green:#16845b; --red:#c43d4b;
-  --blue:#2f6fd0;
+  --blue:#2f6fd0; --purple:#8b5cf6;
+  --shadow-sm:0 1px 3px rgba(23,43,77,.06);
+  --shadow-md:0 4px 16px rgba(23,43,77,.08);
+  --shadow-lg:0 12px 32px rgba(23,43,77,.12);
+  --radius:16px;
 }
 * { box-sizing:border-box; }
 body {
-  background:var(--page); color:var(--ink); font-family:'Vazirmatn',Tahoma,sans-serif;
+  background:
+    radial-gradient(1200px 500px at 100% 0%, rgba(139,92,246,.06), transparent),
+    radial-gradient(1000px 400px at 0% 100%, rgba(231,182,77,.05), transparent),
+    var(--page);
+  color:var(--ink); font-family:'Vazirmatn',Tahoma,sans-serif;
   font-size:14px; line-height:1.85; padding:22px 14px 90px; margin:0;
+  min-height:100vh;
 }
-.container { max-width:1180px; margin:auto; }
+.container { max-width:1200px; margin:auto; }
+
+/* HEADER */
 .header {
-  background:linear-gradient(120deg,var(--navy),var(--navy2));
-  border-radius:22px; padding:28px 30px; margin-bottom:18px;
-  text-align:right; box-shadow:0 12px 32px rgba(23,43,77,.13);
+  background:linear-gradient(135deg,var(--navy) 0%,var(--navy2) 50%,#2a4a7a 100%);
+  border-radius:24px; padding:32px 36px; margin-bottom:20px;
+  text-align:right; box-shadow:var(--shadow-lg);
   position:relative; overflow:hidden;
 }
-.header h1 { font-size:23px; margin:0 0 5px; color:#fff; }
-.header .subtitle { color:#dce6f4; font-size:13px; }
-.header .status-pill {
-  display:inline-flex; margin-top:14px; padding:5px 13px; border-radius:30px;
-  background:rgba(255,255,255,.13); color:#fff; font-size:12px;
+.header::before {
+  content:""; position:absolute; width:300px; height:300px;
+  border:40px solid rgba(255,255,255,.04); border-radius:50%;
+  left:-100px; top:-120px; pointer-events:none;
 }
+.header::after {
+  content:""; position:absolute; width:200px; height:200px;
+  border:30px solid rgba(231,182,77,.06); border-radius:50%;
+  right:-80px; bottom:-80px; pointer-events:none;
+}
+.header h1 { font-size:26px; margin:0 0 6px; color:#fff; position:relative; }
+.header .subtitle { color:#dce6f4; font-size:13px; position:relative; }
+.header .status-pill {
+  display:inline-flex; align-items:center; gap:8px; margin-top:16px;
+  padding:7px 16px; border-radius:30px; background:rgba(255,255,255,.14);
+  color:#fff; font-size:12px; font-weight:600; position:relative;
+  backdrop-filter: blur(10px);
+}
+.header .status-pill::before {
+  content:""; width:8px; height:8px; border-radius:50%;
+  background:#4ade80; animation:pulse 2s infinite;
+}
+
+/* TABS */
 .tabs {
-  display:flex; gap:6px; padding:7px; margin-bottom:18px; background:#fff;
-  border:1px solid var(--line); border-radius:16px; overflow-x:auto;
-  box-shadow:0 3px 12px rgba(23,43,77,.04);
+  display:flex; gap:6px; padding:8px; margin-bottom:20px; background:rgba(255,255,255,.85);
+  backdrop-filter: blur(10px); border:1px solid var(--line);
+  border-radius:18px; overflow-x:auto; box-shadow:var(--shadow-sm);
 }
 .tab {
-  flex:1 0 auto; min-width:100px; border:0; border-radius:11px; background:transparent;
-  color:#65748a; padding:11px 12px; font:600 13px 'Vazirmatn',sans-serif;
-  cursor:pointer; transition:.18s; white-space:nowrap;
+  flex:1 0 auto; min-width:110px; border:0; border-radius:12px;
+  background:transparent; color:#65748a; padding:12px 14px;
+  font:600 13px 'Vazirmatn',sans-serif; cursor:pointer;
+  transition:all .2s; white-space:nowrap;
+  display:flex; align-items:center; justify-content:center; gap:6px;
 }
-.tab:hover { background:#f4f6fa; }
-.tab.active { color:#fff; background:var(--navy); box-shadow:0 4px 12px rgba(23,43,77,.16); }
-.tab-icon { display:inline-block; margin-left:5px; font-size:16px; vertical-align:middle; }
+.tab:hover { background:#f4f6fa; color:var(--navy); }
+.tab.active {
+  color:#fff; background:linear-gradient(135deg,var(--navy),var(--navy2));
+  box-shadow:0 4px 14px rgba(23,43,77,.2);
+}
+.tab-icon { font-size:18px; }
+
+/* PANELS */
 .panel { display:none; }
-.panel.active { display:block; animation:fadeIn .2s ease; }
-@keyframes fadeIn { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:none} }
+.panel.active { display:block; animation:fadeIn .25s ease; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* CARDS */
 .card {
-  background:#fff; border:1px solid var(--line); border-radius:17px;
-  padding:22px; margin-bottom:15px; box-shadow:0 4px 15px rgba(23,43,77,.035);
+  background:#fff; border:1px solid var(--line); border-radius:var(--radius);
+  padding:24px; margin-bottom:16px; box-shadow:var(--shadow-md);
+  transition:box-shadow .2s;
 }
+.card:hover { box-shadow:var(--shadow-lg); }
 .card-title {
-  display:flex; align-items:center; gap:9px; color:var(--navy);
-  font-size:16px; font-weight:800; margin-bottom:15px;
+  display:flex; align-items:center; gap:10px; color:var(--navy);
+  font-size:16px; font-weight:800; margin-bottom:16px;
+  padding-bottom:12px; border-bottom:2px solid var(--line);
 }
-.card-title .icon { font-size:20px; }
-.helper, .field-help { display:block; color:var(--muted); font-size:12px; margin:-7px 0 15px; }
-.field-help { margin:5px 0 0; line-height:1.6; }
+.card-title .icon { font-size:22px; }
+
+/* FORM */
+.helper, .field-help { display:block; color:var(--muted); font-size:12px; margin:-8px 0 16px; }
+.field-help { margin:6px 0 0; line-height:1.6; }
 .field { margin-bottom:16px; min-width:0; }
-.field label {
-  display:block; color:#43536a; font-size:13px; font-weight:700; margin-bottom:6px;
-}
+.field label { display:block; color:#43536a; font-size:13px; font-weight:700; margin-bottom:6px; }
 .field input, .field select, .field textarea {
-  width:100%; min-width:0; padding:11px 13px; border:1px solid #dce3ed;
-  border-radius:10px; background:#fbfcfe; color:var(--ink);
-  font:400 13px 'Vazirmatn',Tahoma,sans-serif; transition:.18s;
+  width:100%; min-width:0; padding:12px 14px;
+  border:1.5px solid #dce3ed; border-radius:11px;
+  background:#fbfcfe; color:var(--ink);
+  font:400 13px 'Vazirmatn',Tahoma,sans-serif;
+  transition:all .2s;
 }
 .field input:focus, .field select:focus, .field textarea:focus {
-  outline:none; border-color:#6b8fbd; background:#fff;
-  box-shadow:0 0 0 3px rgba(74,119,174,.11);
+  outline:none; border-color:var(--blue); background:#fff;
+  box-shadow:0 0 0 4px rgba(47,111,208,.1);
 }
 .field textarea { min-height:105px; resize:vertical; line-height:1.8; }
 .grid-2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 16px; }
+
+/* BUTTONS */
 .btn {
-  display:inline-flex; align-items:center; justify-content:center; gap:7px;
-  border:0; border-radius:10px; padding:10px 17px; cursor:pointer;
-  font:700 13px 'Vazirmatn',sans-serif; transition:.18s;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  border:0; border-radius:11px; padding:11px 20px; cursor:pointer;
+  font:700 13px 'Vazirmatn',sans-serif; transition:all .2s;
+  box-shadow:var(--shadow-sm);
 }
-.btn:active { transform:scale(.98); }
-.btn-primary { background:var(--navy); color:#fff; }
-.btn-primary:hover { background:var(--navy2); }
-.btn-gold { background:#fff2d1; color:#78530c; border:1px solid #f3dfae; }
-.btn-gold:hover { background:#ffe8ad; }
-.btn-danger { background:#fff0f1; color:var(--red); border:1px solid #f4d5d9; }
+.btn:active { transform:scale(.97); }
+.btn-primary { background:linear-gradient(135deg,var(--navy),var(--navy2)); color:#fff; }
+.btn-primary:hover { box-shadow:0 6px 20px rgba(23,43,77,.25); transform:translateY(-1px); }
+.btn-gold { background:linear-gradient(135deg,#ffe8ad,#f3dfae); color:#78530c; border:1px solid #e7c37d; }
+.btn-gold:hover { background:linear-gradient(135deg,#ffe8ad,#ffd97a); }
+.btn-danger { background:linear-gradient(135deg,#fff0f1,#ffe1e4); color:var(--red); border:1px solid #f4d5d9; }
 .btn-danger:hover { background:#ffe1e4; }
-.btn-success { background:#e8f7f0; color:var(--green); }
-.btn-ghost { background:#fff; color:#53647c; border:1px solid var(--line); }
-.btn-ghost:hover { border-color:#9aabc1; background:#f8fafd; }
-.btn-sm { padding:8px 13px; font-size:12px; }
+.btn-success { background:linear-gradient(135deg,#e8f7f0,#d1f0e3); color:var(--green); border:1px solid #b8e5cd; }
+.btn-ghost { background:#fff; color:#53647c; border:1.5px solid var(--line); }
+.btn-ghost:hover { border-color:var(--blue); color:var(--blue); background:#f8fafd; }
+.btn-sm { padding:9px 15px; font-size:12px; }
 .btn-block { width:100%; }
-.btn-row { display:flex; flex-wrap:wrap; gap:9px; margin-top:14px; }
-.alert { padding:12px 15px; border-radius:11px; margin-bottom:15px; font-size:13px; display:flex; gap:9px; }
-.alert-info { background:#eef5ff; color:#31577f; border:1px solid #d7e6fa; }
-.alert-warning { background:#fff8e9; color:#795717; border:1px solid #f2e2bd; }
-.alert-success { background:#edf8f2; color:#236b4d; border:1px solid #d2eddf; }
-.alert-icon { font-size:18px; }
-.kb-list { display:flex; flex-direction:column; gap:10px; margin-bottom:14px; }
+.btn-row { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+
+/* ALERTS */
+.alert { padding:14px 18px; border-radius:12px; margin-bottom:16px; font-size:13px; display:flex; gap:10px; line-height:1.7; }
+.alert-info { background:linear-gradient(135deg,#eef5ff,#f5f9ff); color:#31577f; border:1px solid #d7e6fa; }
+.alert-warning { background:linear-gradient(135deg,#fff8e9,#fffbf0); color:#795717; border:1px solid #f2e2bd; }
+.alert-success { background:linear-gradient(135deg,#edf8f2,#f5fbf8); color:#236b4d; border:1px solid #d2eddf; }
+.alert-icon { font-size:20px; flex-shrink:0; }
+
+/* KB / ADMIN */
+.kb-list { display:flex; flex-direction:column; gap:10px; margin-bottom:16px; }
 .kb-item {
-  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 42px;
-  align-items:end; gap:10px; padding:13px; background:#f8fafd;
-  border:1px solid var(--line); border-radius:13px;
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;
+  align-items:end; gap:12px; padding:14px; background:#f8fafd;
+  border:1px solid var(--line); border-radius:13px; transition:border-color .2s;
 }
+.kb-item:hover { border-color:var(--blue); }
 .kb-item .field { margin:0; }
 .kb-item .del-btn {
-  width:42px; height:42px; border:1px solid #f1d7da; border-radius:10px;
-  background:#fff3f4; color:var(--red); cursor:pointer; font-size:17px;
+  width:44px; height:44px; border:1.5px solid #f1d7da; border-radius:11px;
+  background:#fff3f4; color:var(--red); cursor:pointer; font-size:18px; transition:all .2s;
 }
-.kb-item .del-btn:hover { background:#ffe4e7; }
+.kb-item .del-btn:hover { background:#ffe4e7; transform:scale(1.05); }
+
 .admin-item {
-  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto 42px;
-  align-items:end; gap:10px; padding:14px; background:#f8fafd;
-  border:2px solid var(--line); border-radius:13px; margin-bottom:10px;
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto 44px;
+  align-items:end; gap:12px; padding:16px; background:#f8fafd;
+  border:2px solid var(--line); border-radius:14px; margin-bottom:12px; transition:all .2s;
 }
-.admin-item.primary { border-color:var(--gold); background:#fffdf5; }
+.admin-item:hover { box-shadow:var(--shadow-sm); }
+.admin-item.primary {
+  border-color:var(--gold); background:linear-gradient(135deg,#fffdf5,#fff9eb);
+  box-shadow:0 0 0 3px rgba(231,182,77,.1);
+}
 .admin-item .field { margin:0; }
 .admin-item .primary-toggle {
-  padding:10px 14px; border-radius:10px; font-size:12px; font-weight:700;
-  border:1px solid #dce3ed; background:#fff; cursor:pointer; white-space:nowrap;
+  padding:11px 16px; border-radius:11px; font-size:12px; font-weight:700;
+  border:1.5px solid #dce3ed; background:#fff; cursor:pointer;
+  white-space:nowrap; transition:all .2s;
 }
+.admin-item .primary-toggle:hover { border-color:var(--gold); }
 .admin-item.primary .primary-toggle {
-  background:var(--gold); color:#fff; border-color:var(--gold);
+  background:linear-gradient(135deg,var(--gold),#f4c760); color:#fff; border-color:var(--gold);
 }
 .admin-item .del-btn {
-  width:42px; height:42px; border:1px solid #f1d7da; border-radius:10px;
-  background:#fff3f4; color:var(--red); cursor:pointer; font-size:17px;
+  width:44px; height:44px; border:1.5px solid #f1d7da; border-radius:11px;
+  background:#fff3f4; color:var(--red); cursor:pointer; font-size:18px; transition:all .2s;
 }
-.badge { display:inline-block; padding:3px 8px; border-radius:20px; font-size:10px; font-weight:700; margin:2px; }
-.badge-visit { background:#fff2d8;color:#80550a; }
-.badge-sale { background:#ffebed;color:#963b46; }
-.badge-lead { background:#eaf0ff;color:#3c5790; }
-.badge-consult { background:#e8f7ef;color:#28704f; }
-.badge-free_consult { background:#e8f7ef;color:#28704f; }
-.stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
-.stat-box { background:#f8fafd; border:1px solid var(--line); border-radius:12px; padding:15px 10px; text-align:center; }
-.stat-box .num { font-size:25px; font-weight:800; color:var(--navy); }
-.stat-box .lbl { color:var(--muted); font-size:11px; }
-.contact-row { display:grid; grid-template-columns:55px minmax(100px,1fr) minmax(120px,1fr) minmax(120px,1.4fr); gap:10px; padding:13px 8px; border-bottom:1px solid #edf0f5; align-items:center; font-size:13px; }
-.contact-row:last-child { border:0; }
 
-/* Users */
+/* BADGES / STATS */
+.badge {
+  display:inline-block; padding:4px 10px; border-radius:20px;
+  font-size:10px; font-weight:700; margin:2px;
+}
+.badge-visit { background:#fff2d8; color:#80550a; }
+.badge-sale { background:#ffebed; color:#963b46; }
+.badge-lead { background:#eaf0ff; color:#3c5790; }
+.badge-consult, .badge-free_consult { background:#e8f7ef; color:#28704f; }
+
+.stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
+.stat-box {
+  background:linear-gradient(135deg,#fff,#f8fafd);
+  border:1px solid var(--line); border-radius:14px;
+  padding:18px 12px; text-align:center;
+  transition:all .2s; box-shadow:var(--shadow-sm);
+}
+.stat-box:hover { transform:translateY(-2px); box-shadow:var(--shadow-md); }
+.stat-box .num {
+  font-size:28px; font-weight:800;
+  background:linear-gradient(135deg,var(--navy),var(--blue));
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+  background-clip:text;
+}
+.stat-box .lbl { color:var(--muted); font-size:11px; margin-top:4px; }
+
+/* CONTACTS */
+.contact-row-v {
+  display:grid;
+  grid-template-columns:48px minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) minmax(0,0.9fr) minmax(0,1fr) minmax(0,1fr);
+  gap:10px; padding:14px 10px;
+  border-bottom:1px solid #edf0f5;
+  align-items:center; font-size:13px; transition:background .15s;
+}
+.contact-row-v:hover { background:#f8fafd; }
+.contact-row-v:last-child { border:0; }
+.contact-row-v.header {
+  font-weight:800; color:#fff;
+  background:linear-gradient(135deg,var(--navy),var(--navy2));
+  border-radius:10px; font-size:11px; padding:12px 10px;
+}
+.contact-avatar {
+  width:42px; height:42px; border-radius:12px;
+  background:linear-gradient(135deg,var(--blue),var(--purple));
+  color:#fff; display:flex; align-items:center; justify-content:center;
+  font-weight:800; font-size:16px;
+}
+.contact-name { font-weight:700; color:var(--navy); font-size:13px; }
+.contact-meta { color:var(--muted); font-size:11px; direction:ltr; text-align:right; }
+.contact-phone { font-family:monospace; direction:ltr; font-size:12px; text-align:center; }
+.contact-chatid { font-family:monospace; direction:ltr; font-size:11px; color:var(--muted); text-align:center; }
+.contact-stats { display:flex; gap:6px; justify-content:center; font-size:11px; flex-wrap:wrap; }
+.contact-stats span {
+  background:#f0f3f8; padding:3px 8px; border-radius:8px; color:var(--navy); font-weight:700;
+}
+.contact-last { font-size:11px; color:var(--muted); text-align:center; }
+
+/* USERS */
 .user-row {
-  display: grid;
-  grid-template-columns: 1.8fr 1fr 1fr 0.7fr 0.7fr 1.2fr;
-  gap: 8px;
-  padding: 12px 10px;
-  border-bottom: 1px solid #edf0f5;
-  align-items: center;
-  font-size: 13px;
+  display:grid; grid-template-columns:1.8fr 1fr 1fr 0.7fr 0.7fr 1.2fr;
+  gap:10px; padding:13px 10px; border-bottom:1px solid #edf0f5;
+  align-items:center; font-size:13px; transition:background .15s;
 }
-.user-row:last-child { border: 0; }
+.user-row:hover { background:#f8fafd; }
+.user-row:last-child { border:0; }
 .user-row.header {
-  font-weight: 800;
-  color: #fff;
-  background: var(--navy);
-  border-radius: 8px;
-  font-size: 12px;
+  font-weight:800; color:#fff;
+  background:linear-gradient(135deg,var(--navy),var(--navy2));
+  border-radius:10px; font-size:11px; padding:12px 10px;
 }
-.user-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-cell { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
-.empty { text-align:center; padding:28px 15px; color:#8996a8; background:#fafbfd; border:1px dashed #dce3ed; border-radius:12px; font-size:13px; }
+/* EMPTY / TOAST / LOADING */
+.empty {
+  text-align:center; padding:36px 15px; color:#8996a8;
+  background:#fafbfd; border:2px dashed #dce3ed;
+  border-radius:14px; font-size:13px;
+}
 .toast {
-  position:fixed; bottom:20px; left:50%; transform:translate(-50%,80px); opacity:0;
-  background:#172b4d; color:#fff; padding:11px 20px; border-radius:12px;
-  font-size:13px; z-index:9999; transition:.25s; box-shadow:0 8px 25px #172b4d33;
-  max-width:90%; text-align:center;
+  position:fixed; bottom:24px; left:50%; transform:translate(-50%,80px); opacity:0;
+  background:linear-gradient(135deg,var(--navy),var(--navy2));
+  color:#fff; padding:13px 24px; border-radius:13px;
+  font-size:13px; z-index:9999; transition:all .3s;
+  box-shadow:0 12px 32px rgba(23,43,77,.3);
+  max-width:90%; text-align:center; font-weight:600;
 }
 .toast.show { opacity:1; transform:translate(-50%,0); }
-.toast.error { background:#b93845; }
-.loading { display:inline-block; width:15px; height:15px; border:2px solid #ccd7e5; border-top-color:#294b76; border-radius:50%; animation:spin .7s linear infinite; }
+.toast.error { background:linear-gradient(135deg,#b93845,#d44652); }
+.loading {
+  display:inline-block; width:16px; height:16px;
+  border:2.5px solid #ccd7e5; border-top-color:var(--navy);
+  border-radius:50%; animation:spin .7s linear infinite;
+}
 @keyframes spin { to{transform:rotate(360deg)} }
 .hidden { display:none!important; }
-select[multiple] { padding:8px!important; }
-select[multiple] option { padding:7px; border-radius:5px; }
+select[multiple] { padding:8px!important; min-height:200px; }
+select[multiple] option { padding:8px; border-radius:6px; margin:2px 0; }
 #broadcast-count { font-weight:800; color:var(--navy); }
 
-/* راهنما */
+/* GUIDE */
 .guide {
-  background:linear-gradient(135deg,#fef9e7,#fff8e9);
-  border:1px solid #f3e2b8; border-radius:14px;
-  padding:18px 20px; margin-bottom:18px;
+  background:linear-gradient(135deg,#fef9e7,#fff8e9,#fef4d8);
+  border:1px solid #f3e2b8; border-radius:16px;
+  padding:20px 24px; margin-bottom:20px; box-shadow:var(--shadow-sm);
 }
-.guide h3 { margin:0 0 10px; color:#78530c; font-size:15px; }
-.guide ol { margin:8px 0 0; padding-right:20px; color:#5c4a1a; font-size:13px; }
-.guide li { margin-bottom:6px; }
+.guide h3 { margin:0 0 12px; color:#78530c; font-size:15px; }
+.guide ol { margin:8px 0 0; padding-right:22px; color:#5c4a1a; font-size:13px; }
+.guide li { margin-bottom:8px; line-height:1.7; }
 
-/* هشدار وضعیت */
+/* BOT STATUS */
 .bot-status {
-  display:flex; align-items:center; gap:12px;
-  padding:14px 18px; border-radius:12px; margin-bottom:16px;
+  display:flex; align-items:center; gap:14px;
+  padding:18px 22px; border-radius:14px; margin-bottom:18px;
+  box-shadow:var(--shadow-sm);
 }
-.bot-status.alive { background:#e8f7f0; border:1px solid #b8e5cd; }
-.bot-status.dead { background:#fff0f1; border:1px solid #f4d5d9; }
+.bot-status.alive { background:linear-gradient(135deg,#e8f7f0,#f0fbf7); border:1.5px solid #b8e5cd; }
+.bot-status.dead { background:linear-gradient(135deg,#fff0f1,#fff5f6); border:1.5px solid #f4d5d9; }
 .bot-status .dot {
   width:14px; height:14px; border-radius:50%;
   animation:pulse 2s infinite;
+  box-shadow:0 0 0 4px rgba(22,132,91,.15);
 }
 .bot-status.alive .dot { background:var(--green); }
-.bot-status.dead .dot { background:var(--red); animation:none; }
-@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
-.bot-status .label { font-weight:800; font-size:14px; }
+.bot-status.dead .dot { background:var(--red); animation:none; box-shadow:0 0 0 4px rgba(196,61,75,.15); }
+.bot-status .label { font-weight:800; font-size:15px; }
 .bot-status.alive .label { color:var(--green); }
 .bot-status.dead .label { color:var(--red); }
-.bot-status .details { font-size:12px; color:var(--muted); }
+.bot-status .details { font-size:12px; color:var(--muted); margin-top:2px; }
 
-/* نقشه */
+/* MAP */
 .map-preview {
-  width:100%; height:220px; border-radius:12px; border:1px solid var(--line);
+  width:100%; height:240px; border-radius:14px; border:1.5px solid var(--line);
   margin-bottom:12px; overflow:hidden; background:#f0f3f8;
   display:flex; align-items:center; justify-content:center;
   color:var(--muted); font-size:13px;
 }
 .map-preview iframe { width:100%; height:100%; border:0; }
 
-/* چک‌باکس اصلی */
-.primary-check {
-  display:flex; align-items:center; gap:8px;
-  padding:8px 12px; background:#fff; border:1px solid #dce3ed;
-  border-radius:10px; cursor:pointer; font-size:13px;
-}
-.primary-check input { margin:0; }
-.primary-check.checked { background:#fff8e9; border-color:var(--gold); }
-
+/* RESPONSIVE */
 @media(max-width:900px) {
-  .user-row { grid-template-columns: 1.5fr 1fr 1fr 0.6fr 0.6fr; font-size:12px; }
-  .user-row .user-cell:nth-child(6) { display:none; }
+  .contact-row-v { grid-template-columns:42px minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); font-size:12px; }
+  .contact-row-v > div:nth-child(4), .contact-row-v > div:nth-child(5) { display:none; }
+  .contact-row-v.header > div:nth-child(4), .contact-row-v.header > div:nth-child(5) { display:none; }
 }
 @media(max-width:700px) {
   body { padding:12px 10px 80px; }
-  .header { padding:22px 18px; border-radius:16px; }
-  .header h1 { font-size:19px; }
-  .card { padding:16px 14px; border-radius:14px; }
+  .header { padding:24px 20px; border-radius:18px; }
+  .header h1 { font-size:20px; }
+  .card { padding:18px 16px; border-radius:14px; }
   .grid-2 { grid-template-columns:1fr; }
   .kb-item { grid-template-columns:1fr 1fr; }
   .kb-item .del-btn { width:100%; }
   .admin-item { grid-template-columns:1fr; }
   .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .contact-row { grid-template-columns:1fr 1fr; gap:5px 10px; }
-  .contact-row > div:nth-child(4) { grid-column:1/-1; }
-  .tabs { border-radius:12px; }
-  .tab { min-width:95px; padding:9px 10px; font-size:11px; }
+  .tabs { border-radius:14px; }
+  .tab { min-width:90px; padding:10px 11px; font-size:11px; }
+  .tab-icon { font-size:15px; }
   .btn-row .btn { flex:1 1 auto; }
-  .user-row { grid-template-columns: 1fr 1fr; }
+  .contact-row-v { grid-template-columns:42px minmax(0,1fr) auto; font-size:11px; }
+  .contact-row-v > div:nth-child(n+3):not(.contact-last) { display:none; }
+  .contact-row-v.header > div:nth-child(n+3):not(.contact-last) { display:none; }
+  .user-row { grid-template-columns:1fr 1fr; }
   .user-row .user-cell:nth-child(n+4) { display:none; }
 }
 </style>
@@ -250,7 +356,7 @@ select[multiple] option { padding:7px; border-radius:5px; }
 
   <div class="header">
     <h1>🏛 مدیریت ربات ملک تبریز</h1>
-    <div class="subtitle">هر تغییری بده — ربات خودش ری‌استارت می‌شه. بدون کدنویسی.</div>
+    <div class="subtitle">پنل مدیریت مدرن — بدون کدنویسی، با ری‌استارت خودکار</div>
     <div class="status-pill" id="status-pill">در حال اتصال...</div>
   </div>
 
@@ -265,7 +371,7 @@ select[multiple] option { padding:7px; border-radius:5px; }
     <button class="tab" data-tab="system"><span class="tab-icon">⚙️</span> سیستم</button>
   </div>
 
-  <!-- ========== HOME ========== -->
+  <!-- HOME -->
   <div class="panel active" id="panel-home">
     <div class="bot-status" id="bot-status-box">
       <div class="dot"></div>
@@ -274,217 +380,157 @@ select[multiple] option { padding:7px; border-radius:5px; }
         <div class="details" id="bot-status-details"></div>
       </div>
     </div>
-
     <div class="guide">
       <h3>👋 خوش اومدی!</h3>
-      <p style="margin:0 0 10px; color:#5c4a1a;">این پنل برای این طراحی شده که <strong>بدون هیچ دانش برنامه‌نویسی</strong> بتونی ربات رو مدیریت کنی. فقط این ۳ قدم رو یادت باشه:</p>
+      <p style="margin:0 0 10px; color:#5c4a1a;">این پنل برای مدیریت ربات <strong>بدون کدنویسی</strong> طراحی شده:</p>
       <ol>
-        <li><strong>تغییر بده</strong> — از تب‌های بالا هر چیزی که می‌خوای عوض کن (اسم، دکمه، متن، آدرس دفتر)</li>
+        <li><strong>تغییر بده</strong> — از تب‌های بالا</li>
         <li><strong>ذخیره کن</strong> — دکمه‌ی «💾 ذخیره» پایین هر تب</li>
-        <li><strong>همه‌چیز خودکاره</strong> — ربات خودش ری‌استارت می‌شه و تغییرات اعمال می‌شه</li>
+        <li><strong>ربات خودکار ری‌استارت می‌شه</strong></li>
       </ol>
     </div>
-
     <div class="stats" id="home-stats"></div>
-
     <div class="card">
       <div class="card-title"><span class="icon">⚡</span> اقدام سریع</div>
       <div class="btn-row">
-        <button class="btn btn-primary" onclick="goTab('admins')">👤 ویرایش ادمین‌ها</button>
-        <button class="btn btn-gold" onclick="goTab('office')">📍 ویرایش دفتر</button>
-        <button class="btn btn-ghost" onclick="goTab('buttons')">🎛 ویرایش دکمه‌ها</button>
-        <button class="btn btn-ghost" onclick="goTab('texts')">📝 ویرایش متن‌ها</button>
+        <button class="btn btn-primary" onclick="goTab('admins')">👤 ادمین‌ها</button>
+        <button class="btn btn-gold" onclick="goTab('office')">📍 دفتر</button>
+        <button class="btn btn-ghost" onclick="goTab('buttons')">🎛 دکمه‌ها</button>
+        <button class="btn btn-ghost" onclick="goTab('texts')">📝 متن‌ها</button>
       </div>
     </div>
   </div>
 
-  <!-- ========== ADMINS ========== -->
+  <!-- ADMINS -->
   <div class="panel" id="panel-admins">
     <div class="alert alert-info">
       <span class="alert-icon">💡</span>
       <div>
         <strong>چطور Chat ID رو پیدا کنم؟</strong><br>
-        ۱. در بله، به ربات <code>@userinfobot</code> یا <code>@myidbot</code> پیام بده<br>
-        ۲. عددی که برمی‌گردونه، همان <strong>Chat ID</strong> است<br>
-        ۳. آن را در فیلد زیر کپی کن
+        ۱. در بله، به <code>@userinfobot</code> پیام بده<br>
+        ۲. عدد برگشتی = Chat ID
       </div>
     </div>
-
     <div class="card">
       <div class="card-title"><span class="icon">👤</span> ادمین‌ها</div>
-      <p class="helper">هر کسی که پیام‌های درخواست (بازدید، جلسه، فروش) را دریافت می‌کند. یکی از آن‌ها باید <strong>«ادمین اصلی»</strong> باشد — اسم و شماره‌اش در آگهی‌ها و پیام‌های ربات نمایش داده می‌شود.</p>
+      <p class="helper">هر کسی که پیام‌های درخواست را می‌گیرد. یکی باید «ادمین اصلی» باشد.</p>
       <div id="admins-list"></div>
-      <button class="btn btn-gold btn-sm" onclick="addAdmin()">➕ افزودن ادمین جدید</button>
+      <button class="btn btn-gold btn-sm" onclick="addAdmin()">➕ افزودن ادمین</button>
       <div class="btn-row">
         <button class="btn btn-primary btn-block" onclick="saveAdmins()">💾 ذخیره ادمین‌ها و ری‌استارت</button>
       </div>
     </div>
   </div>
 
-  <!-- ========== OFFICE ========== -->
+  <!-- OFFICE -->
   <div class="panel" id="panel-office">
     <div class="card">
       <div class="card-title"><span class="icon">📍</span> اطلاعات دفتر</div>
-      <p class="helper">این اطلاعات در بخش «صحبت با مشاور → لوکیشن دفتر» نمایش داده می‌شود.</p>
-
       <div class="field">
         <label>آدرس دفتر</label>
-        <textarea id="office-address" placeholder="تبریز، اول چایکنار، جنب ورودی شهربازی باغلارباغی" style="min-height:70px"></textarea>
+        <textarea id="office-address" style="min-height:70px"></textarea>
       </div>
-
       <div class="grid-2">
-        <div class="field">
-          <label>تلفن دفتر</label>
-          <input id="office-phone" placeholder="0414101">
-        </div>
-        <div class="field">
-          <label>ساعات کاری</label>
-          <input id="office-hours" placeholder="شنبه تا پنجشنبه ۹ صبح تا ۹ شب">
-        </div>
+        <div class="field"><label>تلفن دفتر</label><input id="office-phone"></div>
+        <div class="field"><label>ساعات کاری</label><input id="office-hours"></div>
       </div>
-
       <div class="grid-2">
-        <div class="field">
-          <label>عرض جغرافیایی (Latitude)</label>
-          <input id="office-lat" type="number" step="0.0000001" placeholder="38.0609875">
-          <small class="field-help">از نقشه‌ی نشان یا گوگل بگیر</small>
-        </div>
-        <div class="field">
-          <label>طول جغرافیایی (Longitude)</label>
-          <input id="office-lng" type="number" step="0.0000001" placeholder="46.3431397">
-          <small class="field-help">از نقشه‌ی نشان یا گوگل بگیر</small>
-        </div>
+        <div class="field"><label>عرض جغرافیایی</label><input id="office-lat" type="number" step="0.0000001"></div>
+        <div class="field"><label>طول جغرافیایی</label><input id="office-lng" type="number" step="0.0000001"></div>
       </div>
-
       <div class="field">
-        <label>📍 پیش‌نمایش موقعیت روی نقشه</label>
-        <div class="map-preview" id="map-preview">
-          مختصات را وارد کنید تا نقشه نمایش داده شود
-        </div>
+        <label>📍 پیش‌نمایش نقشه</label>
+        <div class="map-preview" id="map-preview">مختصات را وارد کنید</div>
       </div>
-
-      <div class="alert alert-warning">
-        <span class="alert-icon">🗺</span>
-        <div>
-          <strong>چطور مختصات بگیرم؟</strong><br>
-          ۱. <a href="https://neshan.org" target="_blank">neshan.org</a> را باز کن<br>
-          ۲. روی محل دفتر کلیک کن → مختصات پایین صفحه نمایش داده می‌شود<br>
-          ۳. دو عدد را در فیلدهای بالا کپی کن
-        </div>
-      </div>
-
       <div class="btn-row">
         <button class="btn btn-primary btn-block" onclick="saveOffice()">💾 ذخیره دفتر و ری‌استارت</button>
       </div>
     </div>
   </div>
 
-  <!-- ========== BUTTONS ========== -->
+  <!-- BUTTONS -->
   <div class="panel" id="panel-buttons">
     <div class="alert alert-info">
       <span class="alert-icon">🎛</span>
-      <div>دکمه‌ها به صورت <strong>لیست کشویی</strong> هستند — لازم نیست کد بنویسی. کافیست بگویی دکمه چه کاری انجام دهد.</div>
+      <div>دکمه‌ها با <strong>لیست کشویی</strong> — بدون کدنویسی.</div>
+    </div>
+
+    <!-- تنظیمات ارسال -->
+    <div class="card">
+      <div class="card-title"><span class="icon">⚙️</span> تنظیمات ارسال آگهی</div>
+      <div class="grid-2">
+        <div class="field">
+          <label>تعداد آگهی در هر نوبت (batch_size)</label>
+          <input id="cfg-batch-size" type="number" min="1" max="50">
+          <small class="field-help">هر بار چند آگهی بفرستد</small>
+        </div>
+        <div class="field">
+          <label>مکث بین آگهی‌ها (ثانیه)</label>
+          <input id="cfg-send-delay" type="number" min="0.1" max="5" step="0.1">
+          <small class="field-help">فاصله بین ارسال هر آگهی</small>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-gold btn-block" onclick="saveBatchSettings()">💾 ذخیره تنظیمات ارسال</button>
+      </div>
     </div>
 
     <div class="card">
       <div class="card-title"><span class="icon">📱</span> دکمه‌های منوی اصلی</div>
-      <p class="helper">گزینه‌هایی که کاربر هنگام ورود به ربات می‌بیند.</p>
       <div class="kb-list" id="main-menu-list"></div>
-      <button class="btn btn-gold btn-sm" onclick="addButton('main_menu')">➕ افزودن دکمه</button>
+      <button class="btn btn-gold btn-sm" onclick="addButton('main_menu')">➕ افزودن</button>
     </div>
-
     <div class="card">
-      <div class="card-title"><span class="icon">🎯</span> دکمه‌های زیر هر آگهی</div>
-      <p class="helper">این دکمه‌ها زیر هر ملک نمایش داده می‌شوند.</p>
+      <div class="card-title"><span class="icon">🎯</span> دکمه‌های آگهی</div>
       <div class="kb-list" id="pick-kb-list"></div>
-      <button class="btn btn-gold btn-sm" onclick="addButton('pick_kb')">➕ افزودن دکمه</button>
+      <button class="btn btn-gold btn-sm" onclick="addButton('pick_kb')">➕ افزودن</button>
     </div>
-
     <div class="card">
-      <div class="card-title"><span class="icon">🛒</span> دکمه‌های «نوع معامله»</div>
-      <p class="helper">گزینه‌هایی مثل خرید، فروش یا رهن و اجاره.</p>
+      <div class="card-title"><span class="icon">🛒</span> نوع معامله</div>
       <div class="kb-list" id="trade-kb-list"></div>
-      <button class="btn btn-gold btn-sm" onclick="addButton('trade_kb')">➕ افزودن دکمه</button>
+      <button class="btn btn-gold btn-sm" onclick="addButton('trade_kb')">➕ افزودن</button>
     </div>
-
     <div class="card">
-      <div class="card-title"><span class="icon">👨‍👩‍👧</span> دکمه‌های «خانواده»</div>
-      <p class="helper">برای مشخص کردن تعداد اعضای خانواده در زمان مشاوره.</p>
+      <div class="card-title"><span class="icon">👨‍👩‍👧</span> خانواده</div>
       <div class="kb-list" id="household-kb-list"></div>
-      <button class="btn btn-gold btn-sm" onclick="addButton('household_kb')">➕ افزودن دکمه</button>
+      <button class="btn btn-gold btn-sm" onclick="addButton('household_kb')">➕ افزودن</button>
     </div>
-
     <div class="btn-row">
       <button class="btn btn-primary btn-block" onclick="saveButtons()">💾 ذخیره دکمه‌ها و ری‌استارت</button>
     </div>
   </div>
 
-  <!-- ========== TEXTS ========== -->
+  <!-- TEXTS -->
   <div class="panel" id="panel-texts">
     <div class="alert alert-info">
       <span class="alert-icon">📝</span>
-      <div>
-        متن‌های ربات. متغیرهای قابل استفاده:
-        <strong>{name}</strong>، <strong>{DIV}</strong>،
-        <strong>{admin_name}</strong>، <strong>{admin_phone}</strong>،
-        <strong>{PICKS}</strong>، <strong>{address}</strong>، <strong>{hours}</strong>
-      </div>
+      <div>متغیرها: <strong>{name}</strong>، <strong>{DIV}</strong>، <strong>{admin_name}</strong>، <strong>{admin_phone}</strong></div>
     </div>
-
     <div class="card">
-      <div class="card-title"><span class="icon">💬</span> سلام و خوش‌آمد</div>
+      <div class="card-title"><span class="icon">💬</span> خوش‌آمد</div>
       <div class="grid-2">
         <div class="field"><label>صبح</label><input id="txt-greet_morning"></div>
         <div class="field"><label>ظهر</label><input id="txt-greet_noon"></div>
         <div class="field"><label>عصر</label><input id="txt-greet_evening"></div>
         <div class="field"><label>شب</label><input id="txt-greet_night"></div>
       </div>
-      <div class="field" style="margin-top:14px">
-        <label>پیام اصلی خوش‌آمد (بعد از /start)</label>
-        <textarea id="txt-welcome" style="min-height:180px"></textarea>
-      </div>
-      <div class="field">
-        <label>وقتی کاربر سلام می‌کند</label>
-        <textarea id="txt-greeting_any"></textarea>
-      </div>
-      <div class="field">
-        <label>پیام منوی اصلی</label>
-        <textarea id="txt-menu_help"></textarea>
-      </div>
+      <div class="field" style="margin-top:14px"><label>پیام خوش‌آمد اصلی</label><textarea id="txt-welcome" style="min-height:180px"></textarea></div>
+      <div class="field"><label>وقتی سلام می‌کند</label><textarea id="txt-greeting_any"></textarea></div>
+      <div class="field"><label>پیام منوی اصلی</label><textarea id="txt-menu_help"></textarea></div>
     </div>
-
     <div class="card">
       <div class="card-title"><span class="icon">📞</span> صحبت با مشاور</div>
-      <div class="field">
-        <label>معرفی (شروع بخش)</label>
-        <textarea id="txt-handoff_intro"></textarea>
-      </div>
+      <div class="field"><label>معرفی</label><textarea id="txt-handoff_intro"></textarea></div>
       <div class="grid-2">
-        <div class="field"><label>دکمه لوکیشن دفتر</label><input id="txt-handoff_btn_office"></div>
+        <div class="field"><label>دکمه لوکیشن</label><input id="txt-handoff_btn_office"></div>
         <div class="field"><label>دکمه جلسه رایگان</label><input id="txt-handoff_btn_free"></div>
         <div class="field"><label>دکمه تماس مستقیم</label><input id="txt-handoff_btn_direct"></div>
       </div>
-      <div class="field">
-        <label>متن لوکیشن دفتر</label>
-        <textarea id="txt-handoff_office_text"></textarea>
-        <small class="field-help">متغیرها: <code>{address}</code>، <code>{office_phone}</code>، <code>{hours}</code>، <code>{DIV}</code></small>
-      </div>
-      <div class="field">
-        <label>متن تماس مستقیم</label>
-        <textarea id="txt-handoff_direct_text"></textarea>
-        <small class="field-help">متغیرها: <code>{admin_name}</code>، <code>{admin_phone}</code>، <code>{hours}</code></small>
-      </div>
-      <div class="field">
-        <label>درخواست نام (جلسه رایگان)</label>
-        <textarea id="txt-handoff_free_name"></textarea>
-      </div>
-      <div class="field">
-        <label>پیام موفقیت (جلسه رایگان)</label>
-        <textarea id="txt-handoff_free_success"></textarea>
-        <small class="field-help">متغیرها: <code>{name}</code>، <code>{admin_name}</code></small>
-      </div>
+      <div class="field"><label>متن لوکیشن</label><textarea id="txt-handoff_office_text"></textarea></div>
+      <div class="field"><label>متن تماس</label><textarea id="txt-handoff_direct_text"></textarea></div>
+      <div class="field"><label>درخواست نام</label><textarea id="txt-handoff_free_name"></textarea></div>
+      <div class="field"><label>پیام موفقیت</label><textarea id="txt-handoff_free_success"></textarea></div>
     </div>
-
     <div class="card">
       <div class="card-title"><span class="icon">🔍</span> جستجو</div>
       <div class="field"><label>معرفی</label><textarea id="txt-search_intro"></textarea></div>
@@ -492,39 +538,35 @@ select[multiple] option { padding:7px; border-radius:5px; }
       <div class="field"><label>حداکثر متراژ</label><textarea id="txt-search_space_max"></textarea></div>
       <div class="field"><label>حداقل قیمت</label><textarea id="txt-search_price_min"></textarea></div>
       <div class="field"><label>حداکثر قیمت</label><textarea id="txt-search_price_max"></textarea></div>
-      <div class="field"><label>خلاصه جستجو</label><textarea id="txt-search_summary"></textarea></div>
+      <div class="field"><label>خلاصه</label><textarea id="txt-search_summary"></textarea></div>
       <div class="field"><label>پایان ارسال</label><textarea id="txt-search_finalize"></textarea></div>
-      <div class="field"><label>تعداد آگهی پیدا شد</label><textarea id="txt-search_count_found"></textarea></div>
+      <div class="field"><label>تعداد پیدا شد</label><textarea id="txt-search_count_found"></textarea></div>
       <div class="field"><label>چیزی پیدا نشد</label><textarea id="txt-search_not_found"></textarea></div>
       <div class="field"><label>گزارش بچ</label><textarea id="txt-search_batch_done"></textarea></div>
       <div class="field"><label>در حال جستجو</label><textarea id="txt-search_loading"></textarea></div>
     </div>
-
     <div class="card">
       <div class="card-title"><span class="icon">📅</span> بازدید</div>
       <div class="field"><label>درخواست نام</label><textarea id="txt-visit_name"></textarea></div>
       <div class="field"><label>تایید شماره</label><textarea id="txt-visit_phone_confirm"></textarea></div>
       <div class="field"><label>ورود شماره</label><textarea id="txt-visit_phone_input"></textarea></div>
       <div class="field"><label>توضیحات</label><textarea id="txt-visit_note"></textarea></div>
-      <div class="field"><label>خلاصه تایید</label><textarea id="txt-visit_confirm_title"></textarea></div>
-      <div class="field"><label>پیام موفقیت</label><textarea id="txt-visit_success"></textarea></div>
+      <div class="field"><label>خلاصه</label><textarea id="txt-visit_confirm_title"></textarea></div>
+      <div class="field"><label>موفقیت</label><textarea id="txt-visit_success"></textarea></div>
     </div>
-
     <div class="card">
       <div class="card-title"><span class="icon">🔢</span> جستجو با کد</div>
       <div class="field"><label>درخواست کد</label><textarea id="txt-code_prompt"></textarea></div>
       <div class="field"><label>کد نامعتبر</label><textarea id="txt-code_invalid"></textarea></div>
       <div class="field"><label>در حال جستجو</label><textarea id="txt-code_searching"></textarea></div>
-      <div class="field"><label>سوال بعد از پیدا شدن</label><textarea id="txt-code_found_ask"></textarea></div>
+      <div class="field"><label>بعد از پیدا شدن</label><textarea id="txt-code_found_ask"></textarea></div>
     </div>
-
     <div class="card">
       <div class="card-title"><span class="icon">📸</span> استوری</div>
       <div class="field"><label>درخواست کد</label><textarea id="txt-story_prompt"></textarea></div>
       <div class="field"><label>کد نامعتبر</label><textarea id="txt-story_invalid"></textarea></div>
       <div class="field"><label>بعد از پیدا شدن</label><textarea id="txt-story_found_ask"></textarea></div>
     </div>
-
     <div class="card">
       <div class="card-title"><span class="icon">❌</span> خطاها</div>
       <div class="field"><label>عمومی</label><textarea id="txt-error_generic"></textarea></div>
@@ -532,52 +574,49 @@ select[multiple] option { padding:7px; border-radius:5px; }
       <div class="field"><label>کد پیدا نشد</label><textarea id="txt-error_code_not_found"></textarea></div>
       <div class="field"><label>لغو شد</label><textarea id="txt-error_cancelled"></textarea></div>
     </div>
-
     <div class="btn-row">
       <button class="btn btn-primary btn-block" onclick="saveTexts()">💾 ذخیره متن‌ها و ری‌استارت</button>
     </div>
   </div>
 
-  <!-- ========== CONTACTS ========== -->
+  <!-- CONTACTS -->
   <div class="panel" id="panel-contacts">
     <div class="card">
-      <div class="card-title"><span class="icon">👥</span> مخاطبین</div>
+      <div class="card-title"><span class="icon">👥</span> همه‌ی کاربران</div>
       <div class="alert alert-info">
         <span class="alert-icon">📌</span>
-        <div>این لیست از فایل <code>leads.jsonl</code> ساخته می‌شود — هر کسی که با ربات تعامل کرده.</div>
+        <div>لیست همه‌ی کاربران + آمار پیام‌ها و درخواست‌ها</div>
       </div>
       <button class="btn btn-ghost btn-sm" onclick="loadContacts()">🔄 بروزرسانی</button>
-      <div id="contacts-stats" class="stats" style="margin-top:16px"></div>
-      <div id="contacts-list" style="margin-top:16px"></div>
+      <div id="contacts-stats" class="stats" style="margin-top:18px"></div>
+      <div class="field" style="margin-top:18px">
+        <label>🔍 جستجو</label>
+        <input id="contacts-search" placeholder="نام، یوزرنیم، Chat ID، موبایل" oninput="filterContacts()">
+      </div>
+      <div id="contacts-list" style="margin-top:18px"></div>
     </div>
 
     <div class="card">
       <div class="card-title"><span class="icon">📤</span> ارسال پیام گروهی</div>
       <div class="alert alert-warning">
         <span class="alert-icon">⚠️</span>
-        <div>پیام واقعاً از طرف ربات برای کاربران ارسال می‌شود.</div>
+        <div>پیام واقعاً ارسال می‌شود.</div>
       </div>
       <div class="field">
         <label>متن پیام</label>
-        <textarea id="broadcast-text" placeholder="سلام! ..." style="min-height:130px"></textarea>
+        <textarea id="broadcast-text" style="min-height:130px"></textarea>
       </div>
       <div class="field">
         <label>گیرندگان</label>
-        <select id="broadcast-recipients" multiple style="min-height:200px"></select>
+        <select id="broadcast-recipients" multiple></select>
       </div>
       <div class="grid-2">
-        <div class="field">
-          <label>فاصله بین پیام‌ها (ثانیه)</label>
-          <input id="broadcast-delay" type="number" value="1" step="0.2">
-        </div>
-        <div class="field">
-          <label>تعداد انتخاب‌شده</label>
-          <input id="broadcast-count" readonly value="0">
-        </div>
+        <div class="field"><label>فاصله (ثانیه)</label><input id="broadcast-delay" type="number" value="1" step="0.2"></div>
+        <div class="field"><label>تعداد</label><input id="broadcast-count" readonly value="0"></div>
       </div>
       <div class="btn-row">
-        <button class="btn btn-ghost btn-sm" onclick="selectAllContacts()">✅ انتخاب همه</button>
-        <button class="btn btn-ghost btn-sm" onclick="deselectAllContacts()">❌ لغو همه</button>
+        <button class="btn btn-ghost btn-sm" onclick="selectAllContacts()">✅ همه</button>
+        <button class="btn btn-ghost btn-sm" onclick="deselectAllContacts()">❌ هیچ</button>
       </div>
       <div class="btn-row">
         <button class="btn btn-gold btn-block" onclick="sendBroadcast()">🚀 ارسال</button>
@@ -586,38 +625,26 @@ select[multiple] option { padding:7px; border-radius:5px; }
     </div>
   </div>
 
-  <!-- ========== USERS ========== -->
+  <!-- USERS -->
   <div class="panel" id="panel-users">
     <div class="card">
       <div class="card-title"><span class="icon">📊</span> کاربران ربات</div>
-      <div class="alert alert-info">
-        <span class="alert-icon">📌</span>
-        <div>
-          لیست همه‌ی کاربرانی که با ربات تعامل کرده‌اند (از <code>users.jsonl</code>).
-          ستون «تعاملات» = تعداد پیام‌های ثبت‌شده (اگر <code>messages.jsonl</code> وجود داشته باشد، تعداد دقیق پیام؛ وگرنه تعداد روزهای فعالیت).
-        </div>
-      </div>
-
       <button class="btn btn-ghost btn-sm" onclick="loadUsers()">🔄 بروزرسانی</button>
-
-      <div id="users-stats" class="stats" style="margin-top:16px"></div>
-
-      <div class="field" style="margin-top:16px">
-        <label>🔍 جستجو (نام، یوزرنیم، Chat ID)</label>
-        <input id="users-search" placeholder="مثلاً: Pouya یا 123456" oninput="filterUsers()">
+      <div id="users-stats" class="stats" style="margin-top:18px"></div>
+      <div class="field" style="margin-top:18px">
+        <label>🔍 جستجو</label>
+        <input id="users-search" placeholder="نام، یوزرنیم، Chat ID" oninput="filterUsers()">
       </div>
-
-      <div id="users-list" style="margin-top:16px"></div>
+      <div id="users-list" style="margin-top:18px"></div>
     </div>
   </div>
 
-  <!-- ========== SYSTEM ========== -->
+  <!-- SYSTEM -->
   <div class="panel" id="panel-system">
     <div class="card">
       <div class="card-title"><span class="icon">📊</span> وضعیت سیستم</div>
       <div id="system-status"></div>
     </div>
-
     <div class="card">
       <div class="card-title"><span class="icon">🔄</span> کنترل ربات</div>
       <div class="btn-row">
@@ -625,15 +652,12 @@ select[multiple] option { padding:7px; border-radius:5px; }
         <button class="btn btn-danger" onclick="botAction('stop')">⏹ خاموش</button>
         <button class="btn btn-gold" onclick="botAction('restart')">🔄 ری‌استارت</button>
       </div>
-      <small class="field-help" style="margin-top:10px">اگر ربات قطع شد، «روشن» را بزن.</small>
     </div>
-
     <div class="card">
-      <div class="card-title"><span class="icon">💾</span> پشتیبان‌گیری</div>
-      <p class="helper">تنظیمات فعلی را دانلود کن تا اگر مشکلی پیش آمد، بازگردانی کنی.</p>
+      <div class="card-title"><span class="icon">💾</span> پشتیبان</div>
       <div class="btn-row">
-        <button class="btn btn-primary" onclick="exportJSON()">📥 دانلود پشتیبان</button>
-        <button class="btn btn-ghost" onclick="document.getElementById('import-file').click()">📤 بازگردانی از فایل</button>
+        <button class="btn btn-primary" onclick="exportJSON()">📥 دانلود</button>
+        <button class="btn btn-ghost" onclick="document.getElementById('import-file').click()">📤 بازگردانی</button>
         <input type="file" id="import-file" accept=".json" style="display:none" onchange="importJSON(event)">
       </div>
     </div>
@@ -656,7 +680,7 @@ const ACTION_OPTIONS = {
     { value: "menu_search",      label: "🔍 جستجو با بودجه" },
     { value: "menu_search_code", label: "🔢 جستجو با کد" },
     { value: "menu_support",     label: "📞 صحبت با مشاور" },
-    { value: "menu_sale",        label: "🏷️ ثبت ملک برای فروش" },
+    { value: "menu_sale",        label: "🏷️ ثبت ملک" },
     { value: "menu_story",       label: "📸 ساخت استوری" },
     { value: "menu_start",       label: "🔄 شروع دوباره" },
   ],
@@ -670,14 +694,14 @@ const ACTION_OPTIONS = {
   trade_kb: [
     { value: "buy",  label: "🛒 خرید" },
     { value: "rent", label: "🔑 رهن/اجاره" },
-    { value: "menu", label: "⬅️ برگشت به منو" },
+    { value: "menu", label: "⬅️ برگشت" },
   ],
   household_kb: [
     { value: "small", label: "🙋 تنها یا زوج" },
-    { value: "mid",   label: "👥 ۳ تا ۴ نفر" },
-    { value: "big",   label: "👪 ۵ نفر یا بیشتر" },
+    { value: "mid",   label: "👥 ۳ تا ۴" },
+    { value: "big",   label: "👪 ۵+" },
     { value: "any",   label: "🤷 فرقی نداره" },
-    { value: "menu",  label: "🏠 منوی اصلی" },
+    { value: "menu",  label: "🏠 منو" },
   ],
 };
 
@@ -738,19 +762,18 @@ async function loadConfig() {
   try {
     CONFIG = await api("/api/config");
     fillConfigUI();
+    fillBatchUI();
     renderAllButtons();
     renderAdmins();
-    setStatus("✅ متصل", true);
+    setStatus("✅ متصل");
   } catch (e) {
     toast("خطا در اتصال: " + e.message, true);
-    setStatus("❌ قطع", false);
+    setStatus("❌ قطع");
   }
 }
 
-function setStatus(txt, ok = true) {
-  const el = document.getElementById("status-pill");
-  el.textContent = txt;
-  el.style.background = ok ? "rgba(22,132,91,0.3)" : "rgba(196,61,75,0.3)";
+function setStatus(txt) {
+  document.getElementById("status-pill").textContent = txt;
 }
 
 function fillConfigUI() {
@@ -768,6 +791,11 @@ function fillConfigUI() {
   });
 }
 
+function fillBatchUI() {
+  document.getElementById("cfg-batch-size").value = CONFIG.batch_size || 10;
+  document.getElementById("cfg-send-delay").value = CONFIG.send_delay || 0.8;
+}
+
 function collectTextsFromUI() {
   if (!CONFIG.texts) CONFIG.texts = {};
   document.querySelectorAll("[id^='txt-']").forEach(el => {
@@ -783,7 +811,7 @@ async function saveAndRestart(message = "✅ ذخیره شد و ربات ری‌
       method: "POST",
       body: JSON.stringify({ config: CONFIG }),
     });
-    toast(message);
+    toast(res.message || message);
     loadStatus();
     return res;
   } catch (e) {
@@ -797,7 +825,7 @@ function renderAdmins() {
   const container = document.getElementById("admins-list");
   const admins = CONFIG.admins || [];
   if (!admins.length) {
-    container.innerHTML = '<div class="empty">هنوز ادمینی نداری. «افزودن ادمین» را بزن.</div>';
+    container.innerHTML = '<div class="empty">هنوز ادمینی نداری.</div>';
     return;
   }
   container.innerHTML = "";
@@ -805,44 +833,28 @@ function renderAdmins() {
     const item = document.createElement("div");
     item.className = "admin-item" + (a.is_primary ? " primary" : "");
     item.innerHTML = `
-      <div class="field">
-        <label>نام</label>
-        <input value="${escAttr(a.name)}" data-idx="${idx}" data-field="name" placeholder="مهندس احمدی">
-      </div>
-      <div class="field">
-        <label>شماره موبایل</label>
-        <input value="${escAttr(a.phone)}" data-idx="${idx}" data-field="phone" placeholder="09143148717" style="direction:ltr;text-align:left">
-      </div>
-      <div class="field">
-        <label>Chat ID</label>
-        <input value="${escAttr(a.chat_id)}" data-idx="${idx}" data-field="chat_id" placeholder="460550453" style="direction:ltr;text-align:left">
-      </div>
-      <button class="primary-toggle" onclick="setPrimary(${idx})" title="ادمین اصلی = اسم/شماره‌اش در ربات استفاده می‌شود">
-        ${a.is_primary ? "⭐ اصلی" : "☆ اصلی کن"}
-      </button>
-      <button class="del-btn" onclick="deleteAdmin(${idx})" title="حذف">🗑</button>
+      <div class="field"><label>نام</label>
+        <input value="${escAttr(a.name)}" data-idx="${idx}" data-field="name"></div>
+      <div class="field"><label>موبایل</label>
+        <input value="${escAttr(a.phone)}" data-idx="${idx}" data-field="phone" style="direction:ltr;text-align:left"></div>
+      <div class="field"><label>Chat ID</label>
+        <input value="${escAttr(a.chat_id)}" data-idx="${idx}" data-field="chat_id" style="direction:ltr;text-align:left"></div>
+      <button class="primary-toggle" onclick="setPrimary(${idx})">${a.is_primary ? "⭐ اصلی" : "☆ اصلی"}</button>
+      <button class="del-btn" onclick="deleteAdmin(${idx})">🗑</button>
     `;
     container.appendChild(item);
   });
 
   container.querySelectorAll("input").forEach(el => {
     el.onchange = e => {
-      const idx = parseInt(e.target.dataset.idx);
-      const field = e.target.dataset.field;
-      CONFIG.admins[idx][field] = e.target.value;
+      CONFIG.admins[parseInt(e.target.dataset.idx)][e.target.dataset.field] = e.target.value;
     };
   });
 }
 
 function addAdmin() {
   if (!CONFIG.admins) CONFIG.admins = [];
-  CONFIG.admins.push({
-    id: uid(),
-    name: "",
-    phone: "",
-    chat_id: "",
-    is_primary: CONFIG.admins.length === 0,
-  });
+  CONFIG.admins.push({ id: uid(), name: "", phone: "", chat_id: "", is_primary: CONFIG.admins.length === 0 });
   renderAdmins();
 }
 
@@ -862,22 +874,12 @@ function setPrimary(idx) {
 
 async function saveAdmins() {
   const admins = CONFIG.admins || [];
-  if (!admins.length) {
-    toast("حداقل یک ادمین لازم است", true);
-    return;
-  }
-  if (!admins.some(a => a.is_primary)) {
-    toast("یکی را به عنوان «ادمین اصلی» انتخاب کن", true);
-    return;
-  }
+  if (!admins.length) { toast("حداقل یک ادمین", true); return; }
+  if (!admins.some(a => a.is_primary)) { toast("یکی را اصلی کن", true); return; }
   for (const a of admins) {
-    if (!a.chat_id) {
-      toast("Chat ID همه ادمین‌ها را پر کن", true);
-      return;
-    }
+    if (!a.chat_id) { toast("Chat ID همه را پر کن", true); return; }
     try { parseInt(a.chat_id); } catch(e) {
-      toast("Chat ID نامعتبر: " + a.chat_id, true);
-      return;
+      toast("Chat ID نامعتبر: " + a.chat_id, true); return;
     }
   }
   await saveAndRestart("✅ ادمین‌ها ذخیره و ربات ری‌استارت شد");
@@ -889,7 +891,7 @@ function updateMapPreview() {
   const lng = parseFloat(document.getElementById("office-lng").value);
   const box = document.getElementById("map-preview");
   if (!lat || !lng) {
-    box.innerHTML = "مختصات را وارد کنید تا نقشه نمایش داده شود";
+    box.innerHTML = "مختصات را وارد کنید";
     return;
   }
   box.innerHTML = `<iframe src="https://neshan.org/maps/iframe/places/x/${lat}/${lng}" loading="lazy"></iframe>`;
@@ -906,7 +908,14 @@ async function saveOffice() {
     latitude: parseFloat(document.getElementById("office-lat").value) || 0,
     longitude: parseFloat(document.getElementById("office-lng").value) || 0,
   };
-  await saveAndRestart("✅ دفتر ذخیره و ربات ری‌استارت شد");
+  await saveAndRestart("✅ دفتر ذخیره و ری‌استارت شد");
+}
+
+// ============ Batch Settings ============
+async function saveBatchSettings() {
+  CONFIG.batch_size = parseInt(document.getElementById("cfg-batch-size").value) || 10;
+  CONFIG.send_delay = parseFloat(document.getElementById("cfg-send-delay").value) || 0.8;
+  await saveAndRestart("✅ تنظیمات ارسال ذخیره و ری‌استارت شد");
 }
 
 // ============ Buttons ============
@@ -923,7 +932,7 @@ function renderButtons(listKey) {
   const list = CONFIG[listKey] || [];
   const opts = ACTION_OPTIONS[listKey] || [];
   if (list.length === 0) {
-    container.innerHTML = '<div class="empty">هنوز دکمه‌ای اضافه نکردی</div>';
+    container.innerHTML = '<div class="empty">هنوز دکمه‌ای نداری</div>';
     return;
   }
   container.innerHTML = "";
@@ -934,27 +943,18 @@ function renderButtons(listKey) {
       `<option value="${o.value}" ${btn.action === o.value ? "selected" : ""}>${o.label}</option>`
     ).join("");
     item.innerHTML = `
-      <div class="field">
-        <label>عنوان دکمه</label>
-        <input value="${escAttr(btn.title)}" data-idx="${idx}" data-field="title" data-list="${listKey}" placeholder="مثلاً 📅 درخواست بازدید">
-      </div>
-      <div class="field">
-        <label>کاری که انجام می‌دهد</label>
-        <select data-idx="${idx}" data-field="action" data-list="${listKey}">
-          ${optionsHtml}
-        </select>
-      </div>
-      <button class="del-btn" data-del="${idx}" data-list="${listKey}" title="حذف">🗑</button>
+      <div class="field"><label>عنوان</label>
+        <input value="${escAttr(btn.title)}" data-idx="${idx}" data-field="title" data-list="${listKey}"></div>
+      <div class="field"><label>کار</label>
+        <select data-idx="${idx}" data-field="action" data-list="${listKey}">${optionsHtml}</select></div>
+      <button class="del-btn" data-del="${idx}" data-list="${listKey}">🗑</button>
     `;
     container.appendChild(item);
   });
 
   container.querySelectorAll("input,select").forEach(el => {
     el.onchange = e => {
-      const idx = parseInt(e.target.dataset.idx);
-      const field = e.target.dataset.field;
-      const list = e.target.dataset.list;
-      CONFIG[list][idx][field] = e.target.value;
+      CONFIG[e.target.dataset.list][parseInt(e.target.dataset.idx)][e.target.dataset.field] = e.target.value;
     };
   });
 
@@ -969,15 +969,14 @@ function renderButtons(listKey) {
 }
 
 function addButton(listKey) {
-  const title = prompt("عنوان دکمه‌ی جدید:", "🔹 دکمه جدید");
+  const title = prompt("عنوان دکمه‌ی جدید:", "🔹 دکمه");
   if (!title) return;
   const opts = ACTION_OPTIONS[listKey] || [];
-  const defaultAction = opts.length ? opts[0].value : "";
   CONFIG[listKey].push({
     id: "btn_" + Date.now(),
     title,
     type: listKey === "pick_kb" ? "callback" : "text",
-    action: defaultAction,
+    action: opts.length ? opts[0].value : "",
   });
   renderButtons(listKey);
 }
@@ -986,12 +985,11 @@ async function saveButtons() {
   await saveAndRestart("✅ دکمه‌ها ذخیره و ربات ری‌استارت شد");
 }
 
-// ============ Texts ============
 async function saveTexts() {
   await saveAndRestart("✅ متن‌ها ذخیره و ربات ری‌استارت شد");
 }
 
-// ============ Status / System ============
+// ============ Status ============
 async function loadStatus() {
   try {
     const s = await api("/api/status");
@@ -1001,17 +999,17 @@ async function loadStatus() {
     if (s.bot_alive) {
       box.className = "bot-status alive";
       label.textContent = "✅ ربات روشن است";
-      details.textContent = `PID: ${s.bot_pid || "—"} | فعال از ${toFa(Math.floor(s.bot_uptime/60))} دقیقه پیش`;
+      details.textContent = "در حال اجرا";
     } else {
       box.className = "bot-status dead";
       label.textContent = "❌ ربات خاموش است";
-      details.textContent = "دکمه‌ی «روشن» در تب سیستم را بزن";
+      details.textContent = "دکمه‌ی «روشن» در تب سیستم";
     }
     document.getElementById("home-stats").innerHTML = `
       <div class="stat-box"><div class="num">${toFa(s.leads_count)}</div><div class="lbl">درخواست‌ها</div></div>
       <div class="stat-box"><div class="num">${toFa(s.users_count)}</div><div class="lbl">کاربران</div></div>
-      <div class="stat-box"><div class="num">${toFa((s.primary_admin?.name || "—"))}</div><div class="lbl">ادمین اصلی</div></div>
-      <div class="stat-box"><div class="num">${s.bot_token_set ? "✅" : "❌"}</div><div class="lbl">توکن ربات</div></div>
+      <div class="stat-box"><div class="num">${toFa(s.messages_count || 0)}</div><div class="lbl">پیام‌ها</div></div>
+      <div class="stat-box"><div class="num">${s.bot_token_set ? "✅" : "❌"}</div><div class="lbl">توکن</div></div>
     `;
   } catch (e) {
     console.warn("status failed", e);
@@ -1022,11 +1020,15 @@ async function loadSystemStatus() {
   try {
     const s = await api("/api/status");
     document.getElementById("system-status").innerHTML = `
-      <div class="field"><label>فایل تنظیمات</label><div>${s.config_exists ? "✅ موجود" : "❌ وجود ندارد"}</div></div>
-      <div class="field"><label>فایل مخاطبین</label><div>${s.leads_exists ? "✅ " + toFa(s.leads_count) + " خط" : "❌"}</div></div>
-      <div class="field"><label>توکن ربات</label><div>${s.bot_token_set ? "✅ تنظیم شده" : "❌ تنظیم نشده"}</div></div>
-      <div class="field"><label>وضعیت ربات</label><div>${s.bot_alive ? "✅ روشن (PID: " + (s.bot_pid || "—") + ")" : "❌ خاموش"}</div></div>
-      <div class="field"><label>ادمین اصلی</label><div>${s.primary_admin?.name || "—"} (${s.primary_admin?.phone || "—"})</div></div>
+      <div class="field"><label>config.json</label><div>${s.config_exists ? "✅" : "❌"}</div></div>
+      <div class="field"><label>leads.jsonl</label><div>${s.leads_exists ? "✅ " + toFa(s.leads_count) + " خط" : "❌"}</div></div>
+      <div class="field"><label>users.jsonl</label><div>${toFa(s.users_count)} کاربر</div></div>
+      <div class="field"><label>messages.jsonl</label><div>${toFa(s.messages_count || 0)} پیام</div></div>
+      <div class="field"><label>توکن</label><div>${s.bot_token_set ? "✅" : "❌"}</div></div>
+      <div class="field"><label>وضعیت</label><div>${s.bot_alive ? "✅ روشن" : "❌ خاموش"}</div></div>
+      <div class="field"><label>batch_size</label><div>${toFa(s.batch_size || 10)}</div></div>
+      <div class="field"><label>send_delay</label><div>${s.send_delay || 0.8} ثانیه</div></div>
+      <div class="field"><label>ادمین اصلی</label><div>${s.primary_admin?.name || "—"}</div></div>
     `;
   } catch (e) {
     document.getElementById("system-status").textContent = "خطا";
@@ -1052,43 +1054,105 @@ async function loadContacts() {
     renderContactsList();
     renderBroadcastRecipients();
   } catch (e) {
-    toast("خطا در بارگذاری مخاطبین", true);
+    toast("خطا در بارگذاری", true);
   }
 }
 
 function renderContactsStats() {
   const el = document.getElementById("contacts-stats");
   const total = CONTACTS.length;
-  const visits = CONTACTS.filter(c => (c.types || []).includes("visit") || (c.types || []).includes("visit_multi")).length;
-  const freec = CONTACTS.filter(c => (c.types || []).includes("free_consult")).length;
-  const sales = CONTACTS.filter(c => (c.types || []).includes("sale")).length;
+  const withLeads = CONTACTS.filter(c => (c.leads_count || 0) > 0).length;
+  const totalLeads = CONTACTS.reduce((sum, c) => sum + (c.leads_count || 0), 0);
+  const totalMessages = CONTACTS.reduce((sum, c) => sum + (c.messages || 0), 0);
   el.innerHTML = `
-    <div class="stat-box"><div class="num">${toFa(total)}</div><div class="lbl">کل</div></div>
-    <div class="stat-box"><div class="num">${toFa(visits)}</div><div class="lbl">بازدید</div></div>
-    <div class="stat-box"><div class="num">${toFa(freec)}</div><div class="lbl">جلسه رایگان</div></div>
-    <div class="stat-box"><div class="num">${toFa(sales)}</div><div class="lbl">فروش</div></div>
+    <div class="stat-box"><div class="num">${toFa(total)}</div><div class="lbl">کل کاربران</div></div>
+    <div class="stat-box"><div class="num">${toFa(withLeads)}</div><div class="lbl">با درخواست</div></div>
+    <div class="stat-box"><div class="num">${toFa(totalLeads)}</div><div class="lbl">کل درخواست‌ها</div></div>
+    <div class="stat-box"><div class="num">${toFa(totalMessages)}</div><div class="lbl">کل پیام‌ها</div></div>
+  `;
+}
+
+function renderContactRow(c) {
+  const name = c.name || "—";
+  const username = c.username ? `@${c.username}` : "—";
+  const phone = c.phone || "—";
+  const badges = (c.types || []).map(t => {
+    const labels = { visit: "بازدید", visit_multi: "بازدید", sale: "فروش", free_consult: "جلسه رایگان", consult: "مشاوره" };
+    return `<span class="badge badge-${t}">${labels[t] || t}</span>`;
+  }).join("");
+
+  return `
+    <div class="contact-avatar">${(name.charAt(0) || "?").toUpperCase()}</div>
+    <div>
+      <div class="contact-name">${escAttr(name)}</div>
+      <div class="contact-meta">${escAttr(username)}</div>
+    </div>
+    <div class="contact-phone">${toFa(phone)}</div>
+    <div class="contact-chatid">${toFa(c.chat_id || "—")}</div>
+    <div class="contact-stats">
+      <span>💬 ${toFa(c.messages || 0)}</span>
+      <span>📋 ${toFa(c.leads_count || 0)}</span>
+    </div>
+    <div style="text-align:center">${badges || "—"}</div>
+    <div class="contact-last">${toFa(c.last_seen || "—")}</div>
   `;
 }
 
 function renderContactsList() {
   const el = document.getElementById("contacts-list");
   if (!CONTACTS.length) {
-    el.innerHTML = '<div class="empty">هنوز مخاطبی ثبت نشده</div>';
+    el.innerHTML = '<div class="empty">هنوز کاربری ثبت نشده</div>';
     return;
   }
-  el.innerHTML = "";
+  el.innerHTML = `
+    <div class="contact-row-v header">
+      <div></div>
+      <div>نام / یوزرنیم</div>
+      <div style="text-align:center">موبایل</div>
+      <div style="text-align:center">Chat ID</div>
+      <div style="text-align:center">پیام / درخواست</div>
+      <div style="text-align:center">نوع</div>
+      <div style="text-align:center">آخرین فعالیت</div>
+    </div>
+  `;
   CONTACTS.forEach(c => {
     const row = document.createElement("div");
-    row.className = "contact-row";
-    const badges = (c.types || []).map(t =>
-      `<span class="badge badge-${t}">${t}</span>`
-    ).join("");
-    row.innerHTML = `
-      <div style="font-weight:700;color:#0c1e3a">${toFa(c.count)}</div>
-      <div><strong>${escAttr(c.name) || "—"}</strong></div>
-      <div style="font-family:monospace;direction:ltr">${toFa(c.phone)}</div>
-      <div>${badges}</div>
-    `;
+    row.className = "contact-row-v";
+    row.innerHTML = renderContactRow(c);
+    el.appendChild(row);
+  });
+}
+
+function filterContacts() {
+  const q = document.getElementById("contacts-search").value.trim().toLowerCase();
+  if (!q) { renderContactsList(); return; }
+  const filtered = CONTACTS.filter(c => {
+    const name = (c.name || "").toLowerCase();
+    const username = (c.username || "").toLowerCase();
+    const cid = String(c.chat_id || "");
+    const phone = String(c.phone || "");
+    return name.includes(q) || username.includes(q) || cid.includes(q) || phone.includes(q);
+  });
+  const el = document.getElementById("contacts-list");
+  if (!filtered.length) {
+    el.innerHTML = '<div class="empty">نتیجه‌ای پیدا نشد</div>';
+    return;
+  }
+  el.innerHTML = `
+    <div class="contact-row-v header">
+      <div></div>
+      <div>نام / یوزرنیم</div>
+      <div style="text-align:center">موبایل</div>
+      <div style="text-align:center">Chat ID</div>
+      <div style="text-align:center">پیام / درخواست</div>
+      <div style="text-align:center">نوع</div>
+      <div style="text-align:center">آخرین فعالیت</div>
+    </div>
+  `;
+  filtered.forEach(c => {
+    const row = document.createElement("div");
+    row.className = "contact-row-v";
+    row.innerHTML = renderContactRow(c);
     el.appendChild(row);
   });
 }
@@ -1097,9 +1161,10 @@ function renderBroadcastRecipients() {
   const sel = document.getElementById("broadcast-recipients");
   sel.innerHTML = "";
   CONTACTS.forEach(c => {
+    if (!c.chat_id) return;
     const opt = document.createElement("option");
-    opt.value = c.phone;
-    opt.textContent = `${c.name || "—"} | ${toFa(c.phone)}`;
+    opt.value = c.chat_id;
+    opt.textContent = `${c.name || "—"} | ${toFa(c.chat_id)}`;
     sel.appendChild(opt);
   });
   sel.onchange = updateBroadcastCount;
@@ -1122,11 +1187,11 @@ function updateBroadcastCount() {
 
 async function sendBroadcast() {
   const text = document.getElementById("broadcast-text").value.trim();
-  if (!text) { toast("متن پیام خالی است", true); return; }
+  if (!text) { toast("متن خالی", true); return; }
   const sel = document.getElementById("broadcast-recipients");
   const ids = Array.from(sel.options).filter(o => o.selected).map(o => o.value);
-  if (!ids.length) { toast("گیرنده‌ای انتخاب نشده", true); return; }
-  if (!confirm(`پیام به ${ids.length} نفر ارسال شود؟`)) return;
+  if (!ids.length) { toast("گیرنده انتخاب نشده", true); return; }
+  if (!confirm(`پیام به ${ids.length} نفر؟`)) return;
 
   const delay = parseFloat(document.getElementById("broadcast-delay").value) || 1;
   const res = document.getElementById("broadcast-result");
@@ -1140,7 +1205,7 @@ async function sendBroadcast() {
     res.innerHTML = `<div class="alert alert-success">✅ موفق: ${toFa(data.sent)} | ❌ ناموفق: ${toFa(data.failed)}</div>`;
     toast("ارسال انجام شد");
   } catch (e) {
-    res.innerHTML = '<div class="alert alert-warning">❌ خطا در ارسال</div>';
+    res.innerHTML = '<div class="alert alert-warning">❌ خطا</div>';
     toast("خطا", true);
   }
 }
@@ -1153,7 +1218,7 @@ async function loadUsers() {
     renderUsersStats(data);
     renderUsersList();
   } catch (e) {
-    toast("خطا در بارگذاری کاربران", true);
+    toast("خطا در بارگذاری", true);
   }
 }
 
@@ -1193,7 +1258,7 @@ function renderUsersList() {
       <div class="user-cell">یوزرنیم</div>
       <div class="user-cell" style="text-align:center">تعاملات</div>
       <div class="user-cell" style="text-align:center">درخواست</div>
-      <div class="user-cell">آخرین فعالیت</div>
+      <div class="user-cell">آخرین</div>
     </div>
   `;
   USERS.forEach(u => {
@@ -1207,10 +1272,7 @@ function renderUsersList() {
 function filterUsers() {
   const q = document.getElementById("users-search").value.trim().toLowerCase();
   const el = document.getElementById("users-list");
-  if (!q) {
-    renderUsersList();
-    return;
-  }
+  if (!q) { renderUsersList(); return; }
   const filtered = USERS.filter(u => {
     const name = [u.first_name, u.last_name].join(" ").toLowerCase();
     const uname = (u.username || "").toLowerCase();
@@ -1228,7 +1290,7 @@ function filterUsers() {
       <div class="user-cell">یوزرنیم</div>
       <div class="user-cell" style="text-align:center">تعاملات</div>
       <div class="user-cell" style="text-align:center">درخواست</div>
-      <div class="user-cell">آخرین فعالیت</div>
+      <div class="user-cell">آخرین</div>
     </div>
   `;
   filtered.forEach(u => {
@@ -1257,10 +1319,11 @@ function importJSON(ev) {
   reader.onload = e => {
     try {
       const data = JSON.parse(e.target.result);
-      if (!confirm("این فایل جایگزین تنظیمات فعلی شود؟")) return;
+      if (!confirm("این فایل جایگزین تنظیمات شود؟")) return;
       CONFIG = data;
-      saveAndRestart("✅ بازگردانی انجام شد و ربات ری‌استارت شد");
+      saveAndRestart("✅ بازگردانی انجام شد");
       fillConfigUI();
+      fillBatchUI();
       renderAllButtons();
       renderAdmins();
     } catch (err) {

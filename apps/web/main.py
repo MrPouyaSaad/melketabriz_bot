@@ -45,7 +45,7 @@ app.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent /
 
 @app.get("/sw.js", include_in_schema=False)
 async def service_worker() -> Response:
-    source = """const CACHE='advisor24-static-v1';
+    source = """const CACHE='advisor24-static-v2';
 self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/static/manifest.webmanifest','/static/css/app.css','/static/css/design.css','/static/fonts/Vazirmatn.woff2','/static/media/logo.jpg','/static/pwa/icon-192.png','/static/pwa/icon-512.png']))); self.skipWaiting(); });
 self.addEventListener('activate', event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))); self.clients.claim(); });
 self.addEventListener('fetch', event => {

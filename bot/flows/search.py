@@ -122,6 +122,16 @@ async def ask_trade(chat_id, state):
     )
 
 
+async def start_budget_search(chat_id, state):
+    """Start the budget search with its existing purchase option selected.
+
+    The trade field remains populated with the same value produced by the
+    normal keyboard handler; only the temporary selection screen is skipped.
+    """
+    state.trade = "خرید"
+    await ask_ptype(chat_id, state)
+
+
 async def ask_ptype(chat_id, state):
     state.step = "ptype"
     await send_text(chat_id, txt("search_ptype_title"), reply_markup=ptype_reply())

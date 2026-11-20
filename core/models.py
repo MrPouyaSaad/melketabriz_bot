@@ -213,6 +213,28 @@ class BotSearchLink(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class LinkCacheRefreshState(Base):
+    """Singleton schedule, lease and last-run summary for saved-link refreshes."""
+    __tablename__ = "link_cache_refresh_state"
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    schedule_time: Mapped[str] = mapped_column(String(5), default="03:30")
+    timezone_name: Mapped[str] = mapped_column(String(64), default="Asia/Tehran")
+    status: Mapped[str] = mapped_column(String(20), default="idle", index=True)
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    last_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_scheduled_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    refreshed_count: Mapped[int] = mapped_column(Integer, default=0)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0)
+    stale_count: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class RegionGroup(Base):
     """Reusable named region set; links keep their resolved ID snapshot."""
     __tablename__ = "region_groups"

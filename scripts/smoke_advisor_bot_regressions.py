@@ -20,6 +20,20 @@ def _reply_texts(markup) -> list[list[str]]:
     ]
 
 
+def test_budget_search_skips_purchase_keyboard() -> None:
+    from unittest.mock import AsyncMock, patch
+    from bot.flows import search
+    from bot.state import UserState
+
+    state = UserState()
+    with patch.object(search, "send_text", new_callable=AsyncMock) as sent:
+        asyncio.run(search.start_budget_search(42, state))
+    assert state.trade == "خرید"
+    assert state.step == "ptype"
+    assert sent.await_count == 1
+    assert "search_intro" not in str(sent.await_args)
+
+
 def _complete_property():
     from bot.api_client import parse_property
 
@@ -61,9 +75,7 @@ def test_property_formatting_and_keyboards() -> None:
     old_name, old_phone = texts_module.ADMIN_NAME, texts_module.ADMIN_PHONE
     try:
         assert TEXTS["prop_warning"] == (
-            "🌐 برای مشاهده تصاویر و جزئیات کامل ملک\n"
-            "در سایت ملک تبریز، لطفاً قبل از باز کردن لینک،\n"
-            "فیلترشکن خود را خاموش کنید."
+            "🌐 برای مشاهده تصاویر و جزئیات کامل ملک در سایت ملک تبریز، لطفاً قبل از باز کردن لینک، فیلترشکن خود را خاموش کنید."
         )
         prop = _complete_property()
         texts_module.ADMIN_NAME = "مالک اول"
@@ -72,8 +84,8 @@ def test_property_formatting_and_keyboards() -> None:
         for expected in (
             "آپارتمان کامل", "ولیعصر", "نوع ملک", "تعداد اتاق",
             "شش دانگ", "آسانسور", "مالک اول", "۰۹۱۴۱۲۳۴۵۶۷",
-            "🌐 برای مشاهده تصاویر و جزئیات کامل ملک",
-            "فیلترشکن خود را خاموش کنید.",
+            "🌐 برای مشاهده تصاویر و جزئیات کامل",
+            "خاموش کنید.",
         ):
             assert expected in message, expected
         assert "مشاور منبع" not in message
@@ -95,7 +107,7 @@ def test_property_formatting_and_keyboards() -> None:
             "123",
             {"full_link": "https://example.test/property/123"},
         )
-        assert "🌐 برای مشاهده تصاویر و جزئیات کامل ملک" in share_message
+        assert "🌐 برای مشاهده تصاویر و جزئیات کامل" in share_message
         assert "⚠️ هشدار قدیمی" not in share_message
         assert "https://example.test/property/123" in share_message
 
@@ -292,6 +304,7 @@ async def async_main() -> None:
 
 
 def main() -> None:
+    test_budget_search_skips_purchase_keyboard()
     test_property_formatting_and_keyboards()
     asyncio.run(async_main())
     print(

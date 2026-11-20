@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -105,6 +106,96 @@ async def test_sender_uses_share_for_search_and_code() -> None:
         texts.ADMIN_NAME, texts.ADMIN_PHONE = old_name, old_phone
 
 
+async def test_final_bale_delivery_normalizes_fresh_and_cached_48003() -> None:
+    from unittest.mock import patch
+    from bot import send, share_api
+    from bot.formatting import PROPERTY_FOOTER
+
+    assert "\n" not in PROPERTY_FOOTER
+
+    old_footer = (
+        "⚠️ با توجه به نوسانات بازار، لطفاً قیمت\n"
+        "و وضعیت ملک را پیش از بازدید از مشاور\n"
+        "مربوطه استعلام فرمایید."
+    )
+    share_response = (
+        "💥 فروش آپارتمان در ولیعصر\n"
+        "🌟 مشخصات ملک:\n"
+        "🔸 متراژ: ۱۵۶ متر | طبقه: ۲ | تعداد اتاق: ۳\n"
+        "💰 قیمت: ۲۸٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n"
+        f"{old_footer}"
+    )
+
+    class FakeClient:
+        def __init__(self):
+            self.messages = []
+
+        async def send_message(self, chat_id, text, **_kwargs):
+            self.messages.append((chat_id, text))
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"status": "success", "data": {"template": share_response}}
+
+    client = FakeClient()
+    old_client, old_share = send.get_client(), send.fetch_share_template
+    old_cache = share_api._cache
+    previous_cache_file = os.environ.get("BOT_SHARE_CACHE_FILE")
+    try:
+        with tempfile.TemporaryDirectory(prefix="advisor24-share-48003-") as cache_dir:
+            os.environ["BOT_SHARE_CACHE_FILE"] = str(Path(cache_dir) / "share.json")
+            share_api._cache = {}
+            send.set_client(client)
+            send.fetch_share_template = share_api.fetch_share_template
+            source = {
+                "source_id": "mock-share",
+                "source_version": "1",
+                "share_api": "https://share.invalid",
+            }
+
+            prop = {
+                "code": "48003",
+                "title": "فروش آپارتمان در ولیعصر",
+                "price": 28_000_000_000,
+                "price_per_meter": 180_000_000,
+                "space": 156,
+                "full_link": "https://www.melketabriz.com/p/48003",
+                "template_only": True,
+                "images": [],
+                "__source_config": source,
+            }
+            with patch.object(share_api.requests, "get", return_value=FakeResponse()) as request:
+                await send.send_property(prop, 7001)
+                # Simulate an existing v2 disk-cache entry from before the
+                # footer change; it must still be usable without another API
+                # request and must pass the final Bale boundary.
+                share_api._cache = {"v2:mock-share:1:48003": share_response}
+                await send.send_property(prop, 7001)
+                assert request.call_count == 1
+        assert len(client.messages) == 2
+        for _chat_id, message in client.messages:
+            assert "با توجه به نوسانات بازار" not in message
+            assert message.count(PROPERTY_FOOTER) == 1
+            assert message.endswith("\n\n" + PROPERTY_FOOTER)
+            assert "فروش آپارتمان در ولیعصر" in message
+            assert "۲۸ میلیارد تومان" in message
+            assert "\n\n💰 قیمت:" not in message
+            assert "💰 قیمت: *۲۸ میلیارد تومان*\n📊 هر متر" in message
+            assert "📊 هر متر: *۱۸۰ میلیون تومان*\n\n🌟" in message
+            assert "🔖 کد آگهی: ۴۸۰۰۳" in message
+            assert "https://www.melketabriz.com/p/48003" in message
+    finally:
+        send.set_client(old_client)
+        send.fetch_share_template = old_share
+        share_api._cache = old_cache
+        if previous_cache_file is None:
+            os.environ.pop("BOT_SHARE_CACHE_FILE", None)
+        else:
+            os.environ["BOT_SHARE_CACHE_FILE"] = previous_cache_file
+
+
 def test_missing_identity_is_explicit() -> None:
     from bot import formatting, texts
 
@@ -154,9 +245,30 @@ def test_runtime_owner_profile_isolated() -> None:
         assert not missing_config.get("admins")
 
 
+def test_legacy_share_footer_is_normalized_and_price_precedes_details() -> None:
+    from bot import formatting
+
+    old_footer = (
+        "⚠️ با توجه به نوسانات بازار، لطفاً قیمت\n"
+        "و وضعیت ملک را پیش از بازدید از مشاور\n"
+        "مربوطه استعلام فرمایید."
+    )
+    message = formatting.format_share_template(
+        "💥 *فروش آپارتمان*\n🌟 مشخصات ملک:\n🔸 متراژ: ۱۵۶ متر\n" + old_footer,
+        "58629",
+        {"price": 28_000_000_000, "space": 156, "price_per_meter": 180_000_000},
+    )
+    assert "با توجه به نوسانات بازار" not in message
+    assert "🌐 برای مشاهده تصاویر و جزئیات کامل" in message
+    assert message.index("قیمت") < message.index("مشخصات ملک")
+    assert message.count("قیمت") == 1
+
+
 def main() -> None:
     test_parser_and_formatter()
+    test_legacy_share_footer_is_normalized_and_price_precedes_details()
     asyncio.run(test_sender_uses_share_for_search_and_code())
+    asyncio.run(test_final_bale_delivery_normalizes_fresh_and_cached_48003())
     test_missing_identity_is_explicit()
     test_runtime_owner_profile_isolated()
     print("PROPERTY_MESSAGE_REGRESSIONS: PASS parser share_search code_owner_isolation missing_identity")

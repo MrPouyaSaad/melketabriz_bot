@@ -481,7 +481,7 @@ async def handle_message(msg, update_key=None):
                     return
                 if action == "menu_search":
                     state.reset_forms()
-                    await flow_search.ask_trade(chat_id, state)
+                    await flow_search.start_budget_search(chat_id, state)
                     return
                 if action == "menu_search_code":
                     state.reset_forms()
@@ -511,7 +511,7 @@ async def handle_message(msg, update_key=None):
     # ========== دکمه‌های میان‌بر ==========
     if text == _t("menu_search"):
         state.reset_forms()
-        await flow_search.ask_trade(chat_id, state)
+        await flow_search.start_budget_search(chat_id, state)
         return
     if text == _t("btn_new_search"):
         state.reset_forms()

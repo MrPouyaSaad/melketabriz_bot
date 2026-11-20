@@ -614,6 +614,10 @@
   document.querySelector('[data-analytics-related-prev]')?.addEventListener('click', () => { state.relatedPage = Math.max(1, state.relatedPage - 1); loadRelated(state.relatedMetric, state.relatedButtonId); });
   document.querySelector('[data-analytics-related-next]')?.addEventListener('click', () => { state.relatedPage += 1; loadRelated(state.relatedMetric, state.relatedButtonId); });
   document.querySelectorAll('form[action*="/runtime/stop"], form[action*="/runtime/restart"]').forEach((form) => form.addEventListener('submit', (event) => { if (!window.confirm(form.action.includes('/stop') ? 'اجرای این بات متوقف شود؟' : 'بات ری‌استارت شود؟')) event.preventDefault(); }));
+  document.querySelectorAll('form[data-disable-on-submit]').forEach((form) => form.addEventListener('submit', () => {
+    form.setAttribute('aria-busy', 'true');
+    form.querySelectorAll('button[type="submit"]').forEach((button) => { button.disabled = true; });
+  }));
   const logSection = document.querySelector('[data-log-bot-id]');
   if (logSection) {
     let logPage = 1, logPages = 1;

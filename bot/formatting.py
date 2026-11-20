@@ -11,6 +11,41 @@ from .texts import txt, TEXTS
 from . import texts as _texts_module  # ⚠️ برای خواندن پویای ADMIN_NAME/PHONE
 
 
+PROPERTY_FOOTER = (
+    "🌐 برای مشاهده تصاویر و جزئیات کامل ملک در سایت ملک تبریز، لطفاً قبل از باز کردن لینک، فیلترشکن خود را خاموش کنید."
+)
+_LEGACY_FOOTER_RE = re.compile(
+    r"(?:⚠️|⚠)\s*با\s+توجه\s+به\s+نوسانات\s+بازار\s*[،,]?\s*"
+    r"لطفاً\s+قیمت\s+و\s+وضعیت\s+ملک\s+را\s+پیش\s+از\s+بازدید\s+"
+    r"از\s+مشاور\s+مربوطه\s+استعلام\s+فرمایید\.?",
+    re.MULTILINE,
+)
+_CURRENT_FOOTER_RE = re.compile(
+    r"🌐\s*برای\s+مشاهده\s+تصاویر\s+و\s+جزئیات\s+کامل\s+ملک\s+در\s+"
+    r"سایت\s+ملک\s+تبریز،\s*لطفاً\s+قبل\s+از\s+باز\s+کردن\s+لینک،\s*"
+    r"فیلترشکن\s+خود\s+را\s+خاموش\s+کنید\.?",
+    re.MULTILINE,
+)
+
+
+def _decode_legacy_text(value: str) -> str:
+    """Decode a legacy UTF-8-as-Latin-1 payload only when it is necessary."""
+    try:
+        decoded = value.encode("latin1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return value
+    return decoded if (_LEGACY_FOOTER_RE.search(decoded) or _CURRENT_FOOTER_RE.search(decoded)) else value
+
+
+def normalize_property_message(body: str) -> str:
+    """Canonicalize only a property message immediately before Bale delivery."""
+    text = _decode_legacy_text(str(body or ""))
+    text = _LEGACY_FOOTER_RE.sub("", text)
+    text = _CURRENT_FOOTER_RE.sub("", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).rstrip()
+    return f"{text}\n\n{PROPERTY_FOOTER}" if text else PROPERTY_FOOTER
+
+
 def esc(s) -> str:
     return re.sub(r"[*_`\[\]]", "", str(s or "")).strip()
 
@@ -75,6 +110,26 @@ def format_property_local(prop: dict) -> str:
     loc = " › ".join(part for part in (city, area) if part)
 
     lines = [txt("prop_title", title=title), DIV]
+
+    # Keep the price immediately below the title.  This is deliberately built
+    # from the same persisted fields/visibility rules as the old formatter.
+    if prop.get("is_rental"):
+        dep = money_words(prop.get("deposit"))
+        rent = money_words(prop.get("rent"))
+        price_lines = [txt("prop_rent_deposit", deposit_label=TEXTS["label_deposit"], amount=dep),
+                       txt("prop_rent_monthly", amount=rent)]
+    else:
+        price_val = prop.get("price")
+        price_lines = []
+        if price_val:
+            price_lines.append(txt("prop_total_price", amount=money_words(price_val)))
+            ppm = prop.get("price_per_meter") or price_per_meter(price_val, prop.get("space"))
+            if ppm:
+                price_lines.append(txt("prop_meter_price", amount=money_words(ppm)))
+    if price_lines:
+        lines.extend(price_lines)
+        lines.append("")
+
     if loc:
         lines.append(txt("prop_location", location=loc))
 
@@ -82,20 +137,6 @@ def format_property_local(prop: dict) -> str:
     if details:
         lines.append("🌟 *مشخصات ملک:*")
         lines.extend(details)
-
-    if prop.get("is_rental"):
-        dep = money_words(prop.get("deposit"))
-        rent = money_words(prop.get("rent"))
-        lines.append(txt("prop_rent_deposit",
-                         deposit_label=TEXTS["label_deposit"], amount=dep))
-        lines.append(txt("prop_rent_monthly", amount=rent))
-    else:
-        price_val = prop.get("price")
-        if price_val:
-            lines.append(txt("prop_total_price", amount=money_words(price_val)))
-            ppm = prop.get("price_per_meter") or price_per_meter(price_val, prop.get("space"))
-            if ppm:
-                lines.append(txt("prop_meter_price", amount=money_words(ppm)))
 
     lines.append(DIV)
     lines.append(txt("prop_code", code=to_fa(prop.get("code", "-"))))
@@ -115,7 +156,7 @@ def format_property_local(prop: dict) -> str:
         lines.append(txt("prop_link", url=prop["full_link"]))
 
     lines.append("")
-    lines.append(txt("prop_warning"))
+    lines.append(PROPERTY_FOOTER)
 
     return "\n".join(lines)
 
@@ -130,6 +171,11 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     if not raw_template:
         return ""
 
+    # Share responses can contain the legacy warning, and old disk-cache
+    # entries can survive a cache-version bump.  It is presentation text, not
+    # property data, so remove it before extracting fields and always append
+    # the current footer below.
+    raw_template = _LEGACY_FOOTER_RE.sub("", _decode_legacy_text(raw_template))
     lines = raw_template.split("\n")
 
     title = ""
@@ -209,7 +255,7 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     else:
         price_line = price_line_raw
 
-    warning = txt("prop_warning")
+    warning = PROPERTY_FOOTER
 
     # The only allowed contact identity is the current bot runtime profile.
     admin_name = _bot_advisor_name()
@@ -220,6 +266,11 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     if title:
         out.append(title)
     out.append(DIV)
+
+    # Price is intentionally emitted before the specification block.
+    if price_line:
+        out.append(price_line)
+        out.append("")
 
     if specs:
         out.append("🌟 *مشخصات ملک:*")
@@ -240,10 +291,6 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
         out.append("⚠️ اطلاعات تماس مشاور برای این بات ثبت نشده است.")
     out.append("")
     out.append(f"🔗 [مشاهده کامل در سایت]({site_link})")
-
-    if price_line:
-        out.append("")
-        out.append(price_line)
 
     out.append("")
     if warning:

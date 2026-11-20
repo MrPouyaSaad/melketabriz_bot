@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Advisor24 saved-link refresh schedule every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00 Asia/Tehran
+Persistent=true
+AccuracySec=1s
+Unit=advisor24-link-refresh.service
+
+[Install]
+WantedBy=timers.target

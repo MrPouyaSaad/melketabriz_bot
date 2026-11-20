@@ -1,0 +1,13 @@
+[Unit]
+Description=Advisor24 safe saved-link cache refresh check
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/advisor24/current
+EnvironmentFile=/opt/advisor24/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/advisor24/.venv/bin/python scripts/refresh_search_link_cache.py --scheduled
+NoNewPrivileges=true
+TimeoutStartSec=2h

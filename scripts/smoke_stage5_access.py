@@ -221,7 +221,7 @@ class Stage5(unittest.TestCase):
                 get_state(uid).reset_forms()
                 msg = SimpleNamespace(text=title, chat_id=9000 + uid, message_id=uid,
                     from_user=SimpleNamespace(id=uid, first_name="نمونه", username="", last_name=""))
-                with patch.object(handler, "_save_user"), patch.object(handler, "_save_message"), patch.object(handler, "send_text", new_callable=AsyncMock) as sent, patch.object(handler.flow_search, "ask_trade", new_callable=AsyncMock) as search, patch.object(handler.flow_visit, "start", new_callable=AsyncMock) as visit, patch.object(handler.flow_handoff, "start", new_callable=AsyncMock) as consult, patch("bot.flows.start.send_text", new_callable=AsyncMock) as start:
+                with patch.object(handler, "_save_user"), patch.object(handler, "_save_message"), patch.object(handler, "send_text", new_callable=AsyncMock) as sent, patch.object(handler.flow_search, "start_budget_search", new_callable=AsyncMock) as search, patch.object(handler.flow_visit, "start", new_callable=AsyncMock) as visit, patch.object(handler.flow_handoff, "start", new_callable=AsyncMock) as consult, patch("bot.flows.start.send_text", new_callable=AsyncMock) as start:
                     asyncio.run(handler.handle_message(msg, update_key=f"menu:{uid}:{action}"))
                     if action == "menu_search": self.assertEqual(search.await_count, 1)
                     if action == "menu_visit": self.assertEqual(visit.await_count, 1)

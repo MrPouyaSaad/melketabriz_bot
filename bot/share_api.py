@@ -23,7 +23,10 @@ NO_PROXY = {"http": None, "https": None}
 
 _CACHE_FILE = Path(__file__).parent.parent / "share_cache.json"
 _cache: dict[str, str] = {}
-_SHARE_CACHE_FORMAT_VERSION = "2"
+# Formatting is part of the cached Share payload contract.  New writes use a
+# new namespace after a public footer change; the previous namespace remains
+# readable so valid cached responses are not discarded.
+_SHARE_CACHE_FORMAT_VERSION = "3"
 
 
 def _log(msg: str):
@@ -71,11 +74,17 @@ def fetch_share_template(code: str, use_cache=True, source: dict | None = None) 
     """Fetch the formatted property text from the share API."""
     code_str = str(code).strip()
     source_value = _runtime_source(source)
-    # Version the formatted Share API cache so a previously cached partial
-    # template cannot keep producing the old short advertisement.
+    # Version newly written Share API cache entries after a formatting change.
     source_key = f"v{_SHARE_CACHE_FORMAT_VERSION}:{source_value.get('source_id', 'default')}:{source_value.get('source_version', '1')}:{code_str}"
-    if use_cache and source_key in _cache:
-        return _cache[source_key]
+    # Keep reading the previous cache namespace as well.  It stores the raw
+    # Share response (not a property snapshot), and the presentation boundary
+    # normalizes its legacy footer before it reaches Bale.
+    legacy_source_key = f"v2:{source_value.get('source_id', 'default')}:{source_value.get('source_version', '1')}:{code_str}"
+    if use_cache:
+        for cache_key in (source_key, legacy_source_key):
+            cached = _cache.get(cache_key)
+            if isinstance(cached, str) and cached:
+                return cached
     share_api = str(source_value.get("share_api") or SHARE_API).rstrip("/")
     url = f"{share_api}/{code_str}"
     try:

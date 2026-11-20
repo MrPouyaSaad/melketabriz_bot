@@ -30,6 +30,7 @@ from core.models import AdminAudit, AppLog, BaleBotIdentity, BaleOwnerIdentity, 
 from core.cache import clear_property_cache
 from core.property_sources import default_source_config, normalize_source_config, read_source_config, source_config_path, write_source_config
 from core.search_link_cache import link_status, mark_link_preparing
+from core.search_link_refresh import refresh_status, run_refresh, update_schedule
 from core.runtime import create_command
 from core.reporter import deliver_report, reporter_view
 from core.reporter_admin import backup_reporter_database, known_reporter_fixture_ids, lock_central_reporter, reset_central_reporter
@@ -476,12 +477,47 @@ async def dashboard(request: Request, range: str = "30", environment: str = "pro
         error_count = sum(1 for x in tenants if x.last_error)
         identities = {x.tenant_id: x for x in db.scalars(select(BaleBotIdentity)).all()}
         bot_views = [_bot_view(x, identities.get(x.id)) for x in tenants]
+        request_types = ("consultation.request", "visit.request")
+        registered_requests = db.scalar(select(func.count()).select_from(Event).where(*event_filter, Event.event_type.in_(request_types))) or 0
+        category_rows = db.execute(select(Event.event_type, func.count()).where(*event_filter).group_by(Event.event_type).order_by(func.count().desc())).all()
+        category_labels = {
+            "consultation.request": "مشاوره",
+            "visit.request": "بازدید",
+            "property.search": "جستجوی ملک",
+            "property.code_lookup": "جستجوی کد",
+            "property.sale_lead": "سرنخ فروش",
+            "customer.message": "پیام مشتری",
+            "callback.received": "دکمه‌ها",
+            "user.new": "کاربر جدید",
+        }
+        request_categories = [
+            {"label": category_labels.get(str(event_type), str(event_type).replace(".", " ").replace("_", " ")), "count": int(count)}
+            for event_type, count in category_rows
+            if int(count) > 0
+        ][:6]
     activities = [{"title": x.event_type, "subtitle": f"بات {x.bot_id} · {x.outcome}", "time": x.occurred_at.strftime("%Y-%m-%d %H:%M"), "tone": "green" if x.outcome == "ok" else "amber"} for x in events]
+    status_groups = {}
+    status_labels = {
+        "running": "در حال اجرا",
+        "stopped": "متوقف",
+        "error": "خطا",
+        "starting": "در حال راه‌اندازی",
+        "external": "اجرای بیرونی",
+    }
+    for bot in bot_views:
+        key = str(bot["runtime"])
+        label = status_labels.get(key, "نامشخص")
+        status_groups[label] = status_groups.get(label, 0) + 1
+    bot_status = [
+        {"label": label, "count": count}
+        for label, count in status_groups.items()
+        if count > 0
+    ]
     breakdown = []
     for label, kind in (("بات‌های مشاور", "advisor"), ("بات‌های فروش", "sales")):
         subset = [x for x in bot_views if x["type"] == kind]
         breakdown.append({"label": label, "count": len(subset), "running": sum(1 for x in subset if x["runtime"] == "running"), "environment": "عملیاتی" if environment == "production" else "تست", "tone": "green" if subset else "neutral"})
-    return _user_template(request, session, "داشبورد", template="dashboard_full.html", filters={"range": range, "environment": environment}, stats={"bots_total": len(tenants), "active_bots": sum(1 for x in bot_views if x["runtime"] == "running"), "advisors": sum(1 for x in bot_views if x["type"] == "advisor"), "sales": sum(1 for x in bot_views if x["type"] == "sales"), "pending_receipts": pending_receipts, "active_subscriptions": active_subscriptions, "expiring_subscriptions": expiring, "confirmed_amount": paid_amount, "paid_orders": paid_orders, "unique_users": unique_users, "active_users": active_users, "interactions": interactions, "runtime_errors": error_count, "last_seen": last_seen.strftime("%Y-%m-%d %H:%M") if last_seen else "—"}, activities=activities, bot_breakdown=breakdown, bots=bot_views, chart=[{"date": str(day), "count": count} for day, count in chart_rows])
+    return _user_template(request, session, "داشبورد", template="dashboard_full.html", filters={"range": range, "environment": environment}, stats={"bots_total": len(tenants), "active_bots": sum(1 for x in bot_views if x["runtime"] == "running"), "advisors": sum(1 for x in bot_views if x["type"] == "advisor"), "sales": sum(1 for x in bot_views if x["type"] == "sales"), "pending_receipts": pending_receipts, "active_subscriptions": active_subscriptions, "expiring_subscriptions": expiring, "confirmed_amount": paid_amount, "paid_orders": paid_orders, "unique_users": unique_users, "active_users": active_users, "interactions": interactions, "registered_requests": registered_requests, "runtime_errors": error_count, "last_seen": last_seen.strftime("%Y-%m-%d %H:%M") if last_seen else "—"}, activities=activities, bot_breakdown=breakdown, bots=bot_views, chart=[{"date": str(day), "count": count} for day, count in chart_rows], request_categories=request_categories, bot_status=bot_status)
 
 @app.get("/admin/bots", response_class=HTMLResponse)
 async def admin_bots_page(request: Request, q: str = "", type: str = "", category: str = "", environment: str = "", page: int = 1, page_size: int = 20, session: dict = Depends(require_superadmin), csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None) -> HTMLResponse:
@@ -901,7 +937,7 @@ async def admin_bot_detail(request: Request, bot_id: str, verify_error: str = ""
             and owner_identity.owner_id == tenant.owner_id and owner_account and owner_account.is_active
             and owner_identity.bale_user_id == str(config.get("bale_owner_id") or ""))
         _audit(db, session, "bot.configuration.viewed", bot_id, "private bot details viewed")
-    response = _user_template(request, session, tenant.display_name, template="bot_detail.html", csrf_token=csrf_token, bot=bot_view, verify_error=verify_error, detected=detected, source_test=source_test, cache_cleared=cache_cleared, cache=cache, events=[{"event_type": x.event_type, "outcome": x.outcome, "occurred_at": x.occurred_at.strftime("%Y-%m-%d %H:%M")} for x in events])
+    response = _user_template(request, session, tenant.display_name, template="bot_detail.html", csrf_token=csrf_token, bot=bot_view, verify_error=verify_error, detected=detected, source_test=source_test, cache_cleared=cache_cleared, cache=cache, link_refresh=refresh_status(), events=[{"event_type": x.event_type, "outcome": x.outcome, "occurred_at": x.occurred_at.strftime("%Y-%m-%d %H:%M")} for x in events])
     if not csrf_cookie or not verify_csrf(csrf_cookie):
         response.set_cookie(CSRF_COOKIE, csrf_token, httponly=False, samesite="lax", secure=APP_BASE_URL.startswith("https://"), max_age=SESSION_TTL_SECONDS)
     return response
@@ -1242,6 +1278,41 @@ async def retry_admin_search_link(bot_id: str, short_id: str, payload: dict, csr
         status = mark_link_preparing(bot_id, short_id, filters, tenant.environment)
         db.add(AdminAudit(owner_id=int(session["owner_id"]), action="bot.search_link.retry", target=bot_id, detail=f"link={short_id}"))
         return {"ok": True, "preparation": status}
+
+
+@app.post("/api/admin/link-cache-refresh/settings")
+async def save_link_cache_refresh_settings(
+    bot_id: Annotated[str, Form(min_length=1)],
+    schedule_time: Annotated[str, Form(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")],
+    enabled: Annotated[str, Form()] = "0",
+    csrf_token: Annotated[str, Form(min_length=1)] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        _tenant_for(db, bot_id, session)
+        _audit(db, session, "search_link.refresh_settings", bot_id, f"enabled={enabled == '1'} time={schedule_time}")
+    update_schedule(enabled=enabled == "1", schedule_time=schedule_time)
+    return RedirectResponse(f"/admin/bots/{quote(bot_id)}#links", status_code=303)
+
+
+@app.post("/api/admin/link-cache-refresh/run")
+async def manual_link_cache_refresh(
+    bot_id: Annotated[str, Form(min_length=1)],
+    csrf_token: Annotated[str, Form(min_length=1)] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        _tenant_for(db, bot_id, session)
+        _audit(db, session, "search_link.refresh_requested", bot_id, "manual safe refresh")
+    result = await run_in_threadpool(run_refresh, bot_id=bot_id)
+    suffix = "refresh_busy=1" if not result.acquired else f"refresh_done={result.refreshed_count}&refresh_failed={result.failed_count}"
+    return RedirectResponse(f"/admin/bots/{quote(bot_id)}?{suffix}#links", status_code=303)
 
 
 def _normalize_advisor_phone(value: str) -> str:

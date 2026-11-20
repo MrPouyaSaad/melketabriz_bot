@@ -13,7 +13,7 @@ from pathlib import Path
 
 from baleRobot import InputMediaPhoto
 
-from .formatting import format_property_local, format_share_template
+from .formatting import format_property_local, format_share_template, normalize_property_message
 from .images import download_property_images_sync, cleanup_dir
 from .share_api import fetch_share_template
 
@@ -178,6 +178,11 @@ async def send_property(prop, chat_id, header=None):
 
     if header:
         text = f"{header}\n{text}"
+    # This is the last shared presentation boundary for code lookup, search,
+    # saved-link and cached Share responses.  It protects against an old
+    # worker/configuration or a fully formatted upstream payload bypassing the
+    # normal formatter.
+    text = normalize_property_message(text)
 
     # Search results and code lookups may contain only a property summary.
     # Resolve the gallery for this property now, using the same source

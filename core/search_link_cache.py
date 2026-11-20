@@ -57,10 +57,26 @@ def _link_dir(bot_id: str, short_id: str) -> Path:
     return BASE_DIR / "runtime_data" / _safe(bot_id, "unbound") / "search_links" / _safe(short_id, "link")
 
 
-def _meta_path(bot_id: str, short_id: str, page: int = 1) -> Path:
+def _snapshot_filename(page: int = 1) -> str:
     page_number = max(1, int(page or 1))
-    filename = "snapshot.json" if page_number == 1 else f"snapshot-page-{page_number}.json"
-    return _link_dir(bot_id, short_id) / filename
+    return "snapshot.json" if page_number == 1 else f"snapshot-page-{page_number}.json"
+
+
+def _legacy_meta_path(bot_id: str, short_id: str, page: int = 1) -> Path:
+    return _link_dir(bot_id, short_id) / _snapshot_filename(page)
+
+
+def _manifest_path(bot_id: str, short_id: str) -> Path:
+    return _link_dir(bot_id, short_id) / "current.json"
+
+
+def _meta_path(bot_id: str, short_id: str, page: int = 1) -> Path:
+    """Resolve the atomically selected generation, falling back to legacy files."""
+    manifest = _read_json(_manifest_path(bot_id, short_id))
+    generation = _safe((manifest or {}).get("generation"), "")
+    if generation and generation == str((manifest or {}).get("generation") or ""):
+        return _link_dir(bot_id, short_id) / "generations" / generation / _snapshot_filename(page)
+    return _legacy_meta_path(bot_id, short_id, page)
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -220,7 +236,13 @@ def _state_payload(
 def mark_link_preparing(bot_id: str, short_id: str, filters: dict[str, Any], environment: str = "production") -> dict[str, Any]:
     """Publish a new filter version without exposing an old result to it."""
     payload = _state_payload(bot_id, short_id, filters, environment, 1, 24)
-    _write_json(_meta_path(bot_id, short_id, 1), payload)
+    _write_json(_legacy_meta_path(bot_id, short_id, 1), payload)
+    # A saved-link edit starts a new version. Stop selecting the prior complete
+    # generation only after the new durable preparation marker exists.
+    try:
+        _manifest_path(bot_id, short_id).unlink(missing_ok=True)
+    except OSError:
+        pass
     return public_status(payload)
 
 
@@ -482,9 +504,10 @@ def prepare_link_cache(
     environment: str = "production",
     page: int = 1,
     limit: int = 24,
+    source_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Fetch one source page and atomically publish its normalized snapshot."""
-    source = _source(bot_id)
+    source = copy.deepcopy(source_override) if source_override is not None else _source(bot_id)
     version = filter_version(filters)
     page_number = max(1, int(page or 1))
     page_limit = max(1, int(limit or 24))

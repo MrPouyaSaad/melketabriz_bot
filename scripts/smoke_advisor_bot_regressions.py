@@ -60,6 +60,11 @@ def test_property_formatting_and_keyboards() -> None:
 
     old_name, old_phone = texts_module.ADMIN_NAME, texts_module.ADMIN_PHONE
     try:
+        assert TEXTS["prop_warning"] == (
+            "🌐 برای مشاهده تصاویر و جزئیات کامل ملک\n"
+            "در سایت ملک تبریز، لطفاً قبل از باز کردن لینک،\n"
+            "فیلترشکن خود را خاموش کنید."
+        )
         prop = _complete_property()
         texts_module.ADMIN_NAME = "مالک اول"
         texts_module.ADMIN_PHONE = "09141234567"
@@ -67,6 +72,8 @@ def test_property_formatting_and_keyboards() -> None:
         for expected in (
             "آپارتمان کامل", "ولیعصر", "نوع ملک", "تعداد اتاق",
             "شش دانگ", "آسانسور", "مالک اول", "۰۹۱۴۱۲۳۴۵۶۷",
+            "🌐 برای مشاهده تصاویر و جزئیات کامل ملک",
+            "فیلترشکن خود را خاموش کنید.",
         ):
             assert expected in message, expected
         assert "مشاور منبع" not in message
@@ -82,6 +89,15 @@ def test_property_formatting_and_keyboards() -> None:
         assert "None" not in minimal
         assert "نوع سند" not in minimal
         assert "متراژ زمین" not in minimal
+        assert "با توجه به نوسانات بازار" not in minimal
+        share_message = formatting.format_share_template(
+            "💥 ملک آزمایشی\n🌟\n🔸 متراژ: ۸۰\n⚠️ هشدار قدیمی",
+            "123",
+            {"full_link": "https://example.test/property/123"},
+        )
+        assert "🌐 برای مشاهده تصاویر و جزئیات کامل ملک" in share_message
+        assert "⚠️ هشدار قدیمی" not in share_message
+        assert "https://example.test/property/123" in share_message
 
         for markup in (trade_reply(), summary_reply()):
             assert any(TEXTS["btn_menu"] in row for row in _reply_texts(markup))

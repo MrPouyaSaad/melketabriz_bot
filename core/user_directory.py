@@ -16,7 +16,62 @@ def normalize_mobile(value):
     phone = normalize_digits(value).replace(" ", "").replace("-", "")
     if phone.startswith("+98"):
         phone = "0" + phone[3:]
+    elif phone.startswith("0098"):
+        phone = "0" + phone[4:]
+    elif phone.startswith("98"):
+        phone = "0" + phone[2:]
     return phone if re.fullmatch(r"09[0-9]{9}", phone) else None
+
+
+def contact_coverage_summary(db, *, bot_id="", environment=""):
+    """Return contact coverage counts without returning any phone values."""
+    member_scope = []
+    if bot_id:
+        member_scope.append(BotUser.bot_id == bot_id)
+    if environment in {"test", "production"}:
+        member_scope.append(Tenant.environment == environment)
+    member_ids = select(BotUser.bale_user_id).join(
+        Tenant, Tenant.bot_id == BotUser.bot_id,
+    ).where(*member_scope)
+    central_ids = select(CentralUser.bale_user_id)
+    if member_scope:
+        central_ids = central_ids.where(CentralUser.bale_user_id.in_(member_ids))
+    user_ids = central_ids.union(member_ids).subquery()
+    total_users = db.scalar(select(func.count()).select_from(user_ids)) or 0
+
+    phone_records = db.execute(
+        select(CentralUser.bale_user_id, CentralUser.phone)
+        .join(user_ids, user_ids.c.bale_user_id == CentralUser.bale_user_id)
+        .where(CentralUser.phone.is_not(None))
+    ).all()
+    phone_records.extend(db.execute(
+        select(BotUser.bale_user_id, BotUser.phone)
+        .join(Tenant, Tenant.bot_id == BotUser.bot_id)
+        .join(user_ids, user_ids.c.bale_user_id == BotUser.bale_user_id)
+        .where(*member_scope, BotUser.phone.is_not(None))
+    ).all())
+
+    users_with_phone = set()
+    normalized_numbers = set()
+    for user_id, value in phone_records:
+        number = normalize_mobile(value)
+        if number and str(user_id or "").strip():
+            users_with_phone.add(str(user_id))
+            normalized_numbers.add(number)
+
+    return {
+        "total_users": total_users,
+        "users_with_phone": len(users_with_phone),
+        "users_without_phone": max(0, total_users - len(users_with_phone)),
+        "distinct_mobile_numbers": len(normalized_numbers),
+        "verified_phone_users": 0,
+        "unverified_phone_users": len(users_with_phone),
+        "sms_opt_in_users": 0,
+        "sms_opt_out_users": 0,
+        "sms_consent_unknown_users": len(users_with_phone),
+        "phone_verification_supported": False,
+        "sms_consent_supported": False,
+    }
 
 
 def _lead_payload(lead):

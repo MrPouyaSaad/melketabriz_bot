@@ -23,7 +23,7 @@ from sqlalchemy import and_, func, select
 
 from core.db import init_db, session_scope
 from core.app_logging import install_database_logging, list_logs, log_view
-from core.user_directory import backfill_users, interaction_count, list_users, list_unmatched_contacts, normalize_digits, owner_candidates, user_detail, user_events
+from core.user_directory import backfill_users, contact_coverage_summary, interaction_count, list_users, list_unmatched_contacts, normalize_digits, owner_candidates, user_detail, user_events
 from core.area_source import AreaSourceError, area_options_for_bot, validate_source_area_ids
 from core.bale import BotVerification, default_client_factory, verify_token
 from core.models import AdminAudit, AppLog, BaleBotIdentity, BaleOwnerIdentity, BotSearchLink, BotSearchLinkEvent, BotUser, ButtonClick, CacheMetric, CentralUser, DiscountCode, Event, Lead, Owner, PropertyCache, Receipt, ReporterBot, ReporterDeliveryLog, RegionGroup, SalesActivationInvite, SalesMenuButton, SalesMenuRevision, SalesMessage, SalesMessageRevision, SalesSetting, SubscriptionHistory, SupportTicket, Tenant, RuntimeCommand, Order, Subscription, Plan
@@ -41,6 +41,25 @@ from bot.areas import AREAS_GROUPS
 app = FastAPI(title="Advisor24 platform")
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
 app.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent / "static")), name="static")
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker() -> Response:
+    source = """const CACHE='advisor24-static-v1';
+self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/static/manifest.webmanifest','/static/css/app.css','/static/css/design.css','/static/fonts/Vazirmatn.woff2','/static/media/logo.jpg','/static/pwa/icon-192.png','/static/pwa/icon-512.png']))); self.skipWaiting(); });
+self.addEventListener('activate', event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))); self.clients.claim(); });
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/static/') || url.pathname === '/manifest.webmanifest') {
+    event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => { if (response.ok) caches.open(CACHE).then(cache => cache.put(request, response.clone())); return response; }).catch(() => caches.match('/static/media/logo.jpg'))));
+  }
+});"""
+    return Response(content=source, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+
 PRIVATE_MEDIA_DIR = Path(__file__).resolve().parent / "private_media"
 RECEIPT_STORAGE_ROOT = Path(os.getenv("RECEIPT_STORAGE_ROOT", str(Path(__file__).resolve().parents[2] / "runtime_data")))
 if not RECEIPT_STORAGE_ROOT.is_absolute():
@@ -242,16 +261,26 @@ def current_session(session_cookie: Annotated[str | None, Cookie(alias=SESSION_C
 @app.middleware("http")
 async def private_data_headers(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(("/admin", "/api/admin", "/api/tenants", "/dashboard", "/panel")):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path.startswith(("/activate/", "/private/", "/private/media")):
+        response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith(("/admin", "/api/admin", "/api/tenants", "/dashboard", "/panel", "/api/me", "/api/login", "/api/logout", "/login", "/activate/", "/private/", "/private/media")):
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["Vary"] = "Cookie"
-        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Referrer-Policy"] = "no-referrer" if request.url.path.startswith("/activate/") else "same-origin"
     return response
 
 
 def require_superadmin(session: dict = Depends(current_session)) -> dict:
     if session.get("role") != "superadmin":
         raise HTTPException(status_code=403, detail="superadmin role required")
+    return session
+
+
+def require_owner_or_superadmin(session: dict = Depends(current_session)) -> dict:
+    if session.get("role") not in {"owner", "superadmin"}:
+        raise HTTPException(status_code=403, detail="authorized account required")
     return session
 
 
@@ -393,7 +422,7 @@ async def me(session: dict = Depends(current_session)) -> dict:
 
 
 @app.get("/panel", response_class=HTMLResponse)
-async def owner_panel(request: Request, session: dict = Depends(require_superadmin)) -> HTMLResponse:
+async def owner_panel(request: Request, session: dict = Depends(require_owner_or_superadmin)) -> HTMLResponse:
     csrf_cookie = request.cookies.get(CSRF_COOKIE)
     csrf_token = csrf_cookie if csrf_cookie and verify_csrf(csrf_cookie) else issue_csrf()
     response = _user_template(request, session, "پنل صاحب بات", template="owner_panel.html", csrf_token=csrf_token)
@@ -492,8 +521,15 @@ async def admin_bots_page(request: Request, q: str = "", type: str = "", categor
             tenant._management_users = len(user_ids[tenant.bot_id])
             tenant._management_interactions = interaction_totals.get(tenant.bot_id, 0)
             owner_identity = owner_identities.get(tenant.id)
-            config = _tenant_config(tenant)
-            tenant._reporter_connected = bool(owner_identity and owner_identity.status == "verified" and owner_identity.owner_id == tenant.owner_id and config.get("reporter_chat_id") and central and config.get("reporter_bale_bot_id") == central.bale_bot_id)
+            tenant._reporter_connected = bool(
+                owner_identity and owner_identity.status == "verified"
+                and owner_identity.verification_method in {"superadmin_mapping", "admin_mapping"}
+                and owner_identity.verified_by is not None
+                and owner_identity.owner_id == tenant.owner_id
+                and owner_identity.reporter_enabled
+                and owner_identity.reporter_chat_id
+                and central and owner_identity.reporter_bot_id == str(central.bale_bot_id or "")
+            )
     pages = max((total + page_size - 1) // page_size, 1)
     params = {"q": q, "category": category, "environment": environment}
     bots = [_bot_view(x, identities.get(x.id)) for x in rows]
@@ -624,16 +660,48 @@ async def admin_reporter_page(request: Request, session: dict = Depends(require_
         logs = db.scalars(history_query.order_by(ReporterDeliveryLog.created_at.desc()).offset((page - 1) * 25).limit(25)).all()
         fixture_ids = known_reporter_fixture_ids(db)
         reporter_targets = []
+        subscribed_owner_ids = set()
+        if (reporter and reporter.bale_bot_id and reporter.token_ciphertext
+                and reporter.status == "active" and reporter.connection_status == "verified"):
+            for subscription, source_tenant, mapped_owner in db.execute(
+                select(BaleOwnerIdentity, Tenant, Owner)
+                .join(Tenant, Tenant.id == BaleOwnerIdentity.tenant_id)
+                .join(Owner, Owner.id == BaleOwnerIdentity.owner_id)
+                .where(
+                    BaleOwnerIdentity.status == "verified",
+                    BaleOwnerIdentity.verification_method.in_(("superadmin_mapping", "admin_mapping")),
+                    BaleOwnerIdentity.verified_by.is_not(None),
+                    BaleOwnerIdentity.reporter_enabled.is_(True),
+                    BaleOwnerIdentity.reporter_bot_id == str(reporter.bale_bot_id),
+                )
+            ):
+                if (mapped_owner.is_active and mapped_owner.role == "owner"
+                        and source_tenant.bot_type == "advisor"
+                        and source_tenant.status in {"active", "connection_verified", "running"}
+                        and source_tenant.owner_id == mapped_owner.id
+                        and subscription.reporter_chat_id):
+                    subscribed_owner_ids.add(mapped_owner.id)
         for tenant, identity, owner in db.execute(select(Tenant, BaleOwnerIdentity, Owner)
                 .outerjoin(BaleOwnerIdentity, BaleOwnerIdentity.tenant_id == Tenant.id)
                 .outerjoin(Owner, Owner.id == Tenant.owner_id)
                 .where(Tenant.bot_type == "advisor", Tenant.status != "archived").order_by(Tenant.display_name)):
             if tenant.id in fixture_ids:
                 continue
-            config = _tenant_config(tenant)
-            verified = bool(identity and identity.status == "verified" and identity.owner_id == tenant.owner_id and owner and owner.is_active)
-            connected = bool(verified and reporter and reporter.bale_bot_id and config.get("reporter_chat_id") and config.get("reporter_bale_bot_id") == reporter.bale_bot_id)
-            reporter_targets.append({"id": tenant.id, "label": tenant.display_name or tenant.bot_id, "owner": owner.display_name if owner else "تعیین نشده", "environment": tenant.environment, "verified": verified, "connected": connected})
+            verified = bool(identity and identity.status == "verified"
+                and identity.verification_method in {"superadmin_mapping", "admin_mapping"}
+                and identity.verified_by is not None and identity.owner_id == tenant.owner_id
+                and owner and owner.is_active and owner.role == "owner")
+            connected = bool(owner and owner.id in subscribed_owner_ids
+                and tenant.bot_type == "advisor" and tenant.status in {"active", "connection_verified", "running"})
+            reporter_targets.append({
+                "id": tenant.id,
+                "label": tenant.display_name or tenant.bot_id,
+                "owner": owner.display_name if owner else "تعیین نشده",
+                "environment": tenant.environment,
+                "verified": verified,
+                "connected": connected,
+                "destination_status": "اعلان‌ها فعال" if connected else ("متوقف" if owner and identity and identity.reporter_chat_id else "اتصال ثبت نشده"),
+            })
         view = reporter_view(reporter)
         view["targets"] = reporter_targets
         last_reset = db.scalar(select(func.max(AdminAudit.created_at)).where(AdminAudit.action == "reporter.reset", AdminAudit.target == "central"))
@@ -732,7 +800,7 @@ async def admin_reporter_test(
     if not _csrf_ok(csrf_token, csrf_cookie):
         raise HTTPException(status_code=403, detail="invalid csrf token")
     key = f"admin.reporter.test:{tenant_id}:{datetime.now(timezone.utc).strftime('%Y%m%d%H%M')}"
-    ok = await deliver_report(tenant_id=tenant_id, event_type="reporter.test", text="✅ پیام آزمایشی گزارشگر مرکزی مشاور ۲۴", idempotency_key=key)
+    ok = await deliver_report(tenant_id=tenant_id, event_type="reporter.test", text="✅ پیام آزمایشی گزارشگر مرکزی مشاور ۲۴", idempotency_key=key, _allow_admin_test=True)
     with session_scope() as db:
         _audit(db, session, "reporter.test.sent" if ok else "reporter.test.failed", str(tenant_id), "central reporter test notification")
     return RedirectResponse(f"/admin/reporter?saved={'test_sent' if ok else 'test_failed'}", status_code=303)
@@ -1192,7 +1260,7 @@ async def update_advisor_contact(
     advisor_phone: Annotated[str, Form(min_length=10, max_length=20)],
     csrf_token: Annotated[str, Form(min_length=1)],
     csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
-    session: dict = Depends(require_superadmin),
+    session: dict = Depends(require_owner_or_superadmin),
 ) -> RedirectResponse:
     if not _csrf_ok(csrf_token, csrf_cookie):
         raise HTTPException(status_code=403, detail="invalid csrf token")
@@ -1264,6 +1332,10 @@ async def update_owner_identity(
         if identity is None:
             identity = BaleOwnerIdentity(tenant_id=tenant.id)
             db.add(identity)
+        if old_owner_id != tenant.owner_id or old_user_id != user_id:
+            identity.reporter_chat_id = None
+            identity.reporter_bot_id = None
+            identity.reporter_enabled = False
         config = _tenant_config(tenant)
         identity.owner_id = tenant.owner_id
         identity.bale_user_id = user_id
@@ -1331,10 +1403,11 @@ async def admin_users_page(request: Request, q: str = "", bot_id: str = "", envi
         data = list_users(db, q=q, bot_id=bot_id, environment=environment, page=page, page_size=page_size)
         contacts = list_unmatched_contacts(db, q=q, bot_id=bot_id, environment=environment, page=page,
                                           page_size=page_size if view == "contacts" else 1)
+        coverage = contact_coverage_summary(db, bot_id=bot_id, environment=environment)
         bots = db.scalars(select(Tenant).order_by(Tenant.display_name)).all()
         _audit(db, session, "admin.users.viewed", bot_id or "all", "central user page viewed")
     return _user_template(request, session, "کاربران بات‌ها", template="admin_users.html",
-                          directory=data, contacts=contacts, view=view, bots=bots, filters={"q": q, "bot_id": bot_id, "environment": environment},
+                          directory=data, contacts=contacts, coverage=coverage, view=view, bots=bots, filters={"q": q, "bot_id": bot_id, "environment": environment},
                           users_url=_page_url("/admin/users", 1, page_size, q=q, bot_id=bot_id, environment=environment, view="users"),
                           contacts_url=_page_url("/admin/users", 1, page_size, q=q, bot_id=bot_id, environment=environment, view="contacts"),
                           previous_url=_page_url("/admin/users", (contacts or data)["page"] - 1, data["page_size"], q=q, bot_id=bot_id, environment=environment, view=view),
@@ -2069,7 +2142,7 @@ async def admin_add_consultant(
 
 
 @app.get("/api/tenants")
-async def tenants(session: dict = Depends(require_superadmin)) -> JSONResponse:
+async def tenants(session: dict = Depends(require_owner_or_superadmin)) -> JSONResponse:
     with session_scope() as db:
         query = select(Tenant).where(Tenant.status != "archived", Tenant.id.not_in(known_reporter_fixture_ids(db))).order_by(Tenant.created_at.desc())
         if session.get("role") != "superadmin":
@@ -2089,7 +2162,7 @@ def _tenant_for(db, bot_id: str, session: dict) -> Tenant:
 
 
 @app.get("/api/tenants/{bot_id}/summary")
-async def tenant_summary(bot_id: str, session: dict = Depends(require_superadmin)) -> dict:
+async def tenant_summary(bot_id: str, session: dict = Depends(require_owner_or_superadmin)) -> dict:
     with session_scope() as db:
         _tenant_for(db, bot_id, session)
         return {
@@ -2101,7 +2174,7 @@ async def tenant_summary(bot_id: str, session: dict = Depends(require_superadmin
 
 
 @app.get("/api/tenants/{bot_id}/users-legacy", include_in_schema=False)
-async def tenant_users(bot_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_superadmin)) -> dict:
+async def tenant_users(bot_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_owner_or_superadmin)) -> dict:
     page, page_size = max(page, 1), min(max(page_size, 1), 100)
     with session_scope() as db:
         _tenant_for(db, bot_id, session)
@@ -2113,7 +2186,7 @@ async def tenant_users(bot_id: str, page: int = 1, page_size: int = 50, session:
 
 
 @app.get("/api/tenants/{bot_id}/leads")
-async def tenant_leads(bot_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_superadmin)) -> dict:
+async def tenant_leads(bot_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_owner_or_superadmin)) -> dict:
     page, page_size = max(page, 1), min(max(page_size, 1), 100)
     with session_scope() as db:
         _tenant_for(db, bot_id, session)
@@ -2125,7 +2198,7 @@ async def tenant_leads(bot_id: str, page: int = 1, page_size: int = 50, session:
 
 
 @app.get("/api/tenants/{bot_id}/events")
-async def tenant_events(bot_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_superadmin)) -> dict:
+async def tenant_events(bot_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_owner_or_superadmin)) -> dict:
     page, page_size = max(page, 1), min(max(page_size, 1), 100)
     with session_scope() as db:
         _tenant_for(db, bot_id, session)
@@ -2146,7 +2219,7 @@ def _parse_optional_datetime(value: str | None) -> datetime | None:
 
 
 @app.get("/api/tenants/{bot_id}/users")
-async def tenant_users_v2(bot_id: str, page: int = 1, page_size: int = 50, q: str = "", session: dict = Depends(require_superadmin)) -> dict:
+async def tenant_users_v2(bot_id: str, page: int = 1, page_size: int = 50, q: str = "", session: dict = Depends(require_owner_or_superadmin)) -> dict:
     page, page_size = max(page, 1), min(max(page_size, 1), 100)
     with session_scope() as db:
         _tenant_for(db, bot_id, session)
@@ -2187,7 +2260,7 @@ async def admin_user_detail(bale_user_id: str, page: int = 1, page_size: int = 5
 
 
 @app.get("/api/tenants/{bot_id}/users/{user_id}/timeline")
-async def tenant_user_timeline(bot_id: str, user_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_superadmin)) -> dict:
+async def tenant_user_timeline(bot_id: str, user_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_owner_or_superadmin)) -> dict:
     page, page_size = max(page, 1), min(max(page_size, 1), 100)
     with session_scope() as db:
         _tenant_for(db, bot_id, session)
@@ -2201,7 +2274,7 @@ async def tenant_user_timeline(bot_id: str, user_id: str, page: int = 1, page_si
 
 
 @app.get("/api/tenants/{bot_id}/button-stats")
-async def tenant_button_stats(bot_id: str, page: int = 1, page_size: int = 25, q: str = "", trade_type: str = "", start: str = "", end: str = "", session: dict = Depends(require_superadmin)) -> dict:
+async def tenant_button_stats(bot_id: str, page: int = 1, page_size: int = 25, q: str = "", trade_type: str = "", start: str = "", end: str = "", session: dict = Depends(require_owner_or_superadmin)) -> dict:
     page, page_size = max(page, 1), min(max(page_size, 1), 100)
     start_dt, end_dt = _parse_optional_datetime(start), _parse_optional_datetime(end)
     with session_scope() as db:
@@ -2227,7 +2300,7 @@ async def tenant_button_stats(bot_id: str, page: int = 1, page_size: int = 25, q
 
 
 @app.get("/api/tenants/{bot_id}/button-stats/{button_id}/users")
-async def tenant_button_users(bot_id: str, button_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_superadmin)) -> dict:
+async def tenant_button_users(bot_id: str, button_id: str, page: int = 1, page_size: int = 50, session: dict = Depends(require_owner_or_superadmin)) -> dict:
     page, page_size = max(page, 1), min(max(page_size, 1), 100)
     with session_scope() as db:
         _tenant_for(db, bot_id, session)
@@ -2337,7 +2410,7 @@ async def tenant_analytics(
     end: str = "",
     page: int = 1,
     page_size: int = 25,
-    session: dict = Depends(require_superadmin),
+    session: dict = Depends(require_owner_or_superadmin),
 ) -> dict:
     """Server-side analytics for one bot. Missing source coverage is null, never a fabricated zero."""
     page, page_size = max(page, 1), min(max(page_size, 1), 100)
@@ -2485,7 +2558,7 @@ async def tenant_analytics_related(
     end: str = "",
     page: int = 1,
     page_size: int = 25,
-    session: dict = Depends(require_superadmin),
+    session: dict = Depends(require_owner_or_superadmin),
 ) -> dict:
     """Paginated drill-down endpoint. Every query is scoped by the requested bot_id."""
     page, page_size = max(page, 1), min(max(page_size, 1), 100)

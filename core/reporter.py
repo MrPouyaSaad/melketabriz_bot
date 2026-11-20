@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
-import json
 import os
+import hashlib
 
 from sqlalchemy import select
 
@@ -13,6 +14,26 @@ from .db import session_scope
 from .app_logging import record_log
 from .models import AdminAudit, BaleOwnerIdentity, Owner, ReporterBot, ReporterDeliveryLog, Tenant
 from .security import decrypt_token
+
+
+ACTIVE_ADVISOR_STATUSES = {"active", "connection_verified", "running"}
+VERIFIED_OWNER_METHODS = {"superadmin_mapping", "admin_mapping"}
+REPORTER_EVENT_CATEGORIES = {
+    "visit.request": "visit_request",
+    "consultation.request": "consultation_request",
+}
+OWNER_CONNECTED_MESSAGE = (
+    "✅ به مشاور ۲۴ خوش آمدید!\n\n"
+    "حساب شما به‌عنوان مدیر بات شناسایی و\n"
+    "با موفقیت به مرکز گزارش‌ها متصل شد.\n\n"
+    "از این پس، اعلان‌ها و درخواست‌های مربوط\n"
+    "به بات‌های شما به‌صورت خودکار از همین‌جا\n"
+    "ارسال می‌شوند. 🤝"
+)
+OWNER_UNVERIFIED_MESSAGE = (
+    "هویت مدیر بات شما هنوز در پنل مدیریت مشاور ۲۴ تأیید نشده است. "
+    "برای فعال‌کردن اعلان‌ها، ابتدا هویت خود را در پنل Advisor24 تأیید کنید."
+)
 
 
 def utcnow() -> datetime:
@@ -53,6 +74,12 @@ def reporter_is_active() -> bool:
 async def deliver_runtime_report(*, event_type: str, text: str,
                                  idempotency_key: str | None = None) -> bool:
     """Deliver an event for the bot process' tenant, never through its own token."""
+    if event_type not in REPORTER_EVENT_CATEGORIES:
+        record_log(
+            level="INFO", category="reporter.delivery",
+            bot_id="__reporter__", message="non-allowlisted event blocked",
+        )
+        return False
     bot_id = str(os.getenv("BOT_RUNTIME_ID", "")).strip()
     if not bot_id:
         return False
@@ -62,96 +89,176 @@ async def deliver_runtime_report(*, event_type: str, text: str,
         source_name = (tenant.display_name or bot_id) if tenant else bot_id
     if tenant_id is None:
         return False
-    text = f"🤖 بات منبع: {source_name} ({bot_id})\n{text}"
+    text = _with_source_name(text, source_name, bot_id)
     return await deliver_report(tenant_id=tenant_id, event_type=event_type,
                                 text=text, idempotency_key=idempotency_key)
+
+
+def _with_source_name(text: str, name: str, bot_id: str) -> str:
+    if text.startswith("🤖 بات منبع:"):
+        return text
+    return f"🤖 بات منبع: {name} ({bot_id})\n{text}"
+
+
+def _valid_owner_identity(db, identity: BaleOwnerIdentity, reporter_id: str,
+                          *, require_active_source: bool = True) -> tuple[Owner, Tenant] | None:
+    if (identity.status != "verified"
+            or identity.verification_method not in VERIFIED_OWNER_METHODS
+            or identity.verified_by is None
+            or not identity.bale_user_id):
+        return None
+    source_tenant = db.get(Tenant, identity.tenant_id)
+    owner = db.get(Owner, identity.owner_id) if identity.owner_id else None
+    if (not source_tenant or source_tenant.bot_type != "advisor"
+            or (require_active_source and source_tenant.status not in ACTIVE_ADVISOR_STATUSES)
+            or not owner or not owner.is_active or owner.role != "owner"
+            or source_tenant.owner_id != owner.id):
+        return None
+    if reporter_id and identity.reporter_bot_id and identity.reporter_bot_id != reporter_id:
+        return None
+    return owner, source_tenant
+
+
+def _owner_advisor_bots(db, owner_id: int) -> list[Tenant]:
+    return db.scalars(select(Tenant).where(
+        Tenant.owner_id == owner_id,
+        Tenant.bot_type == "advisor",
+        Tenant.status.in_(ACTIVE_ADVISOR_STATUSES),
+    ).order_by(Tenant.display_name, Tenant.bot_id)).all()
+
+
+def reporter_owner_command(*, bale_user_id: object, bale_chat_id: object,
+                           command: str, chat_type: str,
+                           expected_reporter_id: str | None = None) -> dict:
+    """Subscribe or unsubscribe a verified owner using the authenticated update."""
+    user_id = str(bale_user_id or "").strip()
+    chat_id = str(bale_chat_id or "").strip()
+    if not user_id or not chat_id or chat_type != "private":
+        return {"status": "invalid_update", "message": OWNER_UNVERIFIED_MESSAGE, "bots": []}
+    if command not in {"start", "stop"}:
+        return {"status": "unsupported", "message": "", "bots": []}
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+        reporter_id = str(reporter.bale_bot_id or "") if reporter else ""
+        if expected_reporter_id is not None and reporter_id != str(expected_reporter_id):
+            return {"status": "reporter_mismatch", "message": "هویت بات گزارشگر تأیید نشد.", "bots": []}
+        identity = db.scalar(select(BaleOwnerIdentity).where(
+            BaleOwnerIdentity.bale_user_id == user_id,
+            BaleOwnerIdentity.status == "verified",
+        ))
+        if command == "start" and (
+            not reporter or reporter.status != "active" or reporter.connection_status != "verified"
+            or not reporter.token_ciphertext or not reporter_id
+        ):
+            return {
+                "status": "reporter_unavailable",
+                "message": "بات گزارشگر فعلاً آماده نیست. لطفاً بعداً دوباره تلاش کنید.",
+                "bots": [],
+            }
+        identity_reporter_id = (identity.reporter_bot_id or reporter_id) if command == "stop" else ""
+        verified = _valid_owner_identity(
+            db, identity, identity_reporter_id, require_active_source=command != "stop",
+        ) if identity else None
+        if not verified:
+            return {"status": "unverified", "message": OWNER_UNVERIFIED_MESSAGE, "bots": []}
+        owner, _ = verified
+        bots = _owner_advisor_bots(db, owner.id)
+        if not bots and command != "stop":
+            return {"status": "unverified", "message": OWNER_UNVERIFIED_MESSAGE, "bots": []}
+        owner_identities = db.scalars(select(BaleOwnerIdentity).where(
+            BaleOwnerIdentity.owner_id == owner.id,
+            BaleOwnerIdentity.status == "verified",
+        )).all()
+        if command == "stop":
+            for item in owner_identities:
+                item.reporter_enabled = False
+            db.add(AdminAudit(owner_id=owner.id, action="reporter.owner_notifications_stopped",
+                              target=owner.id, detail="owner stopped central reporter notifications"))
+            return {"status": "stopped", "message": "اعلان‌های گزارشگر برای بات‌های شما غیرفعال شد.", "bots": [bot.display_name for bot in bots]}
+        for item in owner_identities:
+            if not _valid_owner_identity(db, item, ""):
+                continue
+            item.reporter_chat_id = chat_id
+            item.reporter_bot_id = reporter_id
+            item.reporter_enabled = True
+            item.last_seen_at = utcnow()
+        db.add(AdminAudit(owner_id=owner.id, action="reporter.owner_notifications_started",
+                          target=owner.id, detail="verified owner subscribed to central reporter"))
+        names = [bot.display_name or bot.bot_id for bot in bots]
+        message = OWNER_CONNECTED_MESSAGE + "\n\nبات‌های متصل:\n" + "\n".join(f"• {name}" for name in names)
+        return {"status": "connected", "message": message, "bots": names}
 
 
 def capture_reporter_start(*, bale_user_id: object, bale_chat_id: object,
                            chat_type: str = "private", expected_reporter_id: str | None = None) -> bool:
     """Persist a reporter private-chat destination after a trusted /start update."""
-    user_id = str(bale_user_id or "").strip()
-    chat_id = str(bale_chat_id or "").strip()
-    if not user_id or not chat_id or chat_type != "private":
-        record_log(level="WARNING", category="reporter.identity", bot_id="__reporter__", message="reporter /start rejected: private verified identity required")
-        return False
-    with session_scope() as db:
-        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
-        if not reporter or not reporter.bale_bot_id or not reporter.token_ciphertext:
-            return False
-        if expected_reporter_id is not None and str(reporter.bale_bot_id) != str(expected_reporter_id):
-            return False
-        identity = db.scalar(select(BaleOwnerIdentity).where(
-            BaleOwnerIdentity.bale_user_id == user_id,
-            BaleOwnerIdentity.status == "verified",
-        ))
-        if not identity:
-            record_log(level="WARNING", category="reporter.identity", bot_id="__reporter__", message="reporter destination rejected: owner identity not verified")
-            return False
-        tenant = db.get(Tenant, identity.tenant_id)
-        owner = db.get(Owner, identity.owner_id) if identity.owner_id else None
-        if not tenant or not owner or not owner.is_active or tenant.owner_id != identity.owner_id:
-            record_log(level="WARNING", category="reporter.identity", bot_id="__reporter__", message="reporter destination rejected: inactive or mismatched owner")
-            return False
-        # Keep the advisor-side chat identity intact; reporter chat is separate.
-        identity.last_seen_at = utcnow()
-        try:
-            config = json.loads(tenant.config_json or "{}")
-            if not isinstance(config, dict):
-                config = {}
-        except (TypeError, ValueError):
-            config = {}
-        config["reporter_chat_id"] = chat_id
-        config["reporter_bale_bot_id"] = reporter.bale_bot_id
-        tenant.config_json = json.dumps(config, ensure_ascii=False, separators=(",", ":"))
-        db.add(AdminAudit(owner_id=owner.id, action="reporter.owner_chat_captured",
-                          target=tenant.bot_id,
-                          detail="verified reporter private chat captured after /start"))
-    return True
+    result = reporter_owner_command(
+        bale_user_id=bale_user_id, bale_chat_id=bale_chat_id, command="start",
+        chat_type=chat_type, expected_reporter_id=expected_reporter_id,
+    )
+    return result["status"] == "connected"
 
 
-async def deliver_report(*, tenant_id: int, event_type: str, text: str, idempotency_key: str | None = None) -> bool:
+async def deliver_report(*, tenant_id: int, event_type: str, text: str,
+                         idempotency_key: str | None = None,
+                         _idempotency_key_scoped: bool = False,
+                         _allow_admin_test: bool = False) -> bool:
     """Send one administrative report only to the verified owner of one tenant.
 
     This function never reads a tenant token. It uses only the singleton reporter
     token and a target derived from the tenant's verified owner identity.
     """
+    if event_type not in REPORTER_EVENT_CATEGORIES and not (
+            _allow_admin_test and event_type == "reporter.test"):
+        record_log(
+            level="INFO", category="reporter.delivery",
+            bot_id="__reporter__", message="non-allowlisted event blocked",
+        )
+        return False
     client = None
     with session_scope() as db:
         reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
         tenant = db.get(Tenant, tenant_id)
-        owner = db.scalar(select(BaleOwnerIdentity).where(
-            BaleOwnerIdentity.tenant_id == tenant_id,
-            BaleOwnerIdentity.status == "verified",
-        )) if tenant else None
         platform_owner = db.get(Owner, tenant.owner_id) if tenant and tenant.owner_id else None
-        if (not reporter or reporter.status != "active" or not reporter.token_ciphertext or not tenant or not owner
-                or not platform_owner or not platform_owner.is_active or owner.owner_id != tenant.owner_id):
+        if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
+                or not reporter.token_ciphertext or not tenant or tenant.bot_type != "advisor"
+                or tenant.status not in ACTIVE_ADVISOR_STATUSES
+                or not platform_owner or not platform_owner.is_active or platform_owner.role != "owner"):
             record_log(level="WARNING", category="reporter.delivery", bot_id="__reporter__", message="report delivery skipped: reporter or verified owner unavailable")
             return False
-        # A user identity is not automatically a private chat destination in
-        # Bale. The reporter must receive /start in a private chat first.
-        try:
-            destination = json.loads(tenant.config_json or "{}")
-        except (TypeError, ValueError):
-            destination = {}
-        target = str(destination.get("reporter_chat_id") or "").strip() if destination.get("reporter_bale_bot_id") == reporter.bale_bot_id else ""
+        original_idempotency_key = idempotency_key
+        if idempotency_key and not _idempotency_key_scoped:
+            idempotency_key = _tenant_idempotency_key(tenant_id, idempotency_key)
+        subscriptions = db.scalars(select(BaleOwnerIdentity).where(
+            BaleOwnerIdentity.owner_id == platform_owner.id,
+            BaleOwnerIdentity.status == "verified",
+            BaleOwnerIdentity.reporter_enabled.is_(True),
+            BaleOwnerIdentity.reporter_bot_id == str(reporter.bale_bot_id),
+        ).order_by(BaleOwnerIdentity.id)).all()
+        subscription = next(
+            (item for item in subscriptions if _valid_owner_identity(db, item, str(reporter.bale_bot_id))),
+            None,
+        )
+        target = str(subscription.reporter_chat_id or "").strip() if subscription else ""
         if not target:
-            reporter.last_delivery_status = "failed"
-            reporter.last_delivery_at = utcnow()
-            reporter.last_error = "owner_private_chat_unverified"
-            record_log(level="WARNING", category="reporter.delivery", bot_id="__reporter__", message="report delivery failed: owner private chat is not verified")
-            if idempotency_key and not db.scalar(select(ReporterDeliveryLog).where(
-                    ReporterDeliveryLog.idempotency_key == idempotency_key)):
+            record_log(level="WARNING", category="reporter.delivery", bot_id="__reporter__", message="report delivery skipped: verified owner is not subscribed")
+            previous = _find_delivery_log(
+                db, tenant.id, idempotency_key, original_idempotency_key,
+            ) if idempotency_key else None
+            if idempotency_key and not previous:
                 db.add(ReporterDeliveryLog(
                     reporter_id=reporter.id, tenant_id=tenant.id,
-                    bale_owner_id=owner.bale_user_id, event_type=event_type,
-                    status="failed", error="owner_private_chat_unverified", payload_text=text, attempts=1,
+                    bale_owner_id=None, event_type=event_type,
+                    status="failed", error="owner_not_subscribed", payload_text=text, attempts=1,
                     idempotency_key=idempotency_key,
                 ))
             return False
+        identity = subscription
+        text = _with_source_name(text, tenant.display_name or tenant.bot_id, tenant.bot_id)
         if idempotency_key:
-            previous = db.scalar(select(ReporterDeliveryLog).where(ReporterDeliveryLog.idempotency_key == idempotency_key))
+            previous = _find_delivery_log(
+                db, tenant.id, idempotency_key, original_idempotency_key,
+            )
             if previous:
                 if previous.status == "delivered":
                     return True
@@ -167,13 +274,13 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str, idempote
                 log = previous
             else:
                 log = ReporterDeliveryLog(
-                    reporter_id=reporter.id, tenant_id=tenant.id, bale_owner_id=owner.bale_user_id,
+                    reporter_id=reporter.id, tenant_id=tenant.id, bale_owner_id=identity.bale_user_id,
                     event_type=event_type, status="sending", payload_text=text, attempts=1, idempotency_key=idempotency_key,
                 )
                 db.add(log)
         else:
             log = ReporterDeliveryLog(
-                reporter_id=reporter.id, tenant_id=tenant.id, bale_owner_id=owner.bale_user_id,
+                reporter_id=reporter.id, tenant_id=tenant.id, bale_owner_id=identity.bale_user_id,
                 event_type=event_type, status="sending", payload_text=text, attempts=1, idempotency_key=None,
             )
             db.add(log)
@@ -190,18 +297,39 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str, idempote
     try:
         client = default_client_factory(token)
         await client.send_message(target, text)
-    except Exception:
+    except asyncio.CancelledError:
+        with session_scope() as db:
+            log = db.get(ReporterDeliveryLog, log.id)
+            reporter = db.get(ReporterBot, reporter.id)
+            if log:
+                log.status = "failed"
+                log.error = "delivery_cancelled"
+            if reporter:
+                reporter.last_delivery_status = "failed"
+                reporter.last_delivery_at = utcnow()
+                reporter.last_error = "delivery_cancelled"
+        record_log(
+            level="WARNING", category="reporter.delivery", bot_id="__reporter__",
+            message="report delivery was cancelled and remains retryable",
+        )
+        raise
+    except Exception as exc:
+        blocked = exc.__class__.__name__ in {"Forbidden", "NotFound"}
         record_log(level="ERROR", category="reporter.delivery", bot_id="__reporter__", message="report delivery failed: Bale request error")
         with session_scope() as db:
             log = db.get(ReporterDeliveryLog, log.id)
             reporter = db.get(ReporterBot, reporter.id)
             if log:
                 log.status = "failed"
-                log.error = "delivery_failed"
+                log.error = "owner_blocked_reporter" if blocked else "delivery_failed"
             if reporter:
                 reporter.last_delivery_status = "failed"
                 reporter.last_delivery_at = utcnow()
-                reporter.last_error = "delivery_failed"
+                reporter.last_error = "owner_blocked_reporter" if blocked else "delivery_failed"
+            if blocked and identity:
+                current = db.get(BaleOwnerIdentity, identity.id)
+                if current:
+                    current.reporter_enabled = False
         return False
     finally:
         if client is not None:
@@ -223,6 +351,32 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str, idempote
     return True
 
 
+def _tenant_idempotency_key(tenant_id: int, key: str) -> str:
+    prefix = f"tenant:{tenant_id}:"
+    value = prefix + str(key)
+    if len(value) <= 200:
+        return value
+    digest = hashlib.sha256(str(key).encode("utf-8")).hexdigest()
+    return prefix + digest
+
+
+def _find_delivery_log(db, tenant_id: int, key: str,
+                       legacy_key: str | None) -> ReporterDeliveryLog | None:
+    row = db.scalar(select(ReporterDeliveryLog).where(
+        ReporterDeliveryLog.tenant_id == tenant_id,
+        ReporterDeliveryLog.idempotency_key == key,
+    ))
+    if row or not legacy_key or legacy_key == key:
+        return row
+    row = db.scalar(select(ReporterDeliveryLog).where(
+        ReporterDeliveryLog.tenant_id == tenant_id,
+        ReporterDeliveryLog.idempotency_key == legacy_key,
+    ))
+    if row:
+        row.idempotency_key = key
+    return row
+
+
 async def retry_failed_reports(limit: int = 20) -> int:
     """Retry durable reporter failures without touching advisor-bot replies."""
     with session_scope() as db:
@@ -232,7 +386,8 @@ async def retry_failed_reports(limit: int = 20) -> int:
         rows = db.scalars(
             select(ReporterDeliveryLog)
             .where(ReporterDeliveryLog.status == "failed", ReporterDeliveryLog.attempts < 5,
-                   ReporterDeliveryLog.payload_text != "")
+                   ReporterDeliveryLog.payload_text != "",
+                   ReporterDeliveryLog.event_type.in_(tuple(REPORTER_EVENT_CATEGORIES)))
             .where(ReporterDeliveryLog.created_at >= registered_at if registered_at else True)
             .order_by(ReporterDeliveryLog.created_at)
             .limit(max(1, min(limit, 100)))
@@ -240,6 +395,9 @@ async def retry_failed_reports(limit: int = 20) -> int:
         work = [(row.tenant_id, row.event_type, row.payload_text, row.idempotency_key) for row in rows if row.tenant_id and row.idempotency_key]
     delivered = 0
     for tenant_id, event_type, text, key in work:
-        if await deliver_report(tenant_id=tenant_id, event_type=event_type, text=text, idempotency_key=key):
+        if await deliver_report(
+            tenant_id=tenant_id, event_type=event_type, text=text,
+            idempotency_key=key, _idempotency_key_scoped=True,
+        ):
             delivered += 1
     return delivered

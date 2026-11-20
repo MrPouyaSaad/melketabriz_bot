@@ -79,13 +79,13 @@ def main() -> None:
             tenant = Tenant(bot_id=BOT_ID, display_name="Reporter Smoke Tenant", bot_type="advisor", environment="test", execution_mode="central", status="active", config_json=json.dumps({"bot_type": "advisor", "environment": "test"}))
             db.add(tenant)
             db.flush()
-        tenant.owner_id = admin.id
+        tenant.owner_id = owner_account.id
         identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
         if identity is None:
             db.add(BaleBotIdentity(tenant_id=tenant.id, bale_bot_id="advisor-smoke-id", username="advisor_smoke", display_name="Advisor Smoke"))
         owner_identity = db.scalar(select(BaleOwnerIdentity).where(BaleOwnerIdentity.tenant_id == tenant.id))
         if owner_identity is None:
-            db.add(BaleOwnerIdentity(tenant_id=tenant.id, owner_id=admin.id, bale_user_id="owner-user-smoke", bale_chat_id="owner-chat-smoke", status="verified", verification_method="superadmin_mapping", verified_by=admin.id))
+            db.add(BaleOwnerIdentity(tenant_id=tenant.id, owner_id=owner_account.id, bale_user_id="owner-user-smoke", bale_chat_id="owner-chat-smoke", status="verified", verification_method="superadmin_mapping", verified_by=admin.id))
         tenant_b = db.scalar(select(Tenant).where(Tenant.bot_id == BOT_B_ID))
         if tenant_b is None:
             tenant_b = Tenant(bot_id=BOT_B_ID, display_name="Reporter Smoke Tenant B", bot_type="advisor", environment="test", execution_mode="central", status="active", owner_id=owner_b.id, config_json=json.dumps({"bot_type": "advisor", "environment": "test"}))
@@ -130,11 +130,11 @@ def main() -> None:
     reporter_module.default_client_factory = lambda _token: FakeClient()
     assert reporter_module.capture_reporter_start(bale_user_id="owner-user-smoke", bale_chat_id="owner-chat-smoke")
     assert reporter_module.capture_reporter_start(bale_user_id="owner-user-smoke-b", bale_chat_id="owner-chat-smoke-b")
-    delivered = asyncio.run(reporter_module.deliver_report(tenant_id=tenant.id, event_type="visit.created", text="گزارش آزمایشی", idempotency_key="reporter-smoke-1"))
-    assert delivered and FakeClient.sent == [("owner-chat-smoke", "گزارش آزمایشی")]
-    delivered_b = asyncio.run(reporter_module.deliver_report(tenant_id=tenant_b.id, event_type="visit.created", text="گزارش آزمایشی B", idempotency_key="reporter-smoke-2"))
-    assert delivered_b and FakeClient.sent[-1] == ("owner-chat-smoke-b", "گزارش آزمایشی B")
-    again = asyncio.run(reporter_module.deliver_report(tenant_id=tenant.id, event_type="visit.created", text="نباید تکرار شود", idempotency_key="reporter-smoke-1"))
+    delivered = asyncio.run(reporter_module.deliver_report(tenant_id=tenant.id, event_type="visit.request", text="گزارش آزمایشی", idempotency_key="reporter-smoke-1"))
+    assert delivered and FakeClient.sent == [("owner-chat-smoke", "🤖 بات منبع: Reporter Smoke Tenant (reporter_smoke_tenant)\nگزارش آزمایشی")]
+    delivered_b = asyncio.run(reporter_module.deliver_report(tenant_id=tenant_b.id, event_type="visit.request", text="گزارش آزمایشی B", idempotency_key="reporter-smoke-2"))
+    assert delivered_b and FakeClient.sent[-1] == ("owner-chat-smoke-b", "🤖 بات منبع: Reporter Smoke Tenant B (reporter_smoke_tenant_b)\nگزارش آزمایشی B")
+    again = asyncio.run(reporter_module.deliver_report(tenant_id=tenant.id, event_type="visit.request", text="نباید تکرار شود", idempotency_key="reporter-smoke-1"))
     assert again and len(FakeClient.sent) == 2
 
     with session_scope() as db:

@@ -46,13 +46,15 @@
 .\.venv\Scripts\python.exe web_server.py
 ```
 
-بعد از ثبت گزارشگر واقعی، intake آن مستقل است:
+در استقرار لینوکس، سرویس intake گزارشگر به‌صورت مستقل نصب و زیر نظر systemd
+راه‌اندازی می‌شود. برای اجرای محلی یا عیب‌یابی:
 
 ```powershell
 .\.venv\Scripts\python.exe reporter_worker.py
 ```
 
-این مرحله هیچ worker عملیاتی را خودکار متوقف یا ری‌استارت نکرده است.
+این polling از runtime بات‌های مشاور جداست. سرویس در نبود پیکربندی فعال منتظر
+می‌ماند و پس از restart، اشتراک‌های مالک را از پایگاه‌داده حفظ می‌کند.
 
 برای بازیابی SQLite ابتدا همهٔ سرویس‌های متصل به همان فایل را در پنجرهٔ نگهداری متوقف کنید، backup را به فایلی جدا کپی و integrity آن را بررسی کنید، سپس با حفظ فایل فعلی تنظیم DATABASE_URL را به نسخهٔ بازیابی‌شده ببرید. `.env` و کلید رمزگذاری زمان backup را نگه دارید. بازیابی کامل DB تغییرات پس از backup را برمی‌گرداند؛ آن را خودکار اجرا نکنید. برای بازیابی فقط گزارشگر، رکورد را از backup در یک DB مجزا بررسی و پس از تأیید هویت با تراکنش اختصاصی منتقل کنید.
 
@@ -64,6 +66,7 @@
 .\.venv\Scripts\python.exe scripts\smoke_unified_bot_management.py
 .\.venv\Scripts\python.exe scripts\smoke_reporter_bot.py
 .\.venv\Scripts\python.exe scripts\smoke_reporter_events.py
+.\.venv\Scripts\python.exe scripts\smoke_activation_notice.py
 ```
 
 هر سه پیش از import برنامه، DATABASE_URL و کلید تست را روی محیط موقت مستقل تنظیم می‌کنند. تست‌ها از transport شبیه‌سازی‌شده استفاده می‌کنند؛ هیچ پیام واقعی بله ارسال نمی‌شود. پیش‌نمایش قابل آزمون با `--serve` روی پورت 8104 اجرا می‌شود و صفحه صریحاً ساختگی‌بودن هویت/ارسال آن را اعلام می‌کند. این پیش‌نمایش برای استقرار نیست.
@@ -81,6 +84,8 @@
 - [intake گزارشگر](../reporter_worker.py) و [هندلر آن](../bot/reporter_handler.py)
 - [فهرست بات‌ها](../apps/web/templates/bots.html)، [مدیریت گزارشگر](../apps/web/templates/admin_reporter.html)، [تب‌های مشترک](../apps/web/templates/partials/bot_categories.html)، [چیدمان مشترک](../apps/web/templates/base.html)
 - [استایل مدیریت](../apps/web/static/css/bot-management.css) و [جاوااسکریپت گزارشگر](../apps/web/static/js/reporter-admin.js)
-- [تست یکپارچه](../scripts/smoke_unified_bot_management.py)، [تست ثبت گزارشگر](../scripts/smoke_reporter_bot.py)، [تست رویدادهای گزارشگر](../scripts/smoke_reporter_events.py)، [تست مدیریت بات‌ها](../scripts/smoke_admin_bots.py)
+- [تست یکپارچه](../scripts/smoke_unified_bot_management.py)، [تست ثبت گزارشگر](../scripts/smoke_reporter_bot.py)، [تست رویدادهای گزارشگر](../scripts/smoke_reporter_events.py)، [تست اعلان فعال‌سازی](../scripts/smoke_activation_notice.py)، [تست مدیریت بات‌ها](../scripts/smoke_admin_bots.py)
 
-منطق جستجوی ملک، لینک‌ساز، منوی مشتری، مکالمهٔ فروش و پرداخت و مدل سفارش/اشتراک تغییر نکرده‌اند. جدول جدیدی اضافه نشده است.
+منطق سفارش، پرداخت و اشتراک تغییر نکرده است. جدول `bot_activation_notices` تنها وضعیت
+اعلان فعال‌سازی بات مشاور را ثبت می‌کند تا ارسال یک‌باره و امن در برابر restart
+ممکن باشد.

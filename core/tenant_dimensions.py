@@ -37,6 +37,11 @@ def ensure_tenant_columns() -> None:
         "subscriptions": {"plan_id": "INTEGER"},
         "discount_codes": {"kind": "VARCHAR(20) NOT NULL DEFAULT 'percent'", "starts_at": "DATETIME", "plan_ids_json": "TEXT NOT NULL DEFAULT '[]'"},
         "reporter_delivery_logs": {"payload_text": "TEXT NOT NULL DEFAULT ''", "attempts": "INTEGER NOT NULL DEFAULT 0"},
+        "bale_owner_identities": {
+            "reporter_chat_id": "VARCHAR(100)",
+            "reporter_bot_id": "VARCHAR(100)",
+            "reporter_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
+        },
     }
     with engine.begin() as connection:
         for table, additions_for_table in table_additions.items():

@@ -504,13 +504,23 @@ async def cb_story(call):
 async def handle_continue_yes(call):
     user_id = call.from_user.id
     await answer(call, TEXTS["cb_continue"])
-    await set_markup(call, None)
     from .flows.search import load_next_link_page, run_send_session
     state = get_state(user_id)
     if state.share_link:
-        if await load_next_link_page(user_id, call.message.chat.id, state):
+        mode = (state.share_link.get("filters") or {}).get("mode", "filters")
+        if mode == "codes":
+            if state.send_buffer:
+                await set_markup(call, None)
+                asyncio.create_task(run_send_session(user_id, call.message.chat.id))
+            return
+        loaded = await load_next_link_page(user_id, call.message.chat.id, state)
+        if loaded or state.send_buffer:
+            await set_markup(call, None)
             asyncio.create_task(run_send_session(user_id, call.message.chat.id))
+        elif not state.send_link_has_more:
+            await set_markup(call, None)
         return
+    await set_markup(call, None)
     asyncio.create_task(run_send_session(user_id, call.message.chat.id))
 
 

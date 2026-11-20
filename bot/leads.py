@@ -29,10 +29,12 @@ def get_admin_chat_ids() -> list:
     return CFG.get_admin_chat_ids()
 
 
-def save_lead(lead: dict):
+def save_lead(lead: dict) -> bool:
+    saved = False
     try:
         with open(LEADS_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(lead, ensure_ascii=False) + "\n")
+        saved = True
         lead_type = lead.get("type", "?")
         extra = ""
         if lead_type == "visit_multi":
@@ -60,6 +62,7 @@ def save_lead(lead: dict):
             )
     except Exception as e:
         _log("LEAD", f"user sync failed: {type(e).__name__}")
+    return saved
 
 
 async def notify_admins(text: str, reply_markup=None, *, event_type: str = "owner.notification",

@@ -44,7 +44,7 @@ try {
         Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
     }
 
-    foreach ($required in @("requirements.txt", "web_server.py", "worker.py", "deploy\deploy.sh", "deploy\rollback.sh")) {
+    foreach ($required in @("requirements.txt", "web_server.py", "worker.py", "reporter_worker.py", "deploy\advisor24-reporter.service", "deploy\deploy.sh", "deploy\rollback.sh")) {
         if (-not (Test-Path -LiteralPath (Join-Path $stage $required))) {
             throw "Required release file is missing: $required"
         }

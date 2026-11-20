@@ -23,11 +23,12 @@ from .flows import story as flow_story
 from .flows import handoff as flow_handoff
 from .constants import GREETING_WORDS
 from .formatting import esc
+from .money import to_fa
 from .leads import save_lead, notify_admins, send_to_user
 from .analytics import record_button_click
 from .owner_features import (
     set_current_user, resolve_verified_owner, verified_owner, owner_profile, runtime_data_dir,
-    save_owner_profile, owner_stats,
+    save_owner_profile, owner_stats, owner_activity,
 )
 from .user_registry import upsert_user, record_interaction, has_bot_user
 from .share_links import load_link, link_error_text, record_link_event, runtime_bot_id, get_prepared_link_results
@@ -262,9 +263,22 @@ async def handle_message(msg, update_key=None):
         state.step = "idle"
     if verified_owner(user_id) and text == owner_stats_button:
         unique, interactions = owner_stats(DATA_DIR)
-        unique_text = str(unique) if unique is not None else "ثبت نشده"
-        interactions_text = str(interactions) if interactions is not None else "ثبت نشده"
-        await send_text(chat_id, f"📊 *آمار بات*\n\n👥 تعداد کاربران یکتا: {unique_text}\n💬 تعداد تعاملات ثبت‌شده: {interactions_text}", reply_markup=rk([["🏠 منوی اصلی"]]))
+        unique_text = to_fa(unique) if unique is not None else "ثبت نشده"
+        interactions_text = to_fa(interactions) if interactions is not None else "ثبت نشده"
+        stats_lines = [
+            "📊 *آمار بات شما*",
+            "━━━━━━━━━━━━━━",
+            f"👥 *تعداد کاربران:* {unique_text}",
+            f"💬 *تعداد تعاملات:* {interactions_text}",
+        ]
+        activity = owner_activity()
+        if activity:
+            maximum = max(count for _, count in activity)
+            stats_lines.extend(("", "📈 *روند تعاملات ثبت‌شده*"))
+            for day, count in activity:
+                bar_size = max(1, round(8 * count / maximum))
+                stats_lines.append(f"▫️ `{to_fa(day)}`  {'▰' * bar_size}  {to_fa(count)}")
+        await send_text(chat_id, "\n".join(stats_lines), reply_markup=rk([["🏠 منوی اصلی"]]))
         return
     if verified_owner(user_id) and state.step == "owner_settings":
         if text == "✏️ تغییر نام مشاور":

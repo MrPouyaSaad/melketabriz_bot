@@ -68,7 +68,7 @@ def main():
         admin = Owner(username="unified-admin", display_name="مدیر آزمایشی", role="superadmin", password_hash=hash_password("isolated-password"))
         owner = Owner(username="unified-owner", display_name="مشاور آزمایشی", role="owner", password_hash=hash_password("isolated-password"))
         db.add_all([admin, owner]); db.flush()
-        advisor = Tenant(bot_id="synthetic_advisor", display_name="مشاور نمونه", owner_id=owner.id, config_json=json.dumps({"advisor_name":"مشاور نمونه", "environment":"production", "execution_mode":"external"}), bot_type="advisor", environment="production", execution_mode="external", token_ciphertext=encrypt_token("advisor-secret-preserved"))
+        advisor = Tenant(bot_id="synthetic_advisor", display_name="مشاور نمونه", owner_id=owner.id, config_json=json.dumps({"advisor_name":"مشاور نمونه", "environment":"production", "execution_mode":"external"}), bot_type="advisor", environment="production", execution_mode="external", status="active", token_ciphertext=encrypt_token("advisor-secret-preserved"))
         sales = Tenant(bot_id="sales_bot", display_name="فروش مشاور ۲۴", bot_type="sales", environment="production", config_json=json.dumps({"bot_type":"sales", "environment":"production"}), token_ciphertext=encrypt_token("sales-secret-preserved"))
         db.add_all([advisor, sales]); db.flush()
         db.add(BaleBotIdentity(tenant_id=advisor.id, bale_bot_id="99101", username="synthetic_advisor", display_name="مشاور نمونه"))
@@ -148,13 +148,13 @@ def main():
         assert client.post("/api/admin/reporter/verify",data={"csrf_token":csrf},follow_redirects=False).status_code == 303
         assert client.post("/api/admin/reporter/deactivate",data={"csrf_token":csrf},follow_redirects=False).status_code == 303
         assert client.post("/api/admin/reporter/enable",data={"csrf_token":csrf},follow_redirects=False).status_code == 303
-        assert not asyncio.run(reports.deliver_report(tenant_id=advisor_id,event_type="test",text="test",idempotency_key="no-reporter-destination"))
+        assert not asyncio.run(reports.deliver_report(tenant_id=advisor_id,event_type="consultation.request",text="test",idempotency_key="no-reporter-destination"))
         assert not reports.capture_reporter_start(bale_user_id="unknown",bale_chat_id="unknown")
         assert reports.capture_reporter_start(bale_user_id="77101",bale_chat_id="verified-reporter-chat")
         with session_scope() as db:
             assert db.scalar(select(BaleOwnerIdentity).where(BaleOwnerIdentity.tenant_id==advisor_id)).bale_chat_id == "advisor-chat-not-reporter"
         assert not reports.capture_reporter_start(bale_user_id="77101",bale_chat_id="wrong-old-reporter-chat",expected_reporter_id="previous-reporter")
-        assert asyncio.run(reports.deliver_report(tenant_id=advisor_id,event_type="test",text="test",idempotency_key="verified-destination"))
+        assert asyncio.run(reports.deliver_report(tenant_id=advisor_id,event_type="consultation.request",text="test",idempotency_key="verified-destination"))
         assert MockTransport.sent == ["verified-reporter-chat"]
         asyncio.run(reports.retry_failed_reports())
         assert len(MockTransport.sent)==2 and "advisor-chat-not-reporter" not in MockTransport.sent

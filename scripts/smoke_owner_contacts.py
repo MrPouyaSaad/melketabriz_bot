@@ -16,11 +16,11 @@ from unittest.mock import AsyncMock, patch
 
 import smoke_stage5_access as fixture
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from core.db import engine, session_scope
 from core.models import AdminAudit, BaleBotIdentity, BotUser, CentralUser, Lead, Order, Tenant
 from core.security import issue_csrf
-from core.user_directory import backfill_users, list_unmatched_contacts, list_users, owner_candidates
+from core.user_directory import backfill_users, contact_coverage_summary, list_unmatched_contacts, list_users, normalize_mobile, owner_candidates
 from bot import owner_features, user_registry
 import apps.web.main as web
 
@@ -223,6 +223,46 @@ class OwnerContacts(unittest.TestCase):
                 self.assertTrue(phone in response.text)
                 self.assertGreater(client.get('/api/admin/users', params={'q':phone}).json()['total'], 0)
         print('EXISTING_ORDERS: reliable source contacts recovered in isolated DB; no order/payment data modified')
+
+    def test_10_contact_coverage_normalizes_without_claiming_consent(self):
+        self.assertEqual(normalize_mobile('+۹۸۹۱۲۳۴۵۶۷۸۹'), '09123456789')
+        self.assertEqual(normalize_mobile('989123456789'), '09123456789')
+        self.assertEqual(normalize_mobile('00989123456789'), '09123456789')
+        self.assertIsNone(normalize_mobile('09123'))
+        self.assertEqual(user_registry._collected_phone('+989123456789', 'user_submitted_visit'), '09123456789')
+
+        with session_scope() as db:
+            before = contact_coverage_summary(db, bot_id='audit_a', environment='test')
+            db.execute(delete(BotUser).where(
+                BotUser.bot_id == 'audit_a',
+                BotUser.bale_user_id.in_(['coverage-with-phone', 'coverage-no-phone']),
+            ))
+            db.execute(delete(CentralUser).where(
+                CentralUser.bale_user_id.in_(['coverage-with-phone', 'coverage-no-phone']),
+            ))
+            db.add_all([
+                CentralUser(bale_user_id='coverage-with-phone', phone='+989120009991'),
+                CentralUser(bale_user_id='coverage-no-phone'),
+                BotUser(bot_id='audit_a', bale_user_id='coverage-with-phone'),
+                BotUser(bot_id='audit_a', bale_user_id='coverage-no-phone'),
+            ])
+        with session_scope() as db:
+            summary = contact_coverage_summary(db, bot_id='audit_a', environment='test')
+            self.assertEqual(summary['total_users'], before['total_users'] + 2)
+            self.assertEqual(summary['users_with_phone'], before['users_with_phone'] + 1)
+            self.assertEqual(summary['users_without_phone'], before['users_without_phone'] + 1)
+            self.assertEqual(summary['distinct_mobile_numbers'], before['distinct_mobile_numbers'] + 1)
+            self.assertEqual(summary['verified_phone_users'], 0)
+            self.assertEqual(summary['sms_opt_in_users'], 0)
+            self.assertEqual(summary['sms_opt_out_users'], 0)
+            self.assertEqual(summary['sms_consent_unknown_users'], summary['users_with_phone'])
+            self.assertNotIn('09120009991', str(summary))
+        with TestClient(web.app) as client:
+            client_login(client)
+            page = client.get('/admin/users?bot_id=audit_a&environment=test')
+            self.assertEqual(page.status_code, 200)
+            self.assertIn('کل کاربران بله', page.text)
+            self.assertIn('رضایت پیامک نامشخص', page.text)
 
 
 if __name__ == '__main__':

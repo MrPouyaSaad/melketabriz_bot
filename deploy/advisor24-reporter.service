@@ -1,0 +1,21 @@
+[Unit]
+Description=Advisor24 central reporter update worker
+Wants=network-online.target
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/advisor24/current
+EnvironmentFile=/opt/advisor24/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/opt/advisor24/.venv/bin/python -c "from core.db import engine; engine.connect().close()"
+ExecStart=/opt/advisor24/.venv/bin/python reporter_worker.py
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=30
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -190,7 +190,7 @@ async def _start_free(chat_id, state: UserState):
 
 async def _submit_free(chat_id, state: UserState):
     # ثبت در leads
-    save_lead({
+    persisted = save_lead({
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "type": "free_consult",
         "user_id": state.user_id,
@@ -204,7 +204,7 @@ async def _submit_free(chat_id, state: UserState):
 
     # پیام به ادمین
     lines = [
-        "🎁 *درخواست جلسه‌ی رایگان مشاوره*",
+        "📞 *درخواست مشاوره جدید*",
         DIV,
         f"👤 نام: {esc(state.handoff_free_name)}",
         f"📞 تلفن: `{state.handoff_free_phone}`",
@@ -212,11 +212,20 @@ async def _submit_free(chat_id, state: UserState):
     if state.focus_code:
         lines.append(f"📌 کد آگهی موردنظر: `{state.focus_code}`")
     lines.append(f"📅 {time.strftime('%Y-%m-%d %H:%M')}")
-    await notify_admins(
-        "\n".join(lines),
-        event_type="consultation.request",
-        idempotency_key=f"consultation:{state.user_id}:{getattr(state, 'current_update_key', '')}:{state.focus_code or ''}",
-    )
+    if persisted:
+        await notify_admins(
+            "\n".join(lines),
+            event_type="consultation.request",
+            idempotency_key=f"consultation:{state.user_id}:{getattr(state, 'current_update_key', '')}:{state.focus_code or ''}",
+        )
+    else:
+        await send_text(chat_id, txt("handoff_free_save_failed"), reply_markup=main_reply())
+        state.handoff_step = "idle"
+        state.handoff_action = ""
+        state.handoff_free_name = ""
+        state.handoff_free_phone = ""
+        state.focus_code = None
+        return
 
     # پیام موفقیت
     await send_text(

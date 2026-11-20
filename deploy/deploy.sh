@@ -5,6 +5,7 @@ ARCHIVE=${1:?usage: deploy.sh /path/to/advisor24-release.zip}
 APP_DIR=${APP_DIR:-/opt/advisor24}
 WEB_SERVICE=${WEB_SERVICE:-advisor24-web.service}
 WORKER_SERVICE=${WORKER_SERVICE:-advisor24-worker.service}
+REPORTER_SERVICE=${REPORTER_SERVICE:-advisor24-reporter.service}
 
 if [[ ! -f "$ARCHIVE" ]]; then
   echo "release archive not found" >&2
@@ -36,7 +37,7 @@ trap 'fail' ERR
 unzip -q "$ARCHIVE" -d "$TMP_DIR"
 SRC_DIR=$(find "$TMP_DIR" -type f -name web_server.py -printf '%h\n' | head -n 1)
 [[ -n "$SRC_DIR" ]] || { echo "web_server.py not found in release" >&2; exit 2; }
-for required in requirements.txt worker.py web_server.py core apps bot; do
+for required in requirements.txt worker.py web_server.py reporter_worker.py core apps bot; do
   [[ -e "$SRC_DIR/$required" ]] || { echo "release item missing: $required" >&2; exit 2; }
 done
 
@@ -130,7 +131,7 @@ if [[ ! -x "$APP_DIR/.venv/bin/python" ]]; then
   python3 -m venv "$APP_DIR/.venv"
 fi
 "$APP_DIR/.venv/bin/python" -m pip install --disable-pip-version-check -r "$RELEASE_DIR/requirements.txt" >"$BACKUP_DIR/pip.log" 2>&1
-PYTHONPATH="$RELEASE_DIR" "$APP_DIR/.venv/bin/python" -m compileall -q "$RELEASE_DIR/core" "$RELEASE_DIR/apps" "$RELEASE_DIR/bot" "$RELEASE_DIR/worker.py" "$RELEASE_DIR/web_server.py"
+PYTHONPATH="$RELEASE_DIR" "$APP_DIR/.venv/bin/python" -m compileall -q "$RELEASE_DIR/core" "$RELEASE_DIR/apps" "$RELEASE_DIR/bot" "$RELEASE_DIR/worker.py" "$RELEASE_DIR/reporter_worker.py" "$RELEASE_DIR/web_server.py"
 (cd "$RELEASE_DIR" && "$APP_DIR/.venv/bin/python" -c 'from core.db import init_db; init_db()') >"$BACKUP_DIR/schema.log" 2>&1
 
 if [[ -n "$PREVIOUS_RELEASE" && ! -d "$PREVIOUS_RELEASE" ]]; then
@@ -142,8 +143,9 @@ mv -Tf "$APP_DIR/current.next" "$APP_DIR/current"
 
 install -m 644 "$RELEASE_DIR/deploy/advisor24-web.service" "/etc/systemd/system/advisor24-web.service"
 install -m 644 "$RELEASE_DIR/deploy/advisor24-worker.service" "/etc/systemd/system/advisor24-worker.service"
+install -m 644 "$RELEASE_DIR/deploy/advisor24-reporter.service" "/etc/systemd/system/$REPORTER_SERVICE"
 systemctl daemon-reload
-systemctl enable "$WEB_SERVICE" "$WORKER_SERVICE" >/dev/null
+systemctl enable "$WEB_SERVICE" "$WORKER_SERVICE" "$REPORTER_SERVICE" >/dev/null
 systemctl restart "$WEB_SERVICE"
 
 for attempt in {1..20}; do
@@ -158,8 +160,10 @@ for attempt in {1..20}; do
 done
 
 systemctl restart "$WORKER_SERVICE"
+systemctl restart "$REPORTER_SERVICE"
 systemctl is-active --quiet "$WEB_SERVICE"
 systemctl is-active --quiet "$WORKER_SERVICE"
+systemctl is-active --quiet "$REPORTER_SERVICE"
 WORKER_PID=$(systemctl show -p MainPID --value "$WORKER_SERVICE")
 [[ "$WORKER_PID" =~ ^[1-9][0-9]*$ ]] || { echo "worker has no active main pid" >&2; exit 1; }
 
@@ -168,5 +172,6 @@ echo "release=$RELEASE_DIR"
 echo "backup=$BACKUP_DIR"
 echo "web_health=ok"
 echo "worker_service=active"
+echo "reporter_service=active"
 echo "worker_pid=$WORKER_PID"
-echo "No polling was started by the deploy script; desired central runtimes are restored by worker policy."
+echo "Reporter polling runs in its dedicated service; advisor runtimes are restored by the platform worker."

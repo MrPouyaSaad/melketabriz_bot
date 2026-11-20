@@ -65,8 +65,8 @@ For a live manual check, click Start for the test bot, wait for the runtime stat
 ## Ubuntu production deployment
 
 The production layout is `/opt/advisor24` with `/opt/advisor24/.venv`,
-`/opt/advisor24/.env`, PostgreSQL, `advisor24-web.service`, and
-`advisor24-worker.service`. The web process listens on the port configured by
+`/opt/advisor24/.env`, PostgreSQL, `advisor24-web.service`,
+`advisor24-worker.service`, and `advisor24-reporter.service`. The web process listens on the port configured by
 `WEB_PORT` (the production default is `8080`). The worker is the only process
 allowed to start centrally managed bots. Do not run `run.py` in production: it
 starts the legacy panel and legacy bot loop.
@@ -95,7 +95,7 @@ chmod +x "$TMP_DEPLOY/deploy/deploy.sh" "$TMP_DEPLOY/deploy/rollback.sh"
 APP_DIR=/opt/advisor24 "$TMP_DEPLOY/deploy/deploy.sh" "$ARCHIVE"
 rm -rf "$TMP_DEPLOY"
 curl -fsS http://127.0.0.1:8080/health
-systemctl status advisor24-web advisor24-worker --no-pager
+systemctl status advisor24-web advisor24-worker advisor24-reporter --no-pager
 ```
 
 For a later update, the same command can be run from the installed release:
@@ -107,10 +107,11 @@ APP_DIR=/opt/advisor24 /opt/advisor24/current/deploy/deploy.sh /root/advisor24-r
 The deploy script validates the extracted package, backs up PostgreSQL,
 `.env`, runtime data and the previous release, installs dependencies, checks
 Python compilation and database connectivity, switches `/opt/advisor24/current`
-atomically, then starts web before worker. It never prints secret values and
-does not start polling directly. Worker restart recovery starts only central
-tenants whose persisted `desired_status` is `running`; stopped and external
-tenants remain stopped.
+atomically, then starts web, the platform worker, and the dedicated reporter polling
+service. It never prints secret values. The reporter service waits until a
+verified central reporter is configured; platform worker restart recovery starts
+only central tenants whose persisted `desired_status` is `running`, while
+stopped and external tenants remain stopped.
 
 Rollback the code release without overwriting current operational data:
 

@@ -9,7 +9,7 @@ import json
 import os
 import re
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -221,6 +221,33 @@ def owner_stats(data_dir: Path) -> tuple[int | None, int | None]:
             return users, interactions
     except Exception:
         return None, None
+
+
+def owner_activity(days: int = 7) -> list[tuple[str, int]] | None:
+    """Return daily counts from real timestamped events for this verified bot owner."""
+    if not verified_owner():
+        return None
+    try:
+        with session_scope() as db:
+            bot_id = runtime_bot_id()
+            day_column = func.date(Event.occurred_at)
+            window_days = max(1, days)
+            cutoff = datetime.now(timezone.utc) - timedelta(days=window_days - 1)
+            rows = db.execute(
+                select(day_column, func.count())
+                .where(
+                    Event.bot_id == bot_id,
+                    Event.event_type.in_(("message.received", "callback.received")),
+                    Event.occurred_at >= cutoff,
+                    Event.occurred_at.is_not(None),
+                )
+                .group_by(day_column)
+                .order_by(day_column.desc())
+                .limit(window_days)
+            ).all()
+            return [(str(day), int(count)) for day, count in reversed(rows) if day and count]
+    except Exception:
+        return None
 
 
 def legacy_file_stats(data_dir: Path) -> tuple[int | None, int | None]:

@@ -113,6 +113,9 @@ class BaleOwnerIdentity(Base):
     verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     verified_by: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reporter_chat_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    reporter_bot_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    reporter_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class RuntimeCommand(Base):
@@ -126,6 +129,25 @@ class RuntimeCommand(Base):
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class BotActivationNotice(Base):
+    """Durable, one-time owner activation notice for a tenant lifecycle."""
+    __tablename__ = "bot_activation_notices"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", name="uq_bot_activation_notice_tenant"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    lifecycle_key: Mapped[str] = mapped_column(String(160), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    recipient_bale_user_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    payload_text: Mapped[str] = mapped_column(Text, default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class BotUser(Base):

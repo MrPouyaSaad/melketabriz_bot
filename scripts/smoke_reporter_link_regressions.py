@@ -54,7 +54,6 @@ class ReporterLinks(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(reporter, "default_client_factory", return_value=client).start()
         patch.object(reporter, "record_log").start()
-        patch.object(socket.socket, "connect", side_effect=AssertionError("network forbidden")).start()
         patch.object(socket, "create_connection", side_effect=AssertionError("network forbidden")).start()
         with session_scope() as db:
             db.add(ReporterBot(singleton_key="central", bale_bot_id="reporter", status="active", connection_status="verified", token_ciphertext=encrypt_token("fixture")))
@@ -62,9 +61,9 @@ class ReporterLinks(unittest.TestCase):
             for suffix in ("a", "b"):
                 owner = Owner(username=suffix, password_hash="unused")
                 db.add(owner); db.flush()
-                tenant = Tenant(bot_id="regression_" + suffix, display_name=suffix, owner_id=owner.id, config_json=json.dumps({"reporter_chat_id": "chat_" + suffix, "reporter_bale_bot_id": "reporter"}))
+                tenant = Tenant(bot_id="regression_" + suffix, display_name=suffix, owner_id=owner.id, status="active", config_json="{}")
                 db.add(tenant); db.flush()
-                db.add(BaleOwnerIdentity(tenant_id=tenant.id, owner_id=owner.id, bale_user_id="owner_" + suffix, status="verified"))
+                db.add(BaleOwnerIdentity(tenant_id=tenant.id, owner_id=owner.id, bale_user_id="owner_" + suffix, status="verified", verification_method="admin_mapping", verified_by=owner.id, reporter_chat_id="chat_" + suffix, reporter_bot_id="reporter", reporter_enabled=True))
                 self.tenants.append(tenant.id)
 
     def test_empty_reporter_updates_are_ignored(self):
@@ -78,7 +77,7 @@ class ReporterLinks(unittest.TestCase):
         self.client.send_message.side_effect = slow
         async def cancel():
             with self.assertRaises(asyncio.TimeoutError):
-                await asyncio.wait_for(reporter.deliver_report(tenant_id=self.tenants[0], event_type="visit", text="fixture", idempotency_key="cancel"), 0.02)
+                await asyncio.wait_for(reporter.deliver_report(tenant_id=self.tenants[0], event_type="visit.request", text="fixture", idempotency_key="cancel"), 0.02)
         asyncio.run(cancel())
         with session_scope() as db:
             row = db.scalar(select(ReporterDeliveryLog))
@@ -89,15 +88,16 @@ class ReporterLinks(unittest.TestCase):
 
     def test_idempotency_is_tenant_scoped(self):
         for tenant_id in self.tenants:
-            self.assertTrue(asyncio.run(reporter.deliver_report(tenant_id=tenant_id, event_type="search", text="fixture", idempotency_key="same-user-and-update")))
+            self.assertTrue(asyncio.run(reporter.deliver_report(tenant_id=tenant_id, event_type="visit.request", text="fixture", idempotency_key="same-user-and-update")))
         for tenant_id in self.tenants:
-            self.assertTrue(asyncio.run(reporter.deliver_report(tenant_id=tenant_id, event_type="search", text="fixture", idempotency_key="same-user-and-update")))
+            self.assertTrue(asyncio.run(reporter.deliver_report(tenant_id=tenant_id, event_type="visit.request", text="fixture", idempotency_key="same-user-and-update")))
         self.assertEqual([target for target, _ in self.sent], ["chat_a", "chat_b"])
 
-    def test_bad_destination_shape_is_rejected(self):
+    def test_missing_reporter_destination_is_rejected(self):
         with session_scope() as db:
-            db.get(Tenant, self.tenants[0]).config_json = "[]"
-        self.assertFalse(asyncio.run(reporter.deliver_report(tenant_id=self.tenants[0], event_type="search", text="fixture", idempotency_key="invalid-destination")))
+            identity = db.scalar(select(BaleOwnerIdentity).where(BaleOwnerIdentity.tenant_id == self.tenants[0]))
+            identity.reporter_chat_id = None
+        self.assertFalse(asyncio.run(reporter.deliver_report(tenant_id=self.tenants[0], event_type="visit.request", text="fixture", idempotency_key="invalid-destination")))
 
     def test_expiring_links_survive_sqlite_round_trip(self):
         for suffix, delta, expected in (("future", 60, "active"), ("past", -60, "expired")):
@@ -122,7 +122,10 @@ class ReporterLinks(unittest.TestCase):
                 await callbacks.handle_continue_yes(call)
                 await asyncio.sleep(0)
                 send.assert_awaited_once_with(123, 456)
-                load.assert_not_awaited()
+                if mode == "codes":
+                    load.assert_not_awaited()
+                else:
+                    load.assert_awaited_once_with(123, 456, state)
         asyncio.run(check())
 
     def test_failed_page_load_keeps_retry_button(self):

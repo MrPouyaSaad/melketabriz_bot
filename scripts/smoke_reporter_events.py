@@ -74,6 +74,20 @@ def main() -> None:
     assert capture_reporter_start(bale_user_id="event-user-a", bale_chat_id="chat-a", chat_type="private")
     assert capture_reporter_start(bale_user_id="event-user-b", bale_chat_id="chat-b", chat_type="private")
     assert not capture_reporter_start(bale_user_id="event-user-a", bale_chat_id="group-a", chat_type="group")
+    assert not asyncio.run(reporter_module.deliver_report(
+        tenant_id=tenant_id, event_type="reporter.test", text="unprivileged test",
+        idempotency_key="unprivileged-reporter-test",
+    ))
+    with session_scope() as db:
+        reporter = db.scalar(__import__("sqlalchemy").select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+        db.add(ReporterDeliveryLog(
+            reporter_id=reporter.id, tenant_id=tenant_id, event_type="visit.request",
+            status="delivered", payload_text="legacy report", attempts=1,
+            idempotency_key="legacy-visit",
+        ))
+    before_legacy_replay = len(FakeReporterClient.sent)
+    assert asyncio.run(notify_admins("do not duplicate", event_type="visit.request", idempotency_key="legacy-visit")) == 1
+    assert len(FakeReporterClient.sent) == before_legacy_replay
     assert asyncio.run(notify_admins("visit", event_type="visit.request", idempotency_key="event-visit-a")) == 1
     assert asyncio.run(notify_admins("visit retry", event_type="visit.request", idempotency_key="event-visit-a")) == 1
     assert FakeReporterClient.sent[0][0] == "chat-a" and "visit" in FakeReporterClient.sent[0][1] and "بات منبع" in FakeReporterClient.sent[0][1]
@@ -81,28 +95,47 @@ def main() -> None:
     assert asyncio.run(notify_admins("consult", event_type="consultation.request", idempotency_key="event-consult-b")) == 1
     assert FakeReporterClient.sent[-1][0] == "chat-b" and "consult" in FakeReporterClient.sent[-1][1] and "بات منبع" in FakeReporterClient.sent[-1][1]
     os.environ["BOT_RUNTIME_ID"] = ids["tenant"]
+    before_blocked = len(FakeReporterClient.sent)
+    assert asyncio.run(notify_admins("search", event_type="property.search", idempotency_key="event-search-blocked")) == 0
+    assert len(FakeReporterClient.sent) == before_blocked
     FakeReporterClient.fail_next = True
-    assert asyncio.run(notify_admins("retry", event_type="property.search", idempotency_key="event-retry")) == 0
-    assert asyncio.run(notify_admins("retry", event_type="property.search", idempotency_key="event-retry")) == 1
+    assert asyncio.run(notify_admins("retry", event_type="consultation.request", idempotency_key="event-retry")) == 0
+    assert asyncio.run(notify_admins("retry", event_type="consultation.request", idempotency_key="event-retry")) == 1
 
     with session_scope() as db:
         reporter = db.scalar(__import__("sqlalchemy").select(ReporterBot).where(ReporterBot.singleton_key == "central"))
-        log_keys = ["event-visit-a", "event-consult-b", "event-retry"]
+        db.add(ReporterDeliveryLog(
+            reporter_id=reporter.id, tenant_id=tenant_id, event_type="property.search",
+            status="failed", payload_text="legacy search report", attempts=1,
+            idempotency_key="legacy-search-failed",
+        ))
+    before_retry = len(FakeReporterClient.sent)
+    assert asyncio.run(reporter_module.retry_failed_reports()) == 0
+    assert len(FakeReporterClient.sent) == before_retry
+
+    with session_scope() as db:
+        reporter = db.scalar(__import__("sqlalchemy").select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+        log_keys = [
+            f"tenant:{tenant_id}:event-visit-a",
+            f"tenant:{tenant_b_id}:event-consult-b",
+            f"tenant:{tenant_id}:event-retry",
+            f"tenant:{tenant_id}:legacy-visit",
+        ]
         logs = db.query(ReporterDeliveryLog).filter(ReporterDeliveryLog.idempotency_key.in_(log_keys)).all()
-        assert len(logs) == 3 and all(row.status == "delivered" for row in logs)
+        assert len(logs) == 4 and all(row.status == "delivered" for row in logs)
         identity = db.get(BaleOwnerIdentity, db.query(BaleOwnerIdentity).filter_by(tenant_id=tenant_id).one().id)
         identity_b = db.query(BaleOwnerIdentity).filter_by(tenant_id=tenant_b_id).one()
         db.delete(identity); db.delete(identity_b); db.delete(db.get(Tenant, tenant_id)); db.delete(db.get(Tenant, tenant_b_id))
         db.delete(db.get(Owner, owner_id)); db.delete(db.get(Owner, owner_b_id))
         for row in db.query(ReporterDeliveryLog).filter(
             ReporterDeliveryLog.reporter_id == reporter.id,
-            ReporterDeliveryLog.idempotency_key.in_(["event-visit-a", "event-consult-b", "event-retry"]),
+            ReporterDeliveryLog.idempotency_key.in_(log_keys + ["legacy-search-failed"]),
         ).all(): db.delete(row)
         if original_reporter is None:
             db.delete(reporter)
         else:
             reporter.token_ciphertext, reporter.status, reporter.connection_status, reporter.bale_bot_id, reporter.username, reporter.display_name = original_reporter
-    print("REPORTER_EVENTS_SMOKE: PASS (visit/consult routing, private chat capture, isolation, idempotency)")
+    print("REPORTER_EVENTS_SMOKE: PASS (visit/consult allowlist, private chat capture, isolation, idempotency)")
 
 
 if __name__ == "__main__":

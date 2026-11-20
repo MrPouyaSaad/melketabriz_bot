@@ -14,20 +14,24 @@
 <a class="skip-link" href="#main-content">رفتن به محتوای اصلی</a>
 <div class="mobile-backdrop" data-sidebar-close></div>
 <aside class="sidebar" id="sidebar" aria-label="منوی مدیریت">
-<a class="brand" href="/dashboard"><span class="brand-mark"><img src="/static/media/logo.jpg" alt=""></span><span class="nav-label"><b>مشاور ۲۴</b><small>مدیریت دستیارهای املاک</small></span></a>
+<a class="brand" href="{{ '/dashboard' if user.role == 'superadmin' else '/panel' }}"><span class="brand-mark"><img src="/static/media/logo.jpg" alt=""></span><span class="nav-label"><b>مشاور ۲۴</b><small>مدیریت دستیارهای املاک</small></span></a>
 <button class="icon-button sidebar-close" data-sidebar-close aria-label="بستن منو">×</button>
 <nav class="nav-section" aria-label="ناوبری اصلی">
+{% if user.role == 'superadmin' %}
 {% for path, label, icon in [('/dashboard','داشبورد','home'),('/admin/bots','بات‌ها','bot'),('/admin/region-groups','گروه‌های مناطق','map'),('/admin/users','کاربران بات‌ها','users'),('/admin/orders','سفارش‌ها و رسیدها','receipt'),('/admin/subscriptions','اشتراک‌ها','calendar'),('/admin/plans','پلن‌ها و تخفیف‌ها','tag'),('/admin/analytics','کاربران و تحلیل','chart'),('/admin/sales','محتوای بات فروش','message'),('/admin/releases','نسخه‌ها و انتشار','layers'),('/admin/sales-settings','تنظیمات','settings')] %}
 <a class="nav-link {% if current_path == path or (path == '/admin/bots' and current_path == '/admin/reporter') or (path in ['/admin/bots','/admin/orders'] and current_path.startswith(path + '/')) %}active{% endif %}" href="{{ path }}" title="{{ label }}" {% if current_path == path or (path == '/admin/bots' and current_path == '/admin/reporter') or (path in ['/admin/bots','/admin/orders'] and current_path.startswith(path + '/')) %}aria-current="page"{% endif %}><span data-icon="{{ icon }}" aria-hidden="true"></span><span class="nav-label">{{ label }}</span></a>
 {% endfor %}
+{% else %}
+<a class="nav-link active" href="/panel" aria-current="page"><span data-icon="bot" aria-hidden="true"></span><span class="nav-label">بات‌های من</span></a>
+{% endif %}
 </nav>
-<div class="sidebar-bottom"><a class="nav-link" href="/admin/support" title="پشتیبانی"><span data-icon="help"></span><span class="nav-label">پشتیبانی</span></a><a class="nav-link" href="/admin/health" title="فعالیت‌ها"><span data-icon="activity"></span><span class="nav-label">فعالیت‌ها و سلامت</span></a><div class="sidebar-account"><span class="avatar">{{ (user.display_name or 'م')[:1] }}</span><span class="nav-label"><b>{{ user.display_name }}</b><small>مدیر پلتفرم</small></span></div><button class="nav-link logout-link" data-logout><span data-icon="logout"></span><span class="nav-label">خروج از حساب</span></button></div>
+<div class="sidebar-bottom">{% if user.role == 'superadmin' %}<a class="nav-link" href="/admin/support" title="پشتیبانی"><span data-icon="help"></span><span class="nav-label">پشتیبانی</span></a><a class="nav-link" href="/admin/health" title="فعالیت‌ها"><span data-icon="activity"></span><span class="nav-label">فعالیت‌ها و سلامت</span></a>{% endif %}<div class="sidebar-account"><span class="avatar">{{ (user.display_name or 'م')[:1] }}</span><span class="nav-label"><b>{{ user.display_name }}</b><small>{{ 'مدیر پلتفرم' if user.role == 'superadmin' else 'صاحب بات' }}</small></span></div><button class="nav-link logout-link" data-logout><span data-icon="logout"></span><span class="nav-label">خروج از حساب</span></button></div>
 </aside>
 <main class="main-content" id="main-content" tabindex="-1">
 <header class="topbar"><button class="icon-button mobile-menu" data-sidebar-open aria-controls="sidebar" aria-expanded="false" aria-label="باز کردن منو"><span data-icon="menu"></span></button><div class="breadcrumbs">{% block breadcrumbs %}<span>مدیریت</span><i>/</i><b>{{ title }}</b>{% endblock %}</div><div class="top-actions"><button class="icon-button theme-toggle" type="button" data-theme-toggle aria-label="تغییر پوسته">☾</button><label class="environment-control"><span>محیط</span><select data-environment aria-label="محیط مدیریت"><option value="production">عملیاتی</option><option value="test">تست</option></select></label><button class="icon-button" data-logout title="خروج از حساب" aria-label="خروج از حساب"><span data-icon="logout"></span></button></div></header>
 <div class="page-wrap">{% block content %}{% endblock %}</div>
 </main>
-<nav class="bottom-nav" aria-label="ناوبری موبایل"><a href="/dashboard"><span data-icon="home"></span>خانه</a><a href="/admin/bots"><span data-icon="bot"></span>بات‌ها</a><a href="/admin/orders"><span data-icon="receipt"></span>سفارش‌ها</a><button data-sidebar-open aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span>بیشتر</button></nav>
+<nav class="bottom-nav" aria-label="ناوبری موبایل">{% if user.role == 'superadmin' %}<a href="/dashboard"><span data-icon="home"></span>خانه</a><a href="/admin/bots"><span data-icon="bot"></span>بات‌ها</a><a href="/admin/orders"><span data-icon="receipt"></span>سفارش‌ها</a><button data-sidebar-open aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span>بیشتر</button>{% else %}<a class="active" href="/panel" aria-current="page"><span data-icon="bot"></span>بات‌های من</a><button data-sidebar-open aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span>منو</button>{% endif %}</nav>
 <div class="toast" role="status" aria-live="polite" hidden></div>
 <script src="/static/js/app.js?v=20261120"></script>
 <script src="/static/js/interface.js?v=20261120"></script>

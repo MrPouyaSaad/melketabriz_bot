@@ -12,6 +12,7 @@
 import re
 import time
 import asyncio
+import os
 
 from ..constants import PHONE_RE_STR, DIV
 from ..texts import txt, TEXTS
@@ -380,7 +381,7 @@ async def _submit(chat_id, state):
             state.current_update_key,
         )
 
-    save_lead({
+    persisted = save_lead({
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "type": "visit_multi",
         "user_id": state.user_id,
@@ -401,7 +402,7 @@ async def _submit(chat_id, state):
     })
 
     lines = [
-        f"🔔 *درخواست بازدید جدید*",
+        f"📅 *درخواست بازدید جدید*",
         DIV,
         f"👤 نام: *{esc(state.visit_name) or 'نامشخص'}*",
         f"📞 تلفن: `{to_fa(state.visit_phone)}`",
@@ -438,15 +439,23 @@ async def _submit(chat_id, state):
     admin_msg = "\n".join(lines)
     _log("VISIT", f"admin msg: {len(admin_msg)} chars, {len(props)} files")
 
-    ok = await notify_admins(
-        admin_msg,
-        event_type="visit.request",
-        idempotency_key=f"visit:{state.user_id}:{state.current_update_key}:{','.join(sorted(str(p.get('code', '')) for p in props))}",
-    )
+    ok = False
+    if persisted:
+        ok = await notify_admins(
+            admin_msg,
+            event_type="visit.request",
+            idempotency_key=f"visit:{state.user_id}:{state.current_update_key}:{','.join(sorted(str(p.get('code', '')) for p in props))}",
+        )
+    else:
+        _log("VISIT", "request persistence failed; reporter notification skipped")
     _log("VISIT", f"admins notified: {ok} ok")
 
-    msg = txt("visit_success", name=display_name(state)) if ok else \
-          txt("visit_success_no_admin", name=display_name(state))
+    if not persisted:
+        msg = txt("visit_save_failed")
+    elif ok:
+        msg = txt("visit_success", name=display_name(state))
+    else:
+        msg = txt("visit_success_no_admin", name=display_name(state))
     await send_text(chat_id, msg, reply_markup=main_reply())
 
     # پاک کردن مقادیر موقت (نام و شماره می‌مانند)

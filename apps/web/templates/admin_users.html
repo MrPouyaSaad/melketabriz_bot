@@ -1,6 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-heading"><div><span class="eyebrow">مدیریت کاربران</span><h1>کاربران بات‌ها</h1><p>هویت مرکزی کاربر و عضویت مستقل در هر بات. شماره‌ها فقط از اطلاعات ثبت‌شده نمایش داده می‌شوند.</p></div></div>
+<section class="stats-grid" aria-label="خلاصهٔ پوشش شماره و رضایت پیامک">
+  <div class="stat-card cyan"><small>کل کاربران بله</small><strong>{{ coverage.total_users }}</strong><em>هویت‌های یکتای ثبت‌شده</em></div>
+  <div class="stat-card green"><small>کاربران دارای موبایل معتبر</small><strong>{{ coverage.users_with_phone }}</strong><em>{{ coverage.distinct_mobile_numbers }} شمارهٔ یکتای نرمال‌شده</em></div>
+  <div class="stat-card amber"><small>کاربران بدون موبایل معتبر</small><strong>{{ coverage.users_without_phone }}</strong><em>در عضویت‌های انتخاب‌شده</em></div>
+  <div class="stat-card violet"><small>شمارهٔ تأییدشده</small><strong>{{ coverage.verified_phone_users }}</strong><em>تأیید مالکیت شماره پشتیبانی نمی‌شود</em></div>
+  <div class="stat-card amber"><small>شمارهٔ تأییدنشده</small><strong>{{ coverage.unverified_phone_users }}</strong><em>وجود شماره، اثبات مالکیت نیست</em></div>
+  <div class="stat-card green"><small>رضایت ثبت‌شدهٔ پیامک تبلیغاتی</small><strong>{{ coverage.sms_opt_in_users }}</strong><em>رضایت در سامانه ثبت نمی‌شود</em></div>
+  <div class="stat-card violet"><small>انصراف ثبت‌شده از پیامک</small><strong>{{ coverage.sms_opt_out_users }}</strong><em>انصراف در سامانه ثبت نمی‌شود</em></div>
+  <div class="stat-card cyan"><small>رضایت پیامک نامشخص</small><strong>{{ coverage.sms_consent_unknown_users }}</strong><em>هیچ شماره‌ای برای تبلیغات مجاز فرض نمی‌شود</em></div>
+</section>
+<p class="notice info">این آمار فقط عضویت‌های دارای شناسهٔ بله را می‌شمارد؛ سرنخ‌ها و سفارش‌های بدون تطبیق در فهرست جداگانه می‌مانند. مالکیت شماره و رضایت تبلیغاتی از داده‌های فعلی قابل اثبات نیست.</p>
 <nav class="toolbar" aria-label="نوع اطلاعات تماس"><a class="button {{ 'primary' if view != 'contacts' else 'ghost' }}" href="{{ users_url }}">کاربران ثبت‌شده</a><a class="button {{ 'primary' if view == 'contacts' else 'ghost' }}" href="{{ contacts_url }}">شماره‌های سرنخِ تطبیق‌نیافته ({{ contacts.total }})</a></nav>
 <p class="muted-text">پایگاه دادهٔ این پنل: <bdi>{{ directory.database.driver }} · {{ directory.database.name }}</bdi>. شمارهٔ بدون شناسهٔ معتبر به کاربر دیگری نسبت داده نمی‌شود.</p>
 <form class="toolbar" method="get">

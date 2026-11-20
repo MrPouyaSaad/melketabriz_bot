@@ -29,6 +29,10 @@ def _collected_phone(value, source):
     phone = phone.replace(" ", "").replace("-", "")
     if phone.startswith("+98"):
         phone = "0" + phone[3:]
+    elif phone.startswith("0098"):
+        phone = "0" + phone[4:]
+    elif phone.startswith("98"):
+        phone = "0" + phone[2:]
     return phone if re.fullmatch(r"09[0-9]{9}", phone) and str(source or "").startswith(("user_submitted", "legacy")) else None
 
 

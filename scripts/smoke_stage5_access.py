@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -37,6 +38,7 @@ from core.models import AdminAudit, BaleOwnerIdentity, BotUser, CentralUser, Eve
 from core.security import encrypt_token, hash_password, issue_csrf
 import apps.web.main as web
 from bot import config_loader as cfg, owner_features as features, user_registry as registry
+from bot import handler as bot_handler
 from bot.keyboards import main_reply
 from bot.state import get_state, user_state
 
@@ -262,8 +264,83 @@ class Stage5(unittest.TestCase):
         after = features.owner_stats(DATA)
         self.assertEqual(after[0], before[0])
         self.assertEqual(after[1], before[1] + 1)
+        activity = features.owner_activity()
+        self.assertIsNotNone(activity)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=6)
+        with session_scope() as db:
+            real_events = db.scalar(select(func.count()).select_from(Event).where(
+                Event.bot_id == "audit_a",
+                Event.event_type.in_(("message.received", "callback.received")),
+                Event.occurred_at >= cutoff,
+                Event.occurred_at.is_not(None),
+            ))
+        self.assertEqual(sum(count for _, count in activity), real_events)
+
+        sent = []
+
+        async def fake_send(_chat_id, text, **_kwargs):
+            sent.append(text)
+
+        message = SimpleNamespace(
+            text="📊 آمار بات", chat_id=9001, message_id=1301,
+            from_user=SimpleNamespace(id="101", first_name="مدیر", last_name="", username=""),
+        )
+        with patch.object(bot_handler, "send_text", fake_send):
+            asyncio.run(bot_handler.handle_message(message, update_key=1301))
+        self.assertIn("👥 *تعداد کاربران:*", sent[-1])
+        self.assertIn("💬 *تعداد تعاملات:*", sent[-1])
+        self.assertNotIn("کاربران یکتا", sent[-1])
+        self.assertIn("روند تعاملات ثبت‌شده", sent[-1])
+
+        customer_message = SimpleNamespace(
+            text="📊 آمار بات", chat_id=9303, message_id=1302,
+            from_user=SimpleNamespace(id="303", first_name="کاربر", last_name="", username=""),
+        )
+
+        async def no_report(*_args, **_kwargs):
+            return 0
+
+        with patch.object(bot_handler, "send_text", fake_send), patch.object(bot_handler, "notify_admins", no_report):
+            asyncio.run(bot_handler.handle_message(customer_message, update_key=1302))
+        self.assertIn("دقیق متوجه نشدم", sent[-1])
+        self.assertNotIn("تعداد کاربران", sent[-1])
+
+        with session_scope() as db:
+            admin = db.scalar(select(Owner).where(Owner.username == "stage5-admin"))
+            empty_owner = Owner(username="stage5-empty-owner", password_hash="unused", role="owner")
+            db.add(empty_owner)
+            db.flush()
+            empty_tenant = Tenant(
+                bot_id="audit_empty", display_name="بات بدون رویداد",
+                owner_id=empty_owner.id, bot_type="advisor", environment="test",
+                status="active", config_json='{"bale_owner_id":"404"}',
+            )
+            db.add(empty_tenant)
+            db.flush()
+            db.add(BaleOwnerIdentity(
+                tenant_id=empty_tenant.id, owner_id=empty_owner.id,
+                bale_user_id="404", status="verified",
+                verification_method="superadmin_mapping", verified_by=admin.id,
+            ))
+            db.add(BotUser(bot_id="audit_empty", bale_user_id="404"))
+        os.environ["BOT_RUNTIME_ID"] = "audit_empty"
+        features.set_current_user("404")
+        self.assertEqual(features.owner_activity(), [])
+        empty_stats_message = SimpleNamespace(
+            text="📊 آمار بات", chat_id=9404, message_id=1303,
+            from_user=SimpleNamespace(id="404", first_name="مدیر", last_name="", username=""),
+        )
+        with patch.object(bot_handler, "send_text", fake_send), \
+                patch.object(bot_handler, "record_interaction", lambda **_kwargs: None), \
+                patch.object(bot_handler, "notify_admins", no_report):
+            asyncio.run(bot_handler.handle_message(empty_stats_message, update_key=1303))
+        self.assertIn("تعداد کاربران", sent[-1])
+        self.assertNotIn("روند تعاملات ثبت‌شده", sent[-1])
+
+        os.environ["BOT_RUNTIME_ID"] = "audit_a"
         features.set_current_user("202")
         self.assertEqual(features.owner_stats(DATA), (None, None))
+        self.assertIsNone(features.owner_activity())
 
     def test_14_demoted_admin_and_forged_owner_session_role(self):
         with TestClient(web.app) as client:

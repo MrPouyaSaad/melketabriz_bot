@@ -10,21 +10,29 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from .db import session_scope
 from .app_logging import record_log
-from .models import BaleBotIdentity, Order, RuntimeCommand, SalesMessage, Subscription, Tenant
+from .models import (
+    BaleBotIdentity, BotActivationNotice, Order, RuntimeCommand, SalesMessage,
+    Subscription, Tenant,
+)
 from .bale import default_client_factory
 from .cache import cleanup_expired_property_cache
 from .security import decrypt_token
 from .property_sources import default_source_config, read_source_config, source_config_path, write_source_config
 from .search_link_cache import refresh_pending_search_links
 from .reporter import retry_failed_reports
+from .user_directory import insert_once
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def config_of(tenant: Tenant) -> dict:
@@ -319,70 +327,231 @@ class RuntimeSupervisor:
                     outcomes[bot_id] = "started"
         return outcomes
 
+    @staticmethod
+    def _register_ready_notice(db, tenant: Tenant, was_previously_active: bool) -> bool:
+        if tenant.bot_type != "advisor":
+            return False
+        lifecycle_key = f"advisor-ready:{tenant.id}"
+        value = config_of(tenant)
+        if not db.scalar(select(BotActivationNotice).where(
+                BotActivationNotice.lifecycle_key == lifecycle_key)):
+            if value.get("ready_notified_at"):
+                status = "delivered"
+            elif was_previously_active:
+                status = "suppressed_legacy"
+            else:
+                status = "pending"
+            insert_once(
+                db,
+                BotActivationNotice,
+                {
+                    "tenant_id": tenant.id,
+                    "lifecycle_key": lifecycle_key,
+                    "status": status,
+                    "delivered_at": utcnow() if status == "delivered" else None,
+                },
+                ["lifecycle_key"],
+            )
+        notice = db.scalar(select(BotActivationNotice).where(
+            BotActivationNotice.lifecycle_key == lifecycle_key))
+        if not notice:
+            return False
+        if notice.status == "pending" and value.get("ready_notified_at"):
+            notice.status = "delivered"
+            notice.delivered_at = utcnow()
+            notice.updated_at = utcnow()
+            notice.error = "legacy_success_marker"
+        return notice.status == "pending"
+
     async def _notify_ready(self, bot_id: str) -> None:
-        clients = []
+        client = None
+        notice_id = None
+        target = ""
+        text = ""
+        token = ""
+        pending_reason = None
         try:
             with session_scope() as db:
                 tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
-                if not tenant or not tenant.token_ciphertext:
+                if not tenant or tenant.bot_type != "advisor":
                     return
-                value = config_of(tenant)
-                if value.get("ready_notified_at"):
+                notice = db.scalar(select(BotActivationNotice).where(
+                    BotActivationNotice.tenant_id == tenant.id))
+                if not notice or notice.status != "pending":
                     return
-                subscription = db.scalar(select(Subscription).where(Subscription.bot_id == bot_id, Subscription.status == "active").order_by(Subscription.id.desc()))
-                order = db.get(Order, subscription.order_id) if subscription and subscription.order_id else None
-                snapshot = json.loads(order.snapshot_json or "{}") if order else {}
-                user_id = str(snapshot.get("bale_user_id", "")).strip()
-                if not user_id:
+                if config_of(tenant).get("ready_notified_at"):
+                    notice.status = "delivered"
+                    notice.delivered_at = utcnow()
+                    notice.updated_at = utcnow()
+                    notice.error = "legacy_success_marker"
                     return
-                identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
-                username = (identity.username or "").strip().lstrip("@") if identity else ""
-                bot_link = f"https://ble.ir/{username}" if username else "بات اختصاصی شما"
-                environment = str(getattr(tenant, "environment", "test") or "test")
-                ready_row = db.scalar(select(SalesMessage).where(SalesMessage.environment == environment, SalesMessage.message_key == "ready"))
-                text = ready_row.published_text if ready_row and ready_row.published_text else (
-                    "✅ بات اختصاصی‌ات فعال شد.\\n\\n🔗 لینک بات: {bot_link}\\n\\nروی لینک بزن و /start را بفرست.\\n\\n"
-                    "برای تغییر نام، عکس یا توضیحات، بات سازندهٔ بله را باز کن و گزینهٔ مربوط را بزن.\\n"
-                    "متن خوش‌آمدی /start از سرویس مشاور ۲۴ می‌آید."
-                )
-                try:
-                    text = text.format_map({"bot_link": bot_link})
-                except (KeyError, ValueError):
-                    text = f"✅ بات اختصاصی‌ات فعال شد.\\n\\n🔗 لینک بات: {bot_link}\\n\\nبرای شروع /start را بفرست."
-                sales_bot_id = str(order.bot_id if order and order.bot_id else ("sales_bot" if environment == "production" else "test_sales_bot"))
-                sales_tenant = db.scalar(select(Tenant).where(Tenant.bot_id == sales_bot_id))
-                candidate_tokens = []
-                if sales_tenant and sales_tenant.token_ciphertext:
-                    candidate_tokens.append(decrypt_token(sales_tenant.token_ciphertext))
-                if tenant.token_ciphertext and (not sales_tenant or sales_tenant.bot_id != tenant.bot_id):
-                    candidate_tokens.append(decrypt_token(tenant.token_ciphertext))
-            sent = False
-            for token in candidate_tokens:
-                client = None
-                try:
-                    client = default_client_factory(token)
-                    clients.append(client)
-                    await client.send_message(user_id, text)
-                    sent = True
-                    break
-                except Exception:
-                    continue
-            if not sent:
-                return
+
+                if not notice.recipient_bale_user_id or not notice.payload_text:
+                    subscription = db.scalar(select(Subscription).where(
+                        Subscription.bot_id == bot_id,
+                        Subscription.status == "active",
+                    ).order_by(Subscription.id.desc()))
+                    order = db.get(Order, subscription.order_id) if subscription and subscription.order_id else None
+                    try:
+                        snapshot = json.loads(order.snapshot_json or "{}") if order else {}
+                    except (TypeError, json.JSONDecodeError):
+                        snapshot = {}
+                    user_id = str(snapshot.get("bale_user_id", "")).strip()
+                    if not user_id:
+                        pending_reason = "purchaser_identity_unavailable"
+                    else:
+                        identity = db.scalar(select(BaleBotIdentity).where(
+                            BaleBotIdentity.tenant_id == tenant.id))
+                        username = (identity.username or "").strip().lstrip("@") if identity else ""
+                        bot_link = f"https://ble.ir/{username}" if username else "بات اختصاصی شما"
+                        environment = str(getattr(tenant, "environment", "test") or "test")
+                        ready_row = db.scalar(select(SalesMessage).where(
+                            SalesMessage.environment == environment,
+                            SalesMessage.message_key == "ready",
+                        ))
+                        text = ready_row.published_text if ready_row and ready_row.published_text else (
+                            "✅ بات اختصاصی‌ات فعال شد.\n\n🔗 لینک بات: {bot_link}\n\n"
+                            "روی لینک بزن و /start را بفرست.\n\nبرای تغییر نام، عکس یا توضیحات، "
+                            "بات سازندهٔ بله را باز کن و گزینهٔ مربوط را بزن.\n"
+                            "متن خوش‌آمدی /start از سرویس مشاور ۲۴ می‌آید."
+                        )
+                        try:
+                            text = text.format_map({"bot_link": bot_link})
+                        except (KeyError, ValueError):
+                            text = f"✅ بات اختصاصی‌ات فعال شد.\n\n🔗 لینک بات: {bot_link}\n\nبرای شروع /start را بفرست."
+                        notice.recipient_bale_user_id = user_id
+                        notice.payload_text = text
+
+                if pending_reason is None:
+                    target = notice.recipient_bale_user_id
+                    text = notice.payload_text
+                    subscription = db.scalar(select(Subscription).where(
+                        Subscription.bot_id == bot_id,
+                        Subscription.status == "active",
+                    ).order_by(Subscription.id.desc()))
+                    order = db.get(Order, subscription.order_id) if subscription and subscription.order_id else None
+                    environment = str(getattr(tenant, "environment", "test") or "test")
+                    sales_bot_id = str(
+                        order.bot_id if order and order.bot_id
+                        else ("sales_bot" if environment == "production" else "test_sales_bot")
+                    )
+                    sales_tenant = db.scalar(select(Tenant).where(Tenant.bot_id == sales_bot_id))
+                    token_sources = []
+                    if sales_tenant and sales_tenant.token_ciphertext:
+                        token_sources.append(sales_tenant.token_ciphertext)
+                    if tenant.token_ciphertext and (
+                        not sales_tenant or sales_tenant.bot_id != tenant.bot_id
+                    ):
+                        token_sources.append(tenant.token_ciphertext)
+                    for ciphertext in token_sources:
+                        try:
+                            token = decrypt_token(ciphertext)
+                            break
+                        except Exception:
+                            continue
+                    if not token:
+                        notice.error = "activation_token_unavailable"
+                        pending_reason = "sender_token_unavailable"
+
+                if pending_reason is None:
+                    claim = db.execute(
+                        update(BotActivationNotice)
+                        .where(
+                            BotActivationNotice.id == notice.id,
+                            BotActivationNotice.status == "pending",
+                        )
+                        .values(
+                            status="sending",
+                            attempts=BotActivationNotice.attempts + 1,
+                            error=None,
+                            updated_at=utcnow(),
+                        )
+                    )
+                    if claim.rowcount == 1:
+                        notice_id = notice.id
+        except Exception as exc:
+            record_log(
+                level="ERROR", category="activation.notification",
+                bot_id=bot_id,
+                message=f"activation notice preparation failed: {type(exc).__name__}",
+            )
+            return
+
+        if pending_reason:
+            record_log(
+                level="WARNING", category="activation.notification",
+                bot_id=bot_id,
+                message=f"activation notice remains pending: {pending_reason}",
+            )
+            return
+        if notice_id is None:
+            return
+
+        try:
+            client = default_client_factory(token)
+        except Exception as exc:
             with session_scope() as db:
+                notice = db.get(BotActivationNotice, notice_id)
+                if notice and notice.status == "sending":
+                    notice.status = "pending"
+                    notice.error = f"sender_client_unavailable:{type(exc).__name__}"
+                    notice.updated_at = utcnow()
+            record_log(
+                level="ERROR", category="activation.notification",
+                bot_id=bot_id,
+                message=f"activation sender client unavailable: {type(exc).__name__}",
+            )
+            return
+
+        try:
+            await client.send_message(target, text)
+        except asyncio.CancelledError:
+            with session_scope() as db:
+                notice = db.get(BotActivationNotice, notice_id)
+                if notice and notice.status == "sending":
+                    notice.status = "uncertain"
+                    notice.error = "delivery_cancelled_outcome_unknown"
+                    notice.updated_at = utcnow()
+            raise
+        except Exception as exc:
+            with session_scope() as db:
+                notice = db.get(BotActivationNotice, notice_id)
+                if notice and notice.status == "sending":
+                    notice.status = "uncertain"
+                    notice.error = f"delivery_outcome_unknown:{type(exc).__name__}"
+                    notice.updated_at = utcnow()
+            record_log(
+                level="ERROR", category="activation.notification",
+                bot_id=bot_id,
+                message="activation notice delivery outcome is uncertain; automatic resend suppressed",
+            )
+            return
+        else:
+            with session_scope() as db:
+                notice = db.get(BotActivationNotice, notice_id)
                 tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
+                if notice and notice.status == "sending":
+                    notice.status = "delivered"
+                    notice.delivered_at = utcnow()
+                    notice.updated_at = utcnow()
+                    notice.error = None
                 if tenant:
                     value = config_of(tenant)
                     value["ready_notified_at"] = now_iso()
                     save_config(tenant, value)
-        except Exception:
-            return
+            record_log(
+                level="INFO", category="activation.notification",
+                bot_id=bot_id, message="activation notice delivered",
+            )
         finally:
-            for client in clients:
+            if client is not None:
                 try:
                     await client.aclose()
                 except Exception:
-                    pass
+                    record_log(
+                        level="WARNING", category="activation.notification",
+                        bot_id=bot_id, message="activation sender client close failed",
+                    )
 
     async def execute(self, command: RuntimeCommand) -> None:
         async with self._lock(command.bot_id):
@@ -494,6 +663,7 @@ class RuntimeSupervisor:
                         event = payload.get("event")
                     except json.JSONDecodeError:
                         continue
+                    notify_ready = False
                     with session_scope() as db:
                         tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
                         if not tenant:
@@ -511,11 +681,17 @@ class RuntimeSupervisor:
                             save_config(tenant, value)
                         elif event == "polling_active":
                             record_log(level="INFO", category="runtime.polling", bot_id=bot_id, message="polling became active")
+                            previous_config = config_of(tenant)
+                            was_previously_active = bool(previous_config.get("last_successful_poll_at"))
                             set_runtime(tenant, desired="running", actual="running", poll=now_iso())
-                            await self._notify_ready(bot_id)
+                            notify_ready = self._register_ready_notice(
+                                db, tenant, was_previously_active,
+                            )
                         elif event == "error":
                             record_log(level="ERROR", category="bale.connection", bot_id=bot_id, message="Bale polling or connection error")
                             set_runtime(tenant, actual="error", error="ارتباط با بله یا polling ناموفق بود")
+                    if notify_ready:
+                        await self._notify_ready(bot_id)
             if process.poll() is not None:
                 self.processes.pop(bot_id, None)
                 with session_scope() as db:

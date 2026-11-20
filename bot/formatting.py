@@ -136,7 +136,6 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     specs = []
     amenities = ""
     price_line_raw = ""
-    warning = ""
     site_link = prop.get("full_link") or f"{SITE_BASE}{SITE_PROP_PATH}{code}"
 
     # پیدا کردن تیتر؛ Share API هم نسخهٔ ساده و هم نسخهٔ Markdown را دارد.
@@ -162,9 +161,6 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
         if s.startswith("💰"):
             price_line_raw = s
             in_specs = False
-            continue
-        if s.startswith("⚠️"):
-            warning = s
             continue
         if in_specs and s.startswith("🔸"):
             # Keep every populated property row from Share API, including
@@ -213,8 +209,7 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     else:
         price_line = price_line_raw
 
-    if not warning:
-        warning = txt("prop_warning")
+    warning = txt("prop_warning")
 
     # The only allowed contact identity is the current bot runtime profile.
     admin_name = _bot_advisor_name()

@@ -44,7 +44,10 @@ def load_link(short_id: str, bot_id: str | None = None) -> tuple[str, dict | Non
         row, tenant = pair
         if not row.is_active:
             return "inactive", None
-        if row.expires_at and row.expires_at <= _now():
+        expires_at = row.expires_at
+        if expires_at and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at and expires_at <= _now():
             return "expired", None
         try:
             filters = json.loads(row.filters_json or "{}")

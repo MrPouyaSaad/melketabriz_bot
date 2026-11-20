@@ -23,6 +23,8 @@ __pycache__/
 env/
 venv/
 .venv/
+platform.local.db
+platform_test.db
 ENV/
 build/
 dist/
@@ -40,3 +42,31 @@ Thumbs.db
 
 # ==================== لاگ ====================
 *.log
+# Local UI review fixtures and credentials
+.ui-work/
+
+# Recovery checkpoint: local secrets, runtime data and generated output
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+*service-account*.json
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.jsonl
+*.lock
+runtime_data/
+private_receipts/
+uploads/
+stories/
+apps/web/private_media/
+property_image_cache.json
+*_cache.json
+bot_detail_*_preview.png
+advisor24-release-*.zip

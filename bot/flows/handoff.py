@@ -193,6 +193,9 @@ async def _submit_free(chat_id, state: UserState):
     save_lead({
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "type": "free_consult",
+        "user_id": state.user_id,
+        "chat_id": chat_id,
+        "phone_source": "user_submitted_consultation",
         "name": state.handoff_free_name,
         "phone": state.handoff_free_phone,
         "source": "handoff_menu",
@@ -209,7 +212,11 @@ async def _submit_free(chat_id, state: UserState):
     if state.focus_code:
         lines.append(f"📌 کد آگهی موردنظر: `{state.focus_code}`")
     lines.append(f"📅 {time.strftime('%Y-%m-%d %H:%M')}")
-    await notify_admins("\n".join(lines))
+    await notify_admins(
+        "\n".join(lines),
+        event_type="consultation.request",
+        idempotency_key=f"consultation:{state.user_id}:{getattr(state, 'current_update_key', '')}:{state.focus_code or ''}",
+    )
 
     # پیام موفقیت
     await send_text(

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{ title }} | مشاور ۲۴</title>{% include "partials/app_meta.html" %}
+  <link rel="stylesheet" href="/static/css/activation.css">
+  <link rel="stylesheet" href="/static/css/design.css?v=20261120"></head>
+<body class="activation-page">
+  <main class="activation-shell"><div class="activation-tools"><button class="icon-button" type="button" data-theme-toggle aria-label="تغییر پوسته">☾</button></div>
+    <section class="activation-card result-card" aria-labelledby="result-title">
+      <div class="result-icon {% if success %}success{% endif %}">{% if success %}✓{% else %}!{% endif %}</div>
+      <span class="eyebrow">مشاور ۲۴</span>
+      <h1 id="result-title">{{ heading }}</h1>
+      <p>{{ message }}</p>
+
+      {% if success %}
+      <div class="status-box">
+        <strong>ثبت توکن انجام شد</strong>
+        <span>راه‌اندازی بات شروع شد؛ وقتی اتصال با موفقیت برقرار شود، پیام فعال‌شدن و لینک بات برایت ارسال می‌شود.</span>
+        {% if bot_link %}<a class="bot-link" href="{{ bot_link }}" target="_blank" rel="noopener">🔗 باز کردن لینک بات اختصاصی</a>{% endif %}
+      </div>
+      <section class="after-setup" aria-labelledby="after-setup-title">
+        <div class="section-title"><span class="mini-icon">۳</span><div><h2 id="after-setup-title">بعد از آماده شدن بات</h2><p>برای تغییر ظاهر بات، فقط این کارهای ساده را انجام بده:</p></div></div>
+        <ol class="guide-list compact">
+          <li>در بله بات سازنده را باز کن و گزینهٔ <b>تغییر نام</b> را بزن.</li>
+          <li>برای عکس، گزینهٔ <b>تغییر تصویر بات</b> را بزن و لوگوی خودت را بفرست.</li>
+          <li>برای توضیحات، گزینهٔ <b>توضیحات بات</b> را انتخاب کن.</li>
+          <li>متن خوش‌آمدی که مشتری بعد از <b>/start</b> می‌بیند از سرویس مشاور ۲۴ می‌آید؛ اگر خواستی تغییر کند، از پشتیبانی پیام بده.</li>
+        </ol>
+      </section>
+      {% endif %}
+
+      {% if return_url %}<a class="primary-action link-button" href="{{ return_url }}">{{ return_label or 'بازگشت به بات فروش' }}</a>{% endif %}
+      <p class="result-footnote">توکن خام در این صفحه نمایش داده نمی‌شود و این لینک فقط یک‌بار قابل استفاده است.</p>
+    </section>
+  </main>
+</body>
+</html>

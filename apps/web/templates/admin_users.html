@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">مدیریت کاربران</span><h1>کاربران بات‌ها</h1><p>هویت مرکزی کاربر و عضویت مستقل در هر بات. شماره‌ها فقط از اطلاعات ثبت‌شده نمایش داده می‌شوند.</p></div></div>
+<nav class="toolbar" aria-label="نوع اطلاعات تماس"><a class="button {{ 'primary' if view != 'contacts' else 'ghost' }}" href="{{ users_url }}">کاربران ثبت‌شده</a><a class="button {{ 'primary' if view == 'contacts' else 'ghost' }}" href="{{ contacts_url }}">شماره‌های سرنخِ تطبیق‌نیافته ({{ contacts.total }})</a></nav>
+<p class="muted-text">پایگاه دادهٔ این پنل: <bdi>{{ directory.database.driver }} · {{ directory.database.name }}</bdi>. شمارهٔ بدون شناسهٔ معتبر به کاربر دیگری نسبت داده نمی‌شود.</p>
+<form class="toolbar" method="get">
+  <input type="hidden" name="view" value="{{ view }}">
+  <label>جستجو<input name="q" value="{{ filters.q }}" placeholder="نام، موبایل، شناسهٔ بله یا بات" type="search"></label>
+  <label>بات<select name="bot_id"><option value="">همهٔ بات‌ها</option>{% for bot in bots %}<option value="{{ bot.bot_id }}" {% if filters.bot_id == bot.bot_id %}selected{% endif %}>{{ bot.display_name }} · {{ bot.bot_id }}</option>{% endfor %}</select></label>
+  <label>محیط<select name="environment"><option value="">همهٔ محیط‌ها</option><option value="production" {% if filters.environment == 'production' %}selected{% endif %}>عملیاتی</option><option value="test" {% if filters.environment == 'test' %}selected{% endif %}>تست</option></select></label>
+  <label>تعداد در صفحه<select name="page_size">{% for size in [10,25,50,100] %}<option value="{{ size }}" {% if directory.page_size == size %}selected{% endif %}>{{ size }}</option>{% endfor %}</select></label>
+  <button class="button primary" type="submit">جستجو و فیلتر</button><a class="button ghost" href="/admin/users">پاک‌کردن</a>
+</form>
+{% if view == 'contacts' %}
+<p class="notice">این شماره‌ها در سرنخ‌ها موجودند، اما شناسهٔ معتبر کاربر در همان بات ندارند یا تطبیقشان کامل نیست. نام مشابه و شماره تماس به‌تنهایی دلیل مالکیت یا ادغام هویت نیستند.</p>
+<section class="panel table-panel"><div class="table-wrap responsive-table"><table><thead><tr><th>نام ثبت‌شده</th><th>شماره تماس</th><th>بات / tenant</th><th>منبع و وضعیت</th><th>زمان ثبت</th></tr></thead><tbody>
+{% for contact in contacts.contacts %}<tr><td data-label="نام">{{ contact.display_name }}</td><td data-label="شماره" dir="ltr">{{ contact.phone }}</td><td data-label="بات">{{ contact.tenant_name }}<br><bdi>{{ contact.bot_id }}</bdi></td><td data-label="منبع">{{ contact.phone_source }}<br>سرنخ {{ contact.lead_id }} · بدون اتصال به کاربر</td><td data-label="زمان" dir="ltr">{{ contact.created_at }}</td></tr>{% else %}<tr><td colspan="5" class="empty-state">شمارهٔ تطبیق‌نیافته‌ای با این فیلتر موجود نیست.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<nav class="pagination" aria-label="صفحه‌بندی سرنخ‌ها">{% if contacts.page > 1 %}<a class="button ghost" href="{{ previous_url }}">قبلی</a>{% endif %}<span>{{ contacts.total }} سرنخ · صفحه {{ contacts.page }} از {{ contacts.pages }}</span>{% if contacts.page < contacts.pages %}<a class="button ghost" href="{{ next_url }}">بعدی</a>{% endif %}</nav>
+{% else %}
+<p class="muted-text">{{ directory.total }} کاربر · هر تعامل یک پیام یا callback دریافت‌شده است؛ کلیک مشتق‌شده دوباره شمرده نمی‌شود.</p>
+<section class="panel table-panel"><div class="table-wrap responsive-table"><table>
+<thead><tr><th>کاربر</th><th>موبایل / منبع</th><th>user_id / chat_id</th><th>بات‌های مرتبط و تعامل</th><th>اولین / آخرین فعالیت</th><th>جزئیات</th></tr></thead>
+<tbody>{% for person in directory.users %}<tr>
+<td data-label="کاربر">{{ person.display_name }}<br><small dir="ltr">{{ person.username or 'ثبت نشده' }}</small></td>
+<td data-label="موبایل / منبع"><span dir="ltr">{{ person.phone or 'شماره هنوز دریافت نشده' }}</span><br><small>{{ person.phone_source or 'شمارهٔ تطبیق‌یافته‌ای برای این هویت ثبت نشده' }}</small></td>
+<td data-label="user_id / chat_id" dir="ltr">{{ person.bale_user_id }}<br>{{ person.chat_id or 'ثبت نشده' }}</td>
+<td data-label="بات‌ها">{% for bot in person.bots %}<div><a href="/admin/bots/{{ bot.bot_id }}#users">{{ bot.tenant_name }}</a> <code dir="ltr">{{ bot.bot_id }}</code> · {{ bot.interactions }} تعامل</div>{% endfor %}</td>
+<td data-label="فعالیت"><time dir="ltr">{{ person.first_seen_at }}</time><br><time dir="ltr">{{ person.last_seen_at }}</time></td>
+<td data-label="جزئیات"><a class="button ghost small" href="/admin/users/{{ person.bale_user_id|urlencode }}">مشاهدهٔ کاربر</a></td>
+</tr>{% else %}<tr><td colspan="6" class="empty-state">کاربری با این فیلتر پیدا نشد.</td></tr>{% endfor %}</tbody>
+</table></div></section>
+<nav class="pagination" aria-label="صفحه‌بندی کاربران">{% if directory.page > 1 %}<a class="button ghost" href="{{ previous_url }}">قبلی</a>{% endif %}<span>صفحه {{ directory.page }} از {{ directory.pages }}</span>{% if directory.page < directory.pages %}<a class="button ghost" href="{{ next_url }}">بعدی</a>{% endif %}</nav>
+{% endif %}
+{% endblock %}

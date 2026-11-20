@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{ title }} | مشاور ۲۴</title>{% include "partials/app_meta.html" %}
+  <link rel="icon" type="image/jpeg" href="/static/media/logo.jpg">
+  <link rel="stylesheet" href="/static/css/activation.css">
+  <link rel="stylesheet" href="/static/css/brand.css">
+  <link rel="stylesheet" href="/static/css/design.css?v=20261120"></head>
+<body class="activation-page">
+  <main class="activation-shell"><div class="activation-tools"><button class="icon-button" type="button" data-theme-toggle aria-label="تغییر پوسته">☾</button></div>
+    <section class="activation-card" aria-labelledby="activation-title">
+      <header class="brand-row">
+        <div class="brand-mark"><img src="/static/media/logo.jpg" alt="لوگوی مشاور ۲۴"></div>
+        <div>
+          <strong>مشاور ۲۴</strong>
+          <small>راه‌اندازی دستیار املاک در بله</small>
+        </div>
+        <span class="secure-badge">🔒 امن</span>
+      </header>
+
+      <div class="stepper" aria-label="مراحل راه‌اندازی">
+        <span class="step done"><b>۱</b><em>خرید</em></span><i></i>
+        <span class="step current"><b>۲</b><em>ثبت اطلاعات</em></span><i></i>
+        <span class="step"><b>۳</b><em>بررسی</em></span><i></i>
+        <span class="step"><b>۴</b><em>آماده‌سازی</em></span>
+      </div>
+
+      <div class="hero-copy">
+        <span class="eyebrow">فقط چند دقیقه تا دستیار اختصاصی تو</span>
+        <h1 id="activation-title">باتت را امن و ساده راه بینداز</h1>
+        <p>این صفحه فقط برای سفارش خودت ساخته شده است. اطلاعات را وارد کن تا هویت بات بررسی شود و راه‌اندازی به‌صورت خودکار انجام شود.</p>
+      </div>
+
+      <section class="how-to" aria-labelledby="how-to-title">
+        <div class="section-title"><span class="mini-icon">۱</span><div><h2 id="how-to-title">قبل از وارد کردن توکن</h2><p>اگر هنوز بات نساخته‌ای، این چهار کار را انجام بده:</p></div></div>
+        <ol class="guide-list">
+          <li><b>بات سازندهٔ بله</b> را باز کن.</li>
+          <li>گزینهٔ <b>ساخت بات جدید</b> را بزن و نام و نام کاربری بات را انتخاب کن.</li>
+          <li>توکنی را که بله به تو می‌دهد <b>کپی</b> کن.</li>
+          <li>توکن را فقط در همین صفحه وارد کن؛ آن را در چت بله برای کسی نفرست.</li>
+        </ol>
+      </section>
+
+      <form method="post" class="activation-form" autocomplete="off" data-native-submit>
+        <div class="section-title form-title"><span class="mini-icon">۲</span><div><h2>اطلاعاتی که مشتری می‌بیند</h2><p>این دو مورد در آگهی و دکمهٔ تماس نمایش داده می‌شوند.</p></div></div>
+        <label>نام نمایشی مشاور
+          <input name="advisor_name" value="" maxlength="200" required autocomplete="name" placeholder="مثلاً علی رضایی">
+          <small>نامی که مشتری در پیام‌ها و آگهی‌ها می‌بیند.</small>
+        </label>
+        <label>شمارهٔ تماس قابل نمایش
+          <input name="advisor_phone" dir="ltr" value="" inputmode="tel" maxlength="20" required autocomplete="tel" placeholder="شماره تماس مشاور">
+          <small>شماره‌ای که مشتری برای تماس با تو استفاده می‌کند.</small>
+        </label>
+        <label>توکن باتی که در بله ساخته‌ای
+          <input name="token" dir="ltr" type="password" autocomplete="new-password" spellcheck="false" required placeholder="توکن را اینجا وارد کن">
+          <small>توکن خام در پنل قابل مشاهده یا برداشتن نیست؛ سرور فقط برای getMe آن را بررسی می‌کند و سپس رمزنگاری‌شده نگه می‌دارد.</small>
+        </label>
+        <button class="primary-action" type="submit"><span>✓</span> بررسی و ثبت امن</button>
+      </form>
+
+      <div class="security-note"><span class="lock">🛡️</span><div><strong>توکن تو محرمانه می‌ماند</strong><p>هیچ‌کس در پنل به متن توکن دسترسی ندارد. توکن در چت بله ذخیره نمی‌شود، در صفحهٔ نتیجه نشان داده نمی‌شود و بعد از بررسی، رمزنگاری می‌شود.</p></div></div>
+      <a class="back-link" href="{{ return_url }}">‹ بازگشت به بات فروش</a>
+    </section>
+    <p class="page-footnote">اگر جایی گیر کردی، به بات فروش برگرد و از بخش پشتیبانی پیام بفرست.</p>
+  </main>
+</body>
+</html>

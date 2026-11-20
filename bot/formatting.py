@@ -15,22 +15,73 @@ def esc(s) -> str:
     return re.sub(r"[*_`\[\]]", "", str(s or "")).strip()
 
 
+def _bot_advisor_name() -> str:
+    """Return the advisor identity configured for this bot process.
+
+    ``relatedRealtor`` belongs to the source listing and may refer to a
+    different broker. It must never become the contact identity of this bot.
+    """
+    # The bot display name is not an advisor identity.  If the runtime did
+    # not receive a per-bot owner profile, keep the field empty so we never
+    # leak a bot title or another bot owner's contact information.
+    return str(getattr(_texts_module, "ADMIN_NAME", "") or "").strip()
+
+
+def _bot_advisor_phone() -> str:
+    """Return this bot owner's configured contact phone, if available."""
+    return str(getattr(_texts_module, "ADMIN_PHONE", "") or "").strip()
+
+
+def _property_detail_lines(prop: dict) -> list[str]:
+    """Render only real, non-empty fields parsed from the property API."""
+    fields = (
+        ("trade_type", "🛒 نوع معامله", ""),
+        ("ptype", "🏷 نوع ملک", ""),
+        ("space", "📐 متراژ", " متر"),
+        ("land_area", "🌍 متراژ زمین", " متر"),
+        ("rooms", "🛏 تعداد اتاق", ""),
+        ("floor", "🏢 طبقه", ""),
+        ("total_floors", "🏬 تعداد طبقات", ""),
+        ("units_per_floor", "🚪 واحد در طبقه", ""),
+        ("year", "📅 سال ساخت", ""),
+        ("direction", "🧭 جهت", ""),
+        ("build_type", "🏗 نوع بنا", ""),
+        ("doc_type", "📄 نوع سند", ""),
+        ("plot_width", "↔️ عرض زمین", ""),
+        ("passage", "🛣 عرض گذر", ""),
+        ("basement_area", "⬇️ متراژ زیرزمین", " متر"),
+        ("height", "↕️ ارتفاع", ""),
+        ("front_length", "📏 طول بر", ""),
+        ("amenities", "✨ امکانات", ""),
+    )
+    details = []
+    for key, label, suffix in fields:
+        value = esc(prop.get(key))
+        if value and value not in {"-", "—"}:
+            details.append(f"{label}: *{to_fa(value)}*{suffix}")
+    return details
+
+
 def progress_text(n: int, total: int) -> str:
     n = max(0, min(n, total))
     return f"{'▰' * n}{'▱' * (total - n)}  مرحله {to_fa(n)} از {to_fa(total)}"
 
 
 def format_property_local(prop: dict) -> str:
-    """فرمت محلی (fallback) اگر API در دسترس نبود."""
+    """Format a property from fields returned by the property API."""
     title = esc(prop.get("title")) or "ملک"
-    city = esc(prop.get("city")) or "تبریز"
+    city = esc(prop.get("city"))
     area = esc(prop.get("area"))
-    loc = f"{city} › {area}" if area else city
+    loc = " › ".join(part for part in (city, area) if part)
 
-    lines = [txt("prop_title", title=title), DIV, txt("prop_location", location=loc)]
+    lines = [txt("prop_title", title=title), DIV]
+    if loc:
+        lines.append(txt("prop_location", location=loc))
 
-    if prop.get("space"):
-        lines.append(txt("prop_space", space=to_fa(prop["space"])))
+    details = _property_detail_lines(prop)
+    if details:
+        lines.append("🌟 *مشخصات ملک:*")
+        lines.extend(details)
 
     if prop.get("is_rental"):
         dep = money_words(prop.get("deposit"))
@@ -42,15 +93,23 @@ def format_property_local(prop: dict) -> str:
         price_val = prop.get("price")
         if price_val:
             lines.append(txt("prop_total_price", amount=money_words(price_val)))
-            ppm = price_per_meter(price_val, prop.get("space"))
+            ppm = prop.get("price_per_meter") or price_per_meter(price_val, prop.get("space"))
             if ppm:
                 lines.append(txt("prop_meter_price", amount=money_words(ppm)))
 
     lines.append(DIV)
     lines.append(txt("prop_code", code=to_fa(prop.get("code", "-"))))
 
-    if prop.get("realtor") and prop["realtor"] != "-":
-        lines.append(txt("prop_realtor", realtor=esc(prop["realtor"])))
+    # The source listing can contain another broker's name. Always identify
+    # the owner of this bot, loaded from its per-bot config.
+    advisor_name = esc(_bot_advisor_name())
+    if advisor_name:
+        lines.append(txt("prop_realtor", realtor=advisor_name))
+    advisor_phone = _bot_advisor_phone()
+    if advisor_phone:
+        lines.append(f"📞 شماره: {to_fa(esc(advisor_phone))}")
+    if not advisor_name and not advisor_phone:
+        lines.append("⚠️ اطلاعات تماس مشاور برای این بات ثبت نشده است.")
 
     if prop.get("full_link"):
         lines.append(txt("prop_link", url=prop["full_link"]))
@@ -78,13 +137,13 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     amenities = ""
     price_line_raw = ""
     warning = ""
-    site_link = f"{SITE_BASE}{SITE_PROP_PATH}{code}"
+    site_link = prop.get("full_link") or f"{SITE_BASE}{SITE_PROP_PATH}{code}"
 
-    # پیدا کردن تیتر
+    # پیدا کردن تیتر؛ Share API هم نسخهٔ ساده و هم نسخهٔ Markdown را دارد.
     for line in lines:
         s = line.strip()
         if s.startswith("💥"):
-            title = s
+            title = re.sub(r"^(💥\s*)\*?([^*\n]+?)\*?$", r"\1\2", s)
             break
 
     # استخراج مشخصات و هشدار
@@ -107,17 +166,10 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
         if s.startswith("⚠️"):
             warning = s
             continue
-        if in_specs:
-            # ✅ فقط خطی که صریحاً «امکانات:» دارد، به amenities می‌رود
-            if s.startswith("🔸") and "امکانات:" in s:
-                amenities = s.replace("🔸", "").strip()
-                if amenities.startswith("امکانات:"):
-                    amenities = amenities.replace("امکانات:", "").strip()
-            elif s.startswith("🔸"):
-                # «معاوضه: مایل نیستم» را نادیده بگیر
-                if "معاوضه" in s and "مایل نیستم" in s:
-                    continue
-                specs.append(s)
+        if in_specs and s.startswith("🔸"):
+            # Keep every populated property row from Share API, including
+            # feature rows that do not use an explicit «امکانات» label.
+            specs.append(s)
 
     # استخراج مقادیر قیمت
     from .api_client import _fa_to_en_digits
@@ -155,7 +207,7 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
         price_line = "\n".join(price_parts)
     elif price_val:
         price_line = f"💰 قیمت: *{money_words(price_val)}*"
-        ppm = price_per_meter(price_val, space_val)
+        ppm = prop.get("price_per_meter") or price_per_meter(price_val, space_val)
         if ppm:
             price_line += f"\n📊 هر متر: *{money_words(ppm)}*"
     else:
@@ -164,9 +216,9 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     if not warning:
         warning = txt("prop_warning")
 
-    # ⚠️ ADMIN_NAME و ADMIN_PHONE را از module-level بخوان
-    admin_name = _texts_module.ADMIN_NAME or "—"
-    admin_phone = _texts_module.ADMIN_PHONE or "—"
+    # The only allowed contact identity is the current bot runtime profile.
+    admin_name = _bot_advisor_name()
+    admin_phone = _bot_advisor_phone()
 
     # ساخت خروجی
     out = []
@@ -185,8 +237,12 @@ def format_share_template(raw_template: str, code: str, prop: dict = None) -> st
     out.append("")
     out.append(DIV)
     out.append(f"🔖 کد آگهی: {to_fa(code)}")
-    out.append(f"👤 مشاور: {admin_name}")
-    out.append(f"📞 شماره: {to_fa(admin_phone)}")
+    if admin_name:
+        out.append(f"👤 مشاور: {admin_name}")
+    if admin_phone:
+        out.append(f"📞 شماره: {to_fa(esc(admin_phone))}")
+    if not admin_name and not admin_phone:
+        out.append("⚠️ اطلاعات تماس مشاور برای این بات ثبت نشده است.")
     out.append("")
     out.append(f"🔗 [مشاهده کامل در سایت]({site_link})")
 

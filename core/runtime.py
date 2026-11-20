@@ -1,0 +1,590 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy import select
+
+from .db import session_scope
+from .app_logging import record_log
+from .models import BaleBotIdentity, Order, RuntimeCommand, SalesMessage, Subscription, Tenant
+from .bale import default_client_factory
+from .cache import cleanup_expired_property_cache
+from .security import decrypt_token
+from .property_sources import default_source_config, read_source_config, source_config_path, write_source_config
+from .search_link_cache import refresh_pending_search_links
+from .reporter import retry_failed_reports
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def config_of(tenant: Tenant) -> dict:
+    try:
+        value = json.loads(tenant.config_json or "{}")
+        return value if isinstance(value, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def save_config(tenant: Tenant, value: dict) -> None:
+    tenant.config_json = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _subscription_block_reason(db, tenant: Tenant) -> str | None:
+    """Central runtime keeps sales bots available for sales, but gates advisor bots.
+
+    A missing subscription is left alone for legacy/external tenants. Once a
+    subscription exists, only an active, non-expired subscription permits a
+    centrally managed advisor process to start.
+    """
+    bot_type = getattr(tenant, "bot_type", "advisor")
+    if bot_type != "advisor":
+        return None
+    subscriptions = db.scalars(select(Subscription).where(Subscription.bot_id == tenant.bot_id)).all()
+    if not subscriptions:
+        return None
+    current = datetime.now(timezone.utc)
+    for item in subscriptions:
+        if item.status == "active" and item.ends_at:
+            end = item.ends_at
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=timezone.utc)
+            if end > current:
+                return None
+    return "اشتراک بات فعال نیست یا منقضی شده است"
+
+
+def _pid_alive(value: object) -> bool:
+    try:
+        pid = int(value)
+        if pid <= 0:
+            return False
+        os.kill(pid, 0)
+        return True
+    except (TypeError, ValueError, OSError):
+        return False
+
+
+def set_runtime(tenant: Tenant, *, desired: str | None = None, actual: str | None = None, error: str | None = None, startup: str | None = None, poll: str | None = None) -> dict:
+    value = config_of(tenant)
+    if desired is not None:
+        value["desired_status"] = desired
+    if actual is not None:
+        value["runtime_status"] = actual
+    if error is not None:
+        value["last_runtime_error"] = error
+    elif actual in {"running", "stopped"}:
+        value["last_runtime_error"] = ""
+    if startup is not None:
+        value["startup_at"] = startup
+    if poll is not None:
+        value["last_successful_poll_at"] = poll
+        value["last_successful_connection_at"] = poll
+    save_config(tenant, value)
+    return value
+
+
+class RuntimeSupervisor:
+    """Single-process supervisor. The DB command queue makes web and worker independent."""
+
+    def __init__(self, *, launcher=None, base_dir: Path | None = None):
+        self.base_dir = base_dir or Path(__file__).resolve().parent.parent
+        self.runtime_dir = self.base_dir / "runtime_data"
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        self.launcher = launcher or self._launch
+        self.processes: dict[str, subprocess.Popen] = {}
+        self.identity_processes: dict[str, str] = {}
+        self.locks: dict[str, asyncio.Lock] = {}
+        self.event_offsets: dict[str, int] = {}
+
+    def _lock(self, bot_id: str) -> asyncio.Lock:
+        return self.locks.setdefault(bot_id, asyncio.Lock())
+
+    def _prepare_env(self, tenant: Tenant, token: str) -> dict[str, str]:
+        data_dir = self.runtime_dir / tenant.bot_id
+        data_dir.mkdir(parents=True, exist_ok=True)
+        receipt_root = Path(os.getenv("RECEIPT_STORAGE_ROOT", str(self.runtime_dir)))
+        if not receipt_root.is_absolute():
+            receipt_root = self.base_dir / receipt_root
+        receipt_dir = receipt_root / getattr(tenant, "environment", "test") / "receipts"
+        receipt_dir.mkdir(parents=True, exist_ok=True)
+        config_path = data_dir / "config.json"
+        source_path = source_config_path(tenant.bot_id, self.base_dir)
+        source_config = self.base_dir / "config.json"
+        stored_type = getattr(tenant, "bot_type", "")
+        tenant_config = config_of(tenant)
+        bot_type = stored_type if stored_type in {"advisor", "sales"} else tenant_config.get("bot_type", "advisor")
+        if bot_type != "sales":
+            bot_type = "advisor"
+        contact_config = tenant_config
+        configured_source = tenant_config.get("property_source")
+        if isinstance(configured_source, dict):
+            source_snapshot = write_source_config(source_path, configured_source)
+        elif source_path.exists():
+            source_snapshot = read_source_config(source_path)
+        else:
+            source_snapshot = write_source_config(source_path, default_source_config())
+        config_preexisting = config_path.exists()
+        if not config_preexisting:
+            source = {}
+            if source_config.exists():
+                try:
+                    source = json.loads(source_config.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    source = {}
+            if bot_type == "sales":
+                source["admins"] = []
+                source["main_menu"] = [{"title": "🏷️ ثبت ملک برای فروش", "action": "menu_sale"}]
+            elif bot_type == "advisor":
+                owner_id = contact_config.get("bale_owner_id")
+                if owner_id:
+                    # Build this record from the tenant profile only.  Do not
+                    # inherit a name/phone/chat_id from the shared base config.
+                    primary = {"user_id": int(owner_id), "chat_id": int(contact_config.get("bale_owner_chat_id") or owner_id), "is_primary": True}
+                    if contact_config.get("advisor_name"):
+                        primary["name"] = str(contact_config["advisor_name"]).strip()
+                    if contact_config.get("advisor_phone"):
+                        primary["phone"] = str(contact_config["advisor_phone"]).strip()
+                    source["admins"] = [primary]
+                elif contact_config.get("advisor_name") or contact_config.get("advisor_phone"):
+                    source["admins"] = [{"name": str(contact_config.get("advisor_name") or "").strip(), "phone": str(contact_config.get("advisor_phone") or "").strip(), "is_primary": True}]
+            config_path.write_text(json.dumps(source, ensure_ascii=False, indent=2), encoding="utf-8")
+        if bot_type == "advisor" and config_path.exists():
+            try:
+                live_config = json.loads(config_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                live_config = {}
+            # Never derive contact identity from the bot display name.  A
+            # missing owner profile must remain missing instead of leaking a
+            # bot title or a copied admin from the shared base config.
+            advisor_name = str(contact_config.get("advisor_name") or "").strip()
+            advisor_phone = str(contact_config.get("advisor_phone") or "").strip()
+            primary = {"is_primary": True}
+            if advisor_name:
+                primary["name"] = advisor_name
+            else:
+                primary.pop("name", None)
+            if advisor_phone:
+                primary["phone"] = advisor_phone
+            else:
+                primary.pop("phone", None)
+            owner_id = contact_config.get("bale_owner_id")
+            if owner_id:
+                primary["user_id"] = int(owner_id)
+                primary["chat_id"] = int(contact_config.get("bale_owner_chat_id") or owner_id)
+            else:
+                # Do not retain an admin id copied from the shared base
+                # config when this tenant has no configured owner mapping.
+                primary.pop("chat_id", None)
+                primary.pop("user_id", None)
+            live_config["admins"] = [primary] if len(primary) > 1 else []
+            config_path.write_text(json.dumps(live_config, ensure_ascii=False, indent=2), encoding="utf-8")
+        if tenant.bot_id == "tenant_001":
+            for filename in ("users.jsonl", "messages.jsonl", "leads.jsonl"):
+                source_file = self.base_dir / filename
+                target_file = data_dir / filename
+                if source_file.exists() and not target_file.exists():
+                    shutil.copy2(source_file, target_file)
+        environment = getattr(tenant, "environment", "test" if tenant.bot_id == "test_bot" else "production")
+        # Test data/output stay isolated per bot.  The advisor test bot must
+        # still read published properties from the real source so a real code
+        # such as 58629 can be tested.  Sales test keeps its deterministic
+        # mock flow unless an explicit per-bot test implementation is added.
+        mock_data = os.getenv("BOT_MOCK_DATA", "")
+        if environment == "test" and bot_type == "sales":
+            mock_data = "1"
+        elif bot_type == "advisor":
+            # Advisor test and production must both use the published source.
+            # The sales test is the only profile that receives deterministic
+            # mock inventory.
+            mock_data = ""
+        return {
+            **os.environ,
+            "BOT_RUNTIME_TOKEN": token,
+            "BOT_RUNTIME_ID": tenant.bot_id,
+            "BOT_DATA_DIR": str(data_dir),
+            "BOT_CONFIG_PATH": str(config_path),
+            "BOT_RUNTIME_EVENT_FILE": str(data_dir / "runtime_events.jsonl"),
+            "BOT_LOCK_FILE": str(data_dir / "bot.lock"),
+            "BOT_SHARE_CACHE_FILE": str(data_dir / "share_cache.json"),
+            "BOT_SOURCE_CONFIG_FILE": str(source_path),
+            "BOT_CACHE_CONTROL_FILE": str(data_dir / "cache_control.json"),
+            "BOT_RESTART_FLAG": str(data_dir / "restart.flag"),
+            # Web and worker must address the same private receipt root. The
+            # old per-bot path remains readable for already stored receipts.
+            "RECEIPT_STORAGE_DIR": str(receipt_dir),
+            "IMAGES_DIR": str(data_dir / "downloaded_images"),
+            "BOT_PROFILE": "sales" if bot_type == "sales" else "advisor",
+            "BOT_ENVIRONMENT": environment,
+            "BOT_MOCK_DATA": mock_data,
+        }
+
+    def _launch(self, tenant: Tenant, token: str):
+        return subprocess.Popen(
+            [sys.executable, "-m", "bot.main"],
+            cwd=str(self.base_dir),
+            env=self._prepare_env(tenant, token),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    async def _stop_process(self, bot_id: str) -> None:
+        process = self.processes.pop(bot_id, None)
+        if process is None:
+            return
+        self.identity_processes = {key: value for key, value in self.identity_processes.items() if value != bot_id}
+        if process.poll() is None:
+            process.terminate()
+            try:
+                await asyncio.to_thread(process.wait, 10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                await asyncio.to_thread(process.wait)
+
+    async def restore_desired_runtimes(self) -> dict[str, str]:
+        """Recreate centrally managed runtimes requested before a worker restart.
+
+        The database is the source of desired state; external and stopped
+        tenants are deliberately ignored.  Identity and token checks happen
+        before launch, and the in-memory identity registry prevents two rows
+        with the same verified Bale bot from being started by this worker.
+        """
+        with session_scope() as db:
+            rows = db.scalars(select(Tenant).order_by(Tenant.id)).all()
+            bot_ids = [row.bot_id for row in rows]
+        outcomes: dict[str, str] = {}
+        for bot_id in bot_ids:
+            async with self._lock(bot_id):
+                with session_scope() as db:
+                    tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
+                    if tenant is None:
+                        continue
+                    config = config_of(tenant)
+                    if tenant.execution_mode == "external":
+                        outcomes[bot_id] = "skipped_external"
+                        continue
+                    if config.get("desired_status") != "running":
+                        outcomes[bot_id] = "skipped_not_requested"
+                        continue
+                    current = self.processes.get(bot_id)
+                    if current is not None and current.poll() is None:
+                        outcomes[bot_id] = "already_owned"
+                        continue
+                    if not tenant.token_ciphertext:
+                        set_runtime(tenant, actual="error", error="bot token is not registered")
+                        outcomes[bot_id] = "error_missing_token"
+                        continue
+                    identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
+                    bale_bot_id = str(identity.bale_bot_id if identity else config.get("bale_bot_id", "")).strip()
+                    if not identity or config.get("connection_status") != "verified":
+                        set_runtime(tenant, actual="error", error="verified Bale identity is required")
+                        outcomes[bot_id] = "error_unverified_identity"
+                        continue
+                    duplicate = db.scalar(
+                        select(BaleBotIdentity).where(
+                            BaleBotIdentity.bale_bot_id == bale_bot_id,
+                            BaleBotIdentity.tenant_id != tenant.id,
+                        )
+                    )
+                    if duplicate or (bale_bot_id in self.identity_processes and self.identity_processes[bale_bot_id] != bot_id):
+                        set_runtime(tenant, actual="error", error="this Bale bot identity is already running")
+                        outcomes[bot_id] = "error_duplicate_identity"
+                        continue
+                    if _pid_alive(config.get("runtime_pid")):
+                        set_runtime(tenant, actual="running")
+                        outcomes[bot_id] = "adopted_existing_pid"
+                        continue
+                    try:
+                        token = decrypt_token(tenant.token_ciphertext)
+                        set_runtime(tenant, actual="starting", startup=now_iso())
+                        process = self.launcher(tenant, token)
+                    except Exception:
+                        set_runtime(tenant, actual="error", error="runtime launch failed")
+                        outcomes[bot_id] = "error_launch"
+                        continue
+                    self.processes[bot_id] = process
+                    self.identity_processes[bale_bot_id] = bot_id
+                    value = config_of(tenant)
+                    value["runtime_pid"] = getattr(process, "pid", None)
+                    save_config(tenant, value)
+                    outcomes[bot_id] = "started"
+        return outcomes
+
+    async def _notify_ready(self, bot_id: str) -> None:
+        clients = []
+        try:
+            with session_scope() as db:
+                tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
+                if not tenant or not tenant.token_ciphertext:
+                    return
+                value = config_of(tenant)
+                if value.get("ready_notified_at"):
+                    return
+                subscription = db.scalar(select(Subscription).where(Subscription.bot_id == bot_id, Subscription.status == "active").order_by(Subscription.id.desc()))
+                order = db.get(Order, subscription.order_id) if subscription and subscription.order_id else None
+                snapshot = json.loads(order.snapshot_json or "{}") if order else {}
+                user_id = str(snapshot.get("bale_user_id", "")).strip()
+                if not user_id:
+                    return
+                identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
+                username = (identity.username or "").strip().lstrip("@") if identity else ""
+                bot_link = f"https://ble.ir/{username}" if username else "بات اختصاصی شما"
+                environment = str(getattr(tenant, "environment", "test") or "test")
+                ready_row = db.scalar(select(SalesMessage).where(SalesMessage.environment == environment, SalesMessage.message_key == "ready"))
+                text = ready_row.published_text if ready_row and ready_row.published_text else (
+                    "✅ بات اختصاصی‌ات فعال شد.\\n\\n🔗 لینک بات: {bot_link}\\n\\nروی لینک بزن و /start را بفرست.\\n\\n"
+                    "برای تغییر نام، عکس یا توضیحات، بات سازندهٔ بله را باز کن و گزینهٔ مربوط را بزن.\\n"
+                    "متن خوش‌آمدی /start از سرویس مشاور ۲۴ می‌آید."
+                )
+                try:
+                    text = text.format_map({"bot_link": bot_link})
+                except (KeyError, ValueError):
+                    text = f"✅ بات اختصاصی‌ات فعال شد.\\n\\n🔗 لینک بات: {bot_link}\\n\\nبرای شروع /start را بفرست."
+                sales_bot_id = str(order.bot_id if order and order.bot_id else ("sales_bot" if environment == "production" else "test_sales_bot"))
+                sales_tenant = db.scalar(select(Tenant).where(Tenant.bot_id == sales_bot_id))
+                candidate_tokens = []
+                if sales_tenant and sales_tenant.token_ciphertext:
+                    candidate_tokens.append(decrypt_token(sales_tenant.token_ciphertext))
+                if tenant.token_ciphertext and (not sales_tenant or sales_tenant.bot_id != tenant.bot_id):
+                    candidate_tokens.append(decrypt_token(tenant.token_ciphertext))
+            sent = False
+            for token in candidate_tokens:
+                client = None
+                try:
+                    client = default_client_factory(token)
+                    clients.append(client)
+                    await client.send_message(user_id, text)
+                    sent = True
+                    break
+                except Exception:
+                    continue
+            if not sent:
+                return
+            with session_scope() as db:
+                tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
+                if tenant:
+                    value = config_of(tenant)
+                    value["ready_notified_at"] = now_iso()
+                    save_config(tenant, value)
+        except Exception:
+            return
+        finally:
+            for client in clients:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
+
+    async def execute(self, command: RuntimeCommand) -> None:
+        async with self._lock(command.bot_id):
+            record_log(level="INFO", category="runtime.command", bot_id=command.bot_id, message=f"runtime command received: {command.command}", correlation_id=command.command_id)
+            with session_scope() as db:
+                tenant = db.scalar(select(Tenant).where(Tenant.bot_id == command.bot_id))
+                if tenant is None:
+                    command.status = "error"
+                    command.error = "بات پیدا نشد"
+                    command.completed_at = datetime.now(timezone.utc)
+                    return
+                value = config_of(tenant)
+                if tenant.execution_mode == "external":
+                    command.status = "error"
+                    command.error = "external runtime is not centrally controlled"
+                    command.completed_at = datetime.now(timezone.utc)
+                    record_log(level="WARNING", category="runtime.command", bot_id=command.bot_id, message="central runtime command rejected for external bot", correlation_id=command.command_id)
+                    return
+                identity = str(value.get("bale_bot_id", "")).strip()
+                if command.command == "stop":
+                    record_log(level="INFO", category="runtime.stop", bot_id=command.bot_id, message="bot stop requested", correlation_id=command.command_id)
+                    set_runtime(tenant, desired="stopped", actual="stopped")
+                    await self._stop_process(command.bot_id)
+                elif command.command in {"start", "restart"}:
+                    if command.command == "restart":
+                        set_runtime(tenant, desired="running", actual="starting", startup=now_iso())
+                        await self._stop_process(command.bot_id)
+                    elif command.bot_id in self.processes and self.processes[command.bot_id].poll() is None:
+                        set_runtime(tenant, desired="running", actual="running")
+                    if command.bot_id not in self.processes:
+                        subscription_error = _subscription_block_reason(db, tenant)
+                        if subscription_error:
+                            set_runtime(tenant, desired="error", actual="error", error=subscription_error)
+                            command.status = "error"
+                            command.error = subscription_error
+                        elif not tenant.token_ciphertext:
+                            set_runtime(tenant, desired="error", actual="error", error="توکن ثبت نشده است")
+                            command.status = "error"
+                            command.error = "توکن ثبت نشده است"
+                        elif identity and (identity in self.identity_processes and self.identity_processes[identity] != command.bot_id or db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.bale_bot_id == identity, BaleBotIdentity.tenant_id != tenant.id))):
+                            set_runtime(tenant, desired="error", actual="error", error="این شناسهٔ بات در حال اجراست")
+                            command.status = "error"
+                            command.error = "این شناسهٔ بات در حال اجراست"
+                        elif value.get("runtime_status") == "running" and _pid_alive(value.get("runtime_pid")):
+                            set_runtime(tenant, desired="running", actual="running")
+                            command.status = "error"
+                            command.error = "بات از قبل در حال اجراست"
+                        else:
+                            token = decrypt_token(tenant.token_ciphertext)
+                            set_runtime(tenant, desired="running", actual="starting", startup=now_iso())
+                            process = self.launcher(tenant, token)
+                            self.processes[command.bot_id] = process
+                            if identity:
+                                self.identity_processes[identity] = command.bot_id
+                            value = config_of(tenant)
+                            value["runtime_pid"] = getattr(process, "pid", None)
+                            save_config(tenant, value)
+                            record_log(level="INFO", category="runtime.start", bot_id=command.bot_id, message="bot process launched", correlation_id=command.command_id)
+                else:
+                    command.status = "error"
+                    command.error = "فرمان نامعتبر است"
+                command.status = "done" if command.status in {"queued", "processing"} else command.status
+                command.completed_at = datetime.now(timezone.utc)
+
+    async def process_queued(self) -> int:
+        with session_scope() as db:
+            commands = db.scalars(select(RuntimeCommand).where(RuntimeCommand.status == "queued").order_by(RuntimeCommand.requested_at)).all()
+            for item in commands:
+                item.status = "processing"
+        for command_id in [item.command_id for item in commands]:
+            with session_scope() as db:
+                command = db.scalar(select(RuntimeCommand).where(RuntimeCommand.command_id == command_id))
+            if command:
+                try:
+                    # Do not hold the queue-reading SQLAlchemy session while
+                    # execute() opens its own transaction. On SQLite this
+                    # otherwise leaves a read lock and makes worker commands
+                    # fail with a generic database error.
+                    await self.execute(command)
+                    status = command.status
+                    error = command.error
+                    completed_at = command.completed_at
+                except Exception:
+                    record_log(level="ERROR", category="runtime.command", bot_id=command.bot_id, message="runtime command execution failed", correlation_id=command_id)
+                    status = "error"
+                    error = "اجرای فرمان با خطا روبه‌رو شد"
+                    completed_at = datetime.now(timezone.utc)
+                with session_scope() as update_db:
+                    persisted = update_db.scalar(select(RuntimeCommand).where(RuntimeCommand.command_id == command_id))
+                    if persisted:
+                        persisted.status = status
+                        persisted.error = error
+                        persisted.completed_at = completed_at
+        await self.refresh_runtime()
+        return len(commands)
+
+    async def refresh_runtime(self) -> None:
+        for bot_id, process in list(self.processes.items()):
+            event_file = self.runtime_dir / bot_id / "runtime_events.jsonl"
+            if event_file.exists():
+                offset = self.event_offsets.get(bot_id, 0)
+                with event_file.open("r", encoding="utf-8") as handle:
+                    handle.seek(offset)
+                    lines = handle.readlines()
+                    self.event_offsets[bot_id] = handle.tell()
+                for line in lines:
+                    try:
+                        payload = json.loads(line)
+                        event = payload.get("event")
+                    except json.JSONDecodeError:
+                        continue
+                    with session_scope() as db:
+                        tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
+                        if not tenant:
+                            continue
+                        if event == "started":
+                            record_log(level="INFO", category="runtime.start", bot_id=bot_id, message="bot process started")
+                            value = config_of(tenant)
+                            version = str(payload.get("message") or "").strip()
+                            value["runtime_version"] = version or "unknown"
+                            save_config(tenant, value)
+                        elif event == "connected":
+                            record_log(level="INFO", category="bale.connection", bot_id=bot_id, message="Bale connection verified")
+                            value = config_of(tenant)
+                            value["last_successful_connection_at"] = now_iso()
+                            save_config(tenant, value)
+                        elif event == "polling_active":
+                            record_log(level="INFO", category="runtime.polling", bot_id=bot_id, message="polling became active")
+                            set_runtime(tenant, desired="running", actual="running", poll=now_iso())
+                            await self._notify_ready(bot_id)
+                        elif event == "error":
+                            record_log(level="ERROR", category="bale.connection", bot_id=bot_id, message="Bale polling or connection error")
+                            set_runtime(tenant, actual="error", error="ارتباط با بله یا polling ناموفق بود")
+            if process.poll() is not None:
+                self.processes.pop(bot_id, None)
+                with session_scope() as db:
+                    tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
+                    if tenant:
+                        value = config_of(tenant)
+                        desired = value.get("desired_status", "stopped")
+                        record_log(level="WARNING" if desired == "stopped" else "ERROR", category="runtime.stop" if desired == "stopped" else "runtime.crash", bot_id=bot_id, message="bot process stopped" if desired == "stopped" else "bot process exited unexpectedly")
+                        set_runtime(tenant, actual="stopped" if desired == "stopped" else "error", error=None if desired == "stopped" else "پردازش بات متوقف شد")
+
+    async def run_forever(self, interval: float = 0.5) -> None:
+        await self.restore_desired_runtimes()
+        last_cleanup = 0.0
+        last_link_refresh = 0.0
+        last_reporter_retry = 0.0
+        link_refresh_task = None
+
+        async def refresh_links() -> None:
+            try:
+                await asyncio.to_thread(refresh_pending_search_links, 2)
+            except Exception:
+                # Link preparation is auxiliary; it must not stop polling or
+                # runtime command processing for any bot.
+                pass
+
+        while True:
+            await self.process_queued()
+            now = asyncio.get_running_loop().time()
+            if now - last_cleanup >= 60:
+                cleanup_expired_property_cache()
+                last_cleanup = now
+            if now - last_link_refresh >= 1 and (link_refresh_task is None or link_refresh_task.done()):
+                # Preparation is auxiliary work; keep slow source/image I/O
+                # off the supervisor event loop.
+                link_refresh_task = asyncio.create_task(refresh_links())
+                last_link_refresh = now
+            if now - last_reporter_retry >= 30:
+                asyncio.create_task(retry_failed_reports())
+                last_reporter_retry = now
+            await asyncio.sleep(interval)
+
+
+def create_command(bot_id: str, command: str, requested_by: int | None = None) -> str:
+    command_id = uuid.uuid4().hex
+    with session_scope() as db:
+        db.add(RuntimeCommand(command_id=command_id, bot_id=bot_id, command=command, requested_by=requested_by))
+    return command_id
+
+
+class PollingRegistry:
+    """Small injectable registry used by the worker and deterministic tests."""
+
+    def __init__(self, launcher):
+        self.launcher = launcher
+        self.active: dict[str, object] = {}
+        self.locks: dict[str, asyncio.Lock] = {}
+
+    async def apply(self, bale_bot_id: str, command: str):
+        lock = self.locks.setdefault(bale_bot_id, asyncio.Lock())
+        async with lock:
+            process = self.active.get(bale_bot_id)
+            if command == "stop":
+                if process is not None:
+                    await process.stop()
+                self.active.pop(bale_bot_id, None)
+                return "stopped"
+            if command == "restart" and process is not None:
+                await process.stop()
+                self.active.pop(bale_bot_id, None)
+            if bale_bot_id not in self.active:
+                self.active[bale_bot_id] = await self.launcher(bale_bot_id)
+            return "running"

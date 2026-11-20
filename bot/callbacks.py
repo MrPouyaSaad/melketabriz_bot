@@ -12,12 +12,16 @@ from .money import to_fa
 from .state import get_state, remember_property
 from .areas import (
     ALL_AREAS, area_name, build_areas_menu_text,
-    AREAS_GROUPS, build_groups_menu_text,
+    AREAS_GROUPS, build_groups_menu_text, area_ids_for_groups,
 )
 from .keyboards import (
     kb, groups_selection_kb, areas_of_groups_kb, main_reply,
     visit_multi_kb,
 )
+from .analytics import record_button_click
+from .owner_features import set_current_user, resolve_verified_owner
+from .user_registry import upsert_user, record_interaction
+from .analytics import runtime_bot_id
 from .send import send_text, typing, get_client
 from .api_client import fetch_property_by_code
 from .images import get_executor
@@ -100,6 +104,7 @@ async def cb_area_pick_group(call):
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
     gid = int(call.data[len("arpickg_"):])
+    state.area_all_selected = False
     if gid in state.area_groups_selected:
         state.area_groups_selected.remove(gid)
         await answer(call, f"گزینه {to_fa(gid)} حذف شد")
@@ -107,161 +112,88 @@ async def cb_area_pick_group(call):
         state.area_groups_selected.append(gid)
         await answer(call, f"✅ گزینه {to_fa(gid)}")
 
-    # بازسازی کیبورد با دکمه‌های عملیات
+    # Inline buttons are only group toggles.  Actions stay in the bottom
+    # reply keyboard so the selector remains one-stage on mobile.
     kb_rows = groups_selection_kb(state)
-    action_rows = [
-        [("✅ تایید گزینه‌ها", "grp_done")],
-        [("🔄 پاک کردن", "grp_clear"), ("➡️ بدون فیلتر", "grp_skip")],
-        [("⬅️ برگشت", "grp_back"), ("🏠 منو", "back_menu")],
-    ]
-    all_rows = kb_rows + action_rows
     new_text = build_groups_menu_text(state)
-    await edit_message(call, new_text, kb(all_rows))
+    await edit_message(call, new_text, kb(kb_rows))
 
 
 async def cb_grp_done(call):
-    """
-    ✅ تایید گزینه‌ها → همه‌ی مناطق داخل گزینه‌های انتخاب‌شده
-    به‌طور خودکار به state.area_ids اضافه می‌شوند → مستقیم به summary.
-    """
-    uid, chat_id = call.from_user.id, call.message.chat.id
-    state = get_state(uid)
-
-    if not state.area_groups_selected:
-        await answer(call, "⚠️ هیچ گزینه‌ای انتخاب نکردی")
-        return
-
-    # جمع‌آوری همه‌ی مناطق از گزینه‌های انتخاب‌شده
-    state.area_ids = []
-    for gid in state.area_groups_selected:
-        items = AREAS_GROUPS.get(gid, [])
-        for name, aid in items:
-            if aid and aid not in state.area_ids:
-                state.area_ids.append(aid)
-
-    _log("CB", f"grp_done: {len(state.area_groups_selected)} groups → "
-               f"{len(state.area_ids)} areas selected")
-
-    await answer(call, f"✅ {to_fa(len(state.area_ids))} منطقه انتخاب شد")
-
-    # حذف کیبورد
-    await set_markup(call, None)
-
-    # مستقیم به summary
-    from .flows.search import ask_summary
-    await ask_summary(chat_id, state)
+    """Legacy inline action: route old two-stage messages to the new page."""
+    await _redirect_legacy_area_callback(call)
 
 
 async def cb_grp_clear(call):
-    """🔄 پاک کردن گزینه‌ها."""
-    uid, chat_id = call.from_user.id, call.message.chat.id
+    """Legacy clear action: show the new group-only page."""
+    uid = call.from_user.id
     state = get_state(uid)
     state.area_groups_selected = []
     state.area_ids = []
-    await answer(call, "پاک شد")
-
-    kb_rows = groups_selection_kb(state)
-    action_rows = [
-        [("✅ تایید گزینه‌ها", "grp_done")],
-        [("🔄 پاک کردن", "grp_clear"), ("➡️ بدون فیلتر", "grp_skip")],
-        [("⬅️ برگشت", "grp_back"), ("🏠 منو", "back_menu")],
-    ]
-    all_rows = kb_rows + action_rows
-    new_text = build_groups_menu_text(state)
-    await edit_message(call, new_text, kb(all_rows))
+    state.area_all_selected = False
+    await _redirect_legacy_area_callback(call, notice="پاک شد")
 
 
 async def cb_grp_skip(call):
-    """➡️ بدون فیلتر → area_ids خالی → مستقیم به summary."""
-    uid, chat_id = call.from_user.id, call.message.chat.id
-    state = get_state(uid)
-    state.area_ids = []
-    state.area_groups_selected = []
-    await answer(call, "بدون فیلتر")
-    await set_markup(call, None)
-    from .flows.search import ask_summary
-    await ask_summary(chat_id, state)
+    """Legacy no-filter action: route to the explicit all-areas choice."""
+    await _redirect_legacy_area_callback(call)
 
 
 async def cb_grp_back(call):
-    """⬅️ برگشت به مرحله‌ی قیمت."""
+    """Legacy inline back action: route to the new group-only page."""
+    await _redirect_legacy_area_callback(call)
+
+
+async def _redirect_legacy_area_callback(call, notice=""):
+    """Bring any old area message to the current one-stage selector."""
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
-    state.price_min = None
-    state.price_max = None
-    await answer(call, "⬅️")
+    state.area_step = "choose_groups"
+    await answer(call, notice or "این انتخاب قدیمی است؛ گروه‌های مناطق را انتخاب کن.")
     await set_markup(call, None)
-    from .flows.search import ask_price
-    await ask_price(chat_id, state)
+    from .flows.search import send_groups_menu
+    await send_groups_menu(chat_id, state)
 
 
 # ============ area — مناطق (Inline) — legacy ============
 
 async def cb_area_pick(call):
-    """انتخاب/حذف منطقه (legacy)."""
-    uid, chat_id = call.from_user.id, call.message.chat.id
+    """Legacy neighbourhood callback: redirect to group selection."""
+    uid = call.from_user.id
     state = get_state(uid)
     aid = call.data[len("arpick_"):]
     if aid not in ALL_AREAS:
         await answer(call, TEXTS["cb_not_found"])
         return
-    if aid in state.area_ids:
-        state.area_ids.remove(aid)
-        await answer(call, "حذف شد")
-    else:
-        state.area_ids.append(aid)
-        await answer(call, f"✅ {area_name(aid)}")
-    kb_rows = areas_of_groups_kb(state)
-    action_rows = [
-        [("✅ تایید مناطق", "ar_done")],
-        [("🔄 پاک کردن", "ar_clear"), ("⬅️ تغییر گزینه‌ها", "ar_back_groups")],
-        [("⬅️ برگشت", "ar_back"), ("🏠 منو", "back_menu")],
-    ]
-    all_rows = kb_rows + action_rows
-    new_text = build_areas_menu_text(state)
-    await edit_message(call, new_text, kb(all_rows))
+    group_id = next((gid for gid, items in AREAS_GROUPS.items()
+                     if any(item_id == aid for _name, item_id in items)), None)
+    if group_id is not None and group_id not in state.area_groups_selected:
+        state.area_groups_selected.append(group_id)
+    state.area_ids = area_ids_for_groups(state.area_groups_selected)
+    await _redirect_legacy_area_callback(call)
 
 
 # ============ ar_* (legacy — برای سازگاری) ============
 
 async def cb_ar_done(call):
-    uid, chat_id = call.from_user.id, call.message.chat.id
-    state = get_state(uid)
-    if not state.area_ids:
-        await answer(call, "⚠️ هیچ منطقه‌ای انتخاب نکردی")
-        return
-    await answer(call, "✅")
-    await set_markup(call, None)
-    from .flows.search import ask_summary
-    await ask_summary(chat_id, state)
+    await _redirect_legacy_area_callback(call)
 
 
 async def cb_ar_clear(call):
-    uid, chat_id = call.from_user.id, call.message.chat.id
+    uid = call.from_user.id
     state = get_state(uid)
     state.area_ids = []
-    await answer(call, "پاک شد")
-    from .flows.search import send_areas_menu
-    await send_areas_menu(chat_id, state)
+    state.area_groups_selected = []
+    state.area_all_selected = False
+    await _redirect_legacy_area_callback(call, notice="پاک شد")
 
 
 async def cb_ar_back_groups(call):
-    uid, chat_id = call.from_user.id, call.message.chat.id
-    state = get_state(uid)
-    state.area_step = "choose_groups"
-    await answer(call, "⬅️")
-    from .flows.search import send_groups_menu
-    await send_groups_menu(chat_id, state)
+    await _redirect_legacy_area_callback(call)
 
 
 async def cb_ar_back(call):
-    uid, chat_id = call.from_user.id, call.message.chat.id
-    state = get_state(uid)
-    state.price_min = None
-    state.price_max = None
-    await answer(call, "⬅️")
-    from .flows.search import ask_price
-    await ask_price(chat_id, state)
+    await _redirect_legacy_area_callback(call)
 
 
 # ============ visit single ============
@@ -495,6 +427,7 @@ async def cb_copy_phone(call):
 async def cb_back_menu(call):
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)
+    state.clear_send()
     state.reset_forms()
     await answer(call, "🏠")
     try:
@@ -502,6 +435,48 @@ async def cb_back_menu(call):
     except Exception:
         pass
     await send_text(chat_id, txt("menu_help"), reply_markup=main_reply())
+
+
+async def cb_search_back(call):
+    """Back control for free-form search inputs after the reply keyboard is hidden."""
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    await answer(call, "⬅️")
+    await set_markup(call, None)
+    from .flows.search import ask_price, ask_space, ask_space_max, ask_ptype
+    if state.step == "space_min":
+        state.space_min = None
+        await ask_ptype(chat_id, state)
+    elif state.step == "space_max":
+        state.space_max = None
+        await ask_space(chat_id, state)
+    elif state.step == "price_min":
+        state.price_min = None
+        if state.ptype == "آپارتمان":
+            await ask_space_max(chat_id, state)
+        else:
+            await ask_ptype(chat_id, state)
+    elif state.step == "price_max":
+        state.price_max = None
+        await ask_price(chat_id, state)
+
+
+async def cb_search_any(call):
+    """Accept an open bound from the inline helper controls."""
+    uid, chat_id = call.from_user.id, call.message.chat.id
+    state = get_state(uid)
+    await answer(call, "✅ مهم نیست")
+    await set_markup(call, None)
+    from .flows.search import ask_area, ask_price_max, ask_price
+    if state.step == "space_max":
+        state.space_max = None
+        await ask_price(chat_id, state)
+    elif state.step == "price_min":
+        state.price_min = None
+        await ask_price_max(chat_id, state)
+    elif state.step == "price_max":
+        state.price_max = None
+        await ask_area(chat_id, state)
 
 
 # ============ remove ============
@@ -530,7 +505,12 @@ async def handle_continue_yes(call):
     user_id = call.from_user.id
     await answer(call, TEXTS["cb_continue"])
     await set_markup(call, None)
-    from .flows.search import run_send_session
+    from .flows.search import load_next_link_page, run_send_session
+    state = get_state(user_id)
+    if state.share_link:
+        if await load_next_link_page(user_id, call.message.chat.id, state):
+            asyncio.create_task(run_send_session(user_id, call.message.chat.id))
+        return
     asyncio.create_task(run_send_session(user_id, call.message.chat.id))
 
 
@@ -578,6 +558,8 @@ async def cb_visit_direct_again(call):
 CALLBACK_HANDLERS = [
     (lambda d: d == "restart_bot", cb_restart_bot),
     (lambda d: d == "back_menu", cb_back_menu),
+    (lambda d: d == "search_back", cb_search_back),
+    (lambda d: d == "search_any", cb_search_any),
     (lambda d: d == "continue_yes", handle_continue_yes),
     (lambda d: d == "continue_no", handle_continue_no),
     (lambda d: d == "arno", cb_area_noop),
@@ -619,10 +601,33 @@ CALLBACK_HANDLERS = [
 
 async def handle_callback(call):
     data = call.data or ""
+    set_current_user(call.from_user.id)
+    resolve_verified_owner(call.from_user.id, getattr(call.message, "chat_id", None))
+    try:
+        upsert_user(bot_id=runtime_bot_id(), bale_user_id=call.from_user.id,
+                    chat_id=getattr(call.message, "chat_id", None),
+                    first_name=getattr(call.from_user, "first_name", "") or "",
+                    last_name=getattr(call.from_user, "last_name", "") or "",
+                    username=getattr(call.from_user, "username", "") or "")
+        record_interaction(bot_id=runtime_bot_id(), bale_user_id=call.from_user.id,
+                           chat_id=getattr(call.message, "chat_id", None),
+                           update_key="callback:" + str(call.id), event_type="callback.received")
+    except Exception as exc:
+        _log("CB", f"user sync failed: {type(exc).__name__}")
+    callback_state = get_state(call.from_user.id)
+    callback_state.user_id = str(call.from_user.id)
+    callback_state.current_update_key = str(getattr(call, "id", "") or "")
     for pred, handler in CALLBACK_HANDLERS:
         if pred(data):
             try:
                 await handler(call)
+                user = getattr(call, "from_user", None)
+                message = getattr(call, "message", None)
+                user_id = getattr(user, "id", None)
+                chat_id = getattr(message, "chat_id", None)
+                message_id = getattr(message, "message_id", None)
+                fixed_id = "callback." + data.split("_", 1)[0]
+                record_button_click(user_id=user_id, chat_id=chat_id, update_key=getattr(call, "id", None), message_id=message_id, button_id=fixed_id, button_label=data, menu_step="callback")
             except Exception as e:
                 print(f"[CB] error {data}: {e}")
                 try:

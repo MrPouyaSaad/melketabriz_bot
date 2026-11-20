@@ -4,7 +4,7 @@
 """
 
 from baleRobot import (
-    InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton,
+    InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove, KeyboardButton,
 )
 
 from .texts import TEXTS, txt
@@ -21,6 +21,20 @@ def rk(rows):
         keyboard=[[KeyboardButton(t) for t in row] for row in rows],
         resize_keyboard=True,
     )
+
+
+def remove_reply_keyboard():
+    """Hide the phone keyboard before a free-form numeric answer."""
+    return ReplyKeyboardRemove()
+
+
+def manual_search_kb(*, allow_any: bool = False):
+    """Inline controls that remain available after the reply keyboard is hidden."""
+    rows = []
+    if allow_any:
+        rows.append([(TEXTS["btn_any"], "search_any")])
+    rows.append([(TEXTS["btn_back"], "search_back"), (TEXTS["btn_menu"], "back_menu")])
+    return kb(rows)
 
 
 def kb(rows):
@@ -50,20 +64,35 @@ def kb(rows):
 # ============ main menu ============
 
 def main_reply():
+    # Keep only the five currently enabled customer actions. Historical
+    # handlers/config entries must never silently reappear in this keyboard.
+    allowed = {"menu_visit", "menu_search", "menu_search_code", "menu_support", "menu_start"}
     if CFG.MAIN_MENU_CFG:
         rows, row = [], []
+        seen = set()
         for btn in CFG.MAIN_MENU_CFG:
+            if btn.get("action") not in allowed or btn.get("action") in seen:
+                continue
+            seen.add(btn["action"])
             row.append(btn.get("title", "?"))
             if len(row) == 2:
                 rows.append(row)
                 row = []
         if row:
             rows.append(row)
-        return rk(rows)
-    return rk([
-        [TEXTS["menu_visit"], TEXTS["menu_search"]],
-        [TEXTS["menu_search_code"], TEXTS["menu_support"]],
-    ])
+    else:
+        rows = [
+            [TEXTS["menu_visit"], TEXTS["menu_search"]],
+            [TEXTS["menu_search_code"], TEXTS["menu_support"]],
+            [TEXTS["btn_restart_bot"]],
+        ]
+    try:
+        from .owner_features import verified_owner
+        if verified_owner():
+            rows.append(["📊 آمار بات", "⚙️ تنظیمات من"])
+    except Exception:
+        pass
+    return rk(rows)
 
 
 def trade_reply():
@@ -76,10 +105,13 @@ def trade_reply():
                 row = []
         if row:
             rows.append(row)
+        if not any(TEXTS["btn_menu"] in current_row for current_row in rows):
+            rows.append([TEXTS["btn_menu"]])
         return rk(rows)
     return rk([
         [TEXTS["search_trade_buy"]],
         [TEXTS["search_trade_back"]],
+        [TEXTS["btn_menu"]],
     ])
 
 
@@ -114,9 +146,11 @@ def groups_selection_kb(state):
 
 def groups_reply_keyboard():
     return rk([
-        [TEXTS["btn_groups_done"]],
-        [TEXTS["btn_groups_clear"], TEXTS["btn_area_skip"]],
-        [TEXTS["btn_menu"]],
+        [TEXTS.get("btn_area_confirm", "تأیید مناطق")],
+        [TEXTS.get("btn_area_all", "همه مناطق"),
+         TEXTS.get("btn_area_clear_selection", "پاک کردن انتخاب‌ها")],
+        [TEXTS.get("btn_area_back_previous", "برگشت به مرحله قبل"),
+         TEXTS["btn_menu"]],
     ])
 
 
@@ -134,17 +168,15 @@ def areas_of_groups_kb(state):
 
 
 def areas_reply_keyboard():
-    return rk([
-        [TEXTS["btn_area_done"]],
-        [TEXTS["btn_area_clear"], TEXTS["btn_back_groups"]],
-        [TEXTS["btn_menu"]],
-    ])
+    # Kept as a compatibility alias: area selection is now group-only.
+    return groups_reply_keyboard()
 
 
 def summary_reply():
     return rk([
         [TEXTS["btn_start_search"]],
         [TEXTS["btn_restart_search"], TEXTS["btn_back"]],
+        [TEXTS["btn_menu"]],
     ])
 
 

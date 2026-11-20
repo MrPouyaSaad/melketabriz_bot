@@ -5,6 +5,7 @@
 """
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -28,7 +29,7 @@ def _log(msg: str):
             pass
 
 
-_CONFIG_JSON = Path(__file__).parent.parent / "config.json"
+_CONFIG_JSON = Path(os.getenv("BOT_CONFIG_PATH", Path(__file__).parent.parent / "config.json"))
 
 _admin_cfg: dict = {}
 MAIN_MENU_CFG: list = []

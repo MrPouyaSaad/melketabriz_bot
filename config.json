@@ -3,7 +3,7 @@
   "brand": "🏛 *ملک تبریز*",
   "picks": 3,
   "batch_size": 10,
-  "send_delay": 0.8,
+  "send_delay": 0.35,
   "admins": [
     {
       "id": "adm_1",

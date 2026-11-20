@@ -41,6 +41,16 @@ async def handle(chat_id, state: UserState, text: str):
                 get_executor(), fetch_property_by_code, code)
         except Exception:
             prop = None
+        if prop and prop.get("source_unavailable"):
+            await send_text(
+                chat_id,
+                TEXTS.get(
+                    "search_source_unavailable",
+                    "⚠️ منبع آگهی‌ها موقتاً در دسترس نیست. چند لحظه بعد دوباره تلاش کن.",
+                ),
+                reply_markup=rk([[TEXTS["btn_menu"]]]),
+            )
+            return
         if not prop:
             await send_text(chat_id, txt("error_code_not_found"),
                             reply_markup=rk([[TEXTS["btn_menu"]]]))
@@ -86,6 +96,17 @@ async def handle_callback_story(call, code: str):
                 get_executor(), fetch_property_by_code, code)
         except Exception:
             prop = None
+        if prop and prop.get("source_unavailable"):
+            await send_text(
+                chat_id,
+                TEXTS.get(
+                    "search_source_unavailable",
+                    "⚠️ منبع آگهی‌ها موقتاً در دسترس نیست. چند لحظه بعد دوباره تلاش کن.",
+                ),
+                reply_markup=rk([[TEXTS["btn_menu"]]]),
+            )
+            state.story_step = "waiting"
+            return
         if prop:
             remember_property(state, prop)
     if not prop:

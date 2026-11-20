@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 import requests
+from core.app_logging import record_log
 
 from .constants import SHARE_API
 
@@ -22,18 +23,21 @@ NO_PROXY = {"http": None, "https": None}
 
 _CACHE_FILE = Path(__file__).parent.parent / "share_cache.json"
 _cache: dict[str, str] = {}
+_SHARE_CACHE_FORMAT_VERSION = "2"
 
 
 def _log(msg: str):
     ts = time.strftime("%H:%M:%S")
     print(f"[{ts}] [SHARE] {msg}")
+    record_log(level="ERROR" if any(word in str(msg).lower() for word in ("failed", "error", "timeout")) else "INFO", category="source.share", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg)
 
 
 def _load_cache():
     global _cache
-    if _CACHE_FILE.exists():
+    target = Path(os.getenv("BOT_SHARE_CACHE_FILE", str(_CACHE_FILE)))
+    if target.exists():
         try:
-            with open(_CACHE_FILE, "r", encoding="utf-8") as f:
+            with open(target, "r", encoding="utf-8") as f:
                 _cache = json.load(f)
         except Exception as e:
             _log(f"cache load failed: {e}")
@@ -42,7 +46,9 @@ def _load_cache():
 
 def _save_cache():
     try:
-        with open(_CACHE_FILE, "w", encoding="utf-8") as f:
+        target = Path(os.getenv("BOT_SHARE_CACHE_FILE", str(_CACHE_FILE)))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
             json.dump(_cache, f, ensure_ascii=False)
     except Exception as e:
         _log(f"cache save failed: {e}")
@@ -51,14 +57,32 @@ def _save_cache():
 _load_cache()
 
 
-def fetch_share_template(code: str, use_cache=True) -> Optional[str]:
+def _runtime_source(source: dict | None = None) -> dict:
+    if isinstance(source, dict):
+        return source
+    try:
+        from core.property_sources import read_source_config
+        return read_source_config(os.getenv("BOT_SOURCE_CONFIG_FILE", ""))
+    except Exception:
+        return {"source_id": "default", "source_version": "1", "share_api": SHARE_API}
+
+
+def fetch_share_template(code: str, use_cache=True, source: dict | None = None) -> Optional[str]:
     """Fetch the formatted property text from the share API."""
     code_str = str(code).strip()
-    if use_cache and code_str in _cache:
-        return _cache[code_str]
-    url = f"{SHARE_API}/{code_str}"
+    source_value = _runtime_source(source)
+    # Version the formatted Share API cache so a previously cached partial
+    # template cannot keep producing the old short advertisement.
+    source_key = f"v{_SHARE_CACHE_FORMAT_VERSION}:{source_value.get('source_id', 'default')}:{source_value.get('source_version', '1')}:{code_str}"
+    if use_cache and source_key in _cache:
+        return _cache[source_key]
+    share_api = str(source_value.get("share_api") or SHARE_API).rstrip("/")
+    url = f"{share_api}/{code_str}"
     try:
-        r = requests.get(url, timeout=20, headers=HEADERS, proxies=NO_PROXY)
+        # Share text is supplementary to the property result.  Keep it
+        # bounded so a slow source cannot delay the first property send for
+        # the full legacy timeout.
+        r = requests.get(url, timeout=(3, 8), headers=HEADERS, proxies=NO_PROXY)
         if r.status_code != 200:
             _log(f"code {code_str}: HTTP {r.status_code}")
             return None
@@ -68,11 +92,11 @@ def fetch_share_template(code: str, use_cache=True) -> Optional[str]:
             return None
         template = (data.get("data") or {}).get("template")
         if template:
-            _cache[code_str] = template
+            _cache[source_key] = template
             _save_cache()
         return template
     except Exception as e:
-        _log(f"code {code_str}: request failed: {e}")
+        _log(f"code {code_str}: request failed ({type(e).__name__})")
         return None
 
 

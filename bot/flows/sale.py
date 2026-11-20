@@ -154,6 +154,8 @@ async def handle(chat_id, state, text):
             ref = f"S{int(time.time()) % 100000}"
             save_lead({
                 "ts": time.strftime("%Y-%m-%d %H:%M:%S"), "type": "sale", "ref": ref,
+                "user_id": state.user_id, "chat_id": chat_id,
+                "phone_source": "user_submitted_sale",
                 "name": state.name, "phone": state.sale_phone,
                 "ptype": state.sale_ptype, "region": state.sale_region,
                 "area": state.sale_area, "rooms": state.sale_rooms,
@@ -164,7 +166,9 @@ async def handle(chat_id, state, text):
             await notify_admins(
                 f"🏷 *فایل فروش جدید* `{ref}`\n👤 {esc(state.name) or 'نامشخص'}\n{DIV}\n"
                 + build_sale_summary(state).split(DIV, 1)[-1].replace(
-                    TEXTS["sale_summary_confirm"], "").strip()
+                    TEXTS["sale_summary_confirm"], "").strip(),
+                event_type="property.sale_lead",
+                idempotency_key=f"sale.lead:{state.user_id}:{ref}",
             )
             await send_text(chat_id, txt("sale_success", ref=ref),
                             reply_markup=main_reply())

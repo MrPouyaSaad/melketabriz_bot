@@ -1,0 +1,65 @@
+/* Activation shares the application palette and typography from design.css. */
+.activation-shell { width:min(760px,calc(100% - 32px)); margin:auto; padding:24px 0 calc(48px + env(safe-area-inset-bottom)); }
+.activation-tools { display:flex; justify-content:flex-end; margin-bottom:12px; }
+.activation-card { padding:clamp(20px,5vw,40px); border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); box-shadow:var(--shadow); }
+.brand-row,.section-title,.security-note { display:flex; align-items:center; gap:12px; }
+.brand-row { margin-bottom:28px; }
+.brand-row .brand-mark { width:50px; height:50px; flex:none; }
+.brand-row strong,.brand-row small { display:block; }
+.brand-row strong { font-size:20px; }
+.brand-row small { color:var(--muted); font-size:12px; }
+.secure-badge { margin-inline-start:auto; padding:5px 10px; border-radius:20px; background:var(--success-soft); color:var(--green); font-size:12px; white-space:nowrap; }
+.stepper { display:flex; align-items:center; gap:8px; margin-bottom:28px; color:var(--subtle); font-size:12px; }
+.step { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+.step b { display:grid; place-items:center; width:28px; height:28px; border:1px solid var(--line); border-radius:50%; font-size:12px; }
+.step em { font-style:normal; }
+.step.done,.step.current { color:var(--text); }
+.step.done b { background:var(--success-soft); border-color:var(--brand-line); color:var(--green); }
+.step.current b { background:var(--brand); border-color:var(--brand); color:var(--on-brand); }
+.stepper i { height:1px; flex:1; background:var(--line); }
+.hero-copy h1,.result-card h1 { margin:0 0 12px; font-size:clamp(24px,4vw,32px); line-height:1.6; }
+.hero-copy p,.result-card>p { margin:0; color:var(--muted); font-size:14px; line-height:2; }
+.how-to,.after-setup { margin-top:24px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--bg); }
+.section-title { align-items:flex-start; }
+.section-title h2 { margin:0; font-size:16px; }
+.section-title p { margin:2px 0 0; color:var(--muted); font-size:12px; }
+.mini-icon { display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:10px; background:var(--brand-soft); color:var(--brand); font-weight:700; }
+.guide-list { display:grid; gap:8px; margin:14px 0 0; padding:0 28px 0 0; color:var(--muted); font-size:14px; }
+.guide-list li::marker { color:var(--brand); font-weight:700; }
+.guide-list b { color:var(--text); }
+.activation-form { display:grid; gap:18px; margin-top:26px; }
+.activation-form label { display:grid; gap:6px; }
+.activation-form input { width:100%; }
+.activation-form small { color:var(--muted); font-size:12px; font-weight:400; line-height:1.8; }
+.primary-action { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:46px; margin-top:5px; border:1px solid var(--brand); border-radius:10px; padding:12px 18px; background:var(--brand); color:var(--on-brand); font:inherit; font-weight:600; text-decoration:none; cursor:pointer; }
+.primary-action:hover { background:var(--brand-hover); }
+.security-note { align-items:flex-start; margin-top:22px; padding:16px; border:1px solid var(--brand-line); border-radius:12px; background:var(--brand-soft); }
+.security-note strong { display:block; font-size:14px; color:var(--green); }
+.security-note p { margin:2px 0 0; color:var(--muted); font-size:12px; line-height:1.9; }
+.lock { font-size:20px; }
+.activation-page .back-link { display:block; margin-top:22px; text-align:center; }
+.page-footnote { margin:16px 0 0; color:var(--muted); text-align:center; font-size:12px; }
+.result-card { text-align:center; }
+.result-icon { display:grid; place-items:center; width:64px; height:64px; margin:0 auto 20px; border-radius:16px; background:var(--warning-soft); color:var(--amber); font-size:36px; font-weight:700; }
+.result-icon.success { background:var(--success-soft); color:var(--green); }
+.result-card .primary-action { margin-top:24px; }
+.status-box { display:grid; gap:6px; margin-top:22px; padding:16px; text-align:start; border:1px solid var(--brand-line); border-radius:12px; background:var(--success-soft); }
+.status-box strong { color:var(--green); font-size:14px; }
+.status-box span { color:var(--muted); font-size:13px; line-height:1.9; }
+.bot-link { display:inline-flex; justify-content:center; margin-top:8px; padding:10px 12px; border-radius:10px; background:var(--brand-soft); color:var(--brand); font-size:14px; min-height:44px; }
+.after-setup { text-align:start; }
+.result-footnote { margin-top:22px!important; font-size:12px!important; color:var(--muted)!important; }
+@media(max-width:560px) {
+  .activation-shell { width:calc(100% - 24px); padding-top:12px; }
+  .activation-card { padding:20px 16px; }
+  .brand-row { flex-wrap:wrap; margin-bottom:24px; gap:8px; }
+  .brand-row strong { font-size:18px; }
+  .brand-row small { font-size:11px; }
+  .secure-badge { font-size:11px; }
+  .stepper { flex-wrap:wrap; gap:6px; }
+  .step { font-size:11px; flex-direction:column; }
+  .step b { width:24px; height:24px; }
+  .stepper i { min-width:4px; }
+  .how-to,.after-setup { padding:14px; }
+  .guide-list { padding-right:24px; }
+}

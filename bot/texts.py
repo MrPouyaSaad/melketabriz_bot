@@ -13,6 +13,10 @@ DEFAULT_TEXTS = {
     "btn_area_done": "✅ تایید مناطق",
     "btn_area_clear": "🔄 پاک کردن مناطق",
     "btn_area_skip": "➡️ بدون فیلتر منطقه",
+    "btn_area_confirm": "تأیید مناطق",
+    "btn_area_all": "همه مناطق",
+    "btn_area_clear_selection": "پاک کردن انتخاب‌ها",
+    "btn_area_back_previous": "برگشت به مرحله قبل",
     "btn_groups_done": "✅ تایید گروه‌ها",
     "btn_groups_clear": "🔄 پاک کردن گروه‌ها",
     "btn_back_groups": "⬅️ تغییر گروه‌ها",
@@ -24,6 +28,8 @@ DEFAULT_TEXTS = {
     "btn_continue_no": "✋ کافیه",
     "btn_new_search": "🔍 جستجوی جدید",
     "btn_restart_bot": "🔄 شروع دوباره",
+    "owner_stats": "📊 آمار بات",
+    "owner_settings": "⚙️ تنظیمات من",
 
     # ========== منوی اصلی ==========
     "menu_visit": "📅 درخواست بازدید",

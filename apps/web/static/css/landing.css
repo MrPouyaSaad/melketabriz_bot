@@ -1,0 +1,31 @@
+/* Product landing page visuals and responsive layout. */
+.hero{position:relative}
+.hero-points{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px}
+.hero-points span{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid #dce8f7;border-radius:999px;background:#f8fbff;color:#526681;font-size:10px}
+.hero-points b{font-size:14px}
+.hero-art{min-height:525px;isolation:isolate}
+.property-scene{position:absolute;z-index:0;top:16px;right:-48px;width:380px;padding:9px;border:1px solid #ffffffb5;border-radius:29px;background:#ffffffcc;box-shadow:0 25px 55px #1b4e9b20;transform:rotate(-7deg)}
+.property-scene svg{display:block;width:100%;height:auto;border-radius:21px}
+.scene-caption{display:grid;gap:0;padding:7px 8px 2px;color:#5c6e88;font-size:9px}
+.scene-caption b{color:#1d3560;font-size:11px}
+.art-badge{position:absolute;z-index:4;padding:8px 11px;border:1px solid #ffffffaa;border-radius:12px;background:#ffffffed;box-shadow:0 14px 28px #16366a22;color:#2d4265;font-size:10px;font-weight:800}
+.badge-source{top:5px;left:2px}.badge-filter{right:-24px;bottom:85px;color:#295e9d}.badge-lead{left:0;bottom:38px;color:#16875d;background:#effdf7}
+.hero-art .phone-frame{z-index:2;margin-top:72px;margin-left:-18px}
+.journey-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.journey-card{position:relative;padding:15px 18px 21px;border:1px solid var(--line);border-radius:22px;background:#fff;box-shadow:var(--shadow);overflow:hidden}
+.journey-visual{height:130px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:7px;margin:-15px -18px 17px;background:linear-gradient(135deg,#e9f6ff,#f0ecff);color:#4269c5}
+.journey-visual span{display:grid;place-items:center;width:55px;height:55px;border-radius:18px;background:#fff;box-shadow:0 10px 25px #356cf31c;font-size:28px}
+.journey-visual small{font-size:10px;color:#62789e}.visual-search{background:linear-gradient(135deg,#e9fbf5,#edf4ff)}.visual-visit{background:linear-gradient(135deg,#fff7df,#f1edff)}
+.journey-number{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:#edf3ff;color:var(--blue);font-size:11px;font-weight:900}
+.journey-card h3{font-size:15px;margin:10px 0 4px}.journey-card p{margin:0;color:var(--muted);font-size:11px}
+.demo-section{background:linear-gradient(180deg,#f7faff,#fff)}.demo-board{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:center}
+.demo-chat{padding:18px;border:1px solid #d8e4f4;border-radius:25px;background:linear-gradient(160deg,#eef6ff,#fff);box-shadow:0 22px 50px #1b4e9b18}
+.demo-chat-head{display:flex;align-items:center;gap:9px;padding-bottom:13px;border-bottom:1px solid #dfe8f4}.demo-avatar{display:grid;place-items:center;width:37px;height:37px;border-radius:13px;color:#fff;background:linear-gradient(135deg,var(--blue),var(--violet));font-weight:900}
+.demo-chat-head b,.demo-chat-head small{display:block}.demo-chat-head b{font-size:12px;color:#213b6a}.demo-chat-head small{font-size:9px;color:#8192aa}.online-dot{width:8px;height:8px;margin-right:auto;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px #19a87922}
+.demo-message{max-width:85%;margin-top:13px;padding:10px 12px;border-radius:14px;font-size:11px}.demo-message.bot{background:#fff;color:#405474;border:1px solid #e2eaf4}.demo-message.user{margin-right:auto;background:#3d70ee;color:#fff}
+.demo-choices,.demo-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.demo-choices span,.demo-actions span{padding:7px 9px;border-radius:9px;background:#eaf1ff;color:#4167b2;font-size:9px;font-weight:700}.demo-actions span{flex:1;text-align:center;background:#e9fbf4;color:#19855e}
+.demo-file{display:flex;gap:10px;margin-top:12px;padding:9px;border:1px solid #dbe6f4;border-radius:14px;background:#fff}.file-image{flex:none;width:94px}.file-image svg{display:block;width:100%;height:63px}.demo-file small,.demo-file b,.demo-file span{display:block}.demo-file small{color:#7d8ca3;font-size:8px}.demo-file b{margin:3px 0;color:#263d68;font-size:11px}.demo-file span{color:#7990ad;font-size:9px}
+.demo-explain{padding:10px}.demo-explain h3{margin:13px 0 17px;font-size:24px;line-height:1.55}.demo-explain ul{display:grid;gap:14px;padding:0;margin:0;list-style:none}.demo-explain li{display:grid;gap:1px;padding-right:16px;border-right:3px solid #d9e6ff}.demo-explain li:nth-child(2){border-color:#cdeee2}.demo-explain li:nth-child(3){border-color:#ffe3a5}.demo-explain li b{font-size:13px}.demo-explain li span{color:var(--muted);font-size:11px}
+.feature-grid article{min-height:185px}.steps-grid article{padding:12px;border-radius:18px}.steps-grid article:hover{background:#fff;box-shadow:0 12px 30px #16366a10}.faq-list details{background:#fff}.purchase-note{max-width:550px}
+@media(max-width:900px){.hero-art{min-height:500px}.property-scene{right:0;width:350px}.badge-source{left:8px}.badge-filter{right:-3px}.badge-lead{left:8px}.demo-board{grid-template-columns:1fr;gap:18px}.demo-explain{order:-1;text-align:center}.demo-explain ul{grid-template-columns:repeat(3,1fr);text-align:right}.demo-explain li{padding-right:10px}.journey-grid{grid-template-columns:1fr 1fr}.journey-card:last-child{grid-column:1/-1}}
+@media(max-width:560px){.hero-points{justify-content:center;gap:6px}.hero-points span{font-size:9px;padding:6px 8px}.hero-art{min-height:475px;margin-top:4px}.property-scene{top:4px;right:2px;width:300px;border-radius:23px}.scene-caption{padding:5px 6px}.scene-caption b{font-size:9px}.art-badge{padding:6px 8px;font-size:8px;border-radius:10px}.badge-source{top:0;left:0}.badge-filter{right:0;bottom:74px}.badge-lead{left:0;bottom:26px}.hero-art .phone-frame{margin-top:90px;margin-left:-5px;transform:rotate(3deg) scale(.78)}.journey-grid{grid-template-columns:1fr}.journey-card:last-child{grid-column:auto}.journey-visual{height:115px}.demo-explain{text-align:right}.demo-explain h3{font-size:20px}.demo-explain ul{grid-template-columns:1fr;gap:10px}.demo-chat{padding:12px;border-radius:19px}.demo-file{align-items:center}.file-image{width:80px}.file-image svg{height:55px}.feature-grid article{min-height:auto}.steps-grid article{padding:8px 0}.faq-list details{padding:14px 0}}

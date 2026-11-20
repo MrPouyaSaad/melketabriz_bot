@@ -16,11 +16,29 @@ class UserState:
     space_max: Optional[int] = None
     price_min: Optional[int] = None
     price_max: Optional[int] = None
+    floor_min: Optional[int] = None
+    floor_max: Optional[int] = None
+    rooms_min: Optional[int] = None
+    rooms_max: Optional[int] = None
+    total_floors_min: Optional[int] = None
+    total_floors_max: Optional[int] = None
+    units_min: Optional[int] = None
+    units_max: Optional[int] = None
+    construct_types: list = field(default_factory=list)
+    deed_types: list = field(default_factory=list)
+    elevator: Optional[bool] = None
+    parking: Optional[bool] = None
+    warehouse: Optional[bool] = None
+    installation: Optional[bool] = None
+    luxury: Optional[bool] = None
+    ocasion: Optional[bool] = None
+    urgent: Optional[bool] = None
     step: str = "idle"
 
     # ========== مناطق ==========
     area_ids: list = field(default_factory=list)
     area_groups_selected: list = field(default_factory=list)
+    area_all_selected: bool = False
     area_step: str = "idle"
 
     # ========== ثبت فروش ==========
@@ -94,11 +112,25 @@ class UserState:
     send_failed: int = 0
     send_total: int = 0
     send_filters: dict = None
+    send_source_unavailable: bool = False
+    send_task: object = None
+    send_link_has_more: bool = False
+    send_link_seen_codes: set = field(default_factory=set)
+    send_link_max_page: int = 1000
+    send_link_loading: bool = False
+
+    # ========== لینک جستجوی اشتراکی ==========
+    share_link: dict | None = None
+    user_id: str = ""
+    current_update_key: str = ""
 
     # ========== _KEEP ==========
     _SEND_FIELDS = (
         "send_cancel", "send_active", "send_page", "send_buffer",
         "send_sent", "send_failed", "send_total", "send_filters",
+        "send_source_unavailable", "send_task",
+        "send_link_has_more", "send_link_seen_codes", "send_link_max_page",
+        "send_link_loading",
     )
     _KEEP = _SEND_FIELDS + (
         "name", "phone", "shown", "liked", "disliked", "prefs",

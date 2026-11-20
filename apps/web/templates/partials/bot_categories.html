@@ -1,0 +1,5 @@
+<nav class="bot-category-tabs" aria-label="دسته بات‌ها">
+{% for key,label,icon in [('advisor','بات‌های مشاور','◇'),('sales','بات فروش','▣'),('reporter','بات گزارشگر','◉')] %}
+<a class="{{ 'is-active' if category == key else '' }}" href="/admin/bots?category={{ key }}&environment={{ selected_environment }}" {% if category == key %}aria-current="page"{% endif %}><span aria-hidden="true">{{ icon }}</span>{{ label }}</a>
+{% endfor %}
+</nav>

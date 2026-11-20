@@ -28,6 +28,7 @@ from ..keyboards import (
 from ..api_client import fetch_property_by_code
 from ..images import get_executor
 from ..state import UserState
+from core.app_logging import record_log
 
 PHONE_RE = re.compile(PHONE_RE_STR)
 
@@ -35,6 +36,7 @@ PHONE_RE = re.compile(PHONE_RE_STR)
 def _log(tag: str, msg: str):
     ts = time.strftime("%H:%M:%S")
     print(f"[{ts}] [{tag}] {msg}")
+    record_log(level="ERROR" if "error" in str(tag).lower() or "failed" in str(msg).lower() else "INFO", category=f"visit.{tag.lower()}", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg)
 
 
 # ============================================================
@@ -71,6 +73,17 @@ async def start(chat_id, state: UserState, prop_code: str = None,
                     get_executor(), fetch_property_by_code, prop_code)
             except Exception:
                 prop = None
+        if prop and prop.get("source_unavailable"):
+            await send_text(
+                chat_id,
+                TEXTS.get(
+                    "search_source_unavailable",
+                    "⚠️ منبع آگهی‌ها موقتاً در دسترس نیست. چند لحظه بعد دوباره تلاش کن.",
+                ),
+                reply_markup=rk([[TEXTS["btn_menu"]]]),
+            )
+            state.visit_step = "idle"
+            return
         if prop:
             remember_property(state, prop)
             state.visit_selected_codes = [str(prop_code)]
@@ -170,6 +183,7 @@ async def _handle_codes(chat_id, state, text):
     await typing(chat_id, 0.5)
 
     found, not_found = [], []
+    source_unavailable = False
     for code in codes:
         prop = state.shown.get(code)
         if not prop:
@@ -179,6 +193,9 @@ async def _handle_codes(chat_id, state, text):
             except Exception as e:
                 _log("VISIT", f"code {code}: fetch failed: {e}")
                 prop = None
+        if prop and prop.get("source_unavailable"):
+            source_unavailable = True
+            continue
         if prop:
             remember_property(state, prop)
             state.visit_selected_props[code] = prop
@@ -190,6 +207,16 @@ async def _handle_codes(chat_id, state, text):
     _log("VISIT", f"result: found={found} not_found={not_found}")
 
     if not found:
+        if source_unavailable:
+            await send_text(
+                chat_id,
+                TEXTS.get(
+                    "search_source_unavailable",
+                    "⚠️ منبع آگهی‌ها موقتاً در دسترس نیست. چند لحظه بعد دوباره تلاش کن.",
+                ),
+                reply_markup=visit_codes_skip_reply(),
+            )
+            return
         await send_text(
             chat_id,
             "😕 هیچ‌کدام از کدها پیدا نشد.\nلطفاً دوباره بفرست.",
@@ -204,6 +231,10 @@ async def _handle_codes(chat_id, state, text):
         msg_parts.append(f"{to_fa(i)}. {title} | کد `{c}`")
     if not_found:
         msg_parts.append(f"\n⚠️ این کدها پیدا نشد: {', '.join(not_found)}")
+    if source_unavailable:
+        msg_parts.append(
+            "\n⚠️ برای بعضی کدها منبع موقتاً پاسخ نداد؛ بعداً دوباره تلاش کن."
+        )
     msg_parts.append(f"\n{DIV}\nادامه می‌دیم؟")
 
     await send_text(
@@ -340,9 +371,21 @@ async def _submit(chat_id, state):
         state.visit_step = "idle"
         return
 
+    if state.share_link:
+        from ..share_links import record_link_event
+        record_link_event(
+            state.share_link,
+            "visit",
+            state.user_id,
+            state.current_update_key,
+        )
+
     save_lead({
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "type": "visit_multi",
+        "user_id": state.user_id,
+        "chat_id": chat_id,
+        "phone_source": "user_submitted_visit",
         "count": len(props),
         "name": state.visit_name,
         "phone": state.visit_phone,
@@ -395,7 +438,11 @@ async def _submit(chat_id, state):
     admin_msg = "\n".join(lines)
     _log("VISIT", f"admin msg: {len(admin_msg)} chars, {len(props)} files")
 
-    ok = await notify_admins(admin_msg)
+    ok = await notify_admins(
+        admin_msg,
+        event_type="visit.request",
+        idempotency_key=f"visit:{state.user_id}:{state.current_update_key}:{','.join(sorted(str(p.get('code', '')) for p in props))}",
+    )
     _log("VISIT", f"admins notified: {ok} ok")
 
     msg = txt("visit_success", name=display_name(state)) if ok else \

@@ -14,6 +14,7 @@ from ..money import parse_money, parse_int, to_fa, money_words, range_text
 from ..state import get_state, display_name, is_rental, remember_property
 from ..areas import (
     AREAS_GROUPS, ALL_AREAS, area_name,
+    all_area_ids, area_ids_for_groups,
     build_groups_menu_text, build_areas_menu_text,
 )
 from ..formatting import progress_text, summary_text
@@ -21,17 +22,21 @@ from ..send import send_text, typing, send_property, get_client
 from ..keyboards import (
     trade_reply, ptype_reply, groups_selection_kb, groups_reply_keyboard,
     areas_of_groups_kb, areas_reply_keyboard, summary_reply,
-    sending_reply, after_search_reply, continue_kb, pick_kb, rk, kb,
+    sending_reply, after_search_reply, continue_kb, pick_kb, manual_search_kb,
+    remove_reply_keyboard, rk, kb,
 )
-from ..api_client import fetch_properties, count_properties, parse_property
+from ..api_client import fetch_properties, parse_property, _source_snapshot
 from ..images import get_executor
 from ..formatting import build_search_summary
 from ..state import UserState
+from ..leads import notify_admins
+from core.app_logging import record_log
 
 
 def _log(tag: str, msg: str):
     ts = time.strftime("%H:%M:%S")
     print(f"[{ts}] [{tag}] {msg}")
+    record_log(level="ERROR" if "error" in str(tag).lower() or "failed" in str(msg).lower() else "INFO", category=f"search.{tag.lower()}", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg)
 
 
 # ============================================================
@@ -67,6 +72,36 @@ def build_api_params(state: UserState) -> dict:
         params[f"{price_key}[gte]"] = state.price_min
     if state.price_max is not None:
         params[f"{price_key}[lte]"] = state.price_max
+    for attribute, api_key in (
+        ("floor_min", "inputs[floor][gte]"),
+        ("floor_max", "inputs[floor][lte]"),
+        ("rooms_min", "inputs[room_whole][gte]"),
+        ("rooms_max", "inputs[room_whole][lte]"),
+        ("total_floors_min", "inputs[floor_whole][gte]"),
+        ("total_floors_max", "inputs[floor_whole][lte]"),
+        ("units_min", "inputs[unit][gte]"),
+        ("units_max", "inputs[unit][lte]"),
+    ):
+        value = getattr(state, attribute, None)
+        if value is not None:
+            params[api_key] = value
+    construct_types = [str(value).strip() for value in (getattr(state, "construct_types", None) or []) if str(value).strip()]
+    if construct_types:
+        params["inputs[construct_type]"] = ",".join(dict.fromkeys(construct_types))
+    deed_types = [str(value).strip() for value in (getattr(state, "deed_types", None) or []) if str(value).strip()]
+    if deed_types:
+        params["inputs[sanad]"] = ",".join(dict.fromkeys(deed_types))
+    for attribute, api_key in (
+        ("elevator", "inputs[elevator]"),
+        ("parking", "inputs[parking]"),
+        ("warehouse", "inputs[warehouse]"),
+        ("installation", "inputs[installation]"),
+        ("luxury", "luxury"),
+        ("ocasion", "ocasion"),
+        ("urgent", "urgent"),
+    ):
+        if getattr(state, attribute, None) is True:
+            params[api_key] = "true"
     if state.area_ids:
         params["area"] = ",".join(state.area_ids)
     sort_key = "deposite_price" if is_rental(state) else "totalPrice"
@@ -83,10 +118,7 @@ async def ask_trade(chat_id, state):
     await send_text(
         chat_id,
         txt("search_intro"),
-        reply_markup=rk([
-            [TEXTS["search_trade_buy"]],
-            [TEXTS["search_trade_back"]],
-        ]),
+        reply_markup=trade_reply(),
     )
 
 
@@ -97,11 +129,7 @@ async def ask_ptype(chat_id, state):
 
 async def ask_space(chat_id, state):
     state.step = "space_min"
-    await send_text(
-        chat_id,
-        txt("search_space_min"),
-        reply_markup=rk([[TEXTS["btn_back"]], [TEXTS["btn_menu"]]]),
-    )
+    await _send_manual_prompt(chat_id, txt("search_space_min"), allow_any=False)
 
 
 async def ask_space_max(chat_id, state):
@@ -109,22 +137,19 @@ async def ask_space_max(chat_id, state):
     await send_text(
         chat_id,
         f"✅ حداقل: *{to_fa(state.space_min)}* متر\n\n" + txt("search_space_max"),
-        reply_markup=rk([
-            [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
-        ]),
+        reply_markup=remove_reply_keyboard(),
     )
+    await send_text(chat_id, "گزینه‌های کمکی:", reply_markup=manual_search_kb(allow_any=True))
 
 
 async def ask_price(chat_id, state):
     state.step = "price_min"
     rental = is_rental(state)
     label = TEXTS["label_deposit"] if rental else TEXTS["label_price"]
-    await send_text(
+    await _send_manual_prompt(
         chat_id,
         txt("search_price_min", label=label, HELP=TEXTS["error_money"]),
-        reply_markup=rk([
-            [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
-        ]),
+        allow_any=True,
     )
 
 
@@ -135,10 +160,15 @@ async def ask_price_max(chat_id, state):
     await send_text(
         chat_id,
         f"💰 *حداکثر {label}* چقدر باشه؟\nعدد بنویس یا «مهم نیست» 👇",
-        reply_markup=rk([
-            [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
-        ]),
+        reply_markup=remove_reply_keyboard(),
     )
+    await send_text(chat_id, "گزینه‌های کمکی:", reply_markup=manual_search_kb(allow_any=True))
+
+
+async def _send_manual_prompt(chat_id, text, *, allow_any: bool):
+    """Show the question without leaving a full reply keyboard on mobile."""
+    await send_text(chat_id, text, reply_markup=remove_reply_keyboard())
+    await send_text(chat_id, "گزینه‌های کمکی:", reply_markup=manual_search_kb(allow_any=allow_any))
 
 
 async def send_groups_menu(chat_id, state):
@@ -147,31 +177,16 @@ async def send_groups_menu(chat_id, state):
                     reply_markup=kb(kb_rows) if kb_rows else None)
     await send_text(
         chat_id,
-        "👇 از کیبورد پایین استفاده کن:",
-        reply_markup=rk([
-            [TEXTS["btn_area_skip"]],
-            [TEXTS["btn_groups_done"]],
-            [TEXTS["btn_groups_clear"]],
-            [TEXTS["btn_back"]],
-            [TEXTS["btn_menu"]],
-        ]),
+        "از کیبورد پایین استفاده کن:",
+        reply_markup=groups_reply_keyboard(),
     )
 
 
 async def send_areas_menu(chat_id, state):
-    kb_rows = areas_of_groups_kb(state)
-    await send_text(chat_id, build_areas_menu_text(state),
-                    reply_markup=kb(kb_rows) if kb_rows else None)
-    await send_text(
-        chat_id,
-        "👇 از کیبورد پایین استفاده کن:",
-        reply_markup=rk([
-            [TEXTS["btn_back_groups"]],
-            [TEXTS["btn_area_done"]],
-            [TEXTS["btn_area_clear"]],
-            [TEXTS["btn_menu"]],
-        ]),
-    )
+    # Legacy callers may still ask for the old neighbourhood screen.  Keep
+    # the entry point, but never expose the obsolete second selection stage.
+    state.area_step = "choose_groups"
+    await send_groups_menu(chat_id, state)
 
 
 async def ask_area(chat_id, state):
@@ -179,6 +194,7 @@ async def ask_area(chat_id, state):
     state.area_step = "choose_groups"
     state.area_groups_selected = []
     state.area_ids = []
+    state.area_all_selected = False
     await send_groups_menu(chat_id, state)
 
 
@@ -192,39 +208,41 @@ async def ask_summary(chat_id, state):
 # ============================================================
 
 async def _fetch_all_properties(state: UserState) -> list:
-    """دریافت همه‌ی آگهی‌ها با pagination + جزئیات کامل."""
-    from ..api_client import enrich_property
-
+    """دریافت آگهی‌های منتشرشده با pagination و بدون enrich تکراری."""
     loop = asyncio.get_event_loop()
     all_props = []
+    seen_codes = set()
     page = 1
     total = state.send_total if state.send_total > 0 else 100
+    source_snapshot = _source_snapshot()
 
-    while page <= 30:
+    while page <= _const.MAX_PAGES:
         try:
             raw = await loop.run_in_executor(
                 get_executor(),
-                lambda p=page: fetch_properties(state.send_filters, p, 24))
+                lambda p=page: fetch_properties(state.send_filters, p, 24, source=source_snapshot))
         except Exception as e:
             _log("FETCH", f"page {page} failed: {e}")
             break
 
         if not raw.get("status"):
+            if raw.get("source_unavailable"):
+                state.send_source_unavailable = True
             break
-        batch = [parse_property(p) for p in raw.get("list", [])]
+        batch = []
+        for raw_property in raw.get("list", []):
+            prop = parse_property(raw_property)
+            # Search-list rows already contain the data needed by the local
+            # formatter.  Do not call the share endpoint again per property.
+            prop["__source_operation"] = "search"
+            code = str(prop.get("code") or "").strip()
+            if code and code in seen_codes:
+                continue
+            if code:
+                seen_codes.add(code)
+            batch.append(prop)
         if not batch:
             break
-
-        # ✅ دریافت جزئیات کامل برای هر آگهی
-        for prop in batch:
-            try:
-                await loop.run_in_executor(
-                    get_executor(),
-                    enrich_property,
-                    prop,
-                )
-            except Exception as e:
-                _log("FETCH", f"enrich failed for {prop.get('code')}: {e}")
 
         all_props.extend(batch)
         _log("FETCH", f"page {page}: {len(batch)} items → total {len(all_props)}/{total}")
@@ -311,28 +329,74 @@ async def _send_batch(state: UserState, chat_id: int):
     state.send_buffer = state.send_buffer[_const.BATCH_SIZE:]
 
     sent = failed = 0
-    for idx, prop in enumerate(batch):
-        if state.send_cancel:
-            state.send_buffer = batch[idx:] + state.send_buffer
-            return sent, failed, True
-        try:
-            remember_property(state, prop)
-            await send_property(prop, chat_id)
-            state.visit_session_props.append(prop)
-            sent += 1
-            state.send_sent += 1
-        except Exception as e:
-            failed += 1
-            state.send_failed += 1
-            _log("SEND", f"batch item failed (code={prop.get('code')}): {e}")
-        await asyncio.sleep(_const.SEND_DELAY)
-    return sent, failed, False
+    prefetch_tasks = {}
+    prefetch_slots = asyncio.Semaphore(2)
+
+    async def prefetch(prop):
+        """Prepare one later card without delaying the current card."""
+        async with prefetch_slots:
+            if prop.get("images"):
+                return
+            loop = asyncio.get_event_loop()
+            try:
+                from ..api_client import fetch_images_by_code
+                gallery = await loop.run_in_executor(
+                    get_executor(),
+                    fetch_images_by_code,
+                    str(prop.get("code") or ""),
+                    True,
+                    prop.get("__source_config"),
+                )
+                if gallery:
+                    prop["images"] = gallery
+                    # This uses the disk cache scoped to this bot/source.  The
+                    # default executor avoids nested submission to the image pool.
+                    from ..images import download_property_images_sync
+                    await loop.run_in_executor(None, download_property_images_sync, prop)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                _log(f"prefetch failed (code={prop.get('code')}): {type(exc).__name__}")
+
+    # A small bounded look-ahead prepares later galleries in parallel while
+    # preserving result order.  It is intentionally local to this batch.
+    for index, prop in enumerate(batch[1:], start=1):
+        prefetch_tasks[index] = asyncio.create_task(prefetch(prop))
+
+    try:
+        for idx, prop in enumerate(batch):
+            if state.send_cancel:
+                state.send_buffer = batch[idx:] + state.send_buffer
+                return sent, failed, True
+            pending = prefetch_tasks.get(idx)
+            if pending is not None:
+                await pending
+            try:
+                remember_property(state, prop)
+                await send_property(prop, chat_id)
+                state.visit_session_props.append(prop)
+                sent += 1
+                state.send_sent += 1
+            except Exception as e:
+                failed += 1
+                state.send_failed += 1
+                _log("SEND", f"batch item failed (code={prop.get('code')}): {type(e).__name__}")
+            await asyncio.sleep(_const.SEND_DELAY)
+        return sent, failed, False
+    finally:
+        for task in prefetch_tasks.values():
+            if not task.done():
+                task.cancel()
+        if prefetch_tasks:
+            await asyncio.gather(*prefetch_tasks.values(), return_exceptions=True)
 
 
 async def run_send_session(user_id: int, chat_id: int):
     """ارسال آگهی‌ها یکی‌یکی (از send_buffer که قبلاً پر شده)."""
     state = get_state(user_id)
     state.send_active = True
+    current_task = asyncio.current_task()
+    state.send_task = current_task
     try:
         while not state.send_cancel:
             sent, failed, cancelled = await _send_batch(state, chat_id)
@@ -341,6 +405,20 @@ async def run_send_session(user_id: int, chat_id: int):
 
             current = state.send_sent + state.send_failed
             remaining = max(0, state.send_total - current) if state.send_total > 0 else 0
+            if not state.send_buffer and state.share_link and state.send_link_has_more:
+                try:
+                    cl = get_client()
+                    if cl:
+                        await cl.send_message(
+                            chat_id,
+                            "📦 این صفحه تمام شد. آگهی‌های بیشتری هم پیدا شده؛ ادامه بدهم؟",
+                            reply_markup=continue_kb(),
+                        )
+                except Exception as e:
+                    _log("SEND", f"link continue prompt failed: {type(e).__name__}")
+                state.send_active = False
+                state.send_task = None
+                return
             if remaining == 0 and not state.send_buffer:
                 break
             if not state.send_buffer and remaining == 0:
@@ -363,6 +441,12 @@ async def run_send_session(user_id: int, chat_id: int):
             return
 
         await finalize_send(user_id, chat_id)
+    except asyncio.CancelledError:
+        # A new search owns the chat now; do not send the old final message.
+        if state.send_task is current_task:
+            state.send_active = False
+            state.send_task = None
+        raise
     except Exception as e:
         _log("SEND", f"session crashed: {e}")
         await finalize_send(user_id, chat_id, error=str(e))
@@ -387,11 +471,70 @@ async def finalize_send(user_id, chat_id, error=None):
     state.clear_send()
 
 
-async def do_search(user_id, chat_id, state: UserState):
+async def _legacy_do_search_incomplete(user_id, chat_id, state: UserState, prepared_properties: list | None = None):
     """شروع جستجو: دریافت همه → PDF → ارسال یکی‌یکی."""
     if state.send_active:
-        await send_text(chat_id, "⏳ ارسال قبلی در جریانه...")
-        return
+        # A fresh search replaces the old queue so two result series cannot
+        # interleave in the same chat.
+        old_task = state.send_task
+        state.send_cancel = True
+        if old_task and old_task is not asyncio.current_task() and not old_task.done():
+            old_task.cancel()
+            try:
+                await old_task
+            except asyncio.CancelledError:
+                pass
+        state.clear_send()
+
+
+async def _legacy_load_next_link_page(user_id: int, chat_id: int, state: UserState) -> bool:
+    """Load exactly one additional prepared/source page for a filter link."""
+    if not state.share_link or not state.send_link_has_more or state.send_link_loading:
+        return False
+    state.send_link_loading = True
+    next_page = int(state.send_page or 1) + 1
+    if next_page > int(state.send_link_max_page or 1000):
+        state.send_link_has_more = False
+        state.send_link_loading = False
+        return False
+    await send_text(chat_id, "⏳ آگهی‌های صفحهٔ بعدی را آماده می‌کنم...")
+    try:
+        from ..share_links import get_prepared_link_results
+        status, rows, _meta = await asyncio.to_thread(
+            get_prepared_link_results, state.share_link, next_page,
+        )
+    except Exception as exc:
+        _log("LINK", f"page {next_page} load failed: {type(exc).__name__}")
+        await send_text(chat_id, "⚠️ دریافت صفحهٔ بعدی موقتاً ناموفق بود؛ دوباره تلاش کن.")
+        state.send_link_loading = False
+        return False
+    if status not in {"ready", "ready_empty"}:
+        state.send_link_loading = False
+        await send_text(chat_id, "⚠️ منبع آگهی‌ها موقتاً در دسترس نیست؛ دوباره تلاش کن.")
+        return False
+    unique_rows = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("code") or "").strip()
+        if code and code in state.send_link_seen_codes:
+            continue
+        if code:
+            state.send_link_seen_codes.add(code)
+        unique_rows.append(row)
+    state.send_page = next_page
+    state.send_buffer = unique_rows
+    state.send_total = len(unique_rows)
+    state.send_sent = 0
+    state.send_failed = 0
+    # With no upstream pagination metadata, a full page is the conservative
+    # signal that another page may exist. An empty/short page terminates.
+    state.send_link_has_more = len(rows) >= 24
+    if not unique_rows and not state.send_link_has_more:
+        await send_text(chat_id, "✅ همهٔ آگهی‌های این لینک ارسال شد.", reply_markup=after_search_reply())
+        return False
+    state.send_link_loading = False
+    return bool(unique_rows)
 
     state.clear_send()
     state.send_filters = build_api_params(state)
@@ -400,28 +543,56 @@ async def do_search(user_id, chat_id, state: UserState):
     state.visit_session_props = []
 
     await send_text(chat_id, TEXTS["search_loading"], reply_markup=sending_reply())
-    try:
-        total = await asyncio.get_event_loop().run_in_executor(
-            get_executor(), count_properties, state.send_filters)
-        state.send_total = total
-    except Exception as e:
-        _log("SEARCH", f"count failed: {e}")
-        state.send_total = -1
-
-    if state.send_total <= 0:
-        await send_text(chat_id, TEXTS["search_not_found"],
-                        reply_markup=after_search_reply())
-        return
-
-    # 1. دریافت همه‌ی آگهی‌ها
-    _log("SEARCH", f"fetching {state.send_total} properties...")
-    all_props = await _fetch_all_properties(state)
+    # یک بار pagination را انجام می‌دهیم؛ شمارش جداگانه قبلاً همان API را
+    # دوباره صدا می‌زد و در زمان کندی منبع باعث «پیدا نشد» کاذب می‌شد.
+    if prepared_properties is not None:
+        # A saved link has already been prepared by the worker (or by the
+        # single cold-request fallback).  Do not call the source again here.
+        all_props = []
+        for item in prepared_properties:
+            if not isinstance(item, dict):
+                continue
+            prop = dict(item)
+            prop["__source_operation"] = "search"
+            all_props.append(prop)
+        _log("SEARCH", f"using prepared link snapshot: {len(all_props)} properties")
+    else:
+        _log("SEARCH", "fetching published properties...")
+        all_props = await _fetch_all_properties(state)
+    state.send_total = len(all_props)
     _log("SEARCH", f"fetched {len(all_props)} properties")
 
+    if all_props or state.send_source_unavailable:
+        first_code = str(all_props[0].get("code", "")) if all_props else ""
+        await notify_admins(
+            "🔎 جستجوی ملک\n"
+            f"نتیجه: {'موفق' if all_props else 'بدون نتیجه'}\n"
+            f"تعداد: {state.send_total}\n"
+            f"کد اول: {first_code or 'ثبت نشده'}\n"
+            f"نام مشتری: {state.name or 'ثبت نشده'}\n"
+            f"شماره مشتری: {state.phone or 'ثبت نشده'}\n"
+            f"زمان: {time.strftime('%Y-%m-%d %H:%M')}",
+            event_type="property.search",
+            idempotency_key=f"search:{state.user_id}:{state.current_update_key}:{state.send_page}",
+        )
+
     if not all_props:
-        await send_text(chat_id, TEXTS["search_not_found"],
+        unavailable_text = TEXTS.get(
+            "search_source_unavailable",
+            "⚠️ منبع آگهی‌ها موقتاً در دسترس نیست. چند لحظه بعد دوباره تلاش کن.",
+        )
+        await send_text(chat_id, unavailable_text if state.send_source_unavailable else TEXTS["search_not_found"],
                         reply_markup=after_search_reply())
         return
+
+    if state.share_link:
+        from ..share_links import record_link_event
+        record_link_event(
+            state.share_link,
+            "search_success",
+            user_id,
+            state.current_update_key or f"search:{user_id}:{state.send_filters}",
+        )
 
     # # 2. PDF از همه
     # try:
@@ -444,63 +615,102 @@ async def do_search(user_id, chat_id, state: UserState):
     asyncio.create_task(run_send_session(user_id, chat_id))
 
 
+async def load_next_link_page(user_id: int, chat_id: int, state: UserState) -> bool:
+    """Load one additional page for a filter link, on explicit continuation."""
+    if (
+        not state.share_link
+        or (state.share_link.get("filters") or {}).get("mode", "filters") == "codes"
+        or not state.send_link_has_more
+        or state.send_link_loading
+    ):
+        return False
+    state.send_link_loading = True
+    next_page = int(state.send_page or 1) + 1
+    try:
+        if next_page > int(state.send_link_max_page or 1000):
+            state.send_link_has_more = False
+            return False
+        await send_text(chat_id, "در حال آماده‌سازی صفحهٔ بعدی آگهی‌ها...")
+        from ..share_links import get_prepared_link_results
+        status, rows, _meta = await asyncio.to_thread(
+            get_prepared_link_results, state.share_link, next_page,
+        )
+        if status not in {"ready", "ready_empty"}:
+            await send_text(chat_id, TEXTS.get("search_source_unavailable", "منبع آگهی‌ها موقتاً در دسترس نیست؛ دوباره تلاش کن."))
+            return False
+        unique_rows = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            code = str(row.get("code") or "").strip()
+            if code and code in state.send_link_seen_codes:
+                continue
+            if code:
+                state.send_link_seen_codes.add(code)
+            unique_rows.append(row)
+        state.send_page = next_page
+        state.send_buffer = unique_rows
+        state.send_total = len(unique_rows)
+        state.send_sent = 0
+        state.send_failed = 0
+        state.send_link_has_more = len(rows) >= 24
+        if not unique_rows and not state.send_link_has_more:
+            await send_text(chat_id, "همهٔ آگهی‌های این لینک ارسال شد.", reply_markup=after_search_reply())
+            return False
+        return bool(unique_rows)
+    except Exception as exc:
+        _log("LINK", f"page {next_page} load failed: {type(exc).__name__}")
+        await send_text(chat_id, TEXTS.get("search_source_unavailable", "دریافت صفحهٔ بعدی موقتاً ناموفق بود؛ دوباره تلاش کن."))
+        return False
+    finally:
+        state.send_link_loading = False
+
+
 # ============================================================
 #  Wizard handler
 # ============================================================
 
 async def handle_area_pick(chat_id, state, text):
-    if text == TEXTS["btn_back"]:
-        if state.area_step == "choose_groups":
-            await ask_price_max(chat_id, state)
-            return
-    if text == TEXTS["btn_area_skip"]:
-        state.area_ids = []
-        state.area_groups_selected = []
-        await ask_summary(chat_id, state)
+    back_previous = TEXTS.get("btn_area_back_previous", "برگشت به مرحله قبل")
+    area_confirm = TEXTS.get("btn_area_confirm", "تأیید مناطق")
+    area_all = TEXTS.get("btn_area_all", "همه مناطق")
+    clear_selection = TEXTS.get("btn_area_clear_selection", "پاک کردن انتخاب‌ها")
+    legacy_skip = {"بدون فیلتر منطقه", "➡️ بدون فیلتر منطقه", TEXTS.get("btn_area_skip", "")}
+    legacy_confirm = {TEXTS.get("btn_groups_done", ""), TEXTS.get("btn_area_done", "")}
+    legacy_clear = {TEXTS.get("btn_groups_clear", ""), TEXTS.get("btn_area_clear", "")}
+    legacy_back = {TEXTS.get("btn_back", ""), TEXTS.get("btn_back_groups", ""), "⬅️ تغییر گروه‌ها"}
+
+    # A stale message from the old two-stage wizard is brought back to the
+    # current group screen while retaining the already entered filters.
+    if text in legacy_back or text == back_previous:
+        state.area_step = "choose_groups"
+        await ask_price_max(chat_id, state)
         return
     if text == TEXTS["btn_menu"]:
         state.reset_forms()
         from .start import _menu_back
         await _menu_back(chat_id)
         return
-    if text == TEXTS["btn_back_groups"]:
-        state.area_step = "choose_groups"
+    if text in legacy_skip or text == area_all:
+        state.area_all_selected = True
+        state.area_groups_selected = sorted(AREAS_GROUPS)
+        state.area_ids = []
         await send_groups_menu(chat_id, state)
         return
-    if text == TEXTS["btn_groups_done"]:
-        if not state.area_groups_selected:
-            await send_text(chat_id, "⚠️ هیچ گروهی انتخاب نکردی.",
-                            reply_markup=rk([
-                                [TEXTS["btn_area_skip"]],
-                                [TEXTS["btn_groups_done"]],
-                                [TEXTS["btn_groups_clear"]],
-                                [TEXTS["btn_back"]],
-                                [TEXTS["btn_menu"]],
-                            ]))
-            return
-        state.area_step = "choose_areas"
-        await send_areas_menu(chat_id, state)
-        return
-    if text == TEXTS["btn_groups_clear"]:
+    if text in legacy_clear or text == clear_selection:
         state.area_groups_selected = []
         state.area_ids = []
+        state.area_all_selected = False
         await send_groups_menu(chat_id, state)
         return
-    if text == TEXTS["btn_area_done"]:
-        if not state.area_ids:
-            await send_text(chat_id, "⚠️ هیچ منطقه‌ای انتخاب نکردی.",
-                            reply_markup=rk([
-                                [TEXTS["btn_back_groups"]],
-                                [TEXTS["btn_area_done"]],
-                                [TEXTS["btn_area_clear"]],
-                                [TEXTS["btn_menu"]],
-                            ]))
+    if text in legacy_confirm or text == area_confirm:
+        if not state.area_all_selected and not state.area_groups_selected:
+            await send_text(chat_id, "یک گروه یا «همه مناطق» را انتخاب کن.",
+                            reply_markup=groups_reply_keyboard())
             return
+        state.area_ids = all_area_ids() if state.area_all_selected else area_ids_for_groups(state.area_groups_selected)
+        state.area_step = "choose_groups"
         await ask_summary(chat_id, state)
-        return
-    if text == TEXTS["btn_area_clear"]:
-        state.area_ids = []
-        await send_areas_menu(chat_id, state)
         return
     await send_text(chat_id, "از دکمه‌های روی پیام یا کیبورد پایین استفاده کن 👆")
 
@@ -563,9 +773,11 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             return
         n = parse_int(text)
         if n is None or n <= 0:
-            await send_text(chat_id,
-                            "⚠️ حداقل متراژ رو با عدد بفرست، مثلاً `80`",
-                            reply_markup=rk([[TEXTS["btn_back"]], [TEXTS["btn_menu"]]]))
+            await _send_manual_prompt(
+                chat_id,
+                "⚠️ حداقل متراژ رو با عدد بفرست، مثلاً `80`",
+                allow_any=False,
+            )
             return
         state.space_min = n
         await ask_space_max(chat_id, state)
@@ -585,18 +797,18 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
         else:
             n = parse_int(text)
             if n is None or n <= 0:
-                await send_text(chat_id,
-                                "⚠️ حداکثر با عدد یا «مهم نیست» 👇",
-                                reply_markup=rk([
-                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
-                                ]))
+                await _send_manual_prompt(
+                    chat_id,
+                    "⚠️ حداکثر با عدد یا «مهم نیست» 👇",
+                    allow_any=True,
+                )
                 return
             if state.space_min and n < state.space_min:
-                await send_text(chat_id,
-                                f"⚠️ حداکثر نمی‌تونه از حداقل ({to_fa(state.space_min)}) کمتر باشه.",
-                                reply_markup=rk([
-                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
-                                ]))
+                await _send_manual_prompt(
+                    chat_id,
+                    f"⚠️ حداکثر نمی‌تونه از حداقل ({to_fa(state.space_min)}) کمتر باشه.",
+                    allow_any=True,
+                )
                 return
             state.space_max = n
         await ask_price(chat_id, state)
@@ -621,10 +833,11 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
         else:
             n = parse_money(text, rental)
             if n is None:
-                await send_text(chat_id, f"⚠️ متوجه نشدم 🤔\n\n{TEXTS['error_money']}",
-                                reply_markup=rk([
-                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
-                                ]))
+                await _send_manual_prompt(
+                    chat_id,
+                    f"⚠️ متوجه نشدم 🤔\n\n{TEXTS['error_money']}",
+                    allow_any=True,
+                )
                 return
             state.price_min = n
             got = f"✅ حداقل: *{money_words(n)}*\n\n"
@@ -646,17 +859,18 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
         else:
             n = parse_money(text, rental)
             if n is None:
-                await send_text(chat_id, f"⚠️ متوجه نشدم 🤔\n\n{TEXTS['error_money']}",
-                                reply_markup=rk([
-                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
-                                ]))
+                await _send_manual_prompt(
+                    chat_id,
+                    f"⚠️ متوجه نشدم 🤔\n\n{TEXTS['error_money']}",
+                    allow_any=True,
+                )
                 return
             if state.price_min and n < state.price_min:
-                await send_text(chat_id,
-                                f"⚠️ حداکثر ({money_words(n)}) از حداقل ({money_words(state.price_min)}) کمتره.",
-                                reply_markup=rk([
-                                    [TEXTS["btn_any"]], [TEXTS["btn_back"]], [TEXTS["btn_menu"]]
-                                ]))
+                await _send_manual_prompt(
+                    chat_id,
+                    f"⚠️ حداکثر ({money_words(n)}) از حداقل ({money_words(state.price_min)}) کمتره.",
+                    allow_any=True,
+                )
                 return
             state.price_max = n
         label = TEXTS["label_deposit"] if rental else TEXTS["label_price"]
@@ -665,7 +879,7 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             txt("search_price_range_confirm",
                 label=label,
                 range=range_text(state.price_min, state.price_max)),
-            reply_markup=rk([[TEXTS["btn_back"]], [TEXTS["btn_menu"]]]),
+            reply_markup=remove_reply_keyboard(),
         )
         await ask_area(chat_id, state)
         return
@@ -687,3 +901,70 @@ async def handle_wizard(chat_id, user_id, state: UserState, text: str):
             return
         await send_text(chat_id, "از دکمه‌ها 👇", reply_markup=summary_reply())
         return
+
+
+async def do_search(user_id, chat_id, state: UserState, prepared_properties: list | None = None):
+    """Start one search; filter-link pages are loaded lazily by callbacks."""
+    if state.send_active:
+        old_task = state.send_task
+        state.send_cancel = True
+        if old_task and old_task is not asyncio.current_task() and not old_task.done():
+            old_task.cancel()
+            try:
+                await old_task
+            except asyncio.CancelledError:
+                pass
+        state.clear_send()
+    state.clear_send()
+    state.send_filters = build_api_params(state)
+    state.send_page = 1
+    state.send_buffer = []
+    state.visit_session_props = []
+    await send_text(chat_id, TEXTS["search_loading"], reply_markup=sending_reply())
+    if prepared_properties is not None:
+        all_props = []
+        for item in prepared_properties:
+            if isinstance(item, dict):
+                prop = dict(item)
+                prop["__source_operation"] = "search"
+                all_props.append(prop)
+    else:
+        all_props = await _fetch_all_properties(state)
+    state.send_total = len(all_props)
+    is_filter_link = bool(
+        prepared_properties is not None
+        and (state.share_link or {}).get("filters", {}).get("mode", "filters") != "codes"
+    )
+    if is_filter_link:
+        state.send_link_has_more = len(all_props) >= 24
+        state.send_link_seen_codes = {
+            str(item.get("code") or "").strip()
+            for item in all_props
+            if str(item.get("code") or "").strip()
+        }
+    else:
+        state.send_link_has_more = False
+        state.send_link_seen_codes = set()
+    if all_props or state.send_source_unavailable:
+        first_code = str(all_props[0].get("code", "")) if all_props else ""
+        await notify_admins(
+            "🔎 جستجوی ملک\n"
+            f"نتیجه: {'موفق' if all_props else 'بدون نتیجه'}\n"
+            f"تعداد: {state.send_total}\n"
+            f"کد اول: {first_code or 'ثبت نشده'}\n"
+            f"نام مشتری: {state.name or 'ثبت نشده'}\n"
+            f"شماره مشتری: {state.phone or 'ثبت نشده'}\n"
+            f"زمان: {time.strftime('%Y-%m-%d %H:%M')}",
+            event_type="property.search",
+            idempotency_key=f"search:{state.user_id}:{state.current_update_key}:{state.send_page}",
+        )
+    if not all_props:
+        unavailable = TEXTS.get("search_source_unavailable", TEXTS["search_not_found"])
+        await send_text(chat_id, unavailable if state.send_source_unavailable else TEXTS["search_not_found"], reply_markup=after_search_reply())
+        return
+    if state.share_link:
+        from ..share_links import record_link_event
+        record_link_event(state.share_link, "search_success", user_id, state.current_update_key or f"search:{user_id}:{state.send_filters}")
+    await send_text(chat_id, txt("search_count_found", n=to_fa(state.send_total), batch=to_fa(_const.BATCH_SIZE), cancel=TEXTS["btn_cancel_send"]), reply_markup=sending_reply())
+    state.send_buffer = all_props[:]
+    asyncio.create_task(run_send_session(user_id, chat_id))

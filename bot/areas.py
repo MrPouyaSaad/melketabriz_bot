@@ -93,6 +93,27 @@ def group_short_name_with_number(gid: int) -> str:
     return f"{to_fa(gid)}: {group_short_name(gid)}"
 
 
+def area_ids_for_groups(group_ids) -> list[str]:
+    """Expand selected groups to the real source area ids, without duplicates."""
+    result = []
+    seen = set()
+    for raw_gid in group_ids or []:
+        try:
+            gid = int(raw_gid)
+        except (TypeError, ValueError):
+            continue
+        for _name, aid in AREAS_GROUPS.get(gid, []):
+            if aid and aid not in seen:
+                seen.add(aid)
+                result.append(aid)
+    return result
+
+
+def all_area_ids() -> list[str]:
+    """Return all known source area ids in stable group order."""
+    return area_ids_for_groups(sorted(AREAS_GROUPS))
+
+
 # ============================================================
 #  متن‌های منو — کوتاه
 # ============================================================
@@ -106,11 +127,12 @@ def build_groups_menu_text(state) -> str:
     lines = [
         "📍 *مناطق تبریز*",
         DIV,
-        "روی هر گزینه بزن تا انتخاب/حذف شود.",
-        "می‌توانی چند گزینه را انتخاب کنی.",
-        DIV,
-        f"_(تا الان {to_fa(count)} گزینه انتخاب شده)_",
+        "گروه‌های مدنظرت رو انتخاب کن.",
     ]
+    if getattr(state, "area_all_selected", False):
+        lines.append("✅ همه مناطق انتخاب شده.")
+    else:
+        lines.append(f"_(تا الان {to_fa(count)} گروه انتخاب شده)_")
     return "\n".join(lines)
 
 
@@ -121,7 +143,6 @@ def build_areas_menu_text(state) -> str:
         "📍 *مناطق انتخاب‌شده*",
         DIV,
         "روی هر منطقه بزن تا انتخاب/حذف شود.",
-        "بعد «✅ تایید مناطق» را بزن.",
         DIV,
         f"_(تا الان {to_fa(selected)} منطقه انتخاب شده)_",
     ]

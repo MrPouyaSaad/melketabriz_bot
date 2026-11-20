@@ -1,0 +1,49 @@
+/* لایهٔ چیدمان جزئیات بات؛ رنگ‌ها و تم از bot-detail.css می‌آیند. */
+.bot-detail-page{--bd-gap:16px;--bd-sticky-top:76px;max-width:1440px;margin-inline:auto;min-width:0}
+.bot-detail-page .bd-stack{display:flex;flex-direction:column;gap:var(--bd-gap);min-width:0}
+.bot-detail-page .bot-layout{display:block}
+.bot-detail-page .bot-main-sections{width:100%;min-width:0}
+.bot-detail-page .bot-hero{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px}
+.bot-detail-page .bot-identity{display:flex;align-items:flex-start;gap:14px;flex:1 1 420px;min-width:0}
+.bot-detail-page .bot-title{min-width:0}
+.bot-detail-page .bot-title-row h1{display:flex;flex-wrap:wrap;align-items:center;gap:8px;line-height:1.35;margin-block:4px 0}
+.bot-detail-page .bot-title .meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:12px}
+.bot-detail-page .bot-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.bot-detail-page .bot-hero-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.bot-detail-page .bot-hero-actions form{margin:0}
+.bot-detail-page .bot-action-menu{position:relative}
+.bot-detail-page .bot-action-summary{list-style:none;cursor:pointer;user-select:none}
+.bot-detail-page .bot-action-summary::-webkit-details-marker{display:none}
+.bot-detail-page .bot-action-menu-popover{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:70;min-width:210px;display:flex;flex-direction:column;padding:6px;border:1px solid var(--bd-line);border-radius:12px;background:var(--bd-surface);box-shadow:0 12px 32px rgba(0,0,0,.28)}
+.bot-detail-page .bot-action-menu-popover a{padding:9px 12px;border-radius:8px;text-decoration:none;color:inherit;font-size:13px}
+.bot-detail-page .bot-action-menu-popover a:hover{background:var(--bd-surface-3)}
+.bot-detail-page .bot-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.bot-detail-page .bot-kpi-card{min-width:0}
+.bot-detail-page .bot-kpi-card strong,.bot-detail-page .bot-kpi-card small,.bot-detail-page .bot-kpi-card>div>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot-detail-page .bd-tabs-wrap{position:sticky;top:var(--bd-sticky-top);z-index:60;padding-block:6px;background:color-mix(in srgb,var(--bd-bg) 88%,transparent);backdrop-filter:blur(10px)}
+.bot-detail-page .bd-tabs{display:flex;flex-direction:row;align-items:center;gap:3px;margin:0;padding:4px;overflow-x:auto;scrollbar-width:none}
+.bot-detail-page .bd-tabs::-webkit-scrollbar{display:none}
+.bot-detail-page .bd-tabs a{flex:none;padding:8px 14px;border-radius:9px;font-size:13px;font-weight:600;white-space:nowrap;text-decoration:none;color:inherit;opacity:.8}
+.bot-detail-page .bd-tabs a:hover,.bot-detail-page .bd-tabs a.is-active{opacity:1;background:color-mix(in srgb,currentColor 12%,transparent)}
+.bot-detail-page .bd-tabs a.is-active{font-weight:800}
+.bot-detail-page .detail-section,.bot-detail-page #bot-data{scroll-margin-top:calc(var(--bd-sticky-top) + 72px)}
+.bot-detail-page .detail-section-body{display:flex;flex-direction:column;gap:var(--bd-gap)}
+.bot-detail-page .bd-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:var(--bd-gap)}
+.bot-detail-page .bd-span-all{grid-column:1/-1}
+.bot-detail-page .toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.bot-detail-page .toolbar .search-box{flex:1 1 220px}
+.bot-detail-page .inline-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.bot-detail-page .inline-form input{flex:1 1 260px;min-width:0}
+.bot-detail-page .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:end}
+.bot-detail-page .runtime-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.bot-detail-page .runtime-actions form{margin:0}
+.bot-detail-page .health-stack.compact{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.bot-detail-page .table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.bot-detail-page .pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.bot-detail-page .tab-list{display:flex;flex-wrap:wrap;gap:6px;margin-block:12px}
+.bot-detail-page .tab-panel{display:none}
+.bot-detail-page .tab-panel.active{display:block}
+@media(max-width:900px){.bot-detail-page .bd-grid-2{grid-template-columns:1fr}}
+@media(max-width:640px){.bot-detail-page .bot-hero-actions{width:100%;justify-content:flex-start}.bot-detail-page .bot-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bot-detail-page .bd-tabs a{padding:8px 12px}.bot-detail-page .inline-form .button,.bot-detail-page .form-grid .button{width:100%}.bot-detail-page .bot-action-menu-popover{position:fixed;right:12px;bottom:12px;left:12px;top:auto;min-width:0;border-radius:18px}.bot-detail-page .bot-action-menu-popover a{display:flex;align-items:center;min-height:44px}}
+@media(max-width:430px){.bot-detail-page .bot-kpi-grid{grid-template-columns:1fr}.bot-detail-page .bot-title-row{display:block}}
+@media(prefers-reduced-motion:reduce){.bot-detail-page *{transition:none!important}}

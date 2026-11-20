@@ -5,6 +5,7 @@
 
 import asyncio
 import re
+import time
 
 from ..texts import txt, TEXTS
 from ..money import to_fa
@@ -14,6 +15,7 @@ from ..keyboards import rk, code_result_kb
 from ..api_client import fetch_property_by_code
 from ..images import get_executor
 from ..state import UserState
+from ..leads import notify_admins
 
 
 async def handle(chat_id, state, text: str):
@@ -35,6 +37,16 @@ async def handle(chat_id, state, text: str):
         except Exception as e:
             print(f"[CODE] fetch failed: {e}")
             prop = None
+        if prop and prop.get("source_unavailable"):
+            await send_text(
+                chat_id,
+                TEXTS.get(
+                    "search_source_unavailable",
+                    "⚠️ منبع آگهی‌ها موقتاً در دسترس نیست. چند لحظه بعد دوباره تلاش کن.",
+                ),
+                reply_markup=rk([[TEXTS["btn_menu"]]]),
+            )
+            return
         if not prop:
             await send_text(chat_id, txt("error_code_not_found"),
                             reply_markup=rk([[TEXTS["btn_menu"]]]))
@@ -42,6 +54,16 @@ async def handle(chat_id, state, text: str):
         state.code_prop = prop
         state.code_step = "found"
         remember_property(state, prop)
+        await notify_admins(
+            "🔢 استعلام کد آگهی\n"
+            f"کد: {prop.get('code') or code}\n"
+            f"عنوان: {prop.get('title') or 'ثبت نشده'}\n"
+            f"نام مشتری: {state.name or 'ثبت نشده'}\n"
+            f"شماره مشتری: {state.phone or 'ثبت نشده'}\n"
+            f"زمان: {time.strftime('%Y-%m-%d %H:%M')}",
+            event_type="property.code_lookup",
+            idempotency_key=f"code.lookup:{state.user_id}:{state.current_update_key}:{prop.get('code') or code}",
+        )
         await send_property(prop, chat_id, header="🔢 *آگهی موردنظر شما*")
         code_str = str(prop.get("code", "")).strip()
         await send_text(chat_id, txt("code_found_ask"),

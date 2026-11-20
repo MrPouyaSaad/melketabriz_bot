@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">پشتیبانی فروش</span><h1>تیکت‌ها</h1><p>پاسخ از این صفحه به همان گفت‌وگوی کاربر در بله ارسال می‌شود؛ خطای ارسال وضعیت تصمیم را تغییر نمی‌دهد.</p></div></div>
+<section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>شناسه</th><th>بات</th><th>کاربر</th><th>موضوع</th><th>متن</th><th>وضعیت</th><th>پاسخ</th></tr></thead><tbody>{% for t in tickets %}<tr><td>{{ t.id }}</td><td>{{ t.bot_id or '—' }}</td><td>{{ t.bale_user_id or '—' }}</td><td>{{ t.subject }}</td><td>{{ t.body }}</td><td>{{ t.status }}</td><td><form class="inline-form" method="post" action="/api/admin/support/{{ t.id }}/reply"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input name="response_text" value="{{ t.response or '' }}" placeholder="پاسخ مدیر" required><button class="button primary small">ارسال پاسخ</button></form></td></tr>{% else %}<tr><td colspan="7" class="empty-state">تیکتی ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

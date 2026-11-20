@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block breadcrumbs %}<a href="/admin/bots">بات‌ها</a><i>/</i><b>مدیریت گروه‌های مناطق</b>{% endblock %}
+{% block content %}
+<section class="page-heading compact-heading"><div><span class="eyebrow">فیلترهای لینک‌ساز</span><h1>مدیریت گروه‌های مناطق</h1><p class="muted-text">گروه‌ها فقط مجموعه‌ای از شناسه‌های واقعی مناطق منبع هستند. لینک‌های ساخته‌شده، شناسه‌های نهایی را نگه می‌دارند و با حذف یا تغییر گروه‌ها تغییر نمی‌کنند.</p></div></section>
+{% if error %}<div class="notice danger">{{ error }}</div>{% endif %}
+{% if saved %}<div class="notice success">عملیات گروه مناطق با موفقیت انجام شد.</div>{% endif %}
+<section class="panel region-group-source-panel">
+  <div class="panel-heading"><div><span class="eyebrow">منبع مناطق</span><h2>انتخاب بات برای دریافت مناطق واقعی</h2></div></div>
+  <form method="get" class="toolbar"><label>بات مشاور<select name="bot_id" onchange="this.form.submit()">{% for bot in bots %}<option value="{{ bot.bot_id }}" {% if bot.bot_id == selected_bot_id %}selected{% endif %}>{{ bot.display_name }} — {{ bot.bot_id }}</option>{% endfor %}</select></label></form>
+  {% if area_error %}<p class="notice warning">{{ area_error }}</p>{% else %}<p class="table-subtext">{{ areas|length }} منطقهٔ قابل انتخاب از منبع فعال خوانده شد.</p>{% endif %}
+</section>
+<section class="grid-2 region-groups-layout">
+  <section class="panel">
+    <div class="panel-heading"><div><span class="eyebrow">گروه تازه</span><h2 id="region-group-form-title">ساخت گروه</h2></div><button type="button" class="button ghost small" data-region-group-reset>پاک‌کردن فرم</button></div>
+    <form method="post" action="/api/admin/region-groups" id="region-group-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="bot_id" value="{{ selected_bot_id }}"><input type="hidden" name="region_ids" id="region-ids-field">
+      <label>نام گروه<input name="name" id="region-group-name" maxlength="160" required placeholder="مثلاً مناطق محبوب فروش"></label>
+      <label>جستجوی منطقه<input type="search" id="region-search" placeholder="نام یا شناسه منطقه..."></label>
+      <div class="region-picker compact-picker" id="region-picker" aria-live="polite">{% if areas %}{% for area in areas %}<button type="button" class="region-option" data-region-id="{{ area.id }}" data-region-name="{{ area.name|e }}"><span>{{ area.name }}</span><small dir="ltr">{{ area.id }}</small></button>{% endfor %}{% else %}<span class="muted-text">منطقه‌ای برای انتخاب موجود نیست.</span>{% endif %}</div>
+      <div class="selected-regions" id="selected-regions"><span class="muted-text">هنوز منطقه‌ای انتخاب نشده است.</span></div>
+      <button class="button primary" type="submit" id="region-group-submit">ذخیره گروه</button>
+    </form>
+  </section>
+  <section class="panel">
+    <div class="panel-heading"><div><span class="eyebrow">گروه‌های ذخیره‌شده</span><h2>{{ groups|length }} گروه</h2></div></div>
+    <div class="region-group-list">{% for group in groups %}<article class="region-group-card" data-group-card="{{ group.id }}"><div class="region-group-card-head"><div><h3>{{ group.name }}</h3><small>{{ group.region_ids|length }} منطقه · آخرین تغییر {{ group.updated_at }}</small></div><div class="inline-actions"><button type="button" class="button ghost small" data-region-group-edit='{{ group|tojson }}'>ویرایش</button><form method="post" action="/api/admin/region-groups/{{ group.id }}/delete" onsubmit="return confirm('این گروه حذف شود؟ لینک‌های قبلی تغییر نمی‌کنند.');"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="bot_id" value="{{ selected_bot_id }}"><button class="button danger small" type="submit">حذف</button></form></div></div><div class="region-group-tags">{% for region in group.regions %}<span>{{ region }}</span>{% else %}<span class="muted-text">بدون منطقه</span>{% endfor %}</div></article>{% else %}<div class="empty-state">هنوز گروهی ساخته نشده است.</div>{% endfor %}</div>
+  </section>
+</section>
+<script>
+(() => {
+  const form = document.getElementById('region-group-form'); if (!form) return;
+  const ids = new Map(), idsField = document.getElementById('region-ids-field'), chips = document.getElementById('selected-regions'), search = document.getElementById('region-search');
+  const render = () => { idsField.value = [...ids.keys()].join(','); chips.innerHTML = ids.size ? [...ids].map(([id, name]) => `<button type="button" class="region-chip" data-remove-region="${id}">${name} <b>×</b></button>`).join('') : '<span class="muted-text">هنوز منطقه‌ای انتخاب نشده است.</span>'; document.querySelectorAll('[data-region-id]').forEach(b => b.classList.toggle('selected', ids.has(b.dataset.regionId))); };
+  document.querySelectorAll('[data-region-id]').forEach(b => b.addEventListener('click', () => { const id=b.dataset.regionId; ids.has(id) ? ids.delete(id) : ids.set(id,b.dataset.regionName); render(); }));
+  chips.addEventListener('click', e => { const b=e.target.closest('[data-remove-region]'); if (b) { ids.delete(b.dataset.removeRegion); render(); } });
+  search.addEventListener('input', () => { const q=search.value.trim().toLocaleLowerCase(); document.querySelectorAll('[data-region-id]').forEach(b => b.hidden = q && !(`${b.dataset.regionName} ${b.dataset.regionId}`.toLocaleLowerCase().includes(q))); });
+  document.querySelector('[data-region-group-reset]').addEventListener('click', () => { form.action='/api/admin/region-groups'; form.reset(); ids.clear(); document.getElementById('region-group-form-title').textContent='ساخت گروه'; document.getElementById('region-group-submit').textContent='ذخیره گروه'; render(); });
+  document.querySelectorAll('[data-region-group-edit]').forEach(b => b.addEventListener('click', () => { const g=JSON.parse(b.dataset.regionGroupEdit); form.action=`/api/admin/region-groups/${g.id}`; document.getElementById('region-group-name').value=g.name; document.getElementById('region-group-form-title').textContent='ویرایش گروه'; document.getElementById('region-group-submit').textContent='ذخیره تغییرات'; ids.clear(); (g.region_ids||[]).forEach((id,i)=>{ const area=document.querySelector(`[data-region-id="${CSS.escape(String(id))}"]`); ids.set(String(id),area?.dataset.regionName || g.regions?.[i] || id); }); render(); form.scrollIntoView({behavior:'smooth',block:'start'}); }));
+  form.addEventListener('submit', e => { if (!document.getElementById('region-group-name').value.trim()) { e.preventDefault(); return; } });
+  render();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><div><a href="/admin/users">← فهرست کاربران</a><h1>{{ detail.user.display_name }}</h1><p>اطلاعات ثبت‌شدهٔ کاربر؛ دسترسی فقط برای سوپرادمین.</p></div></div>
+<section class="panel"><dl class="detail-list">
+<div><dt>شناسهٔ کاربر بله</dt><dd dir="ltr">{{ detail.user.bale_user_id }}</dd></div>
+<div><dt>شماره موبایل</dt><dd dir="ltr">{{ detail.user.phone or 'شماره هنوز دریافت نشده' }}</dd></div>
+<div><dt>منبع شماره</dt><dd>{{ detail.user.phone_source or 'ثبت نشده' }}</dd></div>
+<div><dt>نام کاربری</dt><dd dir="ltr">{{ detail.user.username or 'ثبت نشده' }}</dd></div>
+<div><dt>اولین فعالیت</dt><dd dir="ltr">{{ detail.user.first_seen_at }}</dd></div>
+<div><dt>آخرین فعالیت</dt><dd dir="ltr">{{ detail.user.last_seen_at }}</dd></div>
+</dl></section>
+<section class="panel"><h2>بات‌ها و شناسهٔ چت هر بات</h2><div class="table-wrap responsive-table"><table><thead><tr><th>بات / tenant</th><th>محیط</th><th>chat_id</th><th>موبایل / منبع همان بات</th><th>تعامل</th><th>اولین / آخرین فعالیت</th></tr></thead><tbody>
+{% for bot in detail.bots %}<tr><td data-label="بات"><a href="/admin/bots/{{ bot.bot_id }}#users">{{ bot.tenant_name }}</a><br><code dir="ltr">{{ bot.bot_id }}</code></td><td data-label="محیط">{{ 'تست' if bot.environment == 'test' else 'عملیاتی' }}</td><td data-label="chat_id" dir="ltr">{{ bot.chat_id or 'ثبت نشده' }}</td><td data-label="موبایل"><span dir="ltr">{{ bot.phone or 'ثبت نشده' }}</span><br>{{ bot.phone_source or 'ثبت نشده' }}</td><td data-label="تعامل">{{ bot.interactions }}</td><td data-label="فعالیت"><span dir="ltr">{{ bot.first_seen_at }}</span><br><span dir="ltr">{{ bot.last_seen_at }}</span></td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="panel"><h2>سابقهٔ رویدادهای ثبت‌شده</h2><div class="table-wrap"><table><thead><tr><th>بات</th><th>رویداد</th><th>نتیجه</th><th>زمان</th></tr></thead><tbody>{% for event in detail.events %}<tr><td>{{ event.bot_id }}</td><td>{{ event.type }}</td><td>{{ event.outcome }}</td><td dir="ltr">{{ event.at }}</td></tr>{% else %}<tr><td colspan="4" class="empty-state">رویدادی ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div></section>
+<nav class="pagination" aria-label="صفحه‌بندی تاریخچه">{% if detail.page > 1 %}<a class="button ghost" href="{{ previous_url }}">قبلی</a>{% endif %}<span>صفحه {{ detail.page }} از {{ detail.pages }} · {{ detail.total }} رویداد</span>{% if detail.page < detail.pages %}<a class="button ghost" href="{{ next_url }}">بعدی</a>{% endif %}</nav>
+<section class="panel"><h2>سابقهٔ انتخاب دکمه‌ها</h2><div class="table-wrap"><table><thead><tr><th>بات</th><th>دکمه</th><th>شناسهٔ ثابت</th><th>زمان</th></tr></thead><tbody>{% for click in detail.button_clicks %}<tr><td>{{ click.bot_id }}</td><td>{{ click.label }}</td><td dir="ltr">{{ click.button_id }}</td><td dir="ltr">{{ click.at }}</td></tr>{% else %}<tr><td colspan="4" class="empty-state">انتخاب دکمه‌ای ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div><p>{{ detail.clicks_total }} انتخاب ثبت‌شده؛ این‌ها به‌عنوان تعامل مجدد شمرده نمی‌شوند.</p></section>
+{% endblock %}

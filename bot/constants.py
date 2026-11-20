@@ -25,9 +25,11 @@ MAX_PAGES = 20
 MAX_PHOTOS = 4
 WIZARD_TOTAL = 6
 
+import os
+
 LEADS_FILE = "leads.jsonl"
-RESTART_FLAG = "restart.flag"
-SHARE_CACHE_FILE = "share_cache.json"
+RESTART_FLAG = os.getenv("BOT_RESTART_FLAG", "restart.flag")
+SHARE_CACHE_FILE = os.getenv("BOT_SHARE_CACHE_FILE", "share_cache.json")
 
 PHONE_RE_STR = r"0?9\d{9}"
 

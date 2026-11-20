@@ -7,6 +7,7 @@
 import json
 import os
 import time
+import hashlib
 
 from .send import send_text
 from . import config_loader as CFG
@@ -18,7 +19,7 @@ def _log(tag: str, msg: str):
 
 
 LEADS_FILE = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    os.getenv("BOT_DATA_DIR", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "leads.jsonl",
 )
 
@@ -33,8 +34,6 @@ def save_lead(lead: dict):
         with open(LEADS_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(lead, ensure_ascii=False) + "\n")
         lead_type = lead.get("type", "?")
-        name = lead.get("name", "?")
-        phone = lead.get("phone", "?")
         extra = ""
         if lead_type == "visit_multi":
             extra = f" | files={lead.get('count', 0)}"
@@ -42,19 +41,57 @@ def save_lead(lead: dict):
             extra = f" | ref={lead.get('ref', '?')}"
         elif lead_type == "free_consult":
             extra = f" | source={lead.get('source', '?')}"
-        _log("LEAD", f"saved type={lead_type} name={name} phone={phone}{extra}")
+        _log("LEAD", f"saved type={lead_type}{extra}")
     except Exception as e:
         _log("LEAD", f"save failed: {e}")
+    # Customer phone numbers are collected in the existing Bale flows. Keep
+    # them in the bot-scoped user table as well, without replacing a valid
+    # value with an empty payload.
+    try:
+        user_id = lead.get("user_id")
+        if user_id:
+            from .user_registry import upsert_user
+            upsert_user(
+                bot_id=os.getenv("BOT_RUNTIME_ID", "tenant_001"),
+                bale_user_id=user_id,
+                chat_id=lead.get("chat_id"),
+                phone=lead.get("phone"),
+                phone_source=lead.get("phone_source") or f"user_submitted_{lead.get('type', 'lead')}",
+            )
+    except Exception as e:
+        _log("LEAD", f"user sync failed: {type(e).__name__}")
 
 
-async def notify_admins(text: str, reply_markup=None) -> int:
+async def notify_admins(text: str, reply_markup=None, *, event_type: str = "owner.notification",
+                        idempotency_key: str | None = None) -> int:
+    try:
+        from core.reporter import deliver_runtime_report, reporter_is_active
+        if reporter_is_active():
+            key = idempotency_key or "report:{}:{}:{}".format(
+                os.getenv("BOT_RUNTIME_ID", ""), event_type,
+                hashlib.sha256(text.encode("utf-8")).hexdigest()[:24],
+            )
+            try:
+                import asyncio
+                return 1 if await asyncio.wait_for(
+                    deliver_runtime_report(event_type=event_type, text=text, idempotency_key=key),
+                    timeout=5.0,
+                ) else 0
+            except Exception as exc:
+                _log("LEAD", f"central reporter unavailable: {type(exc).__name__}")
+                return 0
+    except Exception as exc:
+        _log("LEAD", f"central reporter check failed: {type(exc).__name__}")
+    # Central reporter is the only owner-notification route.  Do not fall
+    # back to advisor-bot admin chats when it is unavailable.
+    return 0
     """ارسال به همه ادمین‌ها + لاگ."""
     admin_ids = get_admin_chat_ids()
     if not admin_ids:
         _log("LEAD", "no admin_chat_ids configured in config.json")
         return 0
 
-    _log("LEAD", f"sending to {len(admin_ids)} admin(s): {admin_ids}")
+    _log("LEAD", f"sending to {len(admin_ids)} legacy admin(s)")
 
     ok = 0
     failed = 0

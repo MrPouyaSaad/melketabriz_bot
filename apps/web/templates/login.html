@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>ورود | مشاور ۲۴</title>
+  {% include "partials/app_meta.html" %}
+  <link rel="icon" type="image/jpeg" href="/static/media/logo.jpg">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/brand.css">
+<link rel="stylesheet" href="/static/css/design.css"></head>
+<body class="auth-page">
+  <main class="auth-card">
+    <div class="auth-tools"><a class="text-link" href="/">صفحهٔ اصلی</a><button class="icon-button" type="button" data-theme-toggle aria-label="تغییر پوسته">☾</button></div>
+    <span class="brand-mark"><img src="/static/media/logo.jpg" alt="لوگوی مشاور ۲۴"></span>
+    <h1>ورود به مشاور ۲۴</h1>
+    <p>مرکز مدیریت بات‌ها و عملیات فروش</p>
+    {% if error %}<div class="alert danger" role="alert">{{ error }}</div>{% endif %}
+    <form method="post" action="{{ login_path }}" class="stack-form" data-native-submit>
+      <label>نام کاربری<input name="username" dir="ltr" value="{{ username|default('') }}" autocomplete="username" required></label>
+      <label>رمز عبور<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="button primary wide">ورود امن</button>
+    </form>
+  </main>
+</body>
+</html>

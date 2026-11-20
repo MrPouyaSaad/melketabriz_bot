@@ -9,6 +9,7 @@ import signal
 import sys
 import time
 from pathlib import Path
+import json
 
 from baleRobot import AsyncBaleClient
 
@@ -17,6 +18,9 @@ from .send import set_client
 from .images import shutdown as shutdown_images
 from .handler import handle_update
 from .constants import RESTART_FLAG
+from core.version import ADVISOR24_VERSION
+from core.db import init_db
+from core.app_logging import install_database_logging, record_log
 # bot/main.py — بالای فایل، بعد از import ها
 
 import sys
@@ -34,10 +38,27 @@ try:
 except Exception:
     BALE_TOKEN = ""
 
+BALE_TOKEN = os.getenv("BOT_RUNTIME_TOKEN", BALE_TOKEN)
+BOT_CODE_VERSION = ADVISOR24_VERSION
+
 
 def log(tag, msg):
     ts = time.strftime("%H:%M:%S")
     print(f"[{ts}] [{tag}] {msg}")
+    record_log(level="ERROR" if tag.upper() in {"POLL", "ERROR", "NET"} and ("failed" in str(msg).lower() or "error" in str(msg).lower()) else "INFO", category=f"runtime.{tag.lower()}", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg)
+
+
+def _runtime_event(event: str, message: str = ""):
+    path = os.getenv("BOT_RUNTIME_EVENT_FILE", "").strip()
+    if not path:
+        return
+    try:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"event": event, "message": message, "at": time.time()}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
 
 async def _restart_watcher():
     restart_path = Path(__file__).parent.parent / RESTART_FLAG
@@ -88,10 +109,14 @@ async def _restart_watcher():
 async def _poll_loop(client: AsyncBaleClient):
     offset = 0
     error_count = 0
+    active_reported = False
     while True:
         try:
             updates = await client.get_updates(offset=offset, timeout=30)
             error_count = 0
+            if not active_reported:
+                active_reported = True
+                _runtime_event("polling_active")
             for upd in updates:
                 offset = upd.update_id + 1
                 try:
@@ -105,7 +130,7 @@ async def _poll_loop(client: AsyncBaleClient):
             log("POLL", f"polling error #{error_count}: {e}")
             await asyncio.sleep(min(30, 3 * error_count))
 
-LOCK_FILE = Path(__file__).parent.parent / "bot.lock"
+LOCK_FILE = Path(os.getenv("BOT_LOCK_FILE", Path(__file__).parent.parent / "bot.lock"))
 _lock_handle = None
 
 def _acquire_lock():
@@ -162,7 +187,13 @@ def _release_lock():
     _lock_handle = None
 
 async def main():
-    log("BOT", "v11 starting...")
+    try:
+        init_db()
+        install_database_logging()
+    except Exception:
+        pass
+    log("BOT", f"{BOT_CODE_VERSION} starting...")
+    _runtime_event("started", BOT_CODE_VERSION)
     if not _acquire_lock():
             log("BOT", "❌ Another bot instance is already running. Exiting.")
             sys.exit(0)
@@ -177,8 +208,10 @@ async def main():
     try:
         me = await client.get_me()
         log("BOT", f"connected as @{me.username}")
+        _runtime_event("connected")
     except Exception as e:
         log("BOT", f"get_me failed: {e}")
+        _runtime_event("error", "اتصال اولیه به بله ناموفق بود")
 
     loop = asyncio.get_event_loop()
     stop = asyncio.Event()
@@ -203,6 +236,8 @@ async def main():
         except asyncio.CancelledError:
             pass
     shutdown_images()
+    _runtime_event("stopped")
+    _release_lock()
     log("BOT", "stopped.")
 
 

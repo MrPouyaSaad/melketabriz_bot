@@ -48,6 +48,21 @@ def main() -> None:
         release.safe_extract(archive, extracted)
         assert release.validate_manifest(extracted, digest)["version"] == "advisor24-test-1"
 
+        manifest_path = extracted / "release-manifest.json"
+        manifest_bytes = manifest_path.read_bytes()
+        manifest_path.write_bytes(manifest_bytes)
+        assert release.validate_manifest(extracted, digest)["version"] == "advisor24-test-1"
+        manifest_path.write_bytes(b"\xef\xbb\xbf" + manifest_bytes)
+        assert release.validate_manifest(extracted, digest)["version"] == "advisor24-test-1"
+        manifest_path.write_bytes(b"{not-json")
+        try:
+            release.validate_manifest(extracted, digest)
+        except release.ReleaseError:
+            pass
+        else:
+            raise AssertionError("invalid JSON manifest was accepted")
+        manifest_path.write_bytes(manifest_bytes)
+
         checksum.write_text("0" * 64 + " *advisor24-test-1.zip\n", encoding="ascii")
         try:
             release.verify_checksum(archive, checksum)
@@ -81,7 +96,7 @@ def main() -> None:
             raise AssertionError("destructive migration was accepted")
 
         assert release.safe_text("token=secret https://example.invalid/launch") == "token=[REDACTED] [URL]"
-    print("RELEASE_PIPELINE_SMOKE: PASS (checksum, archive traversal, manifest, storage policy, migration rejection, redaction)")
+    print("RELEASE_PIPELINE_SMOKE: PASS (checksum, archive traversal, BOM/no-BOM/invalid manifest, storage policy, migration rejection, redaction)")
 
 
 if __name__ == "__main__":

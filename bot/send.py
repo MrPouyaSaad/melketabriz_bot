@@ -75,10 +75,8 @@ async def send_text(chat_id, text, **kwargs):
         # Bale returns the validation reason in ``description``.  The old log
         # only emitted ``BadRequest`` and made payload debugging impossible.
         # Keep this useful without logging chat text, tokens, cookies, or URLs.
-        import re
-        description = str(getattr(exc, "description", "") or "").replace("\r", " ").replace("\n", " ")
-        description = re.sub(r"https?://[^\s'\"]+", "<url-redacted>", description)
-        description = re.sub(r"(launch|token|authorization|cookie)=?[^\s&]+", r"\1=<redacted>", description, flags=re.I)
+        from core.app_logging import record_log, redact_log_value
+        description = redact_log_value(getattr(exc, "description", ""), 240).replace("\r", " ").replace("\n", " ")
         markup = kwargs.get("reply_markup")
         shape = type(markup).__name__ if markup is not None else "none"
         if markup is not None and hasattr(markup, "inline_keyboard"):
@@ -93,11 +91,20 @@ async def send_text(chat_id, text, **kwargs):
             shape += ":" + ",".join(kinds)
         print(f"[SEND] Bale API failed code={getattr(exc, 'error_code', None)} "
               f"description={description or '<empty>'!r} markup={shape}")
+        record_log(level="ERROR", category="bale.outbound", component="bot.send",
+                   bot_id=os.getenv("BOT_RUNTIME_ID"), message="ارسال پیام به بله ناموفق شد",
+                   technical_detail=f"{type(exc).__name__} code={getattr(exc, 'error_code', None)} {description[:240]} markup={shape}",
+                   error_type=type(exc).__name__, queued=True)
         return None
     except Exception as exc:
         markup = kwargs.get("reply_markup")
         print(f"[SEND] text failed: {type(exc).__name__} "
               f"markup={type(markup).__name__ if markup is not None else 'none'}")
+        from core.app_logging import record_log
+        record_log(level="ERROR", category="bale.outbound", component="bot.send",
+                   bot_id=os.getenv("BOT_RUNTIME_ID"), message="ارسال پیام به بله ناموفق شد",
+                   technical_detail=f"{type(exc).__name__} markup={type(markup).__name__ if markup is not None else 'none'}",
+                   error_type=type(exc).__name__, queued=True)
         return None
 
 

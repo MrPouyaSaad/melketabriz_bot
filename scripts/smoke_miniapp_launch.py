@@ -49,6 +49,7 @@ def test_inline_web_app_payload() -> None:
             patch.object(management.service, "tenant_for", return_value=Tenant()), \
             patch.object(management.access, "require"), \
             patch.object(management, "is_bale_web_app_url", return_value=True), \
+            patch.object(management, "_runtime_fingerprint", return_value=b"synthetic-fingerprint"), \
             patch.object(management, "issue_launch", return_value="https://miniapp.example/miniapp/links?launch=SAFE"):
         button = management.miniapp_button(actor, "links")
     markup = keyboards.kb([[button]])
@@ -74,6 +75,7 @@ def test_local_callback_issues_challenged_url() -> None:
             patch.object(management, "session_scope", fake_scope), \
             patch.object(management.service, "tenant_for", return_value=Tenant()), \
             patch.object(management.access, "require"), \
+            patch.object(management, "_runtime_fingerprint", return_value=b"synthetic-fingerprint"), \
             patch.object(management, "issue_launch", return_value="http://127.0.0.1:8080/miniapp/links?launch=SAFE"), \
             patch.object(management, "send_text", capture):
         asyncio.run(management.perform(101, actor, "miniapp.local", {"feature": "links"}))

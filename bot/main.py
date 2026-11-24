@@ -22,9 +22,9 @@ from core.version import ADVISOR24_VERSION
 from core.db import engine
 from core.runtime_guards import (
     RuntimeGuardError, check_bot_policy, install_stop_signals, poller_lock, watch_ownership,
-    validate_runtime_database, validate_registered_poller,
+    validate_runtime_database, validate_registered_poller, watch_registered_credential,
 )
-from core.app_logging import install_database_logging, record_log
+from core.app_logging import install_database_logging, record_log, redact_log_value
 from core.latency_diagnostics import instrument_client, measure_dispatch, stage as latency_stage, update_queue_ms
 # bot/main.py — بالای فایل، بعد از import ها
 
@@ -49,8 +49,12 @@ BOT_CODE_VERSION = ADVISOR24_VERSION
 
 def log(tag, msg):
     ts = time.strftime("%H:%M:%S")
+    msg = redact_log_value(msg, 500)
     print(f"[{ts}] [{tag}] {msg}")
-    record_log(level="ERROR" if tag.upper() in {"POLL", "ERROR", "NET"} and ("failed" in str(msg).lower() or "error" in str(msg).lower()) else "INFO", category=f"runtime.{tag.lower()}", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg)
+    message = str(msg).lower()
+    if any(marker in message for marker in ("failed", "error", "crash", "exception")):
+        record_log(level="ERROR", category=f"runtime.{tag.lower()}", component="bot.poller",
+                   bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg, queued=True)
 
 
 def _runtime_event(event: str, message: str = ""):
@@ -143,7 +147,7 @@ async def main():
     client = None
     restore_signals = None
     try:
-        install_database_logging()
+        install_database_logging("bot")
         log("BOT", f"{BOT_CODE_VERSION} starting...")
         _runtime_event("started", BOT_CODE_VERSION)
         with latency_stage("startup.settings_loading"):
@@ -153,7 +157,8 @@ async def main():
         # trigger.  The module remains imported through the same public path;
         # this does not alter routing or permissions.
         with latency_stage("startup.management_preload"):
-            from .flows import management as _management  # noqa: F841
+            from .flows import management as _management
+            _management.bind_runtime_credential(BALE_TOKEN)
         client = instrument_client(AsyncBaleClient(BALE_TOKEN, auto_retry=False, max_retries=0))
         set_client(client)
         stop = asyncio.Event()
@@ -162,6 +167,7 @@ async def main():
             asyncio.create_task(_restart_watcher(stop)),
             asyncio.create_task(_poll_loop(client, ownership)),
             asyncio.create_task(watch_ownership(ownership)),
+            asyncio.create_task(watch_registered_credential(bot_id, BALE_TOKEN)),
             asyncio.create_task(stop.wait()),
         ]
         # get_me is auxiliary and must not delay signal/ownership monitoring.

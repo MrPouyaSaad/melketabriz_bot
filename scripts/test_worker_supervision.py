@@ -18,7 +18,7 @@ from sqlalchemy import create_engine
 from core.runtime_guards import (
     LifetimeLock, RuntimeGuardError, validate_runtime_database,
     check_bot_policy, poller_lock, runtime_environment, supervisor_lock,
-    token_fingerprint, validate_registered_poller,
+    token_fingerprint, validate_registered_poller, watch_registered_credential,
 )
 
 
@@ -371,6 +371,78 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
              patch("core.runtime_guards.hmac.compare_digest", wraps=hmac.compare_digest) as compare:
             validate_registered_poller("approved", "fake-approved")
             compare.assert_called_once_with(b"fake-approved", b"fake-approved")
+
+    async def test_rotated_registry_token_stops_stale_poller(self):
+        from core.security import encrypt_token
+        with self.db.session_scope() as db:
+            tenant = db.query(self.runtime.Tenant).filter_by(bot_id="approved").one()
+            original = tenant.token_ciphertext
+            tenant.token_ciphertext = encrypt_token("fake-rotated")
+        try:
+            with patch("core.runtime_guards.asyncio.sleep", new=AsyncMock()):
+                with self.assertRaisesRegex(RuntimeGuardError, "runtime token does not match registered tenant"):
+                    await watch_registered_credential("approved", "fake-approved", interval=0)
+        finally:
+            with self.db.session_scope() as db:
+                db.query(self.runtime.Tenant).filter_by(bot_id="approved").one().token_ciphertext = original
+
+    async def test_registry_read_failure_retries_before_rotation_stop(self):
+        transient = RuntimeGuardError("runtime registry credential validation failed")
+        rotated = RuntimeGuardError("runtime token does not match registered tenant")
+        with patch("core.runtime_guards.validate_registered_poller",
+                   side_effect=[transient, rotated]) as validate, \
+             patch("core.runtime_guards.asyncio.sleep", new=AsyncMock()) as sleep:
+            with self.assertRaisesRegex(RuntimeGuardError, "runtime token does not match"):
+                await watch_registered_credential("approved", "fake-approved", interval=0)
+        self.assertEqual(validate.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [0, 2, 0])
+
+    async def test_registry_read_failure_recovers_without_stopping_poller(self):
+        transient = RuntimeGuardError("runtime registry credential validation failed")
+        with patch("core.runtime_guards.validate_registered_poller",
+                   side_effect=[transient, None]) as validate, \
+             patch("core.runtime_guards.asyncio.sleep",
+                   new=AsyncMock(side_effect=[None, None, None, asyncio.CancelledError()])) as sleep:
+            with self.assertRaises(asyncio.CancelledError):
+                await watch_registered_credential("approved", "fake-approved", interval=0)
+        self.assertEqual(validate.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [0, 2, 0, 0])
+
+    async def test_sustained_registry_outage_stops_only_after_grace(self):
+        transient = RuntimeGuardError("runtime registry credential validation failed")
+        with patch("core.runtime_guards.validate_registered_poller", side_effect=transient), \
+             patch("core.runtime_guards.REGISTRY_UNAVAILABLE_GRACE_SECONDS", 5), \
+             patch("core.runtime_guards._monotonic", side_effect=[10, 16]), \
+             patch("core.runtime_guards.asyncio.sleep", new=AsyncMock()) as sleep:
+            with self.assertRaisesRegex(RuntimeGuardError, "beyond grace period"):
+                await watch_registered_credential("approved", "fake-approved", interval=0)
+        sleep.assert_awaited_once_with(0)
+
+    async def test_recovery_after_rotation_uses_only_current_registry_token(self):
+        from core.security import encrypt_token
+        process = Mock(pid=123)
+        process.poll.return_value = None
+        launcher = Mock(return_value=process)
+        supervisor = self.runtime.RuntimeSupervisor(launcher=launcher, base_dir=Path(self.folder.name))
+        assert (await supervisor.restore_desired_runtimes())["approved"] == "started"
+        self.assertEqual(launcher.call_args.args[1], "fake-approved")
+        with self.db.session_scope() as db:
+            tenant = db.query(self.runtime.Tenant).filter_by(bot_id="approved").one()
+            original = tenant.token_ciphertext
+            tenant.token_ciphertext = encrypt_token("fake-rotated")
+        try:
+            process.poll.return_value = 1
+            await supervisor.refresh_runtime()
+            supervisor.restart_after.clear()
+            new_process = Mock(pid=124)
+            new_process.poll.return_value = None
+            launcher.return_value = new_process
+            assert (await supervisor.restore_desired_runtimes())["approved"] == "started"
+            self.assertEqual(launcher.call_args.args[1], "fake-rotated")
+            await supervisor.shutdown()
+        finally:
+            with self.db.session_scope() as db:
+                db.query(self.runtime.Tenant).filter_by(bot_id="approved").one().token_ciphertext = original
 
     async def test_registry_decryption_errors_are_sanitized_and_block_client(self):
         from bot import main as bot_main

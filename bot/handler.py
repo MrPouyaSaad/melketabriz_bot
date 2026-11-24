@@ -34,7 +34,7 @@ from .user_registry import upsert_user, record_interaction
 from .share_links import load_link, link_error_text, record_link_event, runtime_bot_id, get_prepared_link_results
 from .areas import area_ids_for_groups
 from .smart_tools import available_customer_tools, smart_tools_visible
-from core.app_logging import record_log
+from core.app_logging import record_log, redact_log_value
 from core.feature_flags import action_feature, enabled_for_bot
 from core.latency_diagnostics import stage as latency_stage
 
@@ -48,8 +48,9 @@ MESSAGES_FILE = DATA_DIR / "messages.jsonl"
 
 def _log(tag: str, msg: str):
     ts = time.strftime("%H:%M:%S")
-    print(f"[{ts}] [{tag}] {msg}")
-    record_log(level="ERROR" if tag.upper() in {"ERROR", "POLL", "API"} else "INFO", category=f"bot.{tag.lower()}", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg)
+    safe_message = redact_log_value(msg, 500)
+    print(f"[{ts}] [{tag}] {safe_message}")
+    record_log(level="ERROR" if tag.upper() in {"ERROR", "POLL", "API"} else "INFO", category=f"bot.{tag.lower()}", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=safe_message)
 
 
 def _save_user(user_id: int, chat_id: int, username: str,

@@ -29,6 +29,7 @@ import zipfile
 
 PROTOCOL_VERSION = "advisor24-release-protocol-1"
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+JOB_ID_RE = VERSION_RE
 ARCHIVE_RE = re.compile(r"^advisor24-[A-Za-z0-9._-]+\.zip$")
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_FILE_BYTES = 128 * 1024 * 1024
@@ -163,6 +164,17 @@ def safe_extract(archive: Path, destination: Path) -> None:
                 shutil.copyfileobj(source, output, length=1024 * 1024)
 
 
+def _validate_manifest_data(manifest: object, expected_sha256: str) -> dict:
+    if not isinstance(manifest, dict):
+        raise ReleaseError("release manifest is invalid")
+    version = str(manifest.get("version") or "")
+    if manifest.get("protocol") != PROTOCOL_VERSION or not VERSION_RE.fullmatch(version):
+        raise ReleaseError("release manifest protocol or version is invalid")
+    if manifest.get("archive_sha256") not in {None, expected_sha256}:
+        raise ReleaseError("release manifest checksum does not match the uploaded archive")
+    return manifest
+
+
 def validate_manifest(root: Path, expected_sha256: str) -> dict:
     required = ("requirements.txt", "web_server.py", "worker.py", "reporter_worker.py", "core", "apps", "bot", "deploy/release.py")
     for item in required:
@@ -172,15 +184,40 @@ def validate_manifest(root: Path, expected_sha256: str) -> dict:
     if not manifest_path.is_file():
         raise ReleaseError("release-manifest.json is missing")
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         raise ReleaseError("release manifest is invalid") from None
-    version = str(manifest.get("version") or "")
-    if manifest.get("protocol") != PROTOCOL_VERSION or not VERSION_RE.fullmatch(version):
-        raise ReleaseError("release manifest protocol or version is invalid")
-    if manifest.get("archive_sha256") not in {None, expected_sha256}:
-        raise ReleaseError("release manifest checksum does not match the uploaded archive")
-    return manifest
+    return _validate_manifest_data(manifest, expected_sha256)
+
+
+def validate_archive(archive: Path, checksum_file: Path) -> dict:
+    """Validate uploaded bytes and manifest without extracting or changing state."""
+    digest = verify_checksum(archive, checksum_file)
+    required_files = {"release-manifest.json", "requirements.txt", "web_server.py", "worker.py",
+                      "reporter_worker.py", "deploy/release.py"}
+    required_prefixes = ("core/", "apps/", "bot/")
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            total = 0
+            names: set[str] = set()
+            for info in bundle.infolist():
+                name = _zip_name(info)
+                if name in names:
+                    raise ReleaseError("archive contains duplicate paths")
+                names.add(name)
+                if info.file_size > MAX_FILE_BYTES:
+                    raise ReleaseError("archive contains an oversized file")
+                total += info.file_size
+                if total > MAX_UNCOMPRESSED_BYTES:
+                    raise ReleaseError("archive exceeds the uncompressed size limit")
+            if not required_files.issubset(names) or any(not any(name.startswith(prefix) for name in names)
+                                                         for prefix in required_prefixes):
+                raise ReleaseError("release package is incomplete")
+            raw_manifest = bundle.read("release-manifest.json").decode("utf-8-sig")
+            manifest = json.loads(raw_manifest)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, zipfile.BadZipFile):
+        raise ReleaseError("release archive or manifest is invalid") from None
+    return _validate_manifest_data(manifest, digest)
 
 
 def _write_log(config: dict[str, str], message: str) -> None:
@@ -402,10 +439,19 @@ def link_storage(release: Path, config: dict[str, str]) -> None:
 
 
 def chown_tree(path: Path, config: dict[str, str]) -> None:
+    # Import POSIX-only modules at point of use so local Windows CheckOnly and
+    # fixture tests can import the release tool.
+    import grp
+    import pwd
+
+    try:
+        uid = pwd.getpwnam(config["SERVICE_USER"]).pw_uid
+        gid = grp.getgrnam(config["SERVICE_GROUP"]).gr_gid
+    except (KeyError, LookupError) as exc:
+        raise ReleaseError(f"service account is unavailable: {safe_text(exc)}") from None
     for item in [path, *path.rglob("*")]:
         try:
-            os.chown(item, -1, -1, follow_symlinks=False)
-            shutil.chown(item, user=config["SERVICE_USER"], group=config["SERVICE_GROUP"], follow_symlinks=False)
+            os.chown(item, uid, gid, follow_symlinks=False)
         except (OSError, LookupError) as exc:
             raise ReleaseError(f"release ownership setup failed: {type(exc).__name__}") from None
 
@@ -831,6 +877,147 @@ def deploy(args: argparse.Namespace) -> int:
         return _deploy_locked(args, config)
 
 
+def _job_path(config: dict[str, str], job_id: str) -> Path:
+    if not JOB_ID_RE.fullmatch(job_id):
+        raise ReleaseError("invalid deployment job id")
+    return Path(config.get("JOB_DIR", "/var/lib/advisor24/release-jobs")) / f"{job_id}.json"
+
+
+def _job_unit(job_id: str) -> str:
+    if not JOB_ID_RE.fullmatch(job_id):
+        raise ReleaseError("invalid deployment job id")
+    return f"advisor24-release-{job_id}.service"
+
+
+def _write_job_state(path: Path, state: dict[str, object], *, exclusive: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+    payload = json.dumps(state, ensure_ascii=True, separators=(",", ":")) + "\n"
+    if exclusive:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        return
+    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_name, path)
+    finally:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+
+
+def run_deploy_job(args: argparse.Namespace) -> int:
+    """Persist a result around the existing locked deployment transaction."""
+    require_root()
+    config = load_config(args.config)
+    path = _job_path(config, args.job_id)
+    started = datetime.now(timezone.utc).isoformat()
+    state: dict[str, object] = {
+        "job_id": args.job_id,
+        "unit": _job_unit(args.job_id),
+        "status": "running",
+        "exit_code": None,
+        "health_verified": False,
+        "started_at": started,
+        "finished_at": None,
+        "reason": None,
+    }
+    try:
+        _write_job_state(path, state, exclusive=True)
+    except FileExistsError:
+        raise ReleaseError("deployment job id is already registered") from None
+    code = 1
+    try:
+        deploy_args = argparse.Namespace(
+            config=args.config, archive=args.archive, sha256=args.sha256,
+            apply_migrations=args.apply_migrations,
+            migration_approval=args.migration_approval,
+        )
+        code = int(deploy(deploy_args))
+        state.update(status="success" if code == 0 else "failed",
+                     health_verified=(code == 0), reason=None if code == 0 else "deploy_nonzero_exit")
+    except ReleaseError as exc:
+        code = 2
+        state.update(status="failed", reason=safe_text(exc))
+        print(f"RELEASE JOB FAILED id={args.job_id}: {safe_text(exc)}", file=sys.stderr)
+    except Exception as exc:
+        code = 1
+        state.update(status="failed", reason=type(exc).__name__)
+        print(f"RELEASE JOB FAILED id={args.job_id}: {type(exc).__name__}", file=sys.stderr)
+    state.update(exit_code=code, finished_at=datetime.now(timezone.utc).isoformat())
+    try:
+        _write_job_state(path, state)
+    except OSError as exc:
+        print(f"RELEASE JOB RESULT WRITE FAILED id={args.job_id}: {type(exc).__name__}", file=sys.stderr)
+        return 1
+    return code
+
+
+def read_job_status(config: dict[str, str], job_id: str) -> dict[str, object]:
+    path = _job_path(config, job_id)
+    try:
+        persisted = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(persisted, dict) or persisted.get("job_id") != job_id:
+            persisted = {}
+    except (OSError, json.JSONDecodeError):
+        persisted = {}
+    try:
+        result = subprocess.run(
+            ["systemctl", "show", _job_unit(job_id), "-p", "LoadState", "-p", "ActiveState",
+             "-p", "SubState", "-p", "Result", "-p", "ExecMainCode", "-p", "ExecMainStatus"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=False,
+        )
+    except OSError:
+        return {"job_id": job_id, "state": "status_unavailable", "reason": "systemd_unavailable"}
+    properties = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    if result.returncode != 0:
+        return {"job_id": job_id, "state": "status_unavailable", "reason": "systemd_query_failed"}
+    load_state = properties.get("LoadState", "unknown")
+    active = properties.get("ActiveState", "unknown")
+    sub = properties.get("SubState", "unknown")
+    result_name = properties.get("Result", "unknown")
+    try:
+        exit_status = int(properties.get("ExecMainStatus", "-1"))
+    except ValueError:
+        exit_status = -1
+    state_final = persisted.get("status") in {"success", "failed"}
+    if load_state == "not-found":
+        if state_final:
+            final_state = "success" if persisted.get("status") == "success" and persisted.get("exit_code") == 0 and persisted.get("health_verified") is True else "failed"
+            return {"job_id": job_id, "state": final_state, "exit_code": persisted.get("exit_code"),
+                    "health_verified": persisted.get("health_verified") is True,
+                    "finished_at": persisted.get("finished_at"), "reason": persisted.get("reason"),
+                    "unit_state": "not-found"}
+        return {"job_id": job_id, "state": "unknown", "reason": "job_not_found_or_interrupted", "unit_state": load_state}
+    terminal = active == "failed" or (active == "active" and sub == "exited") or (active == "inactive" and result_name != "success")
+    if terminal:
+        succeeded = (active == "active" and sub == "exited" and result_name == "success"
+                     and properties.get("ExecMainCode") == "exited" and exit_status == 0
+                     and persisted.get("status") == "success" and persisted.get("exit_code") == 0
+                     and persisted.get("health_verified") is True)
+        if succeeded:
+            return {"job_id": job_id, "state": "success", "exit_code": 0, "health_verified": True,
+                    "finished_at": persisted.get("finished_at"), "unit_state": sub}
+        return {"job_id": job_id, "state": "failed", "exit_code": exit_status if exit_status >= 0 else persisted.get("exit_code"),
+                "health_verified": False, "reason": persisted.get("reason") or "job_exit_or_health_unverified",
+                "unit_state": f"{active}/{sub}", "result": result_name}
+    return {"job_id": job_id, "state": "running", "health_verified": False,
+            "unit_state": f"{active}/{sub}", "result": result_name}
+
+
+def show_job_status(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    print(json.dumps(read_job_status(config, args.job_id), separators=(",", ":")))
+    return 0
+
+
 def _rollback_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
     backup_dir = Path(args.backup).resolve()
     previous_file = backup_dir / "previous_release"
@@ -860,14 +1047,22 @@ def rollback(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("init-storage", "deploy", "rollback"):
+    for name in ("init-storage", "deploy", "rollback", "validate", "deploy-job", "job-status"):
         command = sub.add_parser(name)
-        command.add_argument("--config", type=Path, required=True)
-        if name == "deploy":
+        if name != "validate":
+            command.add_argument("--config", type=Path, required=True)
+        if name in {"deploy", "validate", "deploy-job"}:
             command.add_argument("--archive", type=Path, required=True)
             command.add_argument("--sha256", type=Path, required=True)
+        if name == "deploy-job":
+            command.add_argument("--job-id", required=True)
             command.add_argument("--apply-migrations", action="store_true")
             command.add_argument("--migration-approval", default="")
+        elif name == "deploy":
+            command.add_argument("--apply-migrations", action="store_true")
+            command.add_argument("--migration-approval", default="")
+        if name == "job-status":
+            command.add_argument("--job-id", required=True)
         if name == "rollback":
             command.add_argument("--backup", type=Path, required=True)
             command.add_argument("--restore-db", action="store_true")
@@ -877,6 +1072,14 @@ def main(argv: list[str] | None = None) -> int:
             return init_storage(load_config(args.config)) or 0
         if args.command == "deploy":
             return deploy(args)
+        if args.command == "validate":
+            manifest = validate_archive(args.archive, args.sha256)
+            print(f"RELEASE VALID id={manifest['version']}")
+            return 0
+        if args.command == "deploy-job":
+            return run_deploy_job(args)
+        if args.command == "job-status":
+            return show_job_status(args)
         return rollback(args)
     except ReleaseError as exc:
         print(f"RELEASE BLOCKED: {safe_text(exc)}", file=sys.stderr)

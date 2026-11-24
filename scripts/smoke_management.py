@@ -538,17 +538,17 @@ class Tests(unittest.TestCase):
             self.assertIsNotNone(row)
             self.assertFalse(row.enabled)
 
-    def test_49_publishing_three_methods_first_level_menu(self):
+    def test_49_publishing_miniapp_entry_menu(self):
         from bot import handler
         from bot.flows import management as flow
         with patch.object(flow,'send_text',new_callable=AsyncMock) as send,patch.object(flow,'get_client',return_value=None):
             asyncio.run(handler.handle_update(self.bale_message(flow.ENTRY,update_id=601)))
             asyncio.run(handler.handle_update(self.bale_callback(self.button(send,'📅 ارسال زمان‌دار'),update_id=602)))
             labels={item.text for row in send.call_args.kwargs['reply_markup'].inline_keyboard for item in row}
-            self.assertTrue({'🔢 ارسال با کد','🎛 ارسال با فیلتر','🔗 ارسال با لینک','📋 برنامه‌های من','⬅️ بازگشت'} <= labels)
-            self.assertNotIn('کدهای آگهی را بفرستید',send.call_args.args[1])
-            asyncio.run(handler.handle_update(self.bale_callback(self.button(send,'🔢 ارسال با کد'),update_id=603)))
-            self.assertIn('کدهای آگهی را',send.call_args.args[1])
+            self.assertTrue({'تست محلی ارسال زمان‌دار','📋 برنامه‌های من','⬅️ بازگشت'} <= labels)
+            self.assertFalse({'🔢 ارسال با کد','🎛 ارسال با فیلتر','🔗 ارسال با لینک'} & labels)
+            local_callback=self.button(send,'تست محلی ارسال زمان‌دار')
+            self.assertTrue(local_callback.startswith('mg:'))
 
     def test_50_filter_selection_pagination_dedup_and_exact_limit(self):
         def property_item(code):
@@ -649,7 +649,9 @@ class Tests(unittest.TestCase):
             job_id=created.json()['job']['id']
             with session_scope() as db:
                 saved=db.get(PublishingJob,job_id)
-                self.assertEqual(saved.created_by,self.account)
+                # PublishingJob.created_by is durable tenant ownership; the
+                # delegated operator is retained separately in Bale identity.
+                self.assertEqual(saved.created_by,self.owner)
                 self.assertEqual(saved.created_by_bale_id,'303')
                 member=A.membership(db,self.tenant(db),A.Actor(account_id=self.account))
                 A.change_admin(db,self.tenant(db),self.actor,member.id,disable=True,version=member.version)

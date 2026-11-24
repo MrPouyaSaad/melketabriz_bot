@@ -26,7 +26,7 @@ import requests
 from .constants import SITE_BASE, SHARE_API
 from core.cache import record_cache_metric
 from core.property_sources import read_source_config
-from core.app_logging import record_log
+from core.app_logging import record_log, redact_log_value
 from core.latency_diagnostics import enabled, observe
 from core.settings import LOCAL_MINIAPP_MOCKS
 
@@ -182,8 +182,13 @@ def log(tag, msg):
 
     ts = time.strftime("%H:%M:%S")
 
+    msg = redact_log_value(msg, 500)
     print(f"[{ts}] [{tag}] {msg}")
-    record_log(level="ERROR" if tag.upper() in {"API", "ENRICH"} and "failed" in str(msg).lower() else "INFO", category=f"source.{str(tag).lower()}", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg)
+    message = str(msg).lower()
+    if any(marker in message for marker in ("failed", "error", "exception", "skipped")):
+        record_log(level="WARNING" if "skipped" in message else "ERROR",
+                   category=f"source.{str(tag).lower()}", component="bot.source",
+                   bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg, queued=True)
 
 
 def _source_snapshot() -> dict:

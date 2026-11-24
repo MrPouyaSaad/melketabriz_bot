@@ -132,6 +132,8 @@ def _main_reply():
         if can_manage(CURRENT_USER_ID.get()):
             rows.append([ENTRY])
     except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Management menu authorization check failed")
         pass
     return rk(rows)
 

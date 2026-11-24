@@ -62,6 +62,10 @@ def is_management_entry(value: str) -> bool:
 
 async def _management_error(chat: object, exc: Exception) -> None:
     if isinstance(exc, access.AccessDenied):
+        from core.app_logging import record_log
+        record_log(level="WARNING", category="management.access_denied", component="bot.management",
+                   bot_id=source_bot_id(), error_type=type(exc).__name__, message="management request denied",
+                   technical_detail="permission or target validation rejected", queued=True)
         await send_text(chat, 'دسترسی مدیریت تأیید نشد: '+str(exc))
         return
     logging.getLogger(__name__).exception('Management flow failed', exc_info=exc)
@@ -69,6 +73,22 @@ async def _management_error(chat: object, exc: Exception) -> None:
                if isinstance(exc, SQLAlchemyError) else
                'عملیات مدیریت موقتاً انجام نشد؛ دوباره تلاش کنید یا به مدیر سامانه اطلاع دهید.')
     await send_text(chat, message)
+
+
+_runtime_credential_fingerprint: bytes | None = None
+
+
+def bind_runtime_credential(token: str) -> None:
+    """Remember only the fingerprint of the token used by this poller."""
+    import hashlib
+    global _runtime_credential_fingerprint
+    _runtime_credential_fingerprint = hashlib.sha256(token.encode("utf-8")).digest()
+
+
+def _runtime_fingerprint() -> bytes:
+    if _runtime_credential_fingerprint is None:
+        raise access.AccessDenied("بات مبدأ برای راه‌اندازی مینی‌اپ آماده نیست")
+    return _runtime_credential_fingerprint
 
 
 def source_bot_id(): return os.getenv('BOT_RUNTIME_ID','tenant_001')
@@ -145,7 +165,8 @@ def miniapp_button(actor, feature):
                 'callback_data': callback(actor, 'miniapp.local', {'feature': feature})}
     with session_scope() as db:
         tenant = service.tenant_for(db, bot_id())
-        url = issue_launch(db, tenant, actor, feature, source_bot_id=source_bot_id())
+        url = issue_launch(db, tenant, actor, feature, source_bot_id=source_bot_id(),
+                           source_runtime_fingerprint=_runtime_fingerprint())
     return {'text': labels[feature], 'web_app': {'url': url}}
 
 
@@ -387,7 +408,8 @@ async def perform(chat,actor,operation,data):
             # deliver it as a private browser link because Bale rejects HTTP in
             # WebAppInfo.url.  Never send the naked route: it has no launch
             # context and deterministically produces "missing login data".
-            url = issue_launch(db, tenant, actor, feature, source_bot_id=source_bot_id())
+            url = issue_launch(db, tenant, actor, feature, source_bot_id=source_bot_id(),
+                               source_runtime_fingerprint=_runtime_fingerprint())
         await send_text(
             chat,
             'در تست محلی، URL با HTTP فقط در مرورگر همین لپ‌تاپ قابل استفاده است و نمی‌تواند در فیلد web_app بله ارسال شود.\n'

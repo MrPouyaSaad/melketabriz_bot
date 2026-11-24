@@ -538,6 +538,8 @@ class AppLog(Base):
         Index("ix_app_logs_bot_created", "bot_id", "created_at"),
         Index("ix_app_logs_level_created", "level", "created_at"),
         Index("ix_app_logs_category_created", "category", "created_at"),
+        Index("ix_app_logs_service_created", "service", "created_at"),
+        Index("ix_app_logs_status_created", "http_status", "created_at"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
@@ -547,6 +549,12 @@ class AppLog(Base):
     message: Mapped[str] = mapped_column(String(500), default="")
     technical_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     correlation_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    service: Mapped[str] = mapped_column(String(32), default="unknown")
+    component: Mapped[str] = mapped_column(String(80), default="application", index=True)
+    error_type: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    release_version: Mapped[str] = mapped_column(String(100), default="unknown")
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class BotSearchLinkEvent(Base):

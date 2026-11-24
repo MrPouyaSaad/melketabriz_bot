@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/ops-dashboard.css?v=1">{% endblock %}
+{% block content %}
+<section id="ops-dashboard" class="ops-dashboard" data-overview="/api/admin/ops/overview" data-events="/api/admin/ops/events" aria-busy="true">
+  <header class="page-heading ops-heading"><div><span class="eyebrow">مشاهده‌پذیری پلتفرم</span><h1>پایش و بررسی خطاها</h1><p>سلامت سرویس‌ها، اجرای بات‌ها و رویدادهای عملیاتی؛ جزئیات فقط برای مدیر ارشد سامانه.</p></div><div class="ops-release">نسخهٔ جاری <b data-release>—</b></div></header>
+  <div class="ops-services" data-services aria-label="وضعیت سرویس‌ها"><div class="ops-skeleton">در حال دریافت وضعیت سرویس‌ها…</div></div>
+  <section class="ops-kpis" aria-label="خلاصهٔ رویدادها">
+    <article class="ops-kpi"><span>خطاها</span><strong data-kpi="errors">—</strong><small>در بازهٔ انتخاب‌شده</small></article>
+    <article class="ops-kpi warning"><span>هشدارها</span><strong data-kpi="warnings">—</strong><small>در بازهٔ انتخاب‌شده</small></article>
+    <article class="ops-kpi critical"><span>بحرانی</span><strong data-kpi="critical">—</strong><small>در بازهٔ انتخاب‌شده</small></article>
+    <article class="ops-kpi"><span>بات‌های فعال</span><strong data-kpi="active_runtimes">—</strong><small>وضعیت runtime ثبت‌شده</small></article>
+    <article class="ops-kpi"><span>بات‌های نیازمند بررسی</span><strong data-kpi="failed_runtimes">—</strong><small>متوقف‌شده با خطا یا در بازیابی</small></article>
+  </section>
+  <section class="ops-panel"><div class="ops-panel-heading"><div><h2>روند خطا و هشدار</h2><p>مقایسهٔ تعداد رویدادها در هر بازه</p></div><label>بازه<select data-window><option value="1">۱ ساعت</option><option value="6">۶ ساعت</option><option value="24" selected>۲۴ ساعت</option><option value="72">۳ روز</option><option value="168">۷ روز</option></select></label></div><div class="ops-trend-legend"><span class="error-key">خطا</span><span class="warning-key">هشدار</span></div><div class="ops-trend" data-trend role="img" aria-label="نمودار روند خطاها و هشدارها"><p class="ops-skeleton">در حال بارگذاری نمودار…</p></div></section>
+  <section class="ops-panel"><div class="ops-panel-heading"><div><h2>کاوشگر رویدادها</h2><p>جست‌وجو و فیلتر رویدادهای redacted ثبت‌شده در AppLog</p></div><button class="button secondary" type="button" data-refresh>تازه‌سازی</button></div>
+    <form class="ops-filters" data-filters>
+      <label>بازه<select name="hours"><option value="1">۱ ساعت</option><option value="6">۶ ساعت</option><option value="24" selected>۲۴ ساعت</option><option value="72">۳ روز</option><option value="168">۷ روز</option></select></label>
+      <label>شدت<select name="level"><option value="">همه</option><option>WARNING</option><option>ERROR</option><option>CRITICAL</option><option>INFO</option></select></label>
+      <label>سرویس<select name="service"><option value="">همهٔ سرویس‌ها</option></select></label>
+      <label>دسته<select name="category"><option value="">همهٔ دسته‌ها</option></select></label>
+      <label>بات/مستأجر<input name="bot_id" maxlength="80" autocomplete="off"></label>
+      <label>جزء نرم‌افزار<input name="component" maxlength="80" autocomplete="off"></label>
+      <label>شناسهٔ هم‌بستگی<input name="correlation_id" maxlength="64" dir="ltr" autocomplete="off"></label>
+      <label>کد HTTP<input name="http_status" type="number" min="100" max="599" inputmode="numeric"></label>
+      <label>نوع خطا<input name="error_type" maxlength="160"></label>
+      <label class="ops-search">عبارت جست‌وجو<input name="q" type="search" maxlength="120"></label>
+      <button class="button primary" type="submit">اعمال فیلتر</button>
+    </form>
+    <p class="ops-state" data-state role="status" aria-live="polite">در حال بارگذاری رویدادها…</p>
+    <div class="table-wrap ops-table-wrap"><table class="ops-table"><thead><tr><th>زمان</th><th>شدت</th><th>سرویس / جزء</th><th>شرح</th><th>بات</th><th>HTTP</th><th>نسخه</th></tr></thead><tbody data-rows></tbody></table></div>
+    <nav class="ops-pagination" aria-label="صفحه‌بندی رویدادها"><button class="button ghost small" type="button" data-prev>قبلی</button><span data-page>—</span><button class="button ghost small" type="button" data-next>بعدی</button></nav>
+  </section>
+  <section class="ops-panel"><div class="ops-panel-heading"><div><h2>وضعیت runtime بات‌ها</h2><p>بر مبنای snapshot ذخیره‌شده در Tenant؛ این بخش سلامت فرایند Worker را اثبات نمی‌کند.</p></div></div><div class="table-wrap ops-table-wrap"><table class="ops-table"><thead><tr><th>بات</th><th>وضعیت اجرا</th><th>وضعیت مطلوب</th><th>آخرین polling موفق</th><th>آخرین خطای پاک‌سازی‌شده</th></tr></thead><tbody data-bots><tr><td colspan="5">در حال بارگذاری…</td></tr></tbody></table></div></section>
+</section>
+<script src="/static/js/ops-dashboard.js?v=1" defer></script>
+{% endblock %}

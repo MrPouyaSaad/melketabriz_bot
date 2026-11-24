@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 from datetime import datetime, timezone
 import importlib.util
 import json
@@ -259,6 +260,101 @@ class FlowTests(unittest.TestCase):
         output = "tenant_001\t" + json.dumps({"desired_status": "running", "runtime_status": "running", "runtime_pid": os.getpid(), "startup_at": old})
         with patch.object(release, "command_output", return_value=output), patch.object(release, "_systemd_properties", return_value={"ControlGroup": "/system.slice/worker.service"}):
             self.assertEqual(release._runtime_not_ready(self.cfg, datetime.now(timezone.utc)), ["tenant_001"])
+
+    def test_manifest_loads_bom_and_rejects_invalid_json(self):
+        root = self.root / "manifest"
+        root.mkdir()
+        for item in ("requirements.txt", "web_server.py", "worker.py", "reporter_worker.py", "core", "apps", "bot", "deploy"):
+            path = root / item
+            path.mkdir() if "." not in item else path.write_text("", encoding="utf-8")
+        (root / "deploy/release.py").write_text("", encoding="utf-8")
+        payload = json.dumps({"protocol": release.PROTOCOL_VERSION, "version": "release-test"})
+        manifest = root / "release-manifest.json"
+        for encoded in (payload.encode("utf-8"), b"\xef\xbb\xbf" + payload.encode("utf-8")):
+            manifest.write_bytes(encoded)
+            self.assertEqual(release.validate_manifest(root, "a" * 64)["version"], "release-test")
+        manifest.write_bytes(b"{broken")
+        with self.assertRaises(release.ReleaseError):
+            release.validate_manifest(root, "a" * 64)
+
+    def test_release_tool_syntax_is_python_312_compatible(self):
+        root = Path(__file__).resolve().parents[1]
+        for source in (root / "deploy/release.py", root / "deploy/migrate.py", root / "scripts/deployment_preflight.py"):
+            tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source), feature_version=(3, 12))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    self.assertFalse(isinstance(node.func.value, ast.Name) and node.func.value.id == "shutil" and node.func.attr == "chown"
+                                     and any(keyword.arg == "follow_symlinks" for keyword in node.keywords),
+                                     "shutil.chown does not accept follow_symlinks")
+                    self.assertFalse(isinstance(node.func.value, ast.Name) and node.func.value.id == "os" and node.func.attr == "process_cpu_count",
+                                     "os.process_cpu_count is newer than Python 3.12")
+
+    def test_chown_tree_uses_non_following_os_chown(self):
+        import types
+        path = self.root / "ownership"
+        path.mkdir()
+        target = self.root / "ownership-target"
+        target.mkdir()
+        link = path / "linked-dir"
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation is unavailable on this host")
+        fake_pwd = types.SimpleNamespace(getpwnam=lambda _name: types.SimpleNamespace(pw_uid=123))
+        fake_grp = types.SimpleNamespace(getgrnam=lambda _name: types.SimpleNamespace(gr_gid=456))
+        with patch.dict("sys.modules", {"pwd": fake_pwd, "grp": fake_grp}), patch.object(release.os, "chown", create=True) as chown:
+            release.chown_tree(path, {"SERVICE_USER": "svc", "SERVICE_GROUP": "svc"})
+        calls = {Path(call.args[0]) for call in chown.call_args_list}
+        self.assertIn(link, calls)
+        self.assertNotIn(target, calls)
+        self.assertTrue(all(call.kwargs.get("follow_symlinks") is False for call in chown.call_args_list))
+
+    def test_job_status_does_not_call_running_result_success(self):
+        job_id = "advisor24-test-job"
+        path = self.root / "jobs" / f"{job_id}.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"job_id": job_id, "status": "running"}), encoding="utf-8")
+        output = "LoadState=loaded\nActiveState=activating\nSubState=start\nResult=success\nExecMainCode=\nExecMainStatus=0\n"
+        with patch.object(release.subprocess, "run", return_value=Mock(returncode=0, stdout=output)):
+            status = release.read_job_status({"JOB_DIR": str(path.parent)}, job_id)
+        self.assertEqual(status["state"], "running")
+        self.assertFalse(status["health_verified"])
+
+    def test_job_status_requires_exit_and_health_record(self):
+        job_id = "advisor24-test-job"
+        path = self.root / "jobs" / f"{job_id}.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"job_id": job_id, "status": "success", "exit_code": 0, "health_verified": True}), encoding="utf-8")
+        output = "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainCode=exited\nExecMainStatus=0\n"
+        with patch.object(release.subprocess, "run", return_value=Mock(returncode=0, stdout=output)):
+            status = release.read_job_status({"JOB_DIR": str(path.parent)}, job_id)
+        self.assertEqual(status["state"], "success")
+        self.assertTrue(status["health_verified"])
+
+    def test_job_status_transport_failure_is_not_deploy_failure(self):
+        with patch.object(release.subprocess, "run", side_effect=OSError("offline")):
+            status = release.read_job_status({"JOB_DIR": str(self.root / "jobs")}, "advisor24-test-job")
+        self.assertEqual(status["state"], "status_unavailable")
+        self.assertEqual(status["reason"], "systemd_unavailable")
+
+    def test_duplicate_job_id_never_invokes_second_deploy(self):
+        args = argparse.Namespace(config=self.root / "config", archive=self.root / "a.zip", sha256=self.root / "a.sha",
+                                  job_id="advisor24-repeat", apply_migrations=False, migration_approval="")
+        cfg = {"JOB_DIR": str(self.root / "jobs")}
+        with patch.object(release, "require_root"), patch.object(release, "load_config", return_value=cfg), \
+             patch.object(release, "deploy", return_value=0) as deploy:
+            self.assertEqual(release.run_deploy_job(args), 0)
+            with self.assertRaisesRegex(release.ReleaseError, "already registered"):
+                release.run_deploy_job(args)
+        deploy.assert_called_once()
+
+    def test_publish_uses_transient_job_and_status_only_reconnect(self):
+        script = (Path(__file__).resolve().parents[1] / "scripts/publish.ps1").read_text(encoding="utf-8")
+        self.assertIn("systemd-run --quiet --no-block", script)
+        self.assertIn("job-status --config", script)
+        self.assertIn("if ($JobId)", script)
+        self.assertIn("RemainAfterExit=yes", script)
+        self.assertNotIn("'deploy --archive '", script)
 
 
 if __name__ == "__main__":

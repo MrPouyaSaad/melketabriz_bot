@@ -8,6 +8,7 @@ import os
 import re
 import signal
 import tempfile
+import time
 from pathlib import Path
 
 from sqlalchemy import create_engine
@@ -16,6 +17,13 @@ from sqlalchemy.pool import NullPool
 
 class RuntimeGuardError(RuntimeError):
     pass
+
+
+REGISTRY_UNAVAILABLE_GRACE_SECONDS = 300
+
+
+def _monotonic() -> float:
+    return time.monotonic()
 
 
 def runtime_environment() -> str:
@@ -197,6 +205,31 @@ async def watch_ownership(lock: LifetimeLock) -> None:
     while True:
         lock.assert_owned()
         await asyncio.sleep(1)
+
+
+async def watch_registered_credential(bot_id: str, token: str, interval: float = 30) -> None:
+    """Stop a poller after its registry token changes; retry transient reads."""
+    failures = 0
+    unavailable_since = None
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(validate_registered_poller, bot_id, token)
+            failures = 0
+            unavailable_since = None
+        except RuntimeGuardError as exc:
+            # Database outages and temporary decrypt/read failures are not
+            # evidence of rotation. Keep the current poller and retry with a
+            # bounded backoff; explicit registry mismatch/state changes remain
+            # terminal so the supervisor can relaunch from current credentials.
+            if str(exc) != "runtime registry credential validation failed":
+                raise
+            if unavailable_since is None:
+                unavailable_since = _monotonic()
+            failures += 1
+            if _monotonic() - unavailable_since >= REGISTRY_UNAVAILABLE_GRACE_SECONDS:
+                raise RuntimeGuardError("runtime registry unavailable beyond grace period") from None
+            await asyncio.sleep(min(60, 2 ** min(failures, 6)))
 
 
 def install_stop_signals(stop: asyncio.Event):

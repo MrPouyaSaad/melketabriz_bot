@@ -92,7 +92,8 @@ def _require_feature(db, tenant, actor, feature):
         access.require(db, tenant, actor, FEATURE_PERMISSIONS[feature])
 
 
-def issue_launch(db, tenant, actor, feature, *, source_bot_id=None) -> str:
+def issue_launch(db, tenant, actor, feature, *, source_bot_id=None,
+                 source_runtime_fingerprint: bytes | None = None) -> str:
     """Issue an actor/target/source-bound one-time launch; never send it here."""
     if feature not in FEATURE_PERMISSIONS or not actor.bale_id:
         raise access.AccessDenied("هویت تأییدشدهٔ بله برای ورود لازم است")
@@ -101,12 +102,21 @@ def issue_launch(db, tenant, actor, feature, *, source_bot_id=None) -> str:
     source = db.scalar(select(Tenant).where(Tenant.bot_id == source_id))
     if not source or not source.token_ciphertext:
         raise access.AccessDenied("بات مبدأ برای احراز هویت آماده نیست")
+    try:
+        source_token = decrypt_token(source.token_ciphertext)
+    except Exception:
+        raise access.AccessDenied("بات مبدأ برای احراز هویت آماده نیست") from None
+    if source_runtime_fingerprint is not None:
+        current_fingerprint = hashlib.sha256(source_token.encode("utf-8")).digest()
+        if not hmac.compare_digest(source_runtime_fingerprint, current_fingerprint):
+            raise access.AccessDenied("بات مبدأ نیاز به راه‌اندازی دوباره دارد؛ مینی‌اپ را از دکمهٔ جدید همان بات باز کنید.")
     if source_id != tenant.bot_id:
         from .platform_admin import is_platform_admin
         if not is_platform_admin(db, actor):
             raise access.AccessDenied("انتخاب بات دیگر مجاز نیست")
     token = access.challenge(db, tenant, "miniapp_launch", actor.bale_id, {
         "feature": feature, "bot_id": tenant.bot_id, "source_bot_id": source_id,
+        "source_credential_tag": _sign("miniapp-source-token:" + source_token),
         "issued_at": int(time.time()),
     })
     access.audit(db, tenant, actor, "miniapp.launch_issued", feature)
@@ -211,7 +221,8 @@ def _auth_diagnostic(*, reason: str, feature: str, target_bot_id: str | None = N
         }
         record_log(level="WARNING", category="miniapp.auth",
                    bot_id=target_bot_id or source_bot_id,
-                   message=json.dumps(fields, separators=(",", ":"), sort_keys=True))
+                   component="miniapp.auth", message=json.dumps(fields, separators=(",", ":"), sort_keys=True),
+                   queued=True)
     except Exception:
         # Diagnostics must never change the authentication decision.
         return
@@ -253,6 +264,17 @@ def redeem_launch(*, token: str, init_data: str | None, feature: str) -> tuple[M
     with session_scope() as db:
         source = db.scalar(select(Tenant).where(Tenant.bot_id == source_bot_id))
         source_token = source.token_ciphertext if source else None
+    credential_tag = payload.get("source_credential_tag")
+    if credential_tag is not None:
+        try:
+            current_tag = _sign("miniapp-source-token:" + decrypt_token(source_token)) if source_token else ""
+        except Exception:
+            current_tag = ""
+        if not isinstance(credential_tag, str) or not hmac.compare_digest(credential_tag, current_tag):
+            _auth_diagnostic(reason="source_credential_changed", feature=feature,
+                             target_bot_id=target_bot_id, source_bot_id=source_bot_id,
+                             init_data_present=bool(init_data), challenge_found=True)
+            raise HTTPException(401, "دکمهٔ ورود قدیمی شده است؛ مینی‌اپ را از دکمهٔ جدید همان بات در بله باز کنید.")
     if init_data:
         if not source_token:
             _auth_diagnostic(reason="source_token_missing", feature=feature,
@@ -267,14 +289,14 @@ def redeem_launch(*, token: str, init_data: str | None, feature: str) -> tuple[M
                                  target_bot_id=target_bot_id, source_bot_id=source_bot_id,
                                  init_data_present=True, challenge_found=True,
                                  token_lookup="success", auth_age_seconds=auth_age)
-                raise HTTPException(401, "Ù‡ÙˆÛŒØª Ø¨Ù„Ù‡ Ø¨Ø±Ø§ÛŒ Ø§ÛŒÙ† Ù…ÛŒÙ†ÛŒâ€ŒØ§Ù¾ Ù…Ø¹ØªØ¨Ø± Ù†ÛŒØ³Øª.")
+                raise HTTPException(401, "هویت بله برای این مینی‌اپ معتبر نیست؛ آن را از دکمهٔ جدید همان بات در بله باز کنید.")
         except InvalidInitData:
             age = _unverified_auth_age(init_data)
             reason = "init_data_expired" if age is not None and age > LAUNCH_TTL_SECONDS else "init_data_invalid_signature"
             _auth_diagnostic(reason=reason, feature=feature, target_bot_id=target_bot_id,
                              source_bot_id=source_bot_id, init_data_present=True,
                              challenge_found=True, token_lookup="success", auth_age_seconds=age)
-            raise HTTPException(401, "Ù‡ÙˆÛŒØª Ø¨Ù„Ù‡ Ø¨Ø±Ø§ÛŒ Ø§ÛŒÙ† Ù…ÛŒÙ†ÛŒâ€ŒØ§Ù¾ Ù…Ø¹ØªØ¨Ø¨Ø± Ù†ÛŒØ³Øª.") from None
+            raise HTTPException(401, "هویت بله برای این مینی‌اپ معتبر نیست؛ آن را از دکمهٔ جدید همان بات در بله باز کنید.") from None
         except ValueError:
             _auth_diagnostic(reason="source_token_unusable", feature=feature,
                              target_bot_id=target_bot_id, source_bot_id=source_bot_id,

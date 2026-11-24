@@ -64,7 +64,7 @@ async def _wait_or_stop(stop: asyncio.Event, seconds: float = 5) -> None:
 
 async def main() -> None:
     init_db()
-    install_database_logging()
+    install_database_logging("reporter")
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

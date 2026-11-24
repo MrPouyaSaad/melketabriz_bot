@@ -7,7 +7,10 @@ second scheduler.
 from __future__ import annotations
 
 import json
+import hashlib
 import re
+import threading
+import time
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request
@@ -30,6 +33,25 @@ from core.miniapp import (
     session_from_request,
 )
 from core.models import BaleBotIdentity, BotSearchLink, PublishingDestination, PublishingJob, RegionGroup, Tenant
+
+_CLIENT_ERROR_RATE: dict[str, list[float]] = {}
+_CLIENT_ERROR_RATE_LOCK = threading.Lock()
+
+
+def _allow_client_error(key: str) -> bool:
+    now = time.monotonic()
+    with _CLIENT_ERROR_RATE_LOCK:
+        recent = [stamp for stamp in _CLIENT_ERROR_RATE.get(key, []) if now - stamp < 60]
+        if len(recent) >= 5:
+            _CLIENT_ERROR_RATE[key] = recent
+            return False
+        recent.append(now)
+        _CLIENT_ERROR_RATE[key] = recent
+        if len(_CLIENT_ERROR_RATE) > 4096:
+            oldest = sorted(_CLIENT_ERROR_RATE, key=lambda item: _CLIENT_ERROR_RATE[item][-1])[:1024]
+            for item in oldest:
+                _CLIENT_ERROR_RATE.pop(item, None)
+        return True
 
 
 def register_miniapp_routes(app, web):
@@ -80,6 +102,40 @@ def register_miniapp_routes(app, web):
         response.set_cookie(session_cookie, issue_session(identity), max_age=900, httponly=True, secure=secure, samesite="none" if secure else "lax", path="/")
         response.set_cookie(CSRF_COOKIE, csrf_token(), max_age=900, httponly=False, secure=secure, samesite="none" if secure else "lax", path="/")
         return response
+
+    @app.post("/api/miniapp/client-error")
+    async def miniapp_client_error(request: Request):
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > 4096:
+                raise HTTPException(413, "گزارش خطا بیش از اندازه است.")
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "گزارش خطا معتبر نیست.") from None
+        if not isinstance(data, dict):
+            raise HTTPException(422, "گزارش خطا معتبر نیست.")
+        feature = str(data.get("feature") or "")
+        if feature not in {"publishing", "links", "central"}:
+            raise HTTPException(422, "قابلیت Mini App معتبر نیست.")
+        csrf_value = data.get("csrf_token")
+        if not csrf_valid(request, csrf_value if isinstance(csrf_value, str) else None):
+            raise HTTPException(403, "اعتبار درخواست معتبر نیست.")
+        _, actor, tenant = session_from_request(request, feature)
+        rate_key = hashlib.sha256(f"{tenant.bot_id}:{actor.bale_id}".encode("utf-8")).hexdigest()
+        if not _allow_client_error(rate_key):
+            raise HTTPException(429, "گزارش خطا موقتاً محدود شده است.")
+        error_type = str(data.get("error_type") or "ClientError")
+        error_type = re.sub(r"[^A-Za-z0-9_.-]", "", error_type)[:80] or "ClientError"
+        stage = str(data.get("stage") or "runtime")
+        stage = re.sub(r"[^A-Za-z0-9_.-]", "", stage)[:48] or "runtime"
+        record_log(level="ERROR", category="miniapp.frontend", component="miniapp.frontend",
+                   bot_id=tenant.bot_id, error_type=error_type,
+                   message="خطای رابط Mini App گزارش شد", technical_detail=f"stage={stage}",
+                   correlation_id=str(data.get("correlation_id") or "")[:64] or None,
+                   http_status=200, queued=True)
+        return {"ok": True}
 
     @app.get("/api/miniapp/{feature}/bootstrap")
     async def miniapp_bootstrap(request: Request, feature: str):

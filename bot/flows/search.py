@@ -30,13 +30,14 @@ from ..images import get_executor
 from ..formatting import build_search_summary
 from ..state import UserState
 from ..leads import notify_admins
-from core.app_logging import record_log
+from core.app_logging import record_log, redact_log_value
 
 
 def _log(tag: str, msg: str):
     ts = time.strftime("%H:%M:%S")
-    print(f"[{ts}] [{tag}] {msg}")
-    record_log(level="ERROR" if "error" in str(tag).lower() or "failed" in str(msg).lower() else "INFO", category=f"search.{tag.lower()}", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg)
+    safe_message = redact_log_value(msg, 500)
+    print(f"[{ts}] [{tag}] {safe_message}")
+    record_log(level="ERROR" if "error" in str(tag).lower() or "failed" in str(msg).lower() else "INFO", category=f"search.{tag.lower()}", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=safe_message)
 
 
 # ============================================================

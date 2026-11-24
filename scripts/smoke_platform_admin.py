@@ -51,6 +51,7 @@ class PlatformAdminTests(unittest.TestCase):
         self.client = patch.object(flow,'get_client',return_value=None)
         self.client.start()
         self.context = flow._selected_target.set(None)
+        flow.bind_runtime_credential('fake-source_a')
         flow._inputs.clear(); flow._screen_messages.clear()
         with engine.begin() as conn:
             for table in reversed(Base.metadata.sorted_tables):

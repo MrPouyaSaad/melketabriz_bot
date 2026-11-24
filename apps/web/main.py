@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import shutil
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
@@ -26,7 +27,8 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 
 from core.db import init_db, session_scope
-from core.app_logging import install_database_logging, list_logs, log_view, record_log
+from core.app_logging import install_database_logging, list_logs, log_context, log_view, new_correlation_id, record_log, redact_log_value, safe_traceback_summary
+from core.version import ADVISOR24_VERSION
 from core.user_directory import backfill_users, contact_coverage_summary, interaction_count, list_users, list_unmatched_contacts, normalize_digits, owner_candidates, user_detail, user_events
 from core.area_source import AreaSourceError, area_options_for_bot, validate_source_area_ids
 from core.bale import BotVerification, default_client_factory, verify_token
@@ -270,7 +272,7 @@ def _sales_bot_return_url(db, environment: str) -> str:
 @app.on_event("startup")
 async def startup() -> None:
     init_db()
-    install_database_logging()
+    install_database_logging("web")
     if AUTO_SCHEMA:
         normalize_tenant_dimensions()
         with session_scope() as db:
@@ -296,6 +298,37 @@ def current_session(session_cookie: Annotated[str | None, Cookie(alias=SESSION_C
 
 
 @app.middleware("http")
+async def operational_observability(request: Request, call_next):
+    supplied_id = request.headers.get("x-request-id", "")
+    correlation_id = supplied_id if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", supplied_id) else new_correlation_id()
+    started = time.perf_counter()
+    with log_context(correlation_id=correlation_id, service="web"):
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            route = request.scope.get("route")
+            route_path = getattr(route, "path", "[unmatched]")
+            record_log(level="ERROR", category="http.exception", component="fastapi", error_type=type(exc).__name__,
+                       message=f"درخواست وب با استثنای مدیریت‌نشده پایان یافت · {request.method} {route_path}", technical_detail=safe_traceback_summary((type(exc), exc, exc.__traceback__)),
+                       http_status=500, duration_ms=(time.perf_counter() - started) * 1000,
+                       correlation_id=correlation_id, queued=True)
+            raise
+        status = response.status_code
+        response.headers["X-Request-ID"] = correlation_id
+        if status >= 500 or status in {403, 429}:
+            route = request.scope.get("route")
+            route_path = getattr(route, "path", "[unmatched]")
+            category = "http.exception" if status >= 500 else "http.security"
+            message = "خطای داخلی در پاسخ سرویس" if status >= 500 else "درخواست به‌دلیل کنترل دسترسی یا نرخ محدودیت رد شد"
+            record_log(level="ERROR" if status >= 500 else "WARNING", category=category,
+                       component="fastapi", http_status=status,
+                       message=f"{message} · {request.method} {route_path}",
+                       duration_ms=(time.perf_counter() - started) * 1000,
+                       correlation_id=correlation_id, queued=True)
+        return response
+
+
+@app.middleware("http")
 async def private_data_headers(request: Request, call_next):
     auth_body = request.url.path in {ADMIN_LOGIN_PATH, "/api/login"} and request.method == "POST"
     if auth_body or "/search-links" in request.url.path and request.method in {"POST", "PUT"}:
@@ -313,7 +346,8 @@ async def private_data_headers(request: Request, call_next):
     response = await call_next(request)
     if response.status_code >= 400 and request.url.path.startswith(("/miniapp/", "/api/miniapp/")):
         record_log(level="WARNING", category="miniapp.request_rejected",
-                   message=f"Mini App request rejected: HTTP {response.status_code}")
+                   message=f"Mini App request rejected: HTTP {response.status_code}",
+                   http_status=response.status_code, component="miniapp", queued=True)
     if APP_BASE_URL.startswith("https://"):
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -2422,6 +2456,7 @@ async def admin_sales_settings(request: Request, session: dict = Depends(require
 
 @app.get("/admin/health", response_class=HTMLResponse)
 async def admin_health(request: Request, session: dict = Depends(require_superadmin)) -> HTMLResponse:
+    return _user_template(request, session, "مرکز پایش و لاگ‌های عملیاتی", template="admin_health.html")
     with session_scope() as db:
         rows = db.scalars(select(AdminAudit).order_by(AdminAudit.created_at.desc()).limit(100)).all()
         events = db.scalars(select(Event).order_by(Event.occurred_at.desc()).limit(100)).all()
@@ -2431,6 +2466,92 @@ async def admin_health(request: Request, session: dict = Depends(require_superad
     with session_scope() as db:
         rows = db.scalars(select(Event).order_by(Event.occurred_at.desc()).limit(100)).all()
     return _user_template(request, session, "فعالیت‌ها و سلامت سرویس", template="section_placeholder.html", section={"title": "فعالیت‌ها و سلامت سرویس", "description": "آخرین رویدادهای ثبت‌شده و وضعیت سرویس‌ها.", "kicker": "مشاهده‌پذیری", "empty_title": "رویدادی ثبت نشده است", "empty_text": "", "headers": ["بات", "رویداد", "نتیجه", "زمان"], "rows": [[x.bot_id, x.event_type, x.outcome, x.occurred_at.strftime("%Y-%m-%d %H:%M")] for x in rows]})
+
+
+_OPS_CATEGORY_LABELS = {
+    "http.exception": "خطای درخواست وب", "http.security": "رد امنیتی درخواست",
+    "management.access_denied": "رد دسترسی مدیریت بات", "bale.outbound": "خطای ارسال به بله",
+    "miniapp.auth": "احراز هویت Mini App", "miniapp.request_rejected": "رد درخواست Mini App",
+    "reporter.worker": "چرخهٔ بات گزارشگر", "runtime.supervisor": "ناظر اجرای بات‌ها",
+}
+
+
+@app.get("/api/admin/ops/overview")
+async def admin_ops_overview(hours: int = 24, session: dict = Depends(require_superadmin)) -> dict:
+    hours = max(1, min(hours, 168))
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=hours)
+    with session_scope() as db:
+        counts = {level: db.scalar(select(func.count()).select_from(AppLog).where(
+            AppLog.created_at >= start, AppLog.level == level)) or 0
+            for level in ("WARNING", "ERROR", "CRITICAL")}
+        log_points = db.execute(select(AppLog.created_at, AppLog.level).where(AppLog.created_at >= start)).all()
+        latest = db.scalars(select(AppLog).where(AppLog.level.in_(("ERROR", "CRITICAL")))
+                            .order_by(AppLog.created_at.desc()).limit(8)).all()
+        tenants = db.scalars(select(Tenant).where(Tenant.bot_type == "advisor")).all()
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+        categories = db.scalars(select(AppLog.category).distinct().order_by(AppLog.category)).all()
+        services = db.scalars(select(AppLog.service).distinct().order_by(AppLog.service)).all()
+        bot_rows = []
+        runtime_counts = {"running": 0, "stopped": 0, "restarting": 0, "failed": 0, "unknown": 0}
+        for tenant in tenants:
+            config = _tenant_config(tenant)
+            status = str(config.get("runtime_status") or "unknown").lower()
+            if status not in runtime_counts:
+                status = "failed" if status in {"error", "crashed", "failed"} else "unknown"
+            runtime_counts[status] += 1
+            bot_rows.append({"bot_id": tenant.bot_id, "display_name": redact_log_value(tenant.display_name, 100),
+                             "status": status, "desired_status": str(config.get("desired_status") or "unknown"),
+                             "last_successful_poll_at": config.get("last_successful_poll_at"),
+                             "last_runtime_error": "runtime error recorded" if config.get("last_runtime_error") else ""})
+    bucket_count = min(24, hours)
+    bucket_width_seconds = hours * 3600 / bucket_count
+    buckets = [{"label": (start + timedelta(seconds=index * bucket_width_seconds)).strftime("%H:%M"),
+                "errors": 0, "warnings": 0} for index in range(bucket_count)]
+    for created, level in log_points:
+        if created is None:
+            continue
+        created = created.replace(tzinfo=timezone.utc) if created.tzinfo is None else created
+        index = int((created - start).total_seconds() / bucket_width_seconds)
+        if 0 <= index < bucket_count:
+            buckets[index]["errors"] += int(level in {"ERROR", "CRITICAL"})
+            buckets[index]["warnings"] += int(level == "WARNING")
+    reporter_state = ("unknown" if reporter is None else
+                      "healthy" if reporter.status == "active" and reporter.connection_status == "verified" else
+                      "degraded" if reporter.status == "active" else "stopped")
+    return {
+        "window_hours": hours, "release_version": ADVISOR24_VERSION,
+        "totals": {"warnings": counts["WARNING"], "errors": counts["ERROR"], "critical": counts["CRITICAL"],
+                   "active_runtimes": runtime_counts["running"], "failed_runtimes": runtime_counts["failed"] + runtime_counts["restarting"]},
+        "services": [{"service": "web", "state": "healthy", "basis": "پاسخ موفق این صفحه"},
+                     {"service": "worker", "state": "unknown", "basis": "وضعیت process از دیتابیس heartbeat ندارد؛ وضعیت runtime بات‌ها جداست"},
+                     {"service": "reporter", "state": reporter_state, "basis": "وضعیت ثبت‌شدهٔ بات گزارشگر"}],
+        "runtime_counts": runtime_counts, "bots": bot_rows[:200], "trends": buckets,
+        "recent_critical": [{**log_view(row), "category_label": _OPS_CATEGORY_LABELS.get(row.category, row.category)} for row in latest], "categories": categories,
+        "services_filter": services,
+    }
+
+
+@app.get("/api/admin/ops/events")
+async def admin_ops_events(level: str = "", service: str = "", category: str = "", bot_id: str = "",
+                           component: str = "", correlation_id: str = "", http_status: int | None = None, error_type: str = "",
+                           q: str = "", hours: int = 24, page: int = 1, page_size: int = 25,
+                           session: dict = Depends(require_superadmin)) -> dict:
+    hours = max(1, min(hours, 168))
+    page = max(page, 1)
+    page_size = min(100, max(10, page_size))
+    with session_scope() as db:
+        rows, total = list_logs(db, level=level or None, service=service or None,
+                                category=category or None, bot_id=bot_id or None, component=component or None,
+                                correlation_id=correlation_id or None, http_status=http_status,
+                                error_type=error_type or None, query=q or None,
+                                start=datetime.now(timezone.utc) - timedelta(hours=hours),
+                                page=page, page_size=page_size)
+        categories = db.scalars(select(AppLog.category).distinct().order_by(AppLog.category)).all()
+        services = db.scalars(select(AppLog.service).distinct().order_by(AppLog.service)).all()
+    return {"events": [{**log_view(row), "category_label": _OPS_CATEGORY_LABELS.get(row.category, row.category)} for row in rows], "total": total,
+            "page": page, "page_size": page_size, "pages": max(1, (total + page_size - 1) // page_size),
+            "categories": categories, "services": services, "category_labels": _OPS_CATEGORY_LABELS}
 
 
 def _csrf_ok(form_token: str, cookie_token: str | None) -> bool:

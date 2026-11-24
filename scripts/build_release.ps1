@@ -25,7 +25,8 @@ $excludedFiles = @(
     ".env", "platform.local.db", "config.json", "users.jsonl", "messages.jsonl",
     "leads.jsonl", "share_cache.json", "property_image_cache.json", "runtime.worker.lock",
     "publish.config.psd1",
-    "bot.lock"
+    "bot.lock",
+    "miniapp-auth-release-readiness.md"
 )
 
 function Test-ExcludedFile {
@@ -63,7 +64,10 @@ try {
         build_utc = (Get-Date).ToUniversalTime().ToString("o")
         source = "Advisor24 local release builder"
     }
-    $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage "release-manifest.json") -Encoding UTF8
+    $manifestJson = $manifest | ConvertTo-Json -Depth 4
+    $manifestPath = Join-Path $stage "release-manifest.json"
+    $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($manifestPath, $manifestJson + [Environment]::NewLine, $utf8NoBom)
 
     if (Test-Path -LiteralPath $OutputPath) {
         Remove-Item -LiteralPath $OutputPath -Force

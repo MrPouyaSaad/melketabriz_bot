@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -226,7 +227,10 @@ def test_runtime_owner_profile_isolated() -> None:
             execution_mode="central",
             config_json=json.dumps({"advisor_name": "مالک الف", "advisor_phone": "09141112233"}, ensure_ascii=False),
         )
-        env = supervisor._prepare_env(owner, "test-token")
+        # This test validates only isolated env/config synthesis. The fixture
+        # IDs are deliberately not runtime-allowlisted; no child is launched.
+        with patch("core.runtime.check_bot_policy"):
+            env = supervisor._prepare_env(owner, "test-token")
         runtime_config = json.loads((base / "runtime_data" / "owner_a" / "config.json").read_text(encoding="utf-8"))
         assert runtime_config["admins"][0]["name"] == "مالک الف"
         assert runtime_config["admins"][0]["phone"] == "09141112233"
@@ -240,7 +244,8 @@ def test_runtime_owner_profile_isolated() -> None:
             execution_mode="central",
             config_json="{}",
         )
-        supervisor._prepare_env(missing, "test-token")
+        with patch("core.runtime.check_bot_policy"):
+            supervisor._prepare_env(missing, "test-token")
         missing_config = json.loads((base / "runtime_data" / "owner_b" / "config.json").read_text(encoding="utf-8"))
         assert not missing_config.get("admins")
 

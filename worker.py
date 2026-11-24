@@ -32,7 +32,7 @@ async def main() -> None:
         if db.AUTO_SCHEMA:
             normalize_tenant_dimensions()
         restore_signals = install_stop_signals(stop)
-        install_database_logging()
+        install_database_logging("worker")
         supervisor = RuntimeSupervisor()
         tasks = [
             asyncio.create_task(supervisor.run_forever(ownership=ownership)),

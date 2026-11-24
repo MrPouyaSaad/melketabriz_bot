@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 import requests
-from core.app_logging import record_log
+from core.app_logging import record_log, redact_log_value
 
 from .constants import SHARE_API
 from core.latency_diagnostics import enabled, observe
@@ -32,8 +32,9 @@ _SHARE_CACHE_FORMAT_VERSION = "3"
 
 def _log(msg: str):
     ts = time.strftime("%H:%M:%S")
-    print(f"[{ts}] [SHARE] {msg}")
-    record_log(level="ERROR" if any(word in str(msg).lower() for word in ("failed", "error", "timeout")) else "INFO", category="source.share", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=msg)
+    safe_message = redact_log_value(msg, 500)
+    print(f"[{ts}] [SHARE] {safe_message}")
+    record_log(level="ERROR" if any(word in str(msg).lower() for word in ("failed", "error", "timeout")) else "INFO", category="source.share", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=safe_message)
 
 
 def _load_cache():

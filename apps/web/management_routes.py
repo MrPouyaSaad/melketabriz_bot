@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from core import management_access as access, management_service as service
 from core.db import session_scope
+from core.app_logging import record_log
 from core.models import Tenant
 from core.security import issue_csrf, verify_csrf
 from core.settings import APP_BASE_URL, CSRF_COOKIE
@@ -11,6 +12,12 @@ from core.settings import APP_BASE_URL, CSRF_COOKIE
 
 def register_management_routes(app,web):
     role=web.require_owner_or_superadmin
+
+    def denied(bot_id, exc):
+        record_log(level="WARNING", category="management.access_denied", component="web.management",
+                   bot_id=bot_id, error_type=type(exc).__name__, message="management request denied",
+                   technical_detail="management authorization or target validation rejected", queued=True)
+        raise HTTPException(403, str(exc)) from None
 
     @app.get('/panel/management')
     async def page(request:Request,session=Depends(role)):
@@ -39,20 +46,22 @@ def register_management_routes(app,web):
     @app.get('/api/management/{bot_id}')
     async def snapshot(bot_id:str,session=Depends(role)):
         try: return service.snapshot(bot_id,access.panel_actor(session))
-        except access.AccessDenied as exc: raise HTTPException(403,str(exc)) from None
+        except access.AccessDenied as exc: denied(bot_id, exc)
 
     @app.post('/api/management/{bot_id}/panel-bind')
     async def bind(bot_id:str,request:Request,session=Depends(role)):
         await body(request)
-        with session_scope() as db:
-            tenant=service.tenant_for(db,bot_id)
-            token=access.challenge(db,tenant,'panel_bind','account',{'account_id':int(session['owner_id'])})
+        try:
+            with session_scope() as db:
+                tenant=service.tenant_for(db,bot_id)
+                token=access.challenge(db,tenant,'panel_bind','account',{'account_id':int(session['owner_id'])})
+        except access.AccessDenied as exc: denied(bot_id, exc)
         return {'command':'/bind_panel '+token,'expires_minutes':10}
 
     @app.post('/api/management/{bot_id}/action')
     async def action(bot_id:str,request:Request,session=Depends(role)):
         data=await body(request)
         try: return await service.execute(bot_id,access.panel_actor(session),str(data.get('operation','')),data)
-        except access.AccessDenied as exc: raise HTTPException(403,str(exc)) from None
+        except access.AccessDenied as exc: denied(bot_id, exc)
         except (ValueError,TypeError,KeyError): raise HTTPException(422,'اطلاعات یا نسخهٔ عملیات معتبر نیست؛ ورودی و دسترسی را بررسی کنید') from None
         except IntegrityError: raise HTTPException(409,'این مقصد یا عضویت قبلاً ثبت شده است؛ دوباره دریافت کنید') from None

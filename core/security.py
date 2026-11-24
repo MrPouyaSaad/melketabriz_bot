@@ -30,23 +30,58 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
-def issue_session(owner_id: int, role: str, ttl: int) -> str:
-    payload = {"owner_id": owner_id, "role": role, "exp": int(time.time()) + ttl}
-    raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode()
-    signature = hmac.new(APP_SECRET_KEY.encode(), raw.encode(), hashlib.sha256).hexdigest()
-    return f"{raw}.{signature}"
+def _credential_fingerprint(value: str) -> str:
+    return hmac.new(APP_SECRET_KEY.encode(), value.encode(), hashlib.sha256).hexdigest()
+
+
+def issue_session(owner_id: int, role: str, ttl: int, *, persistent: bool = False, db=None) -> str:
+    from datetime import datetime, timedelta, timezone
+    from .db import session_scope
+    from .models import Owner, PanelSession
+    token = "ps1_" + secrets.token_urlsafe(32)
+    def create(active_db):
+        owner = active_db.get(Owner, owner_id)
+        if owner is None or not owner.is_active:
+            raise ValueError("account unavailable")
+        active_db.add(PanelSession(token_hash=hashlib.sha256(token.encode()).hexdigest(), owner_id=owner_id,
+            credential_fingerprint=_credential_fingerprint(owner.password_hash), persistent=persistent,
+            expires_at=datetime.now(timezone.utc) + timedelta(seconds=max(1, min(ttl, 30 * 86400)))))
+    if db is not None:
+        create(db)
+    else:
+        with session_scope() as active_db:
+            create(active_db)
+    return token
 
 
 def read_session(value: str | None) -> dict | None:
-    try:
-        raw, signature = (value or "").rsplit(".", 1)
-        expected = hmac.new(APP_SECRET_KEY.encode(), raw.encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(signature, expected):
-            return None
-        payload = json.loads(base64.urlsafe_b64decode(raw.encode()))
-        return payload if int(payload.get("exp", 0)) > int(time.time()) else None
-    except (ValueError, TypeError, json.JSONDecodeError):
+    from datetime import datetime, timezone
+    from .db import session_scope
+    from .models import Owner, PanelSession
+    if not value or not value.startswith("ps1_") or len(value) > 100:
         return None
+    with session_scope() as db:
+        row = db.get(PanelSession, hashlib.sha256(value.encode()).hexdigest())
+        if row is None or row.revoked_at:
+            return None
+        owner = db.get(Owner, row.owner_id)
+        end = row.expires_at.replace(tzinfo=timezone.utc) if row.expires_at.tzinfo is None else row.expires_at
+        if (end <= datetime.now(timezone.utc) or owner is None or not owner.is_active or
+                not hmac.compare_digest(row.credential_fingerprint, _credential_fingerprint(owner.password_hash))):
+            row.revoked_at = datetime.now(timezone.utc)
+            return None
+        return {"owner_id": owner.id, "role": owner.role, "exp": int(end.timestamp()), "persistent": row.persistent}
+
+
+def revoke_session(value: str | None) -> None:
+    from datetime import datetime, timezone
+    from .db import session_scope
+    from .models import PanelSession
+    if value and value.startswith("ps1_") and len(value) <= 100:
+        with session_scope() as db:
+            row = db.get(PanelSession, hashlib.sha256(value.encode()).hexdigest())
+            if row:
+                row.revoked_at = datetime.now(timezone.utc)
 
 
 def issue_csrf() -> str:

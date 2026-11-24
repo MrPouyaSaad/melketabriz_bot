@@ -1,0 +1,3 @@
+# Optional verification tools; not needed by web or bot workers.
+pypdf>=5.0
+pypdfium2>=4.30

@@ -25,8 +25,8 @@ def test_menu_scope():
     assert len(labels(main_reply())) == 5
     owner_features.verified_owner = lambda user_id=None: True
     current = labels(main_reply())
-    assert len(current) == 7
-    assert current[-2].startswith("📊") and current[-1].startswith("⚙")
+    assert len(current) == 5
+    assert "📊 آمار بات" not in current and "⚙️ تنظیمات من" not in current
 
 
 def test_real_stats_are_scoped_files():

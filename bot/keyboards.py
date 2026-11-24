@@ -5,6 +5,7 @@
 
 from baleRobot import (
     InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove, KeyboardButton,
+    InlineKeyboardButton, WebAppInfo,
 )
 
 from .texts import TEXTS, txt
@@ -12,6 +13,9 @@ from .money import to_fa
 from .areas import AREAS_GROUPS
 
 from . import config_loader as CFG
+from .analytics import runtime_bot_id
+from core.feature_flags import action_feature, callback_feature, enabled_for_bot
+from core.latency_diagnostics import stage as latency_stage
 
 
 # ============ helpers ============
@@ -40,18 +44,43 @@ def manual_search_kb(*, allow_any: bool = False):
 def kb(rows):
     if not rows:
         return None
+    # Bale Mini App buttons cannot be represented by the historical
+    # ``(label, callback_data)`` shorthand.  Build the full objects when a
+    # management screen supplies a web_app button.
+    if any(isinstance(btn, dict) for row in rows for btn in row):
+        keyboard = []
+        for row in rows:
+            kb_row = []
+            for btn in row:
+                if not isinstance(btn, dict):
+                    if isinstance(btn, (list, tuple)) and len(btn) >= 2:
+                        kb_row.append(InlineKeyboardButton(text=str(btn[0]), callback_data=str(btn[1])))
+                    continue
+                text = str(btn.get("text", "Открыть"))
+                web_app = btn.get("web_app")
+                if web_app:
+                    kb_row.append(InlineKeyboardButton(text=text,
+                                                       web_app=WebAppInfo(url=str(web_app.get("url", "")))))
+                elif btn.get("callback_data") is not None:
+                    kb_row.append(InlineKeyboardButton(text=text,
+                                                       callback_data=str(btn["callback_data"])))
+                elif btn.get("url"):
+                    kb_row.append(InlineKeyboardButton(text=text, url=str(btn["url"])))
+            if kb_row:
+                keyboard.append(kb_row)
+        return InlineKeyboardMarkup(inline_keyboard=keyboard)
     try:
         return InlineKeyboardMarkup.quick(rows)
     except Exception as e:
         print(f"[KB] quick failed: {e}")
         try:
-            from baleRobot import InlineKeyboardButton
+            from baleRobot import InlineKeyboardButton as _InlineKeyboardButton
             keyboard = []
             for row in rows:
                 kb_row = []
                 for btn in row:
                     if isinstance(btn, (list, tuple)) and len(btn) >= 2:
-                        kb_row.append(InlineKeyboardButton(
+                        kb_row.append(_InlineKeyboardButton(
                             text=str(btn[0]), callback_data=str(btn[1])))
                 if kb_row:
                     keyboard.append(kb_row)
@@ -64,6 +93,11 @@ def kb(rows):
 # ============ main menu ============
 
 def main_reply():
+    with latency_stage("update.response_menu_construction"):
+        return _main_reply()
+
+
+def _main_reply():
     # Keep only the five currently enabled customer actions. Historical
     # handlers/config entries must never silently reappear in this keyboard.
     allowed = {"menu_visit", "menu_search", "menu_search_code", "menu_support", "menu_start"}
@@ -72,6 +106,9 @@ def main_reply():
         seen = set()
         for btn in CFG.MAIN_MENU_CFG:
             if btn.get("action") not in allowed or btn.get("action") in seen:
+                continue
+            feature = action_feature(btn.get("action", ""))
+            if feature and not enabled_for_bot(runtime_bot_id(), feature):
                 continue
             seen.add(btn["action"])
             row.append(btn.get("title", "?"))
@@ -86,10 +123,14 @@ def main_reply():
             [TEXTS["menu_search_code"], TEXTS["menu_support"]],
             [TEXTS["btn_restart_bot"]],
         ]
+    from .smart_tools import available_customer_tools
+    if available_customer_tools(runtime_bot_id()):
+        rows.append(["🧰 ابزارهای هوشمند"])
     try:
-        from .owner_features import verified_owner
-        if verified_owner():
-            rows.append(["📊 آمار بات", "⚙️ تنظیمات من"])
+        from .flows.management import can_manage, ENTRY
+        from .owner_features import CURRENT_USER_ID
+        if can_manage(CURRENT_USER_ID.get()):
+            rows.append([ENTRY])
     except Exception:
         pass
     return rk(rows)
@@ -274,27 +315,42 @@ def visit_multi_kb(state):
 
 # ============ pick / actions ============
 
+def _visible_feature_buttons(rows):
+    visible = []
+    for row in rows:
+        buttons = []
+        for title, action in row:
+            feature = callback_feature(action)
+            if not feature or enabled_for_bot(runtime_bot_id(), feature):
+                buttons.append((title, action))
+        if buttons:
+            visible.append(buttons)
+    return visible
+
+
 def pick_kb(code: str):
     if CFG.PICK_KB_CFG:
         rows = []
         for b in CFG.PICK_KB_CFG:
             action = (b.get("action", "") or "").replace("CODE", code)
             rows.append([(b.get("title", "?"), action)])
-        return kb(rows)
-    return kb([
+        return kb(_visible_feature_buttons(rows))
+    rows = [
         [("📅 درخواست بازدید", f"visit_{code}")],
         [("❤️ خوشم اومد", f"like_{code}"), ("👎 نه", f"dis_{code}")],
         [("📸 ساخت استوری", f"story_{code}")],
         [("📞 تماس مشاور", f"adv_{code}")],
-    ])
+    ]
+    return kb(_visible_feature_buttons(rows))
 
 
 def liked_kb(code: str):
-    return kb([
+    rows = [
         [("📅 درخواست بازدید", f"visit_{code}")],
         [("📸 ساخت استوری", f"story_{code}")],
         [("📞 تماس مشاور", f"adv_{code}")],
-    ])
+    ]
+    return kb(_visible_feature_buttons(rows))
 
 
 def dislike_reason_kb(code: str):

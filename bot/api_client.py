@@ -27,6 +27,8 @@ from .constants import SITE_BASE, SHARE_API
 from core.cache import record_cache_metric
 from core.property_sources import read_source_config
 from core.app_logging import record_log
+from core.latency_diagnostics import enabled, observe
+from core.settings import LOCAL_MINIAPP_MOCKS
 
 
 
@@ -102,9 +104,13 @@ def _normalize_property_images(items: object) -> list:
         if source and _is_property_image(source, metadata):
             normalized_item = {"image": str(source)}
             if isinstance(item, dict):
-                for key in ("version", "updatedAt", "etag", "hash"):
+                for key in ("version", "updatedAt", "etag", "hash", "id", "imageId", "file_id",
+                            "propertyCode", "advertisementCode", "code"):
                     if item.get(key) is not None:
                         normalized_item[key] = str(item[key])
+                for key in ("isPrimary", "isMain"):
+                    if item.get(key) is not None:
+                        normalized_item[key] = item[key] is True
             normalized.append(normalized_item)
     return normalized
 
@@ -183,6 +189,14 @@ def log(tag, msg):
 def _source_snapshot() -> dict:
     """Read one immutable source snapshot for the duration of a request."""
     source = read_source_config(os.getenv("BOT_SOURCE_CONFIG_FILE", ""))
+    if LOCAL_MINIAPP_MOCKS:
+        source.update({
+            "source_id": "local-fixture",
+            "source_version": "v1",
+            "api_base_url": "http://127.0.0.1:9/local-fixture",
+            "site_base": "http://127.0.0.1:8000/local-fixture",
+            "share_api": "http://127.0.0.1:9/local-fixture/share",
+        })
     control_path = os.getenv("BOT_CACHE_CONTROL_FILE", "").strip()
     generation = "0"
     if control_path:
@@ -236,7 +250,10 @@ def _api_get(endpoint: str, params: dict, timeout=(10, 45), attempts: int = 3, r
 
     url = (base_url or API_BASE_URL).rstrip("/") + "/" + endpoint.lstrip("/")
 
+    diagnostics = enabled()
     for attempt in range(1, max(1, attempts) + 1):
+        started = time.perf_counter() if diagnostics else 0.0
+        r = None
 
         try:
 
@@ -244,11 +261,17 @@ def _api_get(endpoint: str, params: dict, timeout=(10, 45), attempts: int = 3, r
 
                              timeout=timeout, proxies=NO_PROXY)
 
+            if diagnostics:
+                observe("property_source.http", (time.perf_counter() - started) * 1000,
+                        status=str(r.status_code), retry=attempt, status_code=r.status_code)
             r.raise_for_status()
 
             return r.json()
 
         except Exception as e:
+            if diagnostics and r is None:
+                observe("property_source.http", (time.perf_counter() - started) * 1000,
+                        status=type(e).__name__, retry=attempt)
 
             log("API", f"attempt {attempt} failed ({type(e).__name__})")
 
@@ -319,6 +342,81 @@ def _normalize_prop_list(data: dict) -> list:
     return []
 
 
+def _property_pagination(data: dict, *, page: int, limit: int, row_count: int) -> dict:
+    """Expose source pagination metadata without coupling callers to its shape.
+
+    The property API has used both top-level and nested response envelopes over
+    time.  Prefer an explicit ``has_more``/next-page/total-pages signal when
+    present.  The row-count fallback is retained only for legacy responses that
+    contain no pagination metadata at all; it is never used when the source
+    supplies an authoritative value.
+    """
+    if not isinstance(data, dict):
+        return {"has_more": row_count >= limit, "source": "row_count_fallback"}
+
+    containers: list[dict] = [data]
+    nested = data.get("data")
+    if isinstance(nested, dict):
+        containers.append(nested)
+    for container in list(containers):
+        for key in ("pagination", "meta", "pageInfo", "page_info"):
+            value = container.get(key)
+            if isinstance(value, dict):
+                containers.append(value)
+
+    def first(keys: tuple[str, ...]):
+        for container in containers:
+            for key in keys:
+                if key in container:
+                    return container[key]
+        return None
+
+    def as_bool(value):
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)) and value in (0, 1):
+            return bool(value)
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in {"true", "1", "yes"}:
+                return True
+            if normalized in {"false", "0", "no"}:
+                return False
+        return None
+
+    explicit = first(("has_more", "hasMore", "has_next", "hasNext", "more"))
+    explicit_bool = as_bool(explicit)
+    if explicit_bool is not None:
+        return {"has_more": explicit_bool, "source": "metadata"}
+
+    next_page = first(("next_page", "nextPage"))
+    if next_page is not None:
+        try:
+            return {"has_more": int(next_page) > int(page), "source": "metadata"}
+        except (TypeError, ValueError):
+            return {"has_more": bool(next_page), "source": "metadata"}
+
+    next_value = first(("next",))
+    if next_value is not None:
+        return {"has_more": bool(next_value), "source": "metadata"}
+
+    total_pages = first(("total_pages", "totalPages", "pages"))
+    if total_pages is not None:
+        try:
+            return {"has_more": int(page) < int(total_pages), "source": "metadata"}
+        except (TypeError, ValueError):
+            pass
+
+    total = first(("total", "total_count", "totalCount", "count"))
+    if total is not None:
+        try:
+            return {"has_more": int(page) * int(limit) < int(total), "source": "metadata"}
+        except (TypeError, ValueError):
+            pass
+
+    return {"has_more": row_count >= limit, "source": "row_count_fallback"}
+
+
 _PUBLISHED_STATUS_NAMES = {
     "published",
     "active",
@@ -380,7 +478,7 @@ def _is_published_property(raw: dict) -> bool:
 def _mock_data_enabled() -> bool:
     """Keep advisor test behavior identical to production source data."""
     configured = os.getenv("BOT_MOCK_DATA", "").lower() in {"1", "true", "yes"}
-    return configured and os.getenv("BOT_PROFILE", "").lower() != "advisor"
+    return configured and (os.getenv("BOT_PROFILE", "").lower() != "advisor" or LOCAL_MINIAPP_MOCKS)
 
 
 def _property_cache_key(filters: dict, page: int, limit: int, source: dict | None = None, operation: str = "search") -> str:
@@ -452,7 +550,8 @@ def _db_cache_get(filters: dict, page: int, limit: int, source: dict | None = No
             if not isinstance(payload, dict) or payload.get("status") is not True:
                 return None
             published = [item for item in payload.get("list", []) if _is_published_property(item)]
-            return {"status": True, "list": published}
+            return {"status": True, "list": published,
+                    "pagination": payload.get("pagination") if isinstance(payload.get("pagination"), dict) else None}
     except Exception as exc:
         log("CACHE", f"database read skipped ({type(exc).__name__})")
         return None
@@ -488,7 +587,8 @@ def _db_cache_set(filters: dict, page: int, limit: int, payload: dict, source: d
             safe_item = dict(item)
             safe_item.pop("__source_config", None)
             safe_rows.append(safe_item)
-        value = {"status": True, "list": safe_rows}
+        value = {"status": True, "list": safe_rows,
+                 "pagination": payload.get("pagination") if isinstance(payload.get("pagination"), dict) else None}
         with session_scope() as db:
             row = db.scalar(
                 select(PropertyCache).where(
@@ -527,7 +627,7 @@ def _db_cache_set(filters: dict, page: int, limit: int, payload: dict, source: d
 
 
 
-def fetch_properties(filters: dict, page=1, limit=24) -> dict:
+def _legacy_fetch_properties(filters: dict, page=1, limit=24) -> dict:
     if _mock_data_enabled():
         sample = [
             {"code": "TEST-1001", "title": "آپارتمان آزمایشی مرکز شهر", "space": 100, "totalPrice": 3500000000, "isRental": False, "images": [], "city": {"name": "تبریز"}, "area": {"name": "مرکز شهر"}, "propertyType": "آپارتمان", "inputs": {"rooms": "۲"}},
@@ -1292,6 +1392,48 @@ def _extract_from_template(template: str) -> dict:
     return result
 
 
+def fetch_analytics_observation(code: str, source: dict) -> dict:
+    """Read-only bounded analytics lane for the SAME approved listing endpoint.
+
+    No bot cache, metric, image/HTML, Share, retry loop or source mutation.
+    Only independent analytics children call this; interactive paths are unchanged.
+    """
+    from datetime import datetime, timezone
+    from intelligence.source import SourceError
+    maximum = 524288
+    try:
+        with requests.get(str(source["api_base_url"]).rstrip("/") + "/properties/list",
+                          params={"code":str(code),"page":1,"limit":100}, headers=HEADERS,
+                          proxies=NO_PROXY, timeout=(2,5), stream=True, allow_redirects=False) as response:
+            if response.status_code == 429:
+                try: after = float(response.headers.get("Retry-After",60))
+                except (TypeError,ValueError): after = 60
+                raise SourceError("rate_limited",retry_after=after)
+            if response.status_code != 200:
+                raise SourceError("source_http",retryable=response.status_code>=500)
+            chunks, count = [], 0
+            for chunk in response.iter_content(chunk_size=16384):
+                count += len(chunk)
+                if count > maximum: raise SourceError("payload_limit",retryable=False)
+                chunks.append(chunk)
+            try: payload = json.loads(b"".join(chunks))
+            except (ValueError,UnicodeDecodeError): raise SourceError("invalid_response") from None
+            if not isinstance(payload,dict) or not payload.get("status"):
+                raise SourceError("source_unavailable")
+            container=payload.get("data")
+            if not isinstance(container,(dict,list)) or isinstance(container,dict) and "list" not in container:
+                raise SourceError("partial_response")
+            rows = _normalize_prop_list(payload)
+            if not isinstance(rows,list): raise SourceError("invalid_response")
+            target = next((row for row in rows if isinstance(row,dict) and str(row.get("code","")).strip()==str(code)),None)
+            return {"status":"observed" if target is not None else "not_observed", "raw":target,
+                    "observed_at":datetime.now(timezone.utc).isoformat()}
+    except requests.Timeout:
+        raise SourceError("api_timeout") from None
+    except requests.RequestException:
+        raise SourceError("api_transport") from None
+
+
 
 
 
@@ -1416,13 +1558,16 @@ def fetch_properties(filters: dict, page=1, limit=24, source: dict | None = None
     cached = _property_cache_get(cache_key, ttl_seconds=ttl)
     if cached is not None:
         _record_metric(current, "search", hit=1)
-        return {"status": True, "list": cached, "cache": "memory"}
+        return {"status": True, "list": cached, "cache": "memory",
+                "pagination": _property_pagination({}, page=page, limit=limit, row_count=len(cached))}
     database_cached = _db_cache_get(normalized_filters, page, limit, source=current, operation="search")
     if database_cached is not None:
         rows = _stamp_source_rows_v2(database_cached.get("list", []), current)
         _property_cache_set(cache_key, rows)
         _record_metric(current, "search", hit=1)
-        return {"status": True, "list": rows, "cache": "database"}
+        pagination = database_cached.get("pagination") or _property_pagination(
+            {}, page=page, limit=limit, row_count=len(rows))
+        return {"status": True, "list": rows, "cache": "database", "pagination": pagination}
     _record_metric(current, "search", miss=1, source_call=1)
 
     if _mock_data_enabled():
@@ -1431,7 +1576,9 @@ def fetch_properties(filters: dict, page=1, limit=24, source: dict | None = None
             {"code": "TEST-1002", "title": "خانه آزمایشی ولیعصر", "space": 140, "totalPrice": 5200000000, "isRental": False, "images": [], "city": {"name": "تبریز"}, "area": {"name": "ولیعصر"}, "propertyType": "خانه", "inputs": {"rooms": "۳"}, "isPublished": True},
         ]
         rows = _stamp_source_rows_v2(sample if page == 1 else [], current)
-        result = {"status": True, "list": rows}
+        result = {"status": True, "list": rows,
+                  "pagination": _property_pagination({}, page=page,
+                                                       limit=limit, row_count=len(rows))}
     else:
         params = {"page": page, "limit": limit}
         params.update(normalized_filters)
@@ -1440,7 +1587,10 @@ def fetch_properties(filters: dict, page=1, limit=24, source: dict | None = None
             _record_metric(current, "search", error="source_unavailable")
             return {"status": False, "list": [], "source_unavailable": True}
         published = [raw for raw in _normalize_prop_list(data) if _is_published_property(raw)]
-        result = {"status": True, "list": _stamp_source_rows_v2(published, current)}
+        rows = _stamp_source_rows_v2(published, current)
+        result = {"status": True, "list": rows,
+                  "pagination": _property_pagination(data, page=page,
+                                                       limit=limit, row_count=len(rows))}
     _property_cache_set(cache_key, result["list"])
     _db_cache_set(normalized_filters, page, limit, result, source=current, operation="search")
     return result
@@ -1449,7 +1599,10 @@ def fetch_properties(filters: dict, page=1, limit=24, source: dict | None = None
 def _versioned_image_cache_key(code: str, source: dict) -> str:
     source_id, source_version = _source_identity(source)
     generation = str(source.get("cache_generation") or "0")
-    return f"{source_id}:{source_version}:{generation}:{str(code).strip()}"
+    context = _cache_context("image", code, source)
+    # Earlier HTML cache entries were global-regex galleries without a
+    # provable listing association. Keep the files, but never reuse those rows.
+    return f"gallery-v3:{context['bot_id']}:{context['environment']}:{source_id}:{source_version}:{generation}:{str(code).strip()}"
 
 
 def _cached_images_v2(code: str, source: dict) -> list:
@@ -1501,6 +1654,30 @@ def _cache_images_v2(code: str, images: list, source: dict, property_expires_at:
             pass
 
 
+def _code_bound_page_images(html: str, code: str) -> list:
+    """Read the existing page's structured listing, never global image tags.
+
+    Related listings may also be present in the page. A global URL regex
+    cannot prove image ownership, even when an isPublished marker exists.
+    """
+    from html import unescape
+    import re
+    decoder = json.JSONDecoder()
+    text = unescape(html[:2_000_000]).replace('\\"', '"')
+    starts = (match.start() for match in re.finditer(r"\{", text))
+    for offset, start in enumerate(starts):
+        if offset >= 2000:
+            break
+        try:
+            raw, _ = decoder.raw_decode(text, start)
+        except ValueError:
+            continue
+        if (isinstance(raw, dict) and str(raw.get("code", "")) == str(code)
+                and _is_published_property(raw)):
+            return _normalize_property_images(raw.get("images", []))
+    return []
+
+
 def fetch_images_from_html(code: str, source: dict | None = None) -> list:
     import re as _re
     from urllib.parse import urljoin
@@ -1519,23 +1696,7 @@ def fetch_images_from_html(code: str, source: dict | None = None) -> list:
     published_match = _re.search(r'\\?"isPublished\\?"\s*:\s*(true|false)', html, _re.IGNORECASE)
     if not published_match or published_match.group(1).lower() != "true":
         return []
-    patterns = [
-        r"https?://[^\"'\s]+?/uploads/properties/[^\"'\s]+?\.(?:jpg|jpeg|png|webp)",
-        r"https?://[^\"'\s]+?/properties/[^\"'\s]+?\.(?:jpg|jpeg|png|webp)",
-        r"(?:/|https?://)[^\"'\s]*?(?:uploads/)?properties/[^\"'\s]+?\.(?:jpg|jpeg|png|webp)",
-    ]
-    result, seen = [], set()
-    for pattern in patterns:
-        for match in _re.finditer(pattern, html, _re.IGNORECASE):
-            image_url = match.group(0).strip().strip('"').strip("'")
-            if image_url.startswith("//"):
-                image_url = "https:" + image_url
-            elif not image_url.startswith(("http://", "https://")):
-                image_url = urljoin(str(current.get("site_base") or SITE_BASE), image_url)
-            if image_url not in seen and _is_property_image(image_url):
-                seen.add(image_url)
-                result.append({"image": image_url})
-    return _normalize_property_images(result[:10])
+    return _code_bound_page_images(html, code_str)
 
 
 def fetch_images_by_code(
@@ -1543,6 +1704,7 @@ def fetch_images_by_code(
     allow_api: bool = True,
     source: dict | None = None,
     return_status: bool = False,
+    force_refresh: bool = False,
 ) -> list | tuple[list, str]:
     """Return only the published property's gallery.
 
@@ -1555,11 +1717,23 @@ def fetch_images_by_code(
 
     current = source or _source_snapshot()
     code_str = str(code).strip()
-    cached = _cached_images_v2(code_str, current)
+    cached = None if force_refresh else _cached_images_v2(code_str, current)
     if cached:
         _record_metric(current, "image", hit=1)
         return done(cached, "ok")
     _record_metric(current, "image", miss=1)
+    # Prefer the authorized, exact-code API. The summary carried by a search
+    # result is not proof that its gallery is complete. Never scan other codes.
+    data = _property_api_get({"code": code_str, "limit": 100}, source=current) if allow_api else {}
+    if data.get("status"):
+        for raw in _normalize_prop_list(data):
+            if str(raw.get("code", "")).strip() != code_str or not _is_published_property(raw):
+                continue
+            images = _normalize_property_images(raw.get("images", []))
+            if images:
+                expiry = next((raw.get(key) for key in ("expiresAt", "expirationDate", "expiredAt", "validUntil") if raw.get(key)), None)
+                _cache_images_v2(code_str, images, current, expiry)
+                return done(images, "ok")
     # Re-normalize connector output defensively; a future connector may
     # return raw gallery entries instead of the current HTML adapter's
     # already-normalized shape.
@@ -1574,18 +1748,9 @@ def fetch_images_by_code(
     # A code lookup is already an exact query.  Repeating the same request
     # with smaller limits only multiplied latency when the source returned a
     # published summary without its gallery.
-    data = _property_api_get({"code": code_str, "limit": 100}, source=current)
     if not data.get("status"):
         _record_metric(current, "image", error="source_unavailable")
         return done([], "error")
-    for raw in _normalize_prop_list(data):
-        if str(raw.get("code", "")).strip() != code_str or not _is_published_property(raw):
-            continue
-        images = _normalize_property_images(raw.get("images", []))
-        if images:
-            expiry = next((raw.get(key) for key in ("expiresAt", "expirationDate", "expiredAt", "validUntil") if raw.get(key)), None)
-            _cache_images_v2(code_str, images, current, expiry)
-            return done(images, "ok")
     return done([], "empty")
 
 
@@ -1616,11 +1781,11 @@ def fetch_property_from_share(code: str, source: dict | None = None) -> Optional
     return prop
 
 
-def fetch_property_by_code(code: str, source: dict | None = None) -> Optional[dict]:
+def fetch_property_by_code(code: str, source: dict | None = None, *, force_refresh: bool = False) -> Optional[dict]:
     current = source or _source_snapshot()
     code_str = str(code).strip()
     cache_key = _property_cache_key({"code": code_str}, 1, 100, source=current, operation="code")
-    memory_cached = _property_cache_get(cache_key, ttl_seconds=int(current.get("code_ttl_seconds") or 60))
+    memory_cached = None if force_refresh else _property_cache_get(cache_key, ttl_seconds=int(current.get("code_ttl_seconds") or 60))
     if memory_cached is not None:
         _record_metric(current, "code", hit=1)
         for raw in memory_cached:
@@ -1632,7 +1797,7 @@ def fetch_property_by_code(code: str, source: dict | None = None) -> Optional[di
             if str(item.get("code", "")).lower() == code_str.lower():
                 return parse_property(item)
         return None
-    cached = _db_cache_get({"code": code_str}, 1, 100, source=current, operation="code")
+    cached = None if force_refresh else _db_cache_get({"code": code_str}, 1, 100, source=current, operation="code")
     if cached is not None:
         _record_metric(current, "code", hit=1)
         for raw in cached.get("list", []):
@@ -1670,6 +1835,8 @@ def fetch_property_by_code(code: str, source: dict | None = None) -> Optional[di
         # lookup.  Flows can show a retry message instead of a false
         # "property not found" response.
         return {"source_unavailable": True, "code": code_str}
+    if force_refresh:
+        return None
     share = fetch_property_from_share(code_str, source=current)
     if share:
         _property_cache_set(cache_key, [share])

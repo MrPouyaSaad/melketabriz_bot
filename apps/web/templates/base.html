@@ -9,20 +9,28 @@
 <link rel="stylesheet" href="/static/css/app.css?v=20261119">
 {% block head_extra %}{% endblock %}
 <link rel="stylesheet" href="/static/css/design.css?v=20261120.1">
+<link rel="stylesheet" href="/static/css/link-builder.css?v=2">
+<link rel="stylesheet" href="/static/css/reporter-recipients.css?v=20261121.1">
 </head>
-<body class="app-shell" data-environment="{{ selected_environment }}">
+<body class="app-shell" data-environment="{{ selected_environment }}" data-csrf-cookie="{{ csrf_cookie_name|default('advisor24_csrf') }}">
 <a class="skip-link" href="#main-content">رفتن به محتوای اصلی</a>
 <div class="mobile-backdrop" data-sidebar-close></div>
 <aside class="sidebar" id="sidebar" aria-label="منوی مدیریت">
 <a class="brand" href="{{ '/dashboard' if user.role == 'superadmin' else '/panel' }}"><span class="brand-mark"><img src="/static/media/logo.jpg" alt=""></span><span class="nav-label"><b>مشاور ۲۴</b><small>مدیریت دستیارهای املاک</small></span></a>
 <nav class="nav-section" aria-label="ناوبری اصلی">
 {% if user.role == 'superadmin' %}
-{% for path, label, icon in [('/dashboard','داشبورد','home'),('/admin/bots','بات‌ها','bot'),('/admin/region-groups','گروه‌های مناطق','map'),('/admin/users','کاربران بات‌ها','users'),('/admin/orders','سفارش‌ها و رسیدها','receipt'),('/admin/subscriptions','اشتراک‌ها','calendar'),('/admin/plans','پلن‌ها و تخفیف‌ها','tag'),('/admin/analytics','کاربران و تحلیل','chart'),('/admin/sales','محتوای بات فروش','message'),('/admin/releases','نسخه‌ها و انتشار','layers'),('/admin/sales-settings','تنظیمات','settings')] %}
+{% for path, label, icon in [('/dashboard','داشبورد','home'),('/admin/bots','بات‌ها','bot'),('/admin/bot-features','مدیریت امکانات بات','settings'),('/admin/owners','مدیریت مالکان','users'),('/admin/region-groups','گروه‌های مناطق','map'),('/admin/users','کاربران بات‌ها','users'),('/admin/orders','سفارش‌ها و رسیدها','receipt'),('/admin/subscriptions','اشتراک‌ها','calendar'),('/admin/plans','پلن‌ها و تخفیف‌ها','tag'),('/admin/analytics','کاربران و تحلیل','chart'),('/admin/sales','محتوای بات فروش','message'),('/admin/releases','نسخه‌ها و انتشار','layers'),('/admin/sales-settings','تنظیمات','settings')] %}
 <a class="nav-link {% if current_path == path or (path == '/admin/bots' and current_path == '/admin/reporter') or (path in ['/admin/bots','/admin/orders'] and current_path.startswith(path + '/')) %}active{% endif %}" href="{{ path }}" title="{{ label }}" {% if current_path == path or (path == '/admin/bots' and current_path == '/admin/reporter') or (path in ['/admin/bots','/admin/orders'] and current_path.startswith(path + '/')) %}aria-current="page"{% endif %}><span data-icon="{{ icon }}" aria-hidden="true"></span><span class="nav-label">{{ label }}</span></a>
 {% endfor %}
 {% else %}
-<a class="nav-link active" href="/panel" aria-current="page"><span data-icon="bot" aria-hidden="true"></span><span class="nav-label">بات‌های من</span></a>
+<a class="nav-link {% if current_path == '/panel' %}active{% endif %}" href="/panel" {% if current_path == '/panel' %}aria-current="page"{% endif %}><span data-icon="bot" aria-hidden="true"></span><span class="nav-label">بات‌های من</span></a>
+<a class="nav-link {% if current_path == '/panel/features' %}active{% endif %}" href="/panel/features"><span data-icon="settings" aria-hidden="true"></span><span class="nav-label">امکانات بات‌های من</span></a>
 {% endif %}
+<a class="nav-link {% if current_path == '/panel/link-builder' %}active{% endif %}" href="/panel/link-builder"><span data-icon="layers" aria-hidden="true"></span><span class="nav-label">لینک‌ساز بله</span></a>
+<a class="nav-link {% if current_path == '/panel/management' %}active{% endif %}" href="/panel/management"><span data-icon="users" aria-hidden="true"></span><span class="nav-label">مدیریت بات و ادمین‌ها</span></a>
+<a class="nav-link {% if current_path == '/panel/catalogs' %}active{% endif %}" href="/panel/catalogs"><span data-icon="layers" aria-hidden="true"></span><span class="nav-label">کاتالوگ‌ساز آگهی‌ها</span></a>
+<a class="nav-link {% if current_path == '/panel/golden-radar' %}active{% endif %}" href="/panel/golden-radar"><span data-icon="chart" aria-hidden="true"></span><span class="nav-label">رادار فایل‌های طلایی</span></a>
+<a class="nav-link {% if current_path == '/panel/publishing' %}active{% endif %}" href="/panel/publishing"><span data-icon="calendar" aria-hidden="true"></span><span class="nav-label">انتشار زمان‌بندی‌شده</span></a>
 </nav>
 <div class="sidebar-bottom">{% if user.role == 'superadmin' %}<a class="nav-link" href="/admin/support" title="پشتیبانی"><span data-icon="help"></span><span class="nav-label">پشتیبانی</span></a><a class="nav-link" href="/admin/health" title="فعالیت‌ها"><span data-icon="activity"></span><span class="nav-label">فعالیت‌ها و سلامت</span></a>{% endif %}<div class="sidebar-account"><span class="avatar">{{ (user.display_name or 'م')[:1] }}</span><span class="nav-label"><b>{{ user.display_name }}</b><small>{{ 'مدیر پلتفرم' if user.role == 'superadmin' else 'صاحب بات' }}</small></span></div><button class="nav-link logout-link" data-logout><span data-icon="logout"></span><span class="nav-label">خروج از حساب</span></button></div>
 </aside>
@@ -32,7 +40,7 @@
 </main>
 <nav class="bottom-nav" aria-label="ناوبری موبایل">{% if user.role == 'superadmin' %}<a href="/dashboard"><span data-icon="home"></span>خانه</a><a href="/admin/bots"><span data-icon="bot"></span>بات‌ها</a><a href="/admin/orders"><span data-icon="receipt"></span>سفارش‌ها</a><button data-sidebar-open aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span>بیشتر</button>{% else %}<a class="active" href="/panel" aria-current="page"><span data-icon="bot"></span>بات‌های من</a><button data-sidebar-open aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span>منو</button>{% endif %}</nav>
 <div class="toast" role="status" aria-live="polite" hidden></div>
-<script src="/static/js/app.js?v=20261120"></script>
-<script src="/static/js/interface.js?v=20261120.1"></script>
+<script src="/static/js/app.js?v=20261123"></script>
+<script src="/static/js/interface.js?v=20261123"></script>
 </body>
 </html>

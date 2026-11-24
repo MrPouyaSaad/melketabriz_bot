@@ -1,69 +1,60 @@
-"""Independent bot runtime worker. Web only queues commands in the database."""
+"""Single runtime/scheduler owner. Schema preparation is an operator step."""
 import asyncio
-import ctypes
 import os
-from pathlib import Path
+import sys
 
-if os.name == "nt":
-    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-else:
-    import fcntl
-
-from core.db import init_db
+from core import db
+from core.db import engine
 from core.app_logging import install_database_logging
 from core.runtime import RuntimeSupervisor
 from core.tenant_dimensions import normalize_tenant_dimensions
-
-
-def _acquire_worker_lock() -> object | None:
-    """Allow only one local worker process to consume runtime commands."""
-    if os.name == "nt":
-        mutex = _kernel32.CreateMutexW(None, False, "Global\\MelketabrizPlatformWorker")
-        if not mutex:
-            return None
-        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
-            _kernel32.CloseHandle(mutex)
-            return None
-        return mutex
-
-    lock_path = Path(__file__).resolve().parent / "runtime.worker.lock"
-    handle = lock_path.open("a+")
-    handle.seek(0)
-    if handle.tell() == 0:
-        handle.write("0")
-        handle.flush()
-    handle.seek(0)
-    try:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except (OSError, IOError):
-        handle.close()
-        return None
-    return handle
-
-
-def _release_worker_lock(handle: object) -> None:
-    try:
-        if os.name == "nt":
-            _kernel32.ReleaseMutex(handle)
-            _kernel32.CloseHandle(handle)
-        else:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-    finally:
-        handle.close()
+from core.runtime_guards import (
+    RuntimeGuardError, install_stop_signals, runtime_environment,
+    supervisor_lock, watch_ownership, validate_runtime_database,
+)
 
 
 async def main() -> None:
-    lock_handle = _acquire_worker_lock()
-    if lock_handle is None:
-        return
-    init_db()
-    install_database_logging()
-    normalize_tenant_dimensions()
+    if os.getenv("ADVISOR24_LOCAL_WORKER_DIAGNOSTICS", "").strip().lower() in {"1", "true", "yes", "on"}:
+        print(
+            f"[LOCAL WORKER] pid={os.getpid()} parent={os.getppid()} argv={sys.argv!r}",
+            flush=True,
+        )
+    runtime_environment()
+    ownership = supervisor_lock(engine)
+    if not ownership.acquire():
+        raise RuntimeGuardError("another supervisor owns this database")
+    stop = asyncio.Event()
+    restore_signals = None
+    tasks = []
     try:
-        await RuntimeSupervisor().run_forever()
+        validate_runtime_database()
+        if db.AUTO_SCHEMA:
+            normalize_tenant_dimensions()
+        restore_signals = install_stop_signals(stop)
+        install_database_logging()
+        supervisor = RuntimeSupervisor()
+        tasks = [
+            asyncio.create_task(supervisor.run_forever(ownership=ownership)),
+            asyncio.create_task(watch_ownership(ownership)),
+            asyncio.create_task(stop.wait()),
+        ]
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
     finally:
-        _release_worker_lock(lock_handle)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            if restore_signals is not None:
+                restore_signals()
+        finally:
+            ownership.release()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RuntimeGuardError as exc:
+        raise SystemExit(str(exc)) from None

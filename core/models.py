@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, inspect, update
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -24,6 +24,25 @@ class Owner(Base):
     tenants: Mapped[list["Tenant"]] = relationship(back_populates="owner")
 
 
+class PanelSession(Base):
+    __tablename__ = "panel_sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
+    credential_fingerprint: Mapped[str] = mapped_column(String(64))
+    persistent: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+@event.listens_for(Owner, "after_update")
+def _revoke_changed_account_sessions(mapper, connection, target):
+    state = inspect(target)
+    if any(state.attrs[key].history.has_changes() for key in ("password_hash", "is_active", "role")):
+        connection.execute(update(PanelSession).where(PanelSession.owner_id == target.id,
+            PanelSession.revoked_at.is_(None)).values(revoked_at=utcnow()))
+
+
 class Tenant(Base):
     __tablename__ = "tenants"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -41,6 +60,221 @@ class Tenant(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     owner: Mapped[Owner | None] = relationship(back_populates="tenants")
+
+
+class TenantFeature(Base):
+    """Per-tenant overrides; absence means the registry's compatible default."""
+
+    __tablename__ = "tenant_features"
+    __table_args__ = (UniqueConstraint("tenant_id", "feature_key", name="uq_tenant_feature"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    feature_key: Mapped[str] = mapped_column(String(100))
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
+
+
+class CatalogSettings(Base):
+    """Additive per-tenant PDF settings and expiring generation lease."""
+    __tablename__ = "catalog_settings"
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    settings_json: Mapped[str] = mapped_column(Text, default="{}")
+    logo_png: Mapped[str] = mapped_column(Text, default="")
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_generation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PropertyCatalog(Base):
+    """Private reviewed selection and immutable generated PDF revision."""
+    __tablename__ = "property_catalogs"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    actor_key: Mapped[str] = mapped_column(String(100), index=True)
+    selection_json: Mapped[str] = mapped_column(Text, default="{}")
+    settings_json: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[str] = mapped_column(String(24), default="draft")
+    page_count: Mapped[int] = mapped_column(Integer, default=0)
+    byte_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class PublishingDestination(Base):
+    """A public group/channel verified with the advisor bot itself.
+
+    This is intentionally not a ``ReporterRecipient``. Reporter recipients
+    belong to the private consultation/visit reporting pipeline and must never
+    become a public publishing target by accident.
+    """
+    __tablename__ = "publishing_destinations"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "bale_chat_id", name="uq_publishing_destination_tenant_chat"),
+        Index("ix_publishing_destination_tenant_enabled", "tenant_id", "enabled"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    destination_type: Mapped[str] = mapped_column(String(20), index=True)
+    bale_chat_id: Mapped[str] = mapped_column(String(100), index=True)
+    display_name: Mapped[str] = mapped_column(String(240), default="")
+    username: Mapped[str] = mapped_column(String(160), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", index=True)
+    verification_status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    verification_method: Mapped[str] = mapped_column(String(80), default="bot_chat_membership")
+    can_post: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class BotAdministrator(Base):
+    """Delegation, not a second login or a replacement for tenant ownership."""
+    __tablename__ = "bot_administrators"
+    __table_args__ = (UniqueConstraint("tenant_id", "bale_user_id"), UniqueConstraint("tenant_id", "panel_owner_id"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    bale_user_id: Mapped[str] = mapped_column(String(100))
+    panel_owner_id: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True, index=True)
+    permissions_json: Mapped[str] = mapped_column(Text, default="[]")
+    status: Mapped[str] = mapped_column(String(20), default="invited")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    granted_by: Mapped[int] = mapped_column(ForeignKey("owners.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ManagementChallenge(Base):
+    __tablename__ = "management_challenges"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    purpose: Mapped[str] = mapped_column(String(30))
+    subject: Mapped[str] = mapped_column(String(100))
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PlatformAdminEnrollment(Base):
+    """Private Bale proof receipt; approval is a separate operator action."""
+    __tablename__ = "platform_admin_enrollments"
+    token_hash: Mapped[str] = mapped_column(ForeignKey("management_challenges.token_hash"), primary_key=True)
+    bale_user_id: Mapped[str] = mapped_column(String(100), index=True)
+    source_bot_id: Mapped[str] = mapped_column(ForeignKey("tenants.bot_id"))
+    proved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PlatformAdministrator(Base):
+    """Explicit Bale registry. Owner.role remains the panel authority."""
+    __tablename__ = "platform_administrators"
+    bale_user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    status: Mapped[str] = mapped_column(String(20), default="revoked")
+    enrollment_hash: Mapped[str] = mapped_column(ForeignKey("platform_admin_enrollments.token_hash"))
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    approved_by: Mapped[str] = mapped_column(String(160))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by: Mapped[str] = mapped_column(String(160), default="")
+
+
+class PublishingDestinationProof(Base):
+    """Control evidence attached to the existing destination, never a send target."""
+    __tablename__ = "publishing_destination_proofs"
+    destination_id: Mapped[int] = mapped_column(ForeignKey("publishing_destinations.id"), primary_key=True)
+    # A destination cannot silently be shared/claimed across tenants.
+    chat_key: Mapped[str] = mapped_column(String(100), unique=True)
+    manager_bale_id: Mapped[str] = mapped_column(String(100), default="")
+    method: Mapped[str] = mapped_column(String(80))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    connected_by: Mapped[str] = mapped_column(String(100))
+    tenant_owner_id: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
+    evidence: Mapped[str] = mapped_column(Text, default="")
+
+
+class PublishingJob(Base):
+    """Durable owner-created public publishing schedule."""
+    __tablename__ = "publishing_jobs"
+    __table_args__ = (
+        Index("ix_publishing_job_due", "status", "next_run_at"),
+        Index("ix_publishing_job_tenant_status", "tenant_id", "status"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True, index=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
+    created_by_bale_id: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    status: Mapped[str] = mapped_column(String(24), default="draft", index=True)
+    schedule_type: Mapped[str] = mapped_column(String(16), default="one_time")
+    timezone_name: Mapped[str] = mapped_column(String(64), default="Asia/Tehran")
+    interval_seconds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    delivery_format: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    local_time: Mapped[str] = mapped_column(String(5), default="00:00")
+    weekdays_json: Mapped[str] = mapped_column(Text, default="[]")
+    scheduled_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    intro_text: Mapped[str] = mapped_column(Text, default="")
+    conclusion_text: Mapped[str] = mapped_column(Text, default="")
+    selection_json: Mapped[str] = mapped_column(Text, default="{}")
+    destination_ids_json: Mapped[str] = mapped_column(Text, default="[]")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    run_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_run_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    last_run_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PublishingDelivery(Base):
+    """One logical publication/component in one destination for one run.
+
+    Older rows remain text messages. New property rows may map to a media
+    album containing multiple physical Bale message IDs.
+    """
+    __tablename__ = "publishing_deliveries"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_publishing_delivery_idempotency"),
+        UniqueConstraint("job_id", "run_key", "destination_id", "sequence", name="uq_publishing_delivery_sequence"),
+        Index("ix_publishing_delivery_due", "status", "next_attempt_at"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("publishing_jobs.id"), index=True)
+    destination_id: Mapped[int] = mapped_column(ForeignKey("publishing_destinations.id"), index=True)
+    run_key: Mapped[str] = mapped_column(String(80), index=True)
+    sequence: Mapped[int] = mapped_column(Integer)
+    message_kind: Mapped[str] = mapped_column(String(20), default="property")
+    property_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    payload_text: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(220), index=True)
+    bale_message_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    publication_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    attempt_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    attempt_history_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    bale_message_ids_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    media_delivery_status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    media_message_ids_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    caption_message_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    text_delivery_status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    companion_text: Mapped[str] = mapped_column(Text, default="", server_default="")
+    delivery_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivery_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    uncertain: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    error: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class BaleBotIdentity(Base):
@@ -83,6 +317,57 @@ class ReporterDeliveryLog(Base):
     status: Mapped[str] = mapped_column(String(30), index=True)
     error: Mapped[str | None] = mapped_column(String(200), nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)
+    payload_text: Mapped[str] = mapped_column(Text, default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ReporterRecipient(Base):
+    """A verified destination for reports belonging to one advisor tenant.
+
+    This is deliberately separate from ``Owner``/``BaleOwnerIdentity`` so an
+    advisor can add operational staff, groups, or channels without changing
+    the existing owner identity or subscription records.
+    """
+    __tablename__ = "reporter_recipients"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "bale_chat_id", name="uq_reporter_recipient_tenant_chat"),
+        Index("ix_reporter_recipient_tenant_enabled", "tenant_id", "enabled"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    reporter_id: Mapped[int] = mapped_column(ForeignKey("reporter_bots.id"), index=True)
+    destination_type: Mapped[str] = mapped_column(String(20), index=True)
+    display_name: Mapped[str] = mapped_column(String(240), default="")
+    bale_chat_id: Mapped[str] = mapped_column(String(100), index=True)
+    bale_user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", index=True)
+    consultation_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    visit_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    verification_status: Mapped[str] = mapped_column(String(24), default="verified", index=True)
+    verification_method: Mapped[str] = mapped_column(String(60), default="bale_chat_metadata")
+    can_post: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ReporterRecipientDelivery(Base):
+    """Per-destination durable idempotency and retry history."""
+    __tablename__ = "reporter_recipient_deliveries"
+    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_reporter_recipient_delivery_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recipient_id: Mapped[int] = mapped_column(ForeignKey("reporter_recipients.id"), index=True)
+    reporter_id: Mapped[int] = mapped_column(ForeignKey("reporter_bots.id"), index=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    event_type: Mapped[str] = mapped_column(String(100), index=True)
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200), index=True)
     payload_text: Mapped[str] = mapped_column(Text, default="")
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

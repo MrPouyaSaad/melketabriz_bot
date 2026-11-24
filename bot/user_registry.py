@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from core.db import init_db, session_scope
+from core.db import ensure_db_ready, session_scope
 from core.models import BotUser, CentralUser, Event
 from core.user_directory import insert_once
 from sqlalchemy.exc import IntegrityError
@@ -15,7 +15,7 @@ def has_bot_user(*, bot_id: str, bale_user_id: object) -> bool:
     user_id = str(bale_user_id or "").strip()
     if not bot_id or not user_id:
         return False
-    init_db()
+    ensure_db_ready()
     with session_scope() as db:
         return bool(db.scalar(select(BotUser).where(
             BotUser.bot_id == bot_id, BotUser.bale_user_id == user_id,
@@ -38,17 +38,17 @@ def _collected_phone(value, source):
 
 def upsert_user(*, bot_id: str, bale_user_id: object, chat_id: object | None = None,
                 username: str = "", first_name: str = "", last_name: str = "",
-                phone: str | None = None, phone_source: str | None = None) -> None:
-    """Upsert one bot-scoped user without erasing a valid phone with blanks."""
+                phone: str | None = None, phone_source: str | None = None) -> bool:
+    """Upsert a bot-scoped user and report whether the membership was new."""
     user_id = str(bale_user_id or "").strip()
     if not user_id or not bot_id:
-        return
+        return False
     now = datetime.now(timezone.utc)
-    init_db()
+    ensure_db_ready()
     with session_scope() as db:
         insert_once(db, CentralUser, {"bale_user_id": user_id, "first_seen_at": now, "last_seen_at": now}, ["bale_user_id"])
         central = db.scalar(select(CentralUser).where(CentralUser.bale_user_id == user_id).with_for_update())
-        insert_once(db, BotUser, {"bot_id": bot_id, "bale_user_id": user_id, "first_seen_at": now, "last_seen_at": now}, ["bot_id", "bale_user_id"])
+        created = insert_once(db, BotUser, {"bot_id": bot_id, "bale_user_id": user_id, "first_seen_at": now, "last_seen_at": now}, ["bot_id", "bale_user_id"])
         row = db.scalar(select(BotUser).where(BotUser.bot_id == bot_id, BotUser.bale_user_id == user_id).with_for_update())
         collected = _collected_phone(phone, phone_source)
         if not central.phone and row.phone:
@@ -69,6 +69,7 @@ def upsert_user(*, bot_id: str, bale_user_id: object, chat_id: object | None = N
             row.phone = collected
             row.phone_source = phone_source or row.phone_source or "user_submitted"
         row.last_seen_at = now
+    return created == 1
 
 
 def record_interaction(*, bot_id: str, bale_user_id: object, chat_id: object | None,
@@ -78,7 +79,7 @@ def record_interaction(*, bot_id: str, bale_user_id: object, chat_id: object | N
     key = str(update_key or "").strip()
     if not bot_id or not user_id or not key:
         return False
-    init_db()
+    ensure_db_ready()
     try:
         with session_scope() as db:
             dedupe = f"runtime:{bot_id}:{key}"

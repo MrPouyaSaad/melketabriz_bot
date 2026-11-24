@@ -5,9 +5,14 @@ After=network-online.target postgresql.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/opt/advisor24/current
-EnvironmentFile=/opt/advisor24/.env
+User=advisor24
+Group=advisor24
+WorkingDirectory=/opt/advisor24/production/current
+EnvironmentFile=/etc/advisor24/production.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/advisor24/.venv/bin/python scripts/refresh_search_link_cache.py --scheduled
+ExecStart=/opt/advisor24/production/current/.venv/bin/python scripts/refresh_search_link_cache.py --scheduled
 NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
 TimeoutStartSec=2h

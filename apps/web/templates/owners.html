@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/owner-management.css?v=20261120.1">{% endblock %}
+{% block content %}
+<div class="owners-page">
+  <header class="page-heading owners-heading">
+    <div><span class="eyebrow">دسترسی و مسیریابی امن</span><h1>مدیریت مالکان</h1><p>حساب‌های Owner، بات‌های مجاز و آمادگی اتصال بله و گزارشگر را از یک محل مدیریت کنید.</p></div>
+    <button class="button primary" type="button" data-owner-dialog-open="create-owner">＋ افزودن مالک جدید</button>
+  </header>
+  {% if saved %}<div class="notice ok">{% if saved == 'created' %}حساب Owner ایجاد شد و اکنون در انتخاب‌گر بات‌ها در دسترس است.{% elif saved == 'password' %}رمز عبور با موفقیت بازنشانی شد.{% else %}اطلاعات مالک ذخیره شد.{% endif %}</div>{% endif %}
+  {% if error %}<div class="notice error">{% if error == 'duplicate_username' %}این نام کاربری قبلاً ثبت شده است.{% elif error == 'password_mismatch' %}رمز عبور و تکرار آن یکسان نیستند.{% else %}عملیات انجام نشد؛ اطلاعات ورودی را بررسی کنید.{% endif %}</div>{% endif %}
+
+  <section class="panel owner-table-panel">
+    <form class="management-filters" method="get">
+      <label class="search-box">⌕<input name="q" value="{{ q }}" placeholder="نام یا نام کاربری مالک"></label>
+      <label>وضعیت<select name="status"><option value="">همه</option><option value="active" {% if status == 'active' %}selected{% endif %}>فعال</option><option value="inactive" {% if status == 'inactive' %}selected{% endif %}>غیرفعال</option></select></label>
+      <button class="button secondary">جستجو</button>
+    </form>
+    <div class="table-wrap responsive-table"><table class="management-table"><thead><tr><th>مالک</th><th>نام کاربری پنل</th><th>بات‌ها</th><th>حساب</th><th>هویت بله</th><th>گزارشگر</th><th>تاریخ ایجاد</th><th>عملیات</th></tr></thead><tbody>
+    {% for owner in owners %}
+      <tr>
+        <td data-label="مالک"><b>{{ owner.display_name }}</b></td>
+        <td data-label="نام کاربری" dir="ltr">{{ owner.username }}</td>
+        <td data-label="بات‌ها"><b>{{ owner.bots|length }}</b>{% if owner.bots %}<details class="owner-bots"><summary>مشاهده</summary>{% for bot in owner.bots %}<a href="/admin/bots/{{ bot.bot_id }}">{{ bot.name }}</a>{% endfor %}</details>{% endif %}</td>
+        <td data-label="حساب"><span class="status-pill {{ 'success' if owner.is_active else 'danger' }}">{{ 'فعال' if owner.is_active else 'غیرفعال' }}</span></td>
+        <td data-label="هویت بله"><span class="status-pill {{ 'success' if owner.bale_connected else 'neutral' }}">{{ 'تأییدشده' if owner.bale_connected else 'متصل نیست' }}</span>{% if owner.bale_user_id %}<small dir="ltr">{{ owner.bale_user_id }}</small>{% endif %}</td>
+        <td data-label="گزارشگر"><span class="status-pill {{ 'success' if owner.reporter_connected else 'neutral' }}">{{ 'فعال' if owner.reporter_connected else 'ناقص' }}</span></td>
+        <td data-label="تاریخ" dir="ltr">{{ owner.created_at }}</td>
+        <td data-label="عملیات"><div class="row-actions"><button class="button ghost small" type="button" data-edit-owner='{{ owner|tojson }}'>ویرایش</button><button class="button ghost small" type="button" data-reset-owner='{{ {"id":owner.id,"display_name":owner.display_name}|tojson }}'>بازنشانی رمز</button></div></td>
+      </tr>
+    {% else %}<tr><td colspan="8" class="empty-state">حساب Owner مطابق این فیلتر پیدا نشد.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+</div>
+
+<dialog class="owner-dialog" id="create-owner" aria-labelledby="create-owner-title"><form method="post" action="/api/admin/owners" class="owner-dialog-card"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><div class="dialog-heading"><div><span class="eyebrow">حساب جدید</span><h2 id="create-owner-title">افزودن مالک جدید</h2></div><button type="button" class="icon-button" data-dialog-close aria-label="بستن">×</button></div><label>نام و نام خانوادگی<input name="display_name" maxlength="200" required></label><label>نام کاربری پنل<input name="username" minlength="3" maxlength="160" pattern="[A-Za-z0-9_.@+\-]+" dir="ltr" required></label><div class="dialog-grid"><label>رمز عبور اولیه<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><label>تکرار رمز عبور<input name="password_confirm" type="password" minlength="8" autocomplete="new-password" required></label></div><label class="check-option"><input type="checkbox" name="is_active" value="1" checked> حساب فعال باشد</label><p class="muted-text">نقش این حساب همیشه Owner است و رمز عبور فقط به‌صورت Hash ذخیره می‌شود.</p><div class="dialog-actions"><button class="button ghost" type="button" data-dialog-close>انصراف</button><button class="button primary" type="submit">ایجاد حساب Owner</button></div></form></dialog>
+
+<dialog class="owner-dialog" id="edit-owner" aria-labelledby="edit-owner-title"><form method="post" class="owner-dialog-card" data-edit-owner-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="confirm_status_change" value=""><div class="dialog-heading"><div><span class="eyebrow">ویرایش امن</span><h2 id="edit-owner-title">ویرایش مالک</h2></div><button type="button" class="icon-button" data-dialog-close aria-label="بستن">×</button></div><label>نام نمایشی<input name="display_name" maxlength="200" required></label><label>نام کاربری<input name="username" minlength="3" maxlength="160" pattern="[A-Za-z0-9_.@+\-]+" dir="ltr" required></label><label class="check-option"><input type="checkbox" name="is_active" value="1" data-owner-active> حساب فعال باشد</label><p class="notice info">غیرفعال‌کردن حساب، ورود Owner و اعتبار مقصد گزارش را متوقف می‌کند؛ بات‌ها یا داده‌های او حذف نمی‌شوند.</p><div class="dialog-actions"><button class="button ghost" type="button" data-dialog-close>انصراف</button><button class="button primary" type="submit">ذخیره تغییرات</button></div></form></dialog>
+
+<dialog class="owner-dialog" id="reset-owner" aria-labelledby="reset-owner-title"><form method="post" class="owner-dialog-card" data-reset-owner-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="confirm_reset" value=""><div class="dialog-heading"><div><span class="eyebrow">عملیات حساس</span><h2 id="reset-owner-title">بازنشانی رمز عبور</h2></div><button type="button" class="icon-button" data-dialog-close aria-label="بستن">×</button></div><p class="muted-text" data-reset-owner-name></p><div class="dialog-grid"><label>رمز جدید<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><label>تکرار رمز جدید<input name="password_confirm" type="password" minlength="8" autocomplete="new-password" required></label></div><div class="dialog-actions"><button class="button ghost" type="button" data-dialog-close>انصراف</button><button class="button primary" type="submit">تأیید و بازنشانی</button></div></form></dialog>
+<script src="/static/js/owner-management.js?v=20261120.1" defer></script>
+{% endblock %}

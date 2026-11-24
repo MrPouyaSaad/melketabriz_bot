@@ -30,10 +30,13 @@ from .owner_features import (
     set_current_user, resolve_verified_owner, verified_owner, owner_profile, runtime_data_dir,
     save_owner_profile, owner_stats, owner_activity,
 )
-from .user_registry import upsert_user, record_interaction, has_bot_user
+from .user_registry import upsert_user, record_interaction
 from .share_links import load_link, link_error_text, record_link_event, runtime_bot_id, get_prepared_link_results
 from .areas import area_ids_for_groups
+from .smart_tools import available_customer_tools, smart_tools_visible
 from core.app_logging import record_log
+from core.feature_flags import action_feature, enabled_for_bot
+from core.latency_diagnostics import stage as latency_stage
 
 
 BASE_DIR = Path(__file__).parent.parent
@@ -50,12 +53,14 @@ def _log(tag: str, msg: str):
 
 
 def _save_user(user_id: int, chat_id: int, username: str,
-               first_name: str, last_name: str):
+               first_name: str, last_name: str) -> bool:
     """ثبت یا به‌روزرسانی کاربر در users.jsonl (حداکثر هر ۱ ساعت)."""
     # Persist every observation before the legacy file's hourly throttle.
+    created = False
     try:
-        upsert_user(bot_id=os.getenv("BOT_RUNTIME_ID", "tenant_001"), bale_user_id=user_id,
-                    chat_id=chat_id, username=username, first_name=first_name, last_name=last_name)
+        with latency_stage("update.user_upsert"):
+            created = upsert_user(bot_id=os.getenv("BOT_RUNTIME_ID", "tenant_001"), bale_user_id=user_id,
+                                  chat_id=chat_id, username=username, first_name=first_name, last_name=last_name)
     except Exception as e:
         _log("USER", f"database sync failed: {type(e).__name__}")
     try:
@@ -78,7 +83,7 @@ def _save_user(user_id: int, chat_id: int, username: str,
                         last_ts = time.mktime(time.strptime(
                             last_user_rec.get("ts", ""), "%Y-%m-%d %H:%M:%S"))
                         if time.time() - last_ts < 3600:
-                            return
+                            return created
                     except Exception:
                         pass
             except Exception:
@@ -98,6 +103,7 @@ def _save_user(user_id: int, chat_id: int, username: str,
                      f"name={first_name} {last_name} username=@{username or '?'}")
     except Exception as e:
         _log("USER", f"save failed: {e}")
+    return created
 
 
 def _save_message(chat_id: int):
@@ -171,7 +177,8 @@ async def _handle_saved_search_link(msg, payload: str, update_key, state) -> boo
         state.area_ids = area_ids_for_groups(state.area_groups_selected)
     state.step = "summary"
     state.send_link_has_more = (
-        (filters.get("mode") or "filters") != "codes" and len(prepared_rows) >= 24
+        (filters.get("mode") or "filters") != "codes"
+        and bool(cache_meta.get("has_more"))
     )
     state.send_link_seen_codes = {
         str(item.get("code") or "").strip()
@@ -187,26 +194,25 @@ async def handle_message(msg, update_key=None):
     user_id = msg.from_user.id
     set_current_user(user_id)
     chat_id = msg.chat_id
-    resolve_verified_owner(user_id, chat_id)
-    state = get_state(user_id)
+    with latency_stage("update.owner_resolution"):
+        resolve_verified_owner(user_id, chat_id)
+    with latency_stage("update.state_loading"):
+        state = get_state(user_id)
     state.user_id = str(user_id)
     state.current_update_key = str(update_key or getattr(msg, "message_id", None) or "")
-    is_new_bot_user = not has_bot_user(
-        bot_id=os.getenv("BOT_RUNTIME_ID", "tenant_001"),
-        bale_user_id=user_id,
-    )
     if not state.name:
         fn = getattr(msg.from_user, "first_name", None)
         if fn:
             state.name = esc(fn)[:30]
 
-    _save_user(
-        user_id=user_id,
-        chat_id=chat_id,
-        username=getattr(msg.from_user, "username", "") or "",
-        first_name=getattr(msg.from_user, "first_name", "") or "",
-        last_name=getattr(msg.from_user, "last_name", "") or "",
-    )
+    with latency_stage("update.user_registration"):
+        is_new_bot_user = _save_user(
+            user_id=user_id,
+            chat_id=chat_id,
+            username=getattr(msg.from_user, "username", "") or "",
+            first_name=getattr(msg.from_user, "first_name", "") or "",
+            last_name=getattr(msg.from_user, "last_name", "") or "",
+        )
     if is_new_bot_user:
         asyncio.create_task(notify_admins(
             f"👤 کاربر جدید در بات\nنام: {state.name or 'ثبت نشده'}\n"
@@ -217,12 +223,13 @@ async def handle_message(msg, update_key=None):
     # ✅ ثبت هر پیام برای آمار دقیق
     _save_message(chat_id)
     try:
-        record_interaction(
-            bot_id=os.getenv("BOT_RUNTIME_ID", "tenant_001"),
-            bale_user_id=user_id,
-            chat_id=chat_id,
-            update_key=state.current_update_key,
-        )
+        with latency_stage("update.database_transaction"):
+            record_interaction(
+                bot_id=os.getenv("BOT_RUNTIME_ID", "tenant_001"),
+                bale_user_id=user_id,
+                chat_id=chat_id,
+                update_key=state.current_update_key,
+            )
     except Exception as e:
         _log("MSG", f"database sync failed: {type(e).__name__}")
 
@@ -251,7 +258,7 @@ async def handle_message(msg, update_key=None):
             state.share_link = None
             await flow_start.handle_start(msg)
         return
-    if text in {_t("btn_menu"), "/cancel", "🏠 منوی اصلی"}:
+    if text in {_t("btn_menu"), "/cancel", "🏠 منوی اصلی", "بازگشت به منوی اصلی"}:
         state.clear_send()
         state.reset_forms()
         await send_text(chat_id, txt("menu_help"), reply_markup=main_reply())
@@ -328,6 +335,50 @@ async def handle_message(msg, update_key=None):
         profile = owner_profile()
         state.step = "owner_settings"
         await send_text(chat_id, f"⚙️ *تنظیمات من*\n\nنام مشاور: {profile.get('advisor_name') or 'ثبت نشده'}\nشماره تماس: {profile.get('advisor_phone') or 'ثبت نشده'}", reply_markup=rk([["✏️ تغییر نام مشاور"], ["📞 تغییر شماره تماس"], ["🏠 منوی اصلی"]]))
+        return
+
+    # Smart tools are an additive submenu; existing configured menu entries
+    # and their order stay untouched. Direct text is guarded as well as UI.
+    if text == "🧰 ابزارهای هوشمند":
+        tools = available_customer_tools(runtime_bot_id())
+        if not tools:
+            await send_text(chat_id, "ابزار هوشمند فعالی برای این بات موجود نیست.", reply_markup=main_reply())
+            return
+        state.reset_forms()
+        await send_text(chat_id, "🧰 ابزارهای هوشمند", reply_markup=rk(
+            [[tool.title] for tool in tools] + [["بازگشت به منوی اصلی"]]))
+        return
+    if not smart_tools_visible() and (text in {"📄 کاتالوگ PDF", "⚖️ مقایسه دو ملک"}
+                                      or state.catalog_step != "idle" or state.comparison_step != "idle"):
+        from .flows.catalog import clear as clear_catalog
+        clear_catalog(state)
+        state.comparison_step = "idle"
+        state.comparison_first = state.comparison_second = None
+        await send_text(chat_id, "ابزارهای هوشمند موقتاً از منو برداشته شده‌اند.", reply_markup=main_reply())
+        return
+    if text == "📄 کاتالوگ PDF":
+        from .flows import catalog as flow_catalog
+        await flow_catalog.start(chat_id, state)
+        return
+    if state.catalog_step != "idle":
+        from .flows import catalog as flow_catalog
+        await flow_catalog.handle_text(chat_id, state, text)
+        return
+    if text == "⚖️ مقایسه دو ملک":
+        if not enabled_for_bot(runtime_bot_id(), "property_comparison"):
+            await send_text(chat_id, "این امکان برای این بات غیرفعال است.", reply_markup=main_reply())
+            return
+        from .flows import comparison as flow_comparison
+        await flow_comparison.start(chat_id, state)
+        return
+    if state.comparison_step != "idle":
+        if not enabled_for_bot(runtime_bot_id(), "property_comparison"):
+            state.comparison_step = "idle"
+            state.comparison_first = state.comparison_second = None
+            await send_text(chat_id, "این امکان برای این بات غیرفعال است.", reply_markup=main_reply())
+            return
+        from .flows import comparison as flow_comparison
+        await flow_comparison.handle_text(chat_id, state, text)
         return
 
     # ========== /start و /cancel ==========
@@ -474,6 +525,10 @@ async def handle_message(msg, update_key=None):
                 continue
             if text == btn.get("title"):
                 action = btn.get("action", "")
+                feature = action_feature(action)
+                if feature and not enabled_for_bot(runtime_bot_id(), feature):
+                    await send_text(chat_id, "این امکان برای این بات غیرفعال است.", reply_markup=main_reply())
+                    return
                 record_button_click(user_id=user_id, chat_id=chat_id, update_key=update_key or getattr(msg, "message_id", None), message_id=getattr(msg, "message_id", None), button_id=f"menu.{action.removeprefix('menu_') or 'unknown'}", button_label=text, menu_step="main_menu", trade_type=state.trade)
                 if action == "menu_visit":
                     state.reset_forms()
@@ -550,6 +605,10 @@ async def handle_message(msg, update_key=None):
         await flow_code.handle(chat_id, state, text)
         return
     if state.story_step != "idle":
+        if not enabled_for_bot(runtime_bot_id(), "story_builder"):
+            state.story_step = "idle"
+            await send_text(chat_id, "این امکان برای این بات غیرفعال است.", reply_markup=main_reply())
+            return
         await flow_story.handle(chat_id, state, text)
         return
     if state.handoff_step != "idle":
@@ -578,16 +637,37 @@ async def handle_update(update):
     # The central worker sets BOT_PROFILE explicitly.  Legacy launchers such as
     # main_bale_v5.py do not, so select the sales profile from the runtime ID
     # as a safe compatibility fallback; tenant_001 remains advisor by default.
-    profile = os.getenv("BOT_PROFILE", "").lower()
+    with latency_stage("update.dispatch_entry"):
+        profile = os.getenv("BOT_PROFILE", "").lower()
     if not profile and os.getenv("BOT_RUNTIME_ID", "") in {"sales_bot", "test_sales_bot"}:
         profile = "sales"
     if profile == "sales":
         from .sales_bot import handle_update as handle_sales_update
         await handle_sales_update(update)
         return
-    from .callbacks import handle_callback
-    if update.message:
-        await handle_message(update.message, update_key=getattr(update, "update_id", None))
-    else:
-        if update.callback_query:
-            await handle_callback(update.callback_query)
+    with latency_stage("update.lazy_management_import"):
+        from .flows.management import handle as handle_management
+    with latency_stage("update.command_routing"):
+        management_handled = await handle_management(update)
+    if management_handled:
+        return
+    # Bale exposes channel/group service events as Message updates in this
+    # installed SDK. Only private human messages belong to customer flows.
+    message = getattr(update, "message", None)
+    if message is not None:
+        chat = getattr(message, "chat", None)
+        sender = getattr(message, "from_user", None)
+        if (getattr(chat, "type", None) != "private" or sender is None
+                or getattr(sender, "is_bot", False)
+                or getattr(message, "sender_chat", None) is not None
+                or getattr(message, "new_chat_members", None)
+                or getattr(message, "left_chat_member", None)):
+            return
+    with latency_stage("update.lazy_callback_import"):
+        from .callbacks import handle_callback
+    with latency_stage("update.command_routing"):
+        if update.message:
+            await handle_message(update.message, update_key=getattr(update, "update_id", None))
+        else:
+            if update.callback_query:
+                await handle_callback(update.callback_query)

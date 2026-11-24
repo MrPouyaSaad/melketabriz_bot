@@ -1,7 +1,7 @@
 (() => {
   const root = document.querySelector('[data-owner-mapping]');
   if (!root) return;
-  const form = root.querySelector('form');
+  const form = root.querySelector('.owner-identity-form');
   const search = root.querySelector('[data-owner-search]');
   const select = root.querySelector('[data-owner-user]');
   const status = root.querySelector('[data-owner-status]');
@@ -30,7 +30,7 @@
       users = data.users || []; pages = data.pages || 1;
       select.replaceChildren(new Option('یک کاربر انتخاب کنید', ''));
       users.forEach(user => {
-        const label = `${user.name} · ${user.phone || 'شماره هنوز دریافت نشده'} · user_id: ${user.bale_user_id}${user.eligible ? '' : ' — ابتدا /start خصوصی'} `;
+        const label = `${user.name} — ${user.bale_user_id}${user.phone ? ` · ${user.phone}` : ''}${user.eligible ? '' : ' — ابتدا /start خصوصی'} `;
         const option = new Option(label, user.bale_user_id);
         option.disabled = !user.eligible;
         select.add(option);
@@ -59,5 +59,39 @@
       status.textContent = 'ابتدا یک کاربر معتبر از همین بات انتخاب کنید.';
     }
   }, {capture:true});
+  const ownerForm = root.querySelector('[data-owner-account-form]');
+  ownerForm?.addEventListener('submit', event => {
+    const selected = ownerForm.elements.owner_id.value;
+    if (!selected) { event.preventDefault(); return; }
+    if (selected === ownerForm.dataset.currentOwner) return;
+    if (!confirm('مالک این بات تغییر می‌کند. هویت و اتصال گزارشگر قبلی همین بات ممکن است غیرفعال شود. ادامه می‌دهید؟')) {
+      event.preventDefault(); return;
+    }
+    ownerForm.elements.confirm_change.value = 'yes';
+  });
+
+  const checkButton = root.querySelector('[data-check-reporter]');
+  checkButton?.addEventListener('click', async () => {
+    const original = checkButton.textContent;
+    checkButton.disabled = true; checkButton.textContent = 'در حال بررسی…';
+    try {
+      const response = await fetch(`/api/tenants/${encodeURIComponent(root.dataset.botId)}/reporter-status`, {credentials:'same-origin'});
+      if (!response.ok) throw new Error('بررسی وضعیت انجام نشد.');
+      const data = await response.json();
+      const labels = {
+        owner_connected:['متصل','ناقص'], identity_verified:['تأییدشده','تأیید نشده'],
+        identity_matches:['مطابق','نامطابق'], reporter_chat_registered:['ثبت‌شده','ثبت نشده'],
+        notifications_enabled:['فعال','غیرفعال'], reporter_active:['فعال','غیرفعال']
+      };
+      Object.entries(labels).forEach(([key, values]) => {
+        const item = root.querySelector(`[data-check="${key}"]`); if (!item) return;
+        item.textContent = values[data[key] ? 0 : 1]; item.className = data[key] ? 'ready' : 'missing';
+      });
+      const reason = root.querySelector('[data-reporter-reason]');
+      reason.textContent = data.reason; reason.className = `notice ${data.ready ? 'ok' : 'info'}`;
+    } catch (error) {
+      root.querySelector('[data-reporter-reason]').textContent = error.message;
+    } finally { checkButton.disabled = false; checkButton.textContent = original; }
+  });
   load();
 })();

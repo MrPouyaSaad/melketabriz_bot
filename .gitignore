@@ -63,6 +63,7 @@ credentials*.json
 *.lock
 runtime_data/
 private_receipts/
+private_catalogs/
 uploads/
 stories/
 apps/web/private_media/
@@ -70,3 +71,5 @@ property_image_cache.json
 *_cache.json
 bot_detail_*_preview.png
 advisor24-release-*.zip
+advisor24-release-*.zip.sha256
+scripts/publish.config.psd1

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/bot-features.css?v=2">{% endblock %}
+{% block content %}
+<div class="feature-page">
+  <header class="page-head feature-head"><div><span class="eyebrow">تنظیمات مستقل هر بات</span><h1>مدیریت امکانات بات</h1><p>امکانات هر بات جداگانه ذخیره می‌شوند. تنظیمات فعلی اشتراک‌ها و مالکان تغییری نمی‌کند.</p></div></header>
+  <form class="toolbar feature-filters" method="get">
+    <label>جستجوی بات<input name="q" value="{{ filters.q }}" placeholder="نام، شناسه داخلی یا نام کاربری بله"></label>
+    <label>نوع بات<select name="category"><option value="advisor" {% if filters.category == 'advisor' %}selected{% endif %}>مشاور</option><option value="sales" {% if filters.category == 'sales' %}selected{% endif %}>فروش</option></select></label>
+    <label>محیط<select name="environment"><option value="production" {% if filters.environment == 'production' %}selected{% endif %}>عملیاتی</option><option value="test" {% if filters.environment == 'test' %}selected{% endif %}>تست</option></select></label>
+    <input type="hidden" name="page_size" value="{{ filters.page_size }}">
+    <button class="button secondary" type="submit">اعمال فیلتر</button>
+  </form>
+  <p class="muted-text">{{ total }} بات با همان قواعد فهرست مدیریت بات‌ها. برچسب «تست» فقط محیط ثبت‌شده است و به معنی غیرواقعی بودن بات نیست. نبود تنظیم اختصاصی، مقادیر پیش‌فرض امکانات را اعمال می‌کند.</p>
+  {% if hidden_fixtures %}<p class="muted-text">{{ hidden_fixtures }} رکوردِ دارای هویت قطعی تست گزارشگر مطابق فهرست مدیریت بات‌ها نمایش داده نمی‌شود؛ سوابق محفوظ است.</p>{% endif %}
+  <section class="feature-bot-grid" aria-label="انتخاب بات">
+    {% for bot in bots %}
+    <article class="feature-bot-card feature-inventory-card" data-bot-id="{{ bot.bot_id }}">
+      <div class="feature-inventory-title"><span class="feature-bot-icon" aria-hidden="true">✦</span><div><strong>{{ bot.detail_title }}</strong><small dir="ltr">{{ bot.username }}</small><small dir="ltr">{{ bot.bot_id }}</small></div></div>
+      <div class="feature-inventory-status"><span class="status-pill {{ 'success' if bot.environment == 'production' else 'neutral' }}">{{ bot.environment_label }}</span><span class="status-pill {{ bot.connection_tone }}">{{ bot.connection_label }}</span><span>{{ bot.runtime_label }}</span></div>
+      <small>وضعیت ثبت‌شده: <b dir="ltr">{{ bot.status }}</b> · {{ 'توکن ثبت شده' if bot.has_token else 'در انتظار توکن' }} · {{ bot.enabled }} امکان روشن</small>
+      <div class="feature-inventory-actions"><a class="button primary" href="/admin/bots/{{ bot.bot_id }}/features">تنظیم امکانات</a><a class="button secondary" href="/admin/bots/{{ bot.bot_id }}">جزئیات بات</a></div>
+    </article>
+    {% else %}<div class="empty-state">در این محیط و با این فیلتر باتی یافت نشد؛ محیط یا جستجو را تغییر دهید.</div>{% endfor %}
+  </section>
+  <nav class="pagination" aria-label="صفحه‌بندی بات‌ها">{% if pagination.prev %}<a href="{{ pagination.prev }}">→ قبلی</a>{% endif %}<span>صفحه {{ pagination.page }} از {{ pagination.pages }}</span>{% if pagination.next %}<a href="{{ pagination.next }}">بعدی ←</a>{% endif %}</nav>
+</div>
+{% endblock %}

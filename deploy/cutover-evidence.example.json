@@ -1,0 +1,9 @@
+{
+  "environment": "staging",
+  "verified_at": "REPLACE_WITH_UTC_ISO_TIMESTAMP_AFTER_REVIEW",
+  "single_worker_and_scheduler": false,
+  "no_peer_pollers": false,
+  "separate_bot_credentials": false,
+  "postgres_migration_rehearsed": false,
+  "bale_csp_verified": false
+}

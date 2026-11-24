@@ -17,10 +17,14 @@
     <p>مرکز مدیریت بات‌ها و عملیات فروش</p>
     {% if error %}<div class="alert danger" role="alert">{{ error }}</div>{% endif %}
     <form method="post" action="{{ login_path }}" class="stack-form" data-native-submit>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label>نام کاربری<input name="username" dir="ltr" value="{{ username|default('') }}" autocomplete="username" required></label>
       <label>رمز عبور<input name="password" type="password" autocomplete="current-password" required></label>
+      <label class="check-option"><input type="checkbox" name="remember_me" value="true"> مرا به خاطر بسپار</label>
+      <small>فقط روی دستگاه شخصی انتخاب کنید؛ ورود ماندگار حداکثر {{ remember_days }} روز اعتبار دارد.</small>
       <button class="button primary wide">ورود امن</button>
     </form>
   </main>
+<script src="/static/js/interface.js?v=20261123"></script>
 </body>
 </html>

@@ -71,6 +71,14 @@ class UserState:
     # ========== استوری ==========
     story_step: str = "idle"
 
+    # ========== ابزارهای هوشمند / مقایسه دو ملک ==========
+    comparison_step: str = "idle"
+    comparison_first: object = None
+    comparison_second: object = None
+    catalog_step: str = "idle"
+    catalog_draft_id: str = ""
+    catalog_codes: list = field(default_factory=list)
+
     # ========== بازدید ==========
     visit_step: str = "idle"
     visit_prop: dict = field(default_factory=dict)

@@ -1,0 +1,30 @@
+[Unit]
+Description=Advisor24 %i web
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=advisor24
+Group=advisor24
+WorkingDirectory=/opt/advisor24/%i/current
+EnvironmentFile=/etc/advisor24/%i.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/advisor24/%i/current/.venv/bin/python web_server.py
+Restart=on-failure
+RestartSec=10
+KillMode=control-group
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

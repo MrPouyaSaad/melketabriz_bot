@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from core.db import init_db, session_scope
+from core.db import ensure_db_ready, session_scope
 from core.models import BotSearchLink, BotSearchLinkEvent, Tenant
 from core.search_link_cache import prepared_results, prepare_link_cache
 
@@ -27,7 +27,7 @@ def _now() -> datetime:
 
 def load_link(short_id: str, bot_id: str | None = None) -> tuple[str, dict | None]:
     """Return (status, link data) without revealing filter storage details."""
-    init_db()
+    ensure_db_ready()
     short_id = (short_id or "").strip()
     bot_id = (bot_id or runtime_bot_id()).strip()
     if not short_id or len(short_id) > 40:
@@ -71,7 +71,7 @@ def record_link_event(link: dict, event_type: str, user_id: int | str,
     key = str(update_key or "").strip()
     if not key:
         return False
-    init_db()
+    ensure_db_ready()
     inserted = False
     with session_scope() as db:
         row = BotSearchLinkEvent(

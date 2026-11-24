@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# Historical --restore-db ran AFTER services restarted, risking live DB writes.
+# Operator-reviewed recovery must restore an isolated DB BEFORE any app starts.
+echo 'BLOCKED: legacy automatic rollback is retired. Follow docs/deployment/rollback.md.' >&2
+exit 2
+
 BACKUP_DIR=${1:?usage: rollback.sh /var/backups/advisor24/TIMESTAMP [--restore-db]}
 APP_DIR=${APP_DIR:-/opt/advisor24}
 WEB_SERVICE=${WEB_SERVICE:-advisor24-web.service}

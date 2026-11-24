@@ -1,0 +1,49 @@
+/* Catalog-only layout. Colors, typography, fields, cards and actions come from design.css. */
+#catalog-app{min-width:0}
+.catalog-bot-filters{margin-bottom:16px}
+.catalog-bot-filters label{flex:1 1 220px}
+.catalog-bot-filters .button{align-self:end}
+.catalog-bot-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px;margin:16px 0}
+.catalog-bot-card{display:grid;gap:14px;margin:0}
+.catalog-bot-card-head{display:flex;align-items:start;justify-content:space-between;gap:10px}
+.catalog-bot-card h2{font-size:var(--text-lg);margin:0}
+.catalog-bot-card dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.catalog-bot-card dt{color:var(--muted);font-size:var(--text-xs)}
+.catalog-bot-card dd{margin:0;overflow-wrap:anywhere}
+.catalog-bot-card [dir=ltr]{text-align:left}
+.catalog-bot-card .button{justify-self:start}
+.catalog-selected-summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.catalog-selected-summary p{flex-basis:100%;margin:0}
+.catalog-active-picker{display:grid;gap:6px;max-width:600px;margin-bottom:16px;color:var(--muted)}
+.catalog-badge{display:inline-flex;align-items:center;border:1px solid var(--brand-line);border-radius:999px;color:var(--brand);background:var(--brand-soft);padding:3px 10px;font-size:var(--text-xs)}
+.catalog-workspace{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px;align-items:start}
+.catalog-editor{display:contents}
+.catalog-editor>section:nth-of-type(-n+2){grid-column:1/-1}
+.catalog-settings-panel{grid-column:1;min-width:0}
+.catalog-preview{grid-column:2;min-width:0;position:sticky;top:calc(var(--topbar) + 16px)}
+.catalog-tabs,.catalog-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.catalog-tabs .tab-button[aria-pressed=true]{background:var(--brand-soft);border-color:var(--brand-line);color:var(--brand)}
+.catalog-filter-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end}
+.catalog-filter-grid label,.catalog-form-grid label{display:grid;gap:6px;min-width:0;color:var(--muted);font-size:var(--text-sm)}
+.catalog-filter-grid input,.catalog-filter-grid select,.catalog-form-grid input,.catalog-form-grid select{width:100%;min-width:0}
+.catalog-filter-grid select[multiple]{min-height:100px}
+.catalog-advanced,.catalog-settings-group{border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface-2);padding:12px;margin:12px 0}
+.catalog-advanced summary,.catalog-settings-group summary{cursor:pointer;font-weight:600;color:var(--text)}
+.catalog-advanced[open] .catalog-filter-grid,.catalog-settings-group[open] .catalog-form-grid{margin-top:12px}
+.catalog-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.catalog-form-grid label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}
+.catalog-form-grid input[type=checkbox]{width:auto}
+.catalog-layout-result{grid-column:1/-1;display:grid;gap:4px;margin:0}
+.catalog-layout-result output{color:var(--brand);font-weight:700}
+.catalog-layout-warning{grid-column:1/-1;margin:0}
+.catalog-item{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.catalog-item>div:first-child{flex:1;min-width:0}
+.catalog-item strong,.catalog-item small{display:block}
+.catalog-item small{color:var(--muted)}
+.catalog-preview iframe{display:block;width:100%;height:620px;margin-top:12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface-2)}
+.catalog-empty{display:grid;place-content:center;min-height:280px;margin-top:16px;padding:20px;border:1px dashed var(--line);border-radius:var(--radius-control);color:var(--muted);text-align:center}
+.catalog-empty>span{color:var(--brand);font-size:28px}
+.catalog-preview-stale{color:var(--amber)}
+@media(max-width:1100px){.catalog-workspace{grid-template-columns:1fr}.catalog-editor>section:nth-of-type(-n+2),.catalog-settings-panel,.catalog-preview{grid-column:1}.catalog-preview{position:static}.catalog-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:767px){.catalog-bot-card dl{grid-template-columns:1fr 1fr}.catalog-preview iframe{height:500px}.catalog-item{flex-wrap:wrap}}
+@media(max-width:520px){.catalog-filter-grid,.catalog-form-grid,.catalog-bot-card dl{grid-template-columns:1fr}.catalog-actions>*{flex:1 1 100%}.catalog-preview iframe{height:420px}}

@@ -1,5 +1,5 @@
-# Replace the server_name values with the hostname(s) configured in DNS.
-# Keep Advisor24 bound to 127.0.0.1:8080; do not expose Uvicorn directly.
+# Inactive example. Requires an EXISTING operator-provided certificate.
+# No DNS changes, certificate issuance or deployment are performed here.
 
 upstream advisor24_web {
     server 127.0.0.1:8080;
@@ -10,29 +10,33 @@ server {
     listen [::]:80;
     server_name advisor24.ir www.advisor24.ir;
 
-    location / {
-        proxy_pass http://advisor24_web;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
+    return 308 https://advisor24.ir$request_uri;
 }
 
-# Optional separate manager hostname. Authentication is still enforced by
-# FastAPI on every private route; this hostname is not an authorization layer.
 server {
-    listen 80;
-    listen [::]:80;
-    server_name admin.advisor24.ir;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name advisor24.ir www.advisor24.ir;
+    ssl_certificate /etc/ssl/advisor24/fullchain.pem;
+    ssl_certificate_key /etc/ssl/advisor24/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 12m;
+    # Launch URLs contain one-time credentials. Avoid request/query logging.
+    access_log off;
+    error_log /var/log/nginx/advisor24-error.log crit;
+    # Preserve the application's route-specific CSP and X-Frame-Options.
+    # A global DENY or frame-ancestors 'none' breaks Bale Mini App embedding.
+    # Static assets are served by FastAPI /static; private storage has no alias.
 
     location / {
         proxy_pass http://advisor24_web;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Forwarded "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 90s;
     }
 }

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from core.db import init_db, session_scope
+from core.db import ensure_db_ready, session_scope
 from core.models import ButtonClick
 
 
@@ -22,7 +22,7 @@ def record_button_click(*, user_id: object, chat_id: object, update_key: object,
     if user_id is None or not str(update_key).strip():
         return False
     try:
-        init_db()
+        ensure_db_ready()
         with session_scope() as db:
             exists = db.scalar(select(ButtonClick).where(
                 ButtonClick.bot_id == runtime_bot_id(),

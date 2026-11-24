@@ -9,7 +9,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from core.db import init_db, session_scope
+from core.db import ensure_db_ready, session_scope
 from core.models import DiscountCode, Order, Plan, Receipt, SalesActivationInvite, SalesConversation, SalesMenuButton, SalesMessage, SalesSetting, Subscription, SupportTicket, Tenant
 
 from .keyboards import rk
@@ -31,7 +31,7 @@ def _has_pending_order(user_id: str) -> bool:
 
 
 def _menu(user_id: str | None = None):
-    init_db()
+    ensure_db_ready()
     with session_scope() as db:
         rows = db.scalars(select(SalesMenuButton).where(SalesMenuButton.environment == _runtime_environment(), SalesMenuButton.is_active.is_(True), SalesMenuButton.is_published.is_(True), SalesMenuButton.deleted_at.is_(None)).order_by(SalesMenuButton.row, SalesMenuButton.position)).all()
         grouped: dict[int, list[str]] = {}
@@ -86,7 +86,7 @@ def _save_conversation(user_id: str, chat_id: str, step: str, data: dict) -> Non
 
 
 def _plans() -> list[Plan]:
-    init_db()
+    ensure_db_ready()
     with session_scope() as db:
         return db.scalars(select(Plan).where(Plan.is_active.is_(True), Plan.environment == _runtime_environment()).order_by(Plan.price, Plan.id)).all()
 
@@ -172,7 +172,7 @@ def _discount_is_valid(code: str, plan_id: int) -> bool:
 
 
 def _create_order(user_id: str, chat_id: str, details: dict, plan_id: int, discount_code: str = ""):
-    init_db()
+    ensure_db_ready()
     with session_scope() as db:
         plan = db.get(Plan, plan_id)
         tenant = db.scalar(select(Tenant).where(Tenant.bot_id == _runtime_bot_id()))

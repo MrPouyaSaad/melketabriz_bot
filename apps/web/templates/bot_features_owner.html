@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/bot-features.css?v=1">{% endblock %}
+{% block content %}
+<div class="feature-page"><header class="page-head feature-head"><div><span class="eyebrow">نمایش فقط‌خواندنی</span><h1>امکانات بات‌های من</h1><p>وضعیت امکانات بات‌های متعلق به حساب شما؛ تغییر آن‌ها فقط در اختیار مدیر سامانه است.</p></div></header>
+{% for bot in bots %}<section class="panel feature-group"><div class="feature-group-head"><h2>{{ bot.name }}</h2><code dir="ltr">{{ bot.bot_id }}</code></div><div class="feature-grid">{% for group in bot.groups %}{% for feature in group.features %}<div class="feature-card"><span class="feature-card-main"><strong>{{ feature.title }}</strong><small>{{ group.title }}</small></span><span class="status-pill {{ 'success' if feature.enabled else 'neutral' }}">{{ 'فعال' if feature.enabled else 'غیرفعال' }}</span></div>{% endfor %}{% endfor %}</div></section>{% else %}<div class="empty-state">هنوز باتی به حساب شما اختصاص نیافته است.</div>{% endfor %}
+</div>
+{% endblock %}

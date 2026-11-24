@@ -1,0 +1,33 @@
+@{
+    # Non-secret deployment coordinates. Copy to publish.config.psd1 and edit.
+    RemoteUser = 'root'
+    RemoteHost = '2.188.205.187'
+    RemotePort = 2238
+    RemoteArchiveDir = '/var/tmp/advisor24-releases'
+    RemoteToolPath = '/opt/advisor24/production/tools/release.py'
+    RemoteConfig = '/etc/advisor24/release.conf'
+    RemoteAppRoot = '/opt/advisor24/production'
+
+    # The local venv is selected by the script; no token or key belongs here.
+    Python = '.venv/Scripts/python.exe'
+    TestCommands = @(
+        @('scripts/deployment_preflight.py', '--self-test'),
+        @('scripts/smoke_release_pipeline.py'),
+        @('scripts/smoke_release_controls.py'),
+        @('scripts/smoke_release_flow.py'),
+        @('deploy/migrate.py', '--self-test'),
+        @('scripts/test_worker_supervision.py'),
+        @('scripts/smoke_deployment_core.py'),
+        @('scripts/smoke_platform_admin.py'),
+        @('scripts/smoke_miniapp_v6.py'),
+        @('scripts/smoke_publishing.py'),
+        @('scripts/smoke_reporter_bot.py')
+    )
+
+    # True here OR -ApplyMigrations on the command line enables approved additive migrations.
+    ApplyMigrations = $false
+    MigrationApproval = ''
+    # Remote deploy waits for actual production central runtimes to report running.
+    WorkerReadyTimeoutSeconds = 60
+    StartupSettleSeconds = 3
+}

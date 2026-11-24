@@ -26,6 +26,9 @@ import apps.web.main as web
 
 class CodeLinks(unittest.TestCase):
     def setUp(self):
+        network_guard = patch("requests.sessions.Session.request", side_effect=AssertionError("network forbidden in code-link tests"))
+        network_guard.start()
+        self.addCleanup(network_guard.stop)
         self.source = {**fixture.SOURCE}
         self.patch_source = patch.object(cache, "_source", side_effect=lambda bot: self.source)
         self.patch_source.start()
@@ -55,6 +58,10 @@ class CodeLinks(unittest.TestCase):
 
         self.lookup = lookup
         for target, name, effect in ((api_client, "fetch_property_by_code", lookup),
+                                     # V2 resolves the complete gallery even when
+                                     # a cached summary contains a primary image.
+                                     (api_client, "fetch_images_by_code", lambda code, *args, **kwargs:
+                                      [{"image": "https://example.invalid/" + str(code)}]),
                                      (images, "download_property_images_sync", warm)):
             p = patch.object(target, name, side_effect=effect); p.start(); self.addCleanup(p.stop)
 

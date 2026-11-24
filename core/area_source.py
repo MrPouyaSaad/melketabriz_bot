@@ -22,7 +22,7 @@ from typing import Any
 import requests
 
 from .property_sources import read_source_config, source_config_path
-from .settings import BASE_DIR
+from .settings import BASE_DIR, LOCAL_MINIAPP_MOCKS
 
 
 _AREAS_CACHE_TTL_SECONDS = 6 * 60 * 60
@@ -37,6 +37,10 @@ _AREAS_HEADERS = {
     "Referer": "https://www.melketabriz.com/",
 }
 _NO_PROXY = {"http": None, "https": None}
+_LOCAL_MOCK_AREAS = [
+    {"id": "local-centre", "name": "مرکز شهر (نمونهٔ محلی)"},
+    {"id": "local-valiasr", "name": "ولیعصر (نمونهٔ محلی)"},
+]
 _CACHE_LOCK = threading.RLock()
 _CACHE: dict[tuple[str, str, str, str], tuple[float, list[dict[str, str]], str]] = {}
 
@@ -195,6 +199,16 @@ def _normalize_regions(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 def load_source_regions(bot_id: str, *, force_refresh: bool = False) -> dict[str, Any]:
     """Return real source regions for ``bot_id`` using its active snapshot."""
+    if LOCAL_MINIAPP_MOCKS:
+        return {
+            "areas": [dict(item) for item in _LOCAL_MOCK_AREAS],
+            "source_id": "local-fixture",
+            "source_version": "v1",
+            "cached": True,
+            "stale": False,
+            "last_valid_at": datetime_now_iso(),
+            "error": None,
+        }
     source = read_source_config(source_config_path(bot_id))
     key = _cache_key(bot_id, source)
     now = time.monotonic()

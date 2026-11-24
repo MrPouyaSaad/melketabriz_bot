@@ -22,7 +22,9 @@ PICKS = 3
 # ============ ثوابت غیرقابل‌تغییر (فنی) ============
 FETCH_LIMIT = 24
 MAX_PAGES = 20
-MAX_PHOTOS = 4
+MAX_PROPERTY_PHOTOS = 10
+# Compatibility for extensions importing the old name; never a separate cap.
+MAX_PHOTOS = MAX_PROPERTY_PHOTOS
 WIZARD_TOTAL = 6
 
 import os

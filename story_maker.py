@@ -26,6 +26,7 @@ template= هم می‌شود قالب را مشخص کرد.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import io
 import logging
 import math
@@ -38,9 +39,30 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Callable, List, Optional, Tuple
 
-import requests
-from PIL import (Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont,
-                 ImageOps, ImageStat, features)
+
+
+class _LazyModule:
+    """Import a rendering dependency only when its first attribute is used."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.module = None
+
+    def __getattr__(self, attr):
+        if self.module is None:
+            self.module = importlib.import_module(self.name)
+        return getattr(self.module, attr)
+
+
+requests = _LazyModule("requests")
+Image = _LazyModule("PIL.Image")
+ImageDraw = _LazyModule("PIL.ImageDraw")
+ImageEnhance = _LazyModule("PIL.ImageEnhance")
+ImageFilter = _LazyModule("PIL.ImageFilter")
+ImageFont = _LazyModule("PIL.ImageFont")
+ImageOps = _LazyModule("PIL.ImageOps")
+ImageStat = _LazyModule("PIL.ImageStat")
+features = _LazyModule("PIL.features")
 
 log = logging.getLogger("story_maker")
 
@@ -48,10 +70,17 @@ log = logging.getLogger("story_maker")
 
 STORY_W, STORY_H = 1080, 1920
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-FONT_DIR = os.path.join(BASE_DIR, "fonts")
-OUTPUT_DIR = os.path.join(BASE_DIR, "stories")
-os.makedirs(FONT_DIR, exist_ok=True)
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+# Releases are immutable in production.  Bot runtimes already receive a
+# private writable BOT_DATA_DIR; use it for Story Maker artifacts when set and
+# retain the historical repository-relative paths for standalone local use.
+_STORY_STORAGE_ROOT = os.getenv("ADVISOR24_STORY_STORAGE_DIR", "").strip() or os.getenv("BOT_DATA_DIR", "").strip()
+if _STORY_STORAGE_ROOT:
+    _STORY_STORAGE_ROOT = os.path.abspath(_STORY_STORAGE_ROOT)
+    FONT_DIR = os.path.join(_STORY_STORAGE_ROOT, "story_fonts")
+    OUTPUT_DIR = os.path.join(_STORY_STORAGE_ROOT, "stories")
+else:
+    FONT_DIR = os.path.join(BASE_DIR, "fonts")
+    OUTPUT_DIR = os.path.join(BASE_DIR, "stories")
 
 BRAND_NAME = "ملک تبریز"
 CTA_TEXT = "برای اطلاعات بیشتر دایرکت بدید"
@@ -110,17 +139,31 @@ _FONT_LOCK = threading.Lock()
 _RENDER_SEM = threading.Semaphore(2)   # سقف همزمانی رندر (مصرف RAM)
 
 # ---------- موتور شکل‌دهی متن فارسی ----------
-_RAQM = bool(features.check("raqm"))
-try:  # فقط وقتی libraqm نیست لازم می‌شود
-    import arabic_reshaper as _reshaper  # type: ignore
-    from bidi.algorithm import get_display as _get_display  # type: ignore
-except Exception:  # pragma: no cover
-    _reshaper = None
-    _get_display = None
+_RAQM = None
+_reshaper = None
+_get_display = None
+_TEXT_ENGINE_LOCK = threading.Lock()
 
-if not _RAQM and _reshaper is None:
-    log.warning("[STORY] نه libraqm هست و نه arabic-reshaper/python-bidi؛ "
-                "حروف فارسی ممکن است جدا از هم رندر شوند.")
+
+def _ensure_text_engine():
+    global _RAQM, _reshaper, _get_display
+    if _RAQM is not None:
+        return
+    with _TEXT_ENGINE_LOCK:
+        if _RAQM is not None:
+            return
+        raqm = bool(features.check("raqm"))
+        try:  # فقط وقتی libraqm نیست لازم می‌شود
+            import arabic_reshaper as reshaper  # type: ignore
+            from bidi.algorithm import get_display  # type: ignore
+        except Exception:  # pragma: no cover
+            reshaper = None
+            get_display = None
+        _reshaper, _get_display = reshaper, get_display
+        _RAQM = raqm
+        if not raqm and reshaper is None:
+            log.warning("[STORY] نه libraqm هست و نه arabic-reshaper/python-bidi؛ "
+                        "حروف فارسی ممکن است جدا از هم رندر شوند.")
 
 
 class LayoutError(Exception):
@@ -154,6 +197,7 @@ def _clean(text) -> str:
 
 def _shape(text: str) -> str:
     """وقتی libraqm نیست، متن را دستی reshape و bidi می‌کند."""
+    _ensure_text_engine()
     if _RAQM:
         return text
     if _reshaper is not None and _get_display is not None:
@@ -166,6 +210,7 @@ def _shape(text: str) -> str:
 
 def _tk() -> dict:
     """پارامترهای رندر راست‌به‌چپ برای Pillow (فقط با libraqm معتبرند)."""
+    _ensure_text_engine()
     return {"direction": "rtl", "language": "fa"} if _RAQM else {}
 
 
@@ -191,6 +236,7 @@ def _ensure_fonts():
             return
         if time.time() - _FONTS_LAST_TRY < 600 and _FONTS_LAST_TRY:
             return
+        os.makedirs(FONT_DIR, exist_ok=True)
         _FONTS_LAST_TRY = time.time()
         ok = True
         for name, urls in FONT_URLS.items():
@@ -1149,6 +1195,7 @@ def _export(img: Image.Image, code, fmt: str) -> str:
     name = f"story_{_safe_code(code)}_{uuid.uuid4().hex[:6]}.{ext}"
     out = os.path.join(OUTPUT_DIR, name)
     tmp = out + ".tmp"
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
     try:
         with open(tmp, "wb") as f:
             if ext == "jpg":
@@ -1278,6 +1325,8 @@ async def create_story_for_property(client, chat_id, state, prop, send_text, typ
 def cleanup_old_stories(max_age_hours=24):
     """پاکسازی فایل‌های قدیمی (و tmp های جامانده) در پوشه‌ی stories."""
     cutoff = time.time() - (max_age_hours * 3600)
+    if not os.path.isdir(OUTPUT_DIR):
+        return
     try:
         for name in os.listdir(OUTPUT_DIR):
             p = os.path.join(OUTPUT_DIR, name)

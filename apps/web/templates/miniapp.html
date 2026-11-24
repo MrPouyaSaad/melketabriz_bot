@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#087f6e">
+  <title>Advisor24</title>
+  <link rel="preload" href="/static/fonts/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/miniapp.css?v=1">
+  {% if local_browser_mode %}
+  <script src="/static/js/miniapp-local-sdk.js"></script>
+  {% else %}
+  <script src="https://tapi.bale.ai/miniapp.js"></script>
+  {% endif %}
+</head>
+<body data-feature="{{ feature }}" data-launch="{{ launch }}">
+  <main id="miniapp" aria-live="polite">
+    <div class="loading"><span class="loader"></span><p>در حال آماده‌سازی فضای امن…</p></div>
+  </main>
+  <script src="/static/js/bale-runtime-guard.js?v=1"></script>
+  <script src="/static/js/miniapp.js?v=2" defer></script>
+</body>
+</html>

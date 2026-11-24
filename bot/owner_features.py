@@ -14,7 +14,7 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
-from core.db import init_db, session_scope
+from core.db import ensure_db_ready, session_scope
 from core.models import AdminAudit, BaleOwnerIdentity, BotUser, Event, Owner, Tenant
 
 
@@ -81,7 +81,7 @@ def verified_owner(user_id: object | None = None) -> bool:
     if not candidate:
         return False
     try:
-        init_db()
+        ensure_db_ready()
         with session_scope() as db:
             tenant = db.scalar(select(Tenant).where(Tenant.bot_id == runtime_bot_id()))
             if tenant is None or tenant.bot_type != "advisor":
@@ -101,7 +101,7 @@ def resolve_verified_owner(user_id: object, chat_id: object | None = None) -> bo
     if not candidate:
         return False
     try:
-        init_db()
+        ensure_db_ready()
         with session_scope() as db:
             tenant = db.scalar(select(Tenant).where(Tenant.bot_id == runtime_bot_id()))
             if tenant is None or tenant.bot_type != "advisor":
@@ -127,7 +127,7 @@ def resolve_verified_owner(user_id: object, chat_id: object | None = None) -> bo
 
 def owner_profile() -> dict:
     try:
-        init_db()
+        ensure_db_ready()
         with session_scope() as db:
             tenant = db.scalar(select(Tenant).where(Tenant.bot_id == runtime_bot_id()))
             if tenant is None:
@@ -183,7 +183,7 @@ def save_owner_profile(name: str, phone: str) -> bool:
         return False
     phone = normalized_phone
     try:
-        init_db()
+        ensure_db_ready()
         with session_scope() as db:
             tenant = db.scalar(select(Tenant).where(Tenant.bot_id == runtime_bot_id()))
             if tenant is None or tenant.bot_type != "advisor":

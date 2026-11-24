@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/management.css"><script src="/static/js/management.js" defer></script>{% endblock %}
+{% block content %}
+<div id="management-app" data-csrf="{{ csrf_token }}">
+  <div class="page-heading"><div><span class="eyebrow">دسترسی یکپارچهٔ پنل و بله</span><h1>مدیریت بات و ادمین‌ها</h1><p>اختیار هر بخش جداست؛ مالکیت بات با مدیریت کانال بله یکسان نیست.</p></div></div>
+  <section class="panel"><label>بات مشاور<select id="management-bot">{% for bot in bots %}<option value="{{ bot.bot_id }}">{{ bot.display_name }} — {{ bot.bot_id }}</option>{% endfor %}</select></label><div id="management-status" role="status" aria-live="polite"></div>
+  <details><summary>اتصال حساب پنل به ادمین بله</summary><p>پس از پذیرش دعوت در بات، شناسهٔ بات را وارد کنید و فرمان یک‌بارمصرف را فقط در گفتگوی خصوصی همان بات بفرستید. حساب ورود جدیدی ساخته نمی‌شود.</p><input id="bind-bot" placeholder="شناسهٔ بات" maxlength="100"><button id="bind-panel" type="button" class="button secondary">ساخت فرمان اتصال حساب فعلی</button></details></section>
+  {% include "_management_modules.html" %}
+</div>
+{% endblock %}

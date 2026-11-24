@@ -1,17 +1,71 @@
-<section class="panel compact-panel" data-owner-mapping data-bot-id="{{ bot.bot_id }}">
-  <div class="panel-heading"><span class="eyebrow">هویت انسانی در بله</span><h3>نگاشت مالک تأییدشده</h3></div>
-  <p class="muted-text">{{ "نگاشت مالک تأیید شده است." if bot.owner_identity_ready else "نگاشت تأییدشدهٔ مالک موجود نیست؛ دسترسی مالک بله غیرفعال است." }}
-    صاحب بات ابتدا در گفت‌وگوی خصوصی همین بات <bdi>/start</bdi> بفرستد؛ سپس او را از فهرست زیر انتخاب کنید. ذخیرهٔ نگاشت polling را شروع نمی‌کند.</p>
-  <form class="form-grid" method="post" action="/api/admin/bots/{{ bot.bot_id }}/owner-identity">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>حساب صاحب بات<select name="owner_id"><option value="">حفظ حساب فعلی{% if not bot.owner_account_id %} — تعیین نشده{% endif %}</option>{% for account in bot.owner_accounts %}<option value="{{ account.id }}" {% if account.id == bot.owner_account_id %}selected{% endif %}>{{ account.name }}</option>{% endfor %}</select></label>
-    <label>جستجوی کاربر همین بات<input type="search" data-owner-search placeholder="نام، موبایل یا شناسهٔ کاربر بله" autocomplete="off"></label>
-    <label>انتخاب کاربر بله<select data-owner-user required><option value="">در حال دریافت کاربران…</option></select></label>
-    <div class="pagination"><button type="button" class="button ghost small" data-owner-prev disabled>قبلی</button><span data-owner-page></span><button type="button" class="button ghost small" data-owner-next disabled>بعدی</button></div>
-    <p class="muted-text" data-owner-status role="status" aria-live="polite"></p>
-    <label>شناسهٔ کاربر بله<input name="bale_user_id" value="{{ bot.owner_bale_user_id }}" dir="ltr" readonly required><small>شناسهٔ فرستنده؛ از انتخاب کاربر پر می‌شود.</small></label>
-    <label>شناسهٔ چت بله<input name="bale_chat_id" value="{{ bot.owner_bale_chat_id }}" dir="ltr" readonly><small>شناسهٔ چت مستقل است و فقط از پیام ثبت‌شده خوانده می‌شود.</small></label>
-    <button class="button secondary" type="submit" data-owner-save disabled>ذخیرهٔ نگاشت مالک</button>
-  </form>
+<section class="owner-management-section" id="owner-management" data-owner-mapping data-bot-id="{{ bot.bot_id }}">
+  <div class="section-heading-row"><div><span class="eyebrow">مالک و مسیر دریافت گزارش</span><h2>مدیریت مالک و گزارشگر</h2><p class="muted-text">همه وضعیت‌ها از داده واقعی همین Tenant و گزارشگر مرکزی خوانده می‌شوند.</p></div><a class="button ghost small" href="/admin/owners">مدیریت همه مالکان</a></div>
+  {% if owner_saved %}<div class="notice ok">{{ 'مالک بات تغییر کرد؛ هویت قبلی این بات و اتصال گزارشگر آن به‌صورت امن غیرفعال شد.' if owner_saved == 'changed' else 'همین مالک از قبل متصل بود و اتصال گزارشگر بدون تغییر حفظ شد.' }}</div>{% endif %}
+  {% if owner_error %}<div class="notice error">عملیات مالک انجام نشد: {{ owner_error }}</div>{% endif %}
+  <div class="owner-card-grid">
+    <article class="owner-management-card">
+      <div class="owner-card-heading"><span class="owner-card-icon">۱</span><div><small>حساب پلتفرم</small><h3>مالک سامانه</h3></div></div>
+      {% if bot.owner_account %}<dl class="detail-list compact-detail-list"><div><dt>نام مالک</dt><dd>{{ bot.owner_account.name }}</dd></div><div><dt>نام کاربری</dt><dd dir="ltr">{{ bot.owner_account.username }}</dd></div><div><dt>وضعیت حساب</dt><dd><span class="status-pill {{ 'success' if bot.owner_account.active else 'danger' }}">{{ 'فعال' if bot.owner_account.active else 'غیرفعال' }}</span></dd></div><div><dt>اتصال به بات</dt><dd>متصل</dd></div></dl>{% else %}<div class="empty-state compact-empty">حساب Owner برای این بات تعیین نشده است.</div>{% endif %}
+      <form class="owner-account-form" method="post" action="/api/admin/bots/{{ bot.bot_id }}/owner-account" data-owner-account-form data-current-owner="{{ bot.owner_account_id or '' }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="confirm_change" value="">
+        <label>انتخاب مالک موجود<select name="owner_id" required><option value="">یک حساب Owner انتخاب کنید</option>{% for account in bot.owner_accounts %}<option value="{{ account.id }}" {% if account.id == bot.owner_account_id %}selected{% endif %}>{{ account.name }}</option>{% endfor %}</select></label>
+        <div class="owner-card-actions"><a class="button ghost" href="/admin/owners">＋ ایجاد مالک جدید</a><button class="button secondary" type="submit">{{ 'تغییر مالک' if bot.owner_account else 'اتصال مالک' }}</button></div>
+      </form>
+      <p class="muted-text">تغییر واقعی مالک فقط پس از تأیید مدیر انجام می‌شود و ممکن است اتصال گزارشگر قبلی همین بات را غیرفعال کند.</p>
+    </article>
+
+    <article class="owner-management-card">
+      <div class="owner-card-heading"><span class="owner-card-icon">۲</span><div><small>فرستنده تأییدشده</small><h3>هویت بله مالک</h3></div></div>
+      {% if reporter_connection.identity %}<dl class="detail-list compact-detail-list"><div><dt>نام ثبت‌شده</dt><dd>{{ reporter_connection.identity.bale_name }}</dd></div><div><dt>شناسه کاربر</dt><dd dir="ltr">{{ reporter_connection.identity.bale_user_id }}</dd></div><div><dt>شناسه چت خصوصی</dt><dd dir="ltr">{{ reporter_connection.identity.bale_chat_id or 'ثبت نشده' }}</dd></div><div><dt>آخرین تأیید</dt><dd dir="ltr">{{ reporter_connection.identity.verified_at or '—' }}</dd></div></dl>{% endif %}
+      <p class="muted-text">فقط کاربرانی نمایش داده می‌شوند که از همین بات پیام واقعی فرستاده‌اند؛ Chat ID قابل ورود دستی نیست.</p>
+      <form class="owner-identity-form" method="post" action="/api/admin/bots/{{ bot.bot_id }}/owner-identity">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>جستجوی کاربر همین بات<input type="search" data-owner-search placeholder="نام، موبایل یا شناسه بله" autocomplete="off"></label>
+        <label>انتخاب کاربر بله<select data-owner-user required><option value="">در حال دریافت کاربران…</option></select></label>
+        <div class="pagination"><button type="button" class="button ghost small" data-owner-prev disabled>قبلی</button><span data-owner-page></span><button type="button" class="button ghost small" data-owner-next disabled>بعدی</button></div>
+        <p class="muted-text" data-owner-status role="status" aria-live="polite"></p>
+        <input name="bale_user_id" value="{{ bot.owner_bale_user_id }}" type="hidden" required><input name="bale_chat_id" value="{{ bot.owner_bale_chat_id }}" type="hidden">
+        <button class="button primary" type="submit" data-owner-save disabled>تأیید و ذخیره هویت مالک</button>
+      </form>
+    </article>
+
+    <article class="owner-management-card reporter-readiness-card" data-reporter-readiness>
+      <div class="owner-card-heading"><span class="owner-card-icon">۳</span><div><small>مسیر اعلان</small><h3>وضعیت گزارشگر</h3></div></div>
+      <div class="readiness-list">
+        <div><span>حساب Owner</span><b data-check="owner_connected" class="{{ 'ready' if reporter_connection.owner_connected else 'missing' }}">{{ 'متصل' if reporter_connection.owner_connected else 'ناقص' }}</b></div>
+        <div><span>هویت بله</span><b data-check="identity_verified" class="{{ 'ready' if reporter_connection.identity_verified else 'missing' }}">{{ 'تأییدشده' if reporter_connection.identity_verified else 'تأیید نشده' }}</b></div>
+        <div><span>تطبیق مالک</span><b data-check="identity_matches" class="{{ 'ready' if reporter_connection.identity_matches else 'missing' }}">{{ 'مطابق' if reporter_connection.identity_matches else 'نامطابق' }}</b></div>
+        <div><span>چت گزارشگر</span><b data-check="reporter_chat_registered" class="{{ 'ready' if reporter_connection.reporter_chat_registered else 'missing' }}">{{ 'ثبت‌شده' if reporter_connection.reporter_chat_registered else 'ثبت نشده' }}</b></div>
+        <div><span>دریافت اعلان</span><b data-check="notifications_enabled" class="{{ 'ready' if reporter_connection.notifications_enabled else 'missing' }}">{{ 'فعال' if reporter_connection.notifications_enabled else 'غیرفعال' }}</b></div>
+        <div><span>گزارشگر مرکزی</span><b data-check="reporter_active" class="{{ 'ready' if reporter_connection.reporter_active else 'missing' }}">{{ 'فعال' if reporter_connection.reporter_active else 'غیرفعال' }}</b></div>
+      </div>
+      <div class="notice {{ 'ok' if reporter_connection.ready else 'info' }}" data-reporter-reason>{{ reporter_connection.reason }}</div>
+      {% if not reporter_connection.reporter_chat_registered and reporter_connection.reporter_username %}<p class="muted-text">مالک باید در گفت‌وگوی خصوصی <b dir="ltr">{{ reporter_connection.reporter_username }}</b> دستور <bdi>/start</bdi> را ارسال کند.</p>{% endif %}
+      <button class="button secondary" type="button" data-check-reporter>بررسی وضعیت اتصال</button>
+      <small class="muted-text">این بررسی فقط آمادگی تنظیمات را تأیید می‌کند؛ پیام ارسال نمی‌کند و تحویل واقعی Bale را تضمین نمی‌کند.</small>
+    </article>
+  </div>
+
+  <section class="recipient-management-card" id="report-recipients" data-report-recipients data-bot-id="{{ bot.bot_id }}">
+    <div class="panel-heading"><div><span class="eyebrow">گزارش‌های این بات</span><h3>مدیریت دریافت‌کنندگان گزارش</h3></div><span class="muted-text">مقصدها فقط پس از تأیید واقعی Bale فعال می‌شوند.</span></div>
+    <form class="recipient-form" data-recipient-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>نوع مقصد<select name="destination_type" required><option value="private_user">کاربر خصوصی</option><option value="group">گروه</option><option value="channel">کانال</option></select></label>
+      <label>نام نمایشی<input name="display_name" maxlength="240" placeholder="مثلاً مدیر فروش"></label>
+      <label>شناسه گفت‌وگوی Bale<input name="chat_id" dir="ltr" required placeholder="از اطلاعات واقعی Bale"></label>
+      <label>شناسه کاربر (فقط کاربر خصوصی)<input name="bale_user_id" dir="ltr"></label>
+      <label class="check-option"><input type="checkbox" name="consultation_enabled" checked> اعلان مشاوره</label>
+      <label class="check-option"><input type="checkbox" name="visit_enabled" checked> اعلان بازدید</label>
+      <button class="button primary" type="submit">افزودن دریافت‌کننده</button>
+      <p class="muted-text" data-recipient-status role="status"></p>
+    </form>
+    <div class="table-wrap responsive-table"><table><thead><tr><th>نام</th><th>نوع</th><th>شناسه</th><th>وضعیت</th><th>اعلان‌ها</th><th>آخرین ارسال موفق</th><th>عملیات</th></tr></thead><tbody data-recipient-body>{% for recipient in reporter_recipients %}<tr data-recipient-id="{{ recipient.id }}"><td>{{ recipient.display_name }}</td><td>{{ {'private_user':'کاربر خصوصی','group':'گروه','channel':'کانال'}.get(recipient.destination_type, recipient.destination_type) }}</td><td dir="ltr">{{ recipient.bale_chat_id }}</td><td>{{ 'فعال' if recipient.enabled and recipient.can_post else 'غیرفعال' }}</td><td>{{ 'مشاوره' if recipient.consultation_enabled else '' }}{{ '، ' if recipient.consultation_enabled and recipient.visit_enabled else '' }}{{ 'بازدید' if recipient.visit_enabled else '' }}</td><td dir="ltr">{{ recipient.last_success_at or '—' }}</td><td><button class="button ghost small" type="button" data-recipient-check="{{ recipient.id }}">بررسی اتصال</button>{% if recipient.enabled %}<button class="button ghost small" type="button" data-recipient-disable="{{ recipient.id }}">غیرفعال‌سازی</button>{% endif %}<button class="button ghost small" type="button" data-recipient-delete="{{ recipient.id }}">حذف</button></td></tr>{% else %}<tr data-recipient-empty><td colspan="7" class="empty-state">دریافت‌کننده‌ای ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+
+  <section class="owner-report-history">
+    <div class="panel-heading"><div><span class="eyebrow">سوابق واقعی همین بات</span><h3>تاریخچه ارسال گزارش‌ها</h3></div></div>
+    <div class="table-wrap responsive-table"><table><thead><tr><th>تاریخ و ساعت</th><th>نام بات</th><th>نوع درخواست</th><th>مالک دریافت‌کننده</th><th>وضعیت</th><th>تلاش‌ها</th><th>آخرین خطا</th></tr></thead><tbody>{% for row in reporter_history %}<tr><td data-label="تاریخ" dir="ltr">{{ row.created_at }}</td><td data-label="بات">{{ row.bot_name }}</td><td data-label="نوع">{{ row.event_type }}</td><td data-label="مالک">{{ row.owner }}</td><td data-label="وضعیت"><span class="status-pill {{ 'success' if row.status_code == 'delivered' else ('danger' if row.status_code == 'failed' else 'neutral') }}">{{ row.status }}</span></td><td data-label="تلاش">{{ row.attempts }}</td><td data-label="خطا">{{ row.error or '—' }}</td></tr>{% else %}<tr><td colspan="7" class="empty-state">سابقه‌ای برای درخواست مشاوره یا بازدید این بات ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div>
+  </section>
 </section>
-<script src="/static/js/owner-identity.js?v=20261119-1" defer></script>
+<script src="/static/js/owner-identity.js?v=20261120.2" defer></script>
+<script src="/static/js/reporter-recipients.js?v=20261121.1" defer></script>

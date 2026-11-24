@@ -10,23 +10,28 @@ import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 import requests
 from sqlalchemy import and_, func, select
+from sqlalchemy.exc import IntegrityError
 
 from core.db import init_db, session_scope
-from core.app_logging import install_database_logging, list_logs, log_view
+from core.app_logging import install_database_logging, list_logs, log_view, record_log
 from core.user_directory import backfill_users, contact_coverage_summary, interaction_count, list_users, list_unmatched_contacts, normalize_digits, owner_candidates, user_detail, user_events
 from core.area_source import AreaSourceError, area_options_for_bot, validate_source_area_ids
 from core.bale import BotVerification, default_client_factory, verify_token
-from core.models import AdminAudit, AppLog, BaleBotIdentity, BaleOwnerIdentity, BotSearchLink, BotSearchLinkEvent, BotUser, ButtonClick, CacheMetric, CentralUser, DiscountCode, Event, Lead, Owner, PropertyCache, Receipt, ReporterBot, ReporterDeliveryLog, RegionGroup, SalesActivationInvite, SalesMenuButton, SalesMenuRevision, SalesMessage, SalesMessageRevision, SalesSetting, SubscriptionHistory, SupportTicket, Tenant, RuntimeCommand, Order, Subscription, Plan
+from core.models import AdminAudit, AppLog, BaleBotIdentity, BaleOwnerIdentity, BotSearchLink, BotSearchLinkEvent, BotUser, ButtonClick, CacheMetric, CentralUser, DiscountCode, Event, Lead, Owner, PropertyCache, Receipt, ReporterBot, ReporterDeliveryLog, ReporterRecipient, ReporterRecipientDelivery, RegionGroup, SalesActivationInvite, SalesMenuButton, SalesMenuRevision, SalesMessage, SalesMessageRevision, SalesSetting, SubscriptionHistory, SupportTicket, Tenant, RuntimeCommand, Order, Subscription, Plan
+from core.feature_flags import FEATURES, FEATURE_BY_KEY, feature_states, set_feature
 from core.cache import clear_property_cache
 from core.property_sources import default_source_config, normalize_source_config, read_source_config, source_config_path, write_source_config
 from core.search_link_cache import link_status, mark_link_preparing
@@ -34,14 +39,30 @@ from core.search_link_refresh import refresh_status, run_refresh, update_schedul
 from core.runtime import create_command
 from core.reporter import deliver_report, reporter_view
 from core.reporter_admin import backup_reporter_database, known_reporter_fixture_ids, lock_central_reporter, reset_central_reporter
-from core.security import decrypt_token, encrypt_token, hash_password, issue_csrf, issue_session, read_session, verify_csrf, verify_password
-from core.settings import ADMIN_LOGIN_PATH, APP_BASE_URL, CSRF_COOKIE, SESSION_COOKIE, SESSION_TTL_SECONDS
+from core.security import decrypt_token, encrypt_token, hash_password, issue_csrf, issue_session, read_session, revoke_session, verify_csrf, verify_password
+from core.settings import ADMIN_LOGIN_PATH, APP_BASE_URL, AUTO_SCHEMA, CSRF_COOKIE, LOCAL_MINIAPP_MOCKS, MINIAPP_BASE_URL, SESSION_COOKIE, SESSION_TTL_SECONDS, REMEMBER_SESSION_TTL_SECONDS
 from core.tenant_dimensions import normalize_tenant_dimensions
 from bot.areas import AREAS_GROUPS
 
 app = FastAPI(title="Advisor24 platform")
+_panel_host = urlsplit(APP_BASE_URL).hostname or "127.0.0.1"
+_trusted_hosts = [host.strip() for host in os.getenv("PANEL_TRUSTED_HOSTS", _panel_host).split(",") if host.strip()]
+_miniapp_host = urlsplit(MINIAPP_BASE_URL).hostname
+if _miniapp_host and _miniapp_host not in _trusted_hosts:
+    _trusted_hosts.append(_miniapp_host)
+if not APP_BASE_URL.startswith("https://"):
+    _trusted_hosts += ["127.0.0.1", "localhost", "testserver"]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_trusted_hosts, www_redirect=False)
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
 app.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent / "static")), name="static")
+
+
+@app.exception_handler(RequestValidationError)
+async def safe_login_validation(request: Request, exc: RequestValidationError):
+    if request.url.path in {ADMIN_LOGIN_PATH, "/api/login"}:
+        # Pydantic's default error includes input values, including passwords.
+        return JSONResponse({"detail": "نام کاربری یا رمز عبور معتبر نیست"}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.get("/sw.js", include_in_schema=False)
@@ -68,8 +89,9 @@ if not RECEIPT_STORAGE_ROOT.is_absolute():
 
 
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=160)
+    password: str = Field(min_length=1, max_length=300)
+    remember_me: bool = False
 
 
 class TenantRequest(BaseModel):
@@ -79,11 +101,14 @@ class TenantRequest(BaseModel):
     owner_id: int | None = None
 
 
+SUPPORTED_DEED_TYPES = {"sixdong": "شش‌دانگ"}
+
+
 class SearchLinkRequest(BaseModel):
     csrf_token: str = Field(min_length=1)
     title: str = Field(min_length=1, max_length=200)
     mode: str = Field(default="filters", max_length=20)
-    codes: list[str] = Field(default_factory=list)
+    codes: list[str] = Field(default_factory=list, max_length=5000)
     trade: str | None = None
     ptype: str | None = None
     area_ids: list[str] = Field(default_factory=list)
@@ -115,6 +140,16 @@ class SearchLinkRequest(BaseModel):
     ocasion: bool | None = None
     urgent: bool | None = None
     expires_at: datetime | None = None
+
+
+class ReporterRecipientRequest(BaseModel):
+    csrf_token: str = Field(min_length=1)
+    destination_type: str = Field(pattern=r"^(private_user|group|channel)$")
+    display_name: str = Field(default="", max_length=240)
+    chat_id: str = Field(min_length=1, max_length=100)
+    bale_user_id: str | None = Field(default=None, max_length=100)
+    consultation_enabled: bool = True
+    visit_enabled: bool = True
 
 
 BUILTIN_BOTS = {
@@ -236,11 +271,12 @@ def _sales_bot_return_url(db, environment: str) -> str:
 async def startup() -> None:
     init_db()
     install_database_logging()
-    normalize_tenant_dimensions()
-    with session_scope() as db:
-        backfill_users(db)
-        _ensure_sales_content(db, "test")
-        _ensure_sales_content(db, "production")
+    if AUTO_SCHEMA:
+        normalize_tenant_dimensions()
+        with session_scope() as db:
+            backfill_users(db)
+            _ensure_sales_content(db, "test")
+            _ensure_sales_content(db, "production")
 
 
 def current_session(session_cookie: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None) -> dict:
@@ -261,15 +297,42 @@ def current_session(session_cookie: Annotated[str | None, Cookie(alias=SESSION_C
 
 @app.middleware("http")
 async def private_data_headers(request: Request, call_next):
+    auth_body = request.url.path in {ADMIN_LOGIN_PATH, "/api/login"} and request.method == "POST"
+    if auth_body or "/search-links" in request.url.path and request.method in {"POST", "PUT"}:
+        maximum = 16384 if auth_body else 262144
+        size, chunks = 0, []
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > maximum:
+                return JSONResponse({"detail": "حجم درخواست بیش از حد مجاز است"}, status_code=413)
+            chunks.append(chunk)
+        request._body = b"".join(chunks)
+    if APP_BASE_URL.startswith("https://") and request.url.scheme != "https":
+        suffix = ("?" + request.url.query) if request.url.query else ""
+        return RedirectResponse(APP_BASE_URL + request.url.path + suffix, status_code=307)
     response = await call_next(request)
+    if response.status_code >= 400 and request.url.path.startswith(("/miniapp/", "/api/miniapp/")):
+        record_log(level="WARNING", category="miniapp.request_rejected",
+                   message=f"Mini App request rejected: HTTP {response.status_code}")
+    if APP_BASE_URL.startswith("https://"):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    if request.url.path.startswith(("/activate/", "/private/", "/private/media")):
+    if request.url.path.startswith("/miniapp/"):
+        # Bale embeds Mini Apps in its web client.  The route's CSP
+        # frame-ancestors directive is the allow-list; X-Frame-Options DENY
+        # would make the official Bale iframe unusable.
+        if "X-Frame-Options" in response.headers:
+            del response.headers["X-Frame-Options"]
+    else:
+        response.headers["X-Frame-Options"] = (
+            "SAMEORIGIN" if request.url.path.startswith("/api/tenants/")
+            and "/catalogs/" in request.url.path and request.url.path.endswith("/pdf") else "DENY")
+    if request.url.path.startswith(("/activate/", "/private/", "/private/media", "/miniapp/", "/api/miniapp/")):
         response.headers["Referrer-Policy"] = "no-referrer"
-    if request.url.path.startswith(("/admin", "/api/admin", "/api/tenants", "/dashboard", "/panel", "/api/me", "/api/login", "/api/logout", "/login", "/activate/", "/private/", "/private/media")):
+    if request.url.path == ADMIN_LOGIN_PATH or request.url.path.startswith(("/admin", "/api/admin", "/api/management", "/api/publishing", "/api/panel", "/api/tenants", "/dashboard", "/panel", "/api/me", "/api/login", "/api/logout", "/login", "/activate/", "/private/", "/private/media", "/miniapp/", "/api/miniapp/")):
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["Vary"] = "Cookie"
-        response.headers["Referrer-Policy"] = "no-referrer" if request.url.path.startswith("/activate/") else "same-origin"
+        response.headers["Referrer-Policy"] = "no-referrer" if request.url.path.startswith(("/activate/", "/miniapp/", "/api/miniapp/")) else "same-origin"
     return response
 
 
@@ -318,7 +381,7 @@ def _page_url(path: str, page: int, page_size: int, **params: str) -> str:
 
 def _user_template(request: Request, session: dict, title: str, **context):
     environment = context.get("bot", {}).get("environment") or _environment(request)
-    response = TEMPLATES.TemplateResponse(request=request, name=context.pop("template"), context={"title": title, "current_path": request.url.path, "user": _user_context(session), "selected_environment": environment, **context})
+    response = TEMPLATES.TemplateResponse(request=request, name=context.pop("template"), context={"title": title, "current_path": request.url.path, "user": _user_context(session), "selected_environment": environment, "csrf_cookie_name": CSRF_COOKIE, **context})
     response.set_cookie("advisor24_environment", environment, samesite="lax", max_age=SESSION_TTL_SECONDS)
     return response
 
@@ -376,40 +439,71 @@ async def landing(request: Request) -> HTMLResponse:
 
 @app.get(ADMIN_LOGIN_PATH, response_class=HTMLResponse)
 async def login_page(request: Request) -> HTMLResponse:
-    return TEMPLATES.TemplateResponse(request=request, name="login.html", context={"error": "", "login_path": ADMIN_LOGIN_PATH})
+    csrf = issue_csrf()
+    result = TEMPLATES.TemplateResponse(request=request, name="login.html", context={"error": "", "login_path": ADMIN_LOGIN_PATH, "csrf_token": csrf, "remember_days": (REMEMBER_SESSION_TTL_SECONDS+86399)//86400})
+    result.set_cookie(CSRF_COOKIE, csrf, secure=APP_BASE_URL.startswith("https://"), samesite="lax")
+    return result
+
+
+def _same_origin_auth(request: Request) -> None:
+    origin = request.headers.get("origin")
+    if (request.headers.get("sec-fetch-site") == "cross-site" or
+            origin and origin.rstrip("/") != str(request.base_url).rstrip("/")):
+        raise HTTPException(403, "درخواست ورود یا خروج از مبدأ نامعتبر است")
+
+
+def _login_cookies(response, token, remember):
+    secure = APP_BASE_URL.startswith("https://")
+    response.set_cookie(SESSION_COOKIE, token, httponly=True, secure=secure, samesite="lax",
+                        max_age=REMEMBER_SESSION_TTL_SECONDS if remember else None, path="/")
+    response.set_cookie(CSRF_COOKIE, issue_csrf(), secure=secure, samesite="lax",
+                        max_age=REMEMBER_SESSION_TTL_SECONDS if remember else None, path="/")
 
 
 @app.post("/api/login")
-async def login(payload: LoginRequest, response: Response) -> dict:
+async def login(payload: LoginRequest, response: Response, request: Request) -> dict:
+    _same_origin_auth(request)
     with session_scope() as db:
         owner = db.scalar(select(Owner).where(Owner.username == payload.username, Owner.is_active.is_(True)))
         if not owner or not verify_password(payload.password, owner.password_hash):
             raise HTTPException(status_code=401, detail="invalid credentials")
-        token = issue_session(owner.id, owner.role, SESSION_TTL_SECONDS)
-    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=APP_BASE_URL.startswith("https://"), max_age=SESSION_TTL_SECONDS)
+        token = issue_session(owner.id, owner.role, REMEMBER_SESSION_TTL_SECONDS if payload.remember_me else SESSION_TTL_SECONDS, persistent=payload.remember_me)
+    revoke_session(request.cookies.get(SESSION_COOKIE))
+    _login_cookies(response, token, payload.remember_me)
     return {"ok": True, "role": owner.role}
 
 
 @app.post(ADMIN_LOGIN_PATH, response_model=None)
 async def login_form(
     request: Request,
-    username: Annotated[str, Form(min_length=1)],
-    password: Annotated[str, Form(min_length=1)],
+    username: Annotated[str, Form(min_length=1, max_length=160)],
+    password: Annotated[str, Form(min_length=1, max_length=300)],
+    remember_me: Annotated[bool, Form()] = False,
+    csrf_token: Annotated[str, Form()] = "",
 ) -> Response:
+    _same_origin_auth(request)
+    if not _csrf_ok(csrf_token, request.cookies.get(CSRF_COOKIE)):
+        raise HTTPException(403, "invalid csrf token")
     with session_scope() as db:
         owner = db.scalar(select(Owner).where(Owner.username == username, Owner.is_active.is_(True)))
         if not owner or not verify_password(password, owner.password_hash):
-            return TEMPLATES.TemplateResponse(request=request, name="login.html", context={"error": "نام کاربری یا رمز عبور نادرست است.", "username": username, "login_path": ADMIN_LOGIN_PATH}, status_code=401)
-        token = issue_session(owner.id, owner.role, SESSION_TTL_SECONDS)
+            return TEMPLATES.TemplateResponse(request=request, name="login.html", context={"error": "نام کاربری یا رمز عبور نادرست است.", "username": username, "login_path": ADMIN_LOGIN_PATH, "csrf_token": csrf_token, "remember_days": (REMEMBER_SESSION_TTL_SECONDS+86399)//86400}, status_code=401)
+        token = issue_session(owner.id, owner.role, REMEMBER_SESSION_TTL_SECONDS if remember_me else SESSION_TTL_SECONDS, persistent=remember_me)
+    revoke_session(request.cookies.get(SESSION_COOKIE))
     destination = "/dashboard" if owner.role == "superadmin" else "/panel"
     result = RedirectResponse(destination, status_code=303)
-    result.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=APP_BASE_URL.startswith("https://"), max_age=SESSION_TTL_SECONDS)
+    _login_cookies(result, token, remember_me)
     return result
 
 
 @app.post("/api/logout")
-async def logout(response: Response) -> dict:
-    response.delete_cookie(SESSION_COOKIE)
+async def logout(response: Response, request: Request) -> dict:
+    _same_origin_auth(request)
+    if request.cookies.get(SESSION_COOKIE) and not _csrf_ok(request.headers.get("x-csrf-token", ""), request.cookies.get(CSRF_COOKIE)):
+        raise HTTPException(403, "invalid csrf token")
+    revoke_session(request.cookies.get(SESSION_COOKIE))
+    response.delete_cookie(SESSION_COOKIE, httponly=True, secure=APP_BASE_URL.startswith("https://"), samesite="lax")
+    response.delete_cookie(CSRF_COOKIE, secure=APP_BASE_URL.startswith("https://"), samesite="lax")
     return {"ok": True}
 
 
@@ -432,6 +526,107 @@ async def owner_panel(request: Request, session: dict = Depends(require_owner_or
     return response
 
 
+def _feature_groups(states: dict[str, bool]) -> list[dict]:
+    groups: dict[str, list[dict]] = {}
+    for feature in FEATURES:
+        groups.setdefault(feature.group, []).append({
+            "key": feature.key, "title": feature.title, "description": feature.description,
+            "enabled": states[feature.key], "available": feature.available,
+        })
+    return [{"title": title, "features": items} for title, items in groups.items()]
+
+
+@app.get("/admin/bot-features", response_class=HTMLResponse)
+async def admin_bot_features(request: Request, q: str = "", type: str = "", category: str = "",
+                             page: int = 1, page_size: int = 20,
+                             session: dict = Depends(require_superadmin)) -> HTMLResponse:
+    category = category if category in {"advisor", "sales", "reporter"} else (type if type in {"advisor", "sales"} else "advisor")
+    if category == "reporter":
+        return await admin_reporter_page(request=request, session=session)
+    environment = _environment(request)
+    page, page_size = max(page, 1), min(max(page_size, 5), 100)
+    with session_scope() as db:
+        query, fixture_ids = _bot_inventory_query(db, category, environment, q)
+        total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        tenants = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
+        identities = {row.tenant_id: row for row in db.scalars(select(BaleBotIdentity).where(
+            BaleBotIdentity.tenant_id.in_([tenant.id for tenant in tenants]))).all()}
+        rows = []
+        for tenant in tenants:
+            view = _bot_view(tenant, identities.get(tenant.id))
+            view.update(enabled=sum(feature_states(db, tenant).values()), status=tenant.status)
+            rows.append(view)
+    pages = max((total + page_size - 1) // page_size, 1)
+    params = {"q": q, "category": category, "environment": environment}
+    return _user_template(request, session, "مدیریت امکانات بات", template="bot_features_list.html",
+                          bots=rows, hidden_fixtures=len(fixture_ids), total=total,
+                          filters={**params, "page_size": page_size}, pagination={
+                              "page": page, "pages": pages,
+                              "prev": _page_url("/admin/bot-features", page - 1, page_size, **params) if page > 1 else "",
+                              "next": _page_url("/admin/bot-features", page + 1, page_size, **params) if page < pages else ""})
+
+
+@app.get("/admin/bots/{bot_id}/features", response_class=HTMLResponse)
+async def admin_bot_features_detail(request: Request, bot_id: str,
+                                    session: dict = Depends(require_superadmin)) -> HTMLResponse:
+    csrf_cookie = request.cookies.get(CSRF_COOKIE)
+    csrf_token = csrf_cookie if csrf_cookie and verify_csrf(csrf_cookie) else issue_csrf()
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        groups = _feature_groups(feature_states(db, tenant))
+        name = tenant.display_name
+    response = _user_template(request, session, "مدیریت امکانات بات", template="bot_features.html",
+                              bot_id=bot_id, bot_name=name, groups=groups, read_only=False,
+                              saved=request.query_params.get("saved") == "1", csrf_token=csrf_token)
+    if not csrf_cookie or not verify_csrf(csrf_cookie):
+        response.set_cookie(CSRF_COOKIE, csrf_token, httponly=False, samesite="lax",
+                            secure=APP_BASE_URL.startswith("https://"), max_age=SESSION_TTL_SECONDS)
+    return response
+
+
+@app.post("/admin/bots/{bot_id}/features")
+async def save_bot_features(request: Request, bot_id: str,
+                            session: dict = Depends(require_superadmin)) -> RedirectResponse:
+    form = await request.form()
+    if not _csrf_ok(str(form.get("csrf_token", "")), request.cookies.get(CSRF_COOKIE)):
+        raise HTTPException(status_code=403, detail="اعتبار فرم منقضی شده است.")
+    if form.get("confirm_changes") != "yes":
+        raise HTTPException(status_code=400, detail="تأیید تغییرات لازم است.")
+    if set(form.keys()) - set(FEATURE_BY_KEY) - {"csrf_token", "confirm_changes"}:
+        raise HTTPException(status_code=400, detail="شناسهٔ امکان نامعتبر است.")
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        db.execute(select(Tenant.id).where(Tenant.id == tenant.id).with_for_update())
+        old_states = feature_states(db, tenant)
+        for feature in FEATURES:
+            enabled = form.get(feature.key) == "on"
+            old = old_states[feature.key]
+            if set_feature(db, tenant, feature.key, enabled, int(session["owner_id"])):
+                _audit(db, session, "bot.feature.changed", bot_id,
+                       json.dumps({"feature": feature.key, "old": old, "enabled": enabled}))
+    return RedirectResponse(f"/admin/bots/{quote(bot_id, safe='')}/features?saved=1", status_code=303)
+
+
+@app.get("/panel/features", response_class=HTMLResponse)
+async def owner_bot_features(request: Request,
+                             session: dict = Depends(require_owner_or_superadmin)) -> HTMLResponse:
+    with session_scope() as db:
+        query = select(Tenant).where(Tenant.status != "archived").order_by(Tenant.display_name)
+        if session.get("role") != "superadmin":
+            query = query.where(Tenant.owner_id == int(session["owner_id"]))
+        rows = db.scalars(query).all()
+        bots = [{"bot_id": tenant.bot_id, "name": tenant.display_name,
+                 "groups": _feature_groups(feature_states(db, tenant))} for tenant in rows]
+    return _user_template(request, session, "امکانات بات‌های من", template="bot_features_owner.html", bots=bots)
+
+
+@app.get("/api/tenants/{bot_id}/features")
+async def tenant_features(bot_id: str, session: dict = Depends(require_owner_or_superadmin)) -> dict:
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        return {"bot_id": bot_id, "features": feature_states(db, tenant)}
+
+
 @app.get("/admin", response_class=HTMLResponse)
 async def admin_panel(_: dict = Depends(require_superadmin)) -> str:
     return RedirectResponse("/dashboard", status_code=302)
@@ -442,6 +637,24 @@ def _ensure_builtin_bots(db) -> None:
         tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
         if tenant is None:
             db.add(Tenant(bot_id=bot_id, display_name=name, bot_type=bot_type, environment=environment, execution_mode=execution_mode, status="pending_token", config_json=json.dumps({"bot_type": bot_type, "environment": environment, "execution_mode": execution_mode}, ensure_ascii=False)))
+
+
+def _bot_inventory_query(db, category: str, environment: str, q: str = ""):
+    """Shared, read-only inventory. No owner/feature joins or ID-name heuristics."""
+    fixture_ids = known_reporter_fixture_ids(db)
+    query = select(Tenant).where(Tenant.bot_type == category, Tenant.status != "archived")
+    if fixture_ids:
+        query = query.where(Tenant.id.not_in(fixture_ids))
+    if q.strip():
+        term = f"%{q.strip()}%"
+        query = query.where(Tenant.display_name.ilike(term) | Tenant.bot_id.ilike(term)
+                            | Tenant.config_json.ilike(term) | Tenant.id.in_(
+                                select(BaleBotIdentity.tenant_id).where(
+                                    BaleBotIdentity.username.ilike(term)
+                                    | BaleBotIdentity.bale_bot_id.ilike(term))))
+    if environment in {"production", "test"}:
+        query = query.where(Tenant.environment == environment)
+    return query.order_by(Tenant.created_at, Tenant.id), fixture_ids
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
@@ -532,15 +745,7 @@ async def admin_bots_page(request: Request, q: str = "", type: str = "", categor
     with session_scope() as db:
         _ensure_builtin_bots(db)
         db.flush()
-        fixture_ids = known_reporter_fixture_ids(db)
-        query = select(Tenant).where(Tenant.bot_type == category, Tenant.status != "archived")
-        if fixture_ids:
-            query = query.where(Tenant.id.not_in(fixture_ids))
-        query = query.order_by(Tenant.created_at)
-        if q.strip():
-            query = query.where(Tenant.display_name.ilike(f"%{q.strip()}%") | Tenant.bot_id.ilike(f"%{q.strip()}%") | Tenant.config_json.ilike(f"%{q.strip()}%") | Tenant.id.in_(select(BaleBotIdentity.tenant_id).where(BaleBotIdentity.username.ilike(f"%{q.strip()}%"))))
-        if environment in {"production", "test"}:
-            query = query.where(Tenant.environment == environment)
+        query, fixture_ids = _bot_inventory_query(db, category, environment, q)
         total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
         rows = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
         identities = {x.tenant_id: x for x in db.scalars(select(BaleBotIdentity)).all()}
@@ -936,8 +1141,24 @@ async def admin_bot_detail(request: Request, bot_id: str, verify_error: str = ""
             and owner_identity.verified_by is not None
             and owner_identity.owner_id == tenant.owner_id and owner_account and owner_account.is_active
             and owner_identity.bale_user_id == str(config.get("bale_owner_id") or ""))
+        bot_view["owner_account"] = {"id": owner_account.id, "name": owner_account.display_name or owner_account.username,
+            "username": owner_account.username, "active": owner_account.is_active} if owner_account else None
+        reporter_connection = _reporter_connection_view(db, tenant)
+        if reporter_connection.get("identity"):
+            bot_view["owner_bale_user_id"] = reporter_connection["identity"]["bale_user_id"]
+            bot_view["owner_bale_chat_id"] = reporter_connection["identity"]["bale_chat_id"]
+        reporter_history = _reporter_history_view(db, tenant)
+        reporter_recipients = [_recipient_view(row) for row in db.scalars(
+            select(ReporterRecipient).where(ReporterRecipient.tenant_id == tenant.id).order_by(ReporterRecipient.id)
+        ).all()]
         _audit(db, session, "bot.configuration.viewed", bot_id, "private bot details viewed")
-    response = _user_template(request, session, tenant.display_name, template="bot_detail.html", csrf_token=csrf_token, bot=bot_view, verify_error=verify_error, detected=detected, source_test=source_test, cache_cleared=cache_cleared, cache=cache, link_refresh=refresh_status(), events=[{"event_type": x.event_type, "outcome": x.outcome, "occurred_at": x.occurred_at.strftime("%Y-%m-%d %H:%M")} for x in events])
+    response = _user_template(request, session, tenant.display_name, template="bot_detail.html", csrf_token=csrf_token,
+        bot=bot_view, verify_error=verify_error, detected=detected, source_test=source_test,
+        cache_cleared=cache_cleared, cache=cache, link_refresh=refresh_status(),
+        owner_saved=request.query_params.get("owner_saved", ""), owner_error=request.query_params.get("owner_error", ""),
+        reporter_connection=reporter_connection, reporter_history=reporter_history,
+        reporter_recipients=reporter_recipients,
+        events=[{"event_type": x.event_type, "outcome": x.outcome, "occurred_at": x.occurred_at.strftime("%Y-%m-%d %H:%M")} for x in events])
     if not csrf_cookie or not verify_csrf(csrf_cookie):
         response.set_cookie(CSRF_COOKIE, csrf_token, httponly=False, samesite="lax", secure=APP_BASE_URL.startswith("https://"), max_age=SESSION_TTL_SECONDS)
     return response
@@ -998,6 +1219,12 @@ def _region_group_snapshot(group_ids: list[int]) -> tuple[list[int], list[str]]:
 
 def _search_link_filters(payload: SearchLinkRequest, bot_id: str, db=None) -> dict:
     """Validate and store only filters understood by the current advisor search."""
+    if not payload.title.strip():
+        raise HTTPException(422, "عنوان لینک نباید خالی باشد")
+    if payload.expires_at:
+        end = payload.expires_at if payload.expires_at.tzinfo else payload.expires_at.replace(tzinfo=timezone.utc)
+        if end <= datetime.now(timezone.utc):
+            raise HTTPException(422, "زمان انقضای لینک باید در آینده باشد")
     mode = (payload.mode or "filters").strip().lower()
     if mode not in {"filters", "codes"}:
         raise HTTPException(status_code=422, detail="حالت لینک پشتیبانی نمی‌شود")
@@ -1010,7 +1237,7 @@ def _search_link_filters(payload: SearchLinkRequest, bot_id: str, db=None) -> di
                 token = token.strip()
                 if token and token not in seen:
                     if not re.fullmatch(r"[0-9]{1,32}", token):
-                        raise HTTPException(status_code=422, detail="کد آگهی باید فقط شامل عدد باشد")
+                        raise HTTPException(status_code=422, detail=f"کد نامعتبر: {token[:40]}؛ کد آگهی باید فقط شامل عدد باشد")
                     seen.add(token)
                     codes.append(token)
         if not codes:
@@ -1076,7 +1303,7 @@ def _search_link_filters(payload: SearchLinkRequest, bot_id: str, db=None) -> di
     if any(value not in valid_construct_types for value in construct_types):
         raise HTTPException(status_code=422, detail="نوع ساخت انتخاب‌شده در API منبع پشتیبانی نمی‌شود")
     deed_types = list(dict.fromkeys(str(value).strip() for value in payload.deed_types if str(value).strip()))
-    valid_deed_types = {"sixdong"}
+    valid_deed_types = set(SUPPORTED_DEED_TYPES)
     if any(value not in valid_deed_types for value in deed_types):
         raise HTTPException(status_code=422, detail="نوع سند انتخاب‌شده در API منبع پشتیبانی نمی‌شود")
     for name in ("elevator", "parking", "warehouse", "installation", "luxury", "ocasion", "urgent"):
@@ -1118,6 +1345,10 @@ def _search_link_view(db, row: BotSearchLink, bot_username: str) -> dict:
     events = db.scalars(select(BotSearchLinkEvent).where(BotSearchLinkEvent.link_id == row.id)).all()
     entries = [event for event in events if event.event_type == "entry"]
     preparation = link_status(row.bot_id, row.short_id, filters, getattr(tenant, "environment", "production"))
+    if preparation.get("error"):
+        # Cache exceptions can contain URLs or filesystem details. Preserve the
+        # internal diagnostic in the cache, not in this public panel payload.
+        preparation = {**preparation, "error": "آماده‌سازی کامل نشد؛ دوباره تلاش کنید."}
     return {
         "id": row.id,
         "title": row.title,
@@ -1130,9 +1361,16 @@ def _search_link_view(db, row: BotSearchLink, bot_username: str) -> dict:
         "unique_users": len({event.bale_user_id for event in entries}),
         "successful_searches": sum(event.event_type == "search_success" for event in events),
         "visits": sum(event.event_type == "visit" for event in events),
-        "url": f"https://ble.ir/{bot_username.lstrip('@')}?start={row.short_id}" if bot_username else "",
+        "url": _bale_search_link(bot_username, row.short_id),
         "preparation": preparation,
     }
+
+
+def _bale_search_link(username: str, short_id: str) -> str:
+    username = str(username or "").strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{3,64}", username):
+        return ""
+    return f"https://ble.ir/{username}?start={quote(short_id, safe='_-')}"
 
 
 def _safe_region_ids(value: str | None) -> list[str]:
@@ -1147,6 +1385,8 @@ def _search_link_options(area_data: dict | None = None, region_groups: list[Regi
     area_data = area_data or {"areas": [], "error": "فهرست مناطق هنوز دریافت نشده است."}
     return {
         "trades": [{"value": "خرید", "label": "خرید"}, {"value": "رهن و اجاره", "label": "رهن و اجاره"}],
+        # Keep catalog and link-builder choices aligned with the validated API IDs.
+        "deed_types": [{"value": value, "label": label} for value, label in SUPPORTED_DEED_TYPES.items()],
         "property_types": [
             {"value": "آپارتمان", "label": "آپارتمان"},
             {"value": "خانه", "label": "خانه ویلایی"},
@@ -1171,9 +1411,7 @@ def _search_link_options(area_data: dict | None = None, region_groups: list[Regi
 @app.get("/api/admin/bots/{bot_id}/search-links")
 async def admin_search_links(bot_id: str, _: dict = Depends(require_superadmin), mode: str = "filters") -> dict:
     with session_scope() as db:
-        tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
-        if tenant is None:
-            raise HTTPException(status_code=404, detail="bot not found")
+        tenant = _tenant_for(db, bot_id, _)
         identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
         username = identity.username if identity else ""
         rows = db.scalars(select(BotSearchLink).where(BotSearchLink.bot_id == bot_id).order_by(BotSearchLink.created_at.desc())).all()
@@ -1190,15 +1428,33 @@ async def create_admin_search_link(bot_id: str, payload: SearchLinkRequest, csrf
     if not _csrf_ok(payload.csrf_token, csrf_cookie):
         raise HTTPException(status_code=403, detail="invalid csrf token")
     with session_scope() as db:
-        tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
-        if tenant is None:
-            raise HTTPException(status_code=404, detail="bot not found")
+        tenant = _tenant_for(db, bot_id, session)
         if tenant.bot_type != "advisor":
             raise HTTPException(status_code=422, detail="لینک‌ساز فقط برای بات مشاور است")
         filters = _search_link_filters(payload, bot_id, db)
+        if filters.get("mode") == "codes":
+            from core.management import create_code_link
+            from core.management_access import panel_actor
+            result = create_code_link(db, tenant, panel_actor(session), filters["codes"], payload.title,
+                                      payload.expires_at, reuse=False, cache_marker=mark_link_preparing)
+            row = db.scalar(select(BotSearchLink).where(BotSearchLink.bot_id == bot_id, BotSearchLink.short_id == result["short_id"]))
+            identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
+            return {"ok": True, "link": _search_link_view(db, row, identity.username if identity else "")}
+        from core.management import create_filter_link
+        from core.management_access import panel_actor
+        expires_at = payload.expires_at
+        if expires_at and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        shared_row = create_filter_link(
+            db, tenant, panel_actor(session), filters, payload.title, expires_at,
+            cache_marker=mark_link_preparing,
+            created_by=int(session["owner_id"]),
+        )
+        shared_identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
+        return {"ok": True, "link": _search_link_view(db, shared_row, shared_identity.username if shared_identity else "")}
         identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
         username = (identity.username if identity else "").strip().lstrip("@")
-        if not username:
+        if not _bale_search_link(username, "check"):
             raise HTTPException(status_code=422, detail="نام کاربری بات در بله برای ساخت لینک ثبت نشده است")
         short_id = ""
         for _ in range(8):
@@ -1224,9 +1480,7 @@ async def update_admin_search_link(bot_id: str, short_id: str, payload: SearchLi
     if not _csrf_ok(payload.csrf_token, csrf_cookie):
         raise HTTPException(status_code=403, detail="invalid csrf token")
     with session_scope() as db:
-        tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
-        if tenant is None:
-            raise HTTPException(status_code=404, detail="bot not found")
+        tenant = _tenant_for(db, bot_id, session)
         if tenant.bot_type != "advisor":
             raise HTTPException(status_code=422, detail="لینک‌ساز فقط برای بات مشاور است")
         row = db.scalar(select(BotSearchLink).where(BotSearchLink.bot_id == bot_id, BotSearchLink.short_id == short_id))
@@ -1234,7 +1488,7 @@ async def update_admin_search_link(bot_id: str, short_id: str, payload: SearchLi
             raise HTTPException(status_code=404, detail="link not found")
         identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
         username = (identity.username if identity else "").strip().lstrip("@")
-        if not username:
+        if not _bale_search_link(username, "check"):
             raise HTTPException(status_code=422, detail="نام کاربری بات در بله برای ساخت لینک ثبت نشده است")
         filters = _search_link_filters(payload, bot_id, db)
         expires_at = payload.expires_at
@@ -1255,6 +1509,7 @@ async def deactivate_admin_search_link(bot_id: str, short_id: str, payload: dict
     if not _csrf_ok(str(payload.get("csrf_token", "")), csrf_cookie):
         raise HTTPException(status_code=403, detail="invalid csrf token")
     with session_scope() as db:
+        _tenant_for(db, bot_id, session)
         row = db.scalar(select(BotSearchLink).where(BotSearchLink.bot_id == bot_id, BotSearchLink.short_id == short_id))
         if row is None:
             raise HTTPException(status_code=404, detail="link not found")
@@ -1268,6 +1523,7 @@ async def retry_admin_search_link(bot_id: str, short_id: str, payload: dict, csr
     if not _csrf_ok(str(payload.get("csrf_token", "")), csrf_cookie):
         raise HTTPException(status_code=403, detail="invalid csrf token")
     with session_scope() as db:
+        _tenant_for(db, bot_id, session)
         pair = db.execute(select(BotSearchLink, Tenant).join(Tenant, Tenant.bot_id == BotSearchLink.bot_id).where(BotSearchLink.bot_id == bot_id, BotSearchLink.short_id == short_id)).first()
         if pair is None:
             raise HTTPException(status_code=404, detail="link not found")
@@ -1350,12 +1606,253 @@ async def update_advisor_contact(
     return RedirectResponse(destination, status_code=303)
 
 
+@app.post("/api/admin/bots/{bot_id}/owner-account")
+async def update_bot_owner_account(
+    bot_id: str,
+    owner_id: Annotated[int, Form()],
+    confirm_change: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form(min_length=1)] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    """Assign an existing owner only after explicit confirmation; never touches polling."""
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        account = db.get(Owner, owner_id)
+        if account is None or account.role != "owner" or not account.is_active:
+            raise HTTPException(status_code=409, detail="حساب Owner فعال و معتبر انتخاب نشده است")
+        old_owner_id = tenant.owner_id
+        if old_owner_id == account.id:
+            _audit(db, session, "bot.owner_assignment.unchanged", bot_id, f"owner_id={account.id}")
+            return RedirectResponse(f"/admin/bots/{quote(bot_id, safe='')}?owner_saved=unchanged#owner-management", status_code=303)
+        if confirm_change != "yes":
+            raise HTTPException(status_code=409, detail="تغییر مالک نیازمند تأیید صریح مدیر است")
+        tenant_identity = db.scalar(select(BaleOwnerIdentity).where(BaleOwnerIdentity.tenant_id == tenant.id))
+        if tenant_identity:
+            tenant_identity.status = "revoked"
+            tenant_identity.reporter_chat_id = None
+            tenant_identity.reporter_bot_id = None
+            tenant_identity.reporter_enabled = False
+        config = _tenant_config(tenant)
+        config.pop("bale_owner_id", None)
+        config.pop("bale_owner_chat_id", None)
+        _save_tenant_config(tenant, config)
+        tenant.owner_id = account.id
+        _audit(db, session, "bot.owner_assignment.changed", bot_id, json.dumps({
+            "old_owner_id": old_owner_id, "new_owner_id": account.id,
+            "previous_tenant_identity_revoked": bool(tenant_identity),
+        }))
+    return RedirectResponse(f"/admin/bots/{quote(bot_id, safe='')}?owner_saved=changed#owner-management", status_code=303)
+
+
+@app.get("/api/tenants/{bot_id}/reporter-status")
+async def tenant_reporter_status(bot_id: str, session: dict = Depends(require_owner_or_superadmin)) -> dict:
+    """Read readiness from the database only; never sends or starts a process."""
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        result = _reporter_connection_view(db, tenant)
+        _audit(db, session, "reporter.connection.checked", bot_id, "database-only readiness check")
+        return result
+
+
+@app.get("/api/tenants/{bot_id}/reporter-history")
+async def tenant_reporter_history(bot_id: str, session: dict = Depends(require_owner_or_superadmin)) -> dict:
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        rows = _reporter_history_view(db, tenant, limit=100)
+        _audit(db, session, "reporter.history.viewed", bot_id, f"rows={len(rows)}")
+        return {"bot_id": bot_id, "rows": rows}
+
+
+def _recipient_view(row: ReporterRecipient) -> dict:
+    raw = str(row.bale_chat_id or "")
+    masked = (raw[:2] + "…" + raw[-4:]) if len(raw) > 6 else ("••••" if raw else "")
+    return {
+        "id": row.id, "display_name": row.display_name or raw,
+        "destination_type": row.destination_type, "bale_chat_id": masked,
+        "enabled": bool(row.enabled), "consultation_enabled": bool(row.consultation_enabled),
+        "visit_enabled": bool(row.visit_enabled), "verification_status": row.verification_status,
+        "can_post": bool(row.can_post), "last_success_at": row.last_success_at.isoformat() if row.last_success_at else None,
+        "last_error": row.last_error or "", "verified_at": row.verified_at.isoformat() if row.verified_at else None,
+    }
+
+
+async def _verify_recipient_destination(db, tenant: Tenant, payload: ReporterRecipientRequest) -> dict:
+    """Resolve and verify a destination through Bale metadata; never trust an ID alone."""
+    chat_id = normalize_digits(payload.chat_id).replace("-", "-")
+    if not re.fullmatch(r"-?[0-9]+", chat_id) or int(chat_id) == 0:
+        raise HTTPException(status_code=422, detail="شناسهٔ گفت‌وگو معتبر نیست")
+    reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+    if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
+            or not reporter.token_ciphertext or not reporter.bale_bot_id):
+        raise HTTPException(status_code=409, detail="بات گزارشگر مرکزی فعال و تأییدشده نیست")
+    if payload.destination_type == "private_user":
+        user_id = normalize_digits(payload.bale_user_id or "")
+        member = db.scalar(select(BotUser).where(BotUser.bot_id == tenant.bot_id,
+                                                   BotUser.bale_user_id == user_id,
+                                                   BotUser.chat_id == chat_id))
+        if not user_id or member is None:
+            raise HTTPException(status_code=409, detail="کاربر خصوصی باید از تعامل واقعی همین بات انتخاب شود")
+    client = None
+    try:
+        token = decrypt_token(reporter.token_ciphertext)
+        client = default_client_factory(token)
+        chat = await client.get_chat(chat_id)
+        actual_type = str(getattr(chat, "type", "") or "").lower()
+        expected = "private" if payload.destination_type == "private_user" else payload.destination_type
+        if expected == "group":
+            accepted_types = {"group", "supergroup"}
+        else:
+            accepted_types = {expected}
+        if actual_type not in accepted_types:
+            raise HTTPException(status_code=422, detail="نوع گفت‌وگو با مقصد انتخاب‌شده مطابقت ندارد")
+        if payload.destination_type in {"group", "channel"}:
+            member_info = await client.get_chat_member(chat_id, reporter.bale_bot_id)
+            member_status = str(getattr(member_info, "status", "") or "").lower()
+            can_post = member_status in {"creator", "administrator"} and getattr(member_info, "can_post_messages", True) is not False
+            if actual_type == "group" and member_status == "member":
+                can_post = True
+            if not can_post:
+                raise HTTPException(status_code=409, detail="بات گزارشگر در این مقصد دسترسی ارسال ندارد")
+        name = payload.display_name.strip()
+        if not name:
+            name = " ".join(x for x in (getattr(chat, "first_name", ""), getattr(chat, "last_name", "")) if x).strip()
+            name = name or getattr(chat, "title", None) or getattr(chat, "username", None) or chat_id
+        return {"chat_id": chat_id, "name": name, "can_post": True, "reporter_id": reporter.id}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="مقصد در بله قابل تأیید نیست") from exc
+    finally:
+        try:
+            await client.aclose()
+        except Exception:
+            pass
+
+
+@app.get("/api/admin/bots/{bot_id}/report-recipients")
+async def list_report_recipients(bot_id: str, session: dict = Depends(require_superadmin)) -> dict:
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        rows = db.scalars(select(ReporterRecipient).where(ReporterRecipient.tenant_id == tenant.id).order_by(ReporterRecipient.id)).all()
+        return {"recipients": [_recipient_view(row) for row in rows]}
+
+
+@app.post("/api/admin/bots/{bot_id}/report-recipients")
+async def add_report_recipient(bot_id: str, payload: ReporterRecipientRequest,
+                               csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+                               session: dict = Depends(require_superadmin)) -> dict:
+    if not _csrf_ok(payload.csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        if tenant.bot_type != "advisor":
+            raise HTTPException(status_code=409, detail="دریافت‌کننده فقط برای بات مشاور قابل تنظیم است")
+        verified = await _verify_recipient_destination(db, tenant, payload)
+        duplicate = db.scalar(select(ReporterRecipient).where(ReporterRecipient.tenant_id == tenant.id,
+                                                              ReporterRecipient.bale_chat_id == verified["chat_id"]))
+        if duplicate:
+            raise HTTPException(status_code=409, detail="این مقصد قبلاً برای همین بات ثبت شده است")
+        row = ReporterRecipient(tenant_id=tenant.id, reporter_id=verified["reporter_id"],
+            destination_type=payload.destination_type, display_name=verified["name"],
+            bale_chat_id=verified["chat_id"], bale_user_id=normalize_digits(payload.bale_user_id or "") or None,
+            enabled=True, consultation_enabled=payload.consultation_enabled, visit_enabled=payload.visit_enabled,
+            verification_status="verified", verification_method="bale_chat_metadata", can_post=True,
+            verified_at=datetime.now(timezone.utc), verified_by=int(session["owner_id"]))
+        db.add(row)
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="این مقصد قبلاً ثبت شده است") from exc
+        _audit(db, session, "reporter.recipient.created", bot_id, json.dumps({"recipient_id": row.id, "type": row.destination_type}))
+        return {"ok": True, "recipient": _recipient_view(row)}
+
+
+@app.patch("/api/admin/bots/{bot_id}/report-recipients/{recipient_id}")
+async def update_report_recipient(bot_id: str, recipient_id: int, payload: dict,
+                                  csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+                                  session: dict = Depends(require_superadmin)) -> dict:
+    if not _csrf_ok(str(payload.get("csrf_token", "")), csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        row = db.scalar(select(ReporterRecipient).where(ReporterRecipient.id == recipient_id, ReporterRecipient.tenant_id == tenant.id))
+        if row is None:
+            raise HTTPException(status_code=404, detail="دریافت‌کننده پیدا نشد")
+        for field in ("display_name", "enabled", "consultation_enabled", "visit_enabled"):
+            if field in payload:
+                value = payload[field]
+                if field == "display_name":
+                    value = str(value).strip()[:240]
+                elif not isinstance(value, bool):
+                    value = str(value).strip().lower() in {"1", "true", "yes", "on"}
+                setattr(row, field, value)
+        _audit(db, session, "reporter.recipient.updated", bot_id, f"recipient_id={recipient_id}")
+        return {"ok": True, "recipient": _recipient_view(row)}
+
+
+@app.post("/api/admin/bots/{bot_id}/report-recipients/{recipient_id}/check")
+async def check_report_recipient(bot_id: str, recipient_id: int,
+                                 payload: dict,
+                                 csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+                                 session: dict = Depends(require_superadmin)) -> dict:
+    if not _csrf_ok(str(payload.get("csrf_token", "")), csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        row = db.scalar(select(ReporterRecipient).where(ReporterRecipient.id == recipient_id, ReporterRecipient.tenant_id == tenant.id))
+        if row is None:
+            raise HTTPException(status_code=404, detail="دریافت‌کننده پیدا نشد")
+        probe = ReporterRecipientRequest(csrf_token=payload.get("csrf_token", ""), destination_type=row.destination_type,
+                                         display_name=row.display_name, chat_id=row.bale_chat_id, bale_user_id=row.bale_user_id)
+        verified = await _verify_recipient_destination(db, tenant, probe)
+        row.can_post, row.verification_status, row.verified_at, row.last_error = True, "verified", datetime.now(timezone.utc), ""
+        row.display_name = verified["name"]
+        _audit(db, session, "reporter.recipient.checked", bot_id, f"recipient_id={recipient_id}")
+        return {"ok": True, "recipient": _recipient_view(row)}
+
+
+@app.post("/api/admin/bots/{bot_id}/report-recipients/{recipient_id}/disable")
+async def disable_report_recipient(bot_id: str, recipient_id: int, payload: dict,
+                                   csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+                                   session: dict = Depends(require_superadmin)) -> dict:
+    if not _csrf_ok(str(payload.get("csrf_token", "")), csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        row = db.scalar(select(ReporterRecipient).where(ReporterRecipient.id == recipient_id, ReporterRecipient.tenant_id == tenant.id))
+        if row is None:
+            raise HTTPException(status_code=404, detail="دریافت‌کننده پیدا نشد")
+        row.enabled = False
+        _audit(db, session, "reporter.recipient.disabled", bot_id, f"recipient_id={recipient_id}")
+        return {"ok": True, "recipient": _recipient_view(row)}
+
+
+@app.delete("/api/admin/bots/{bot_id}/report-recipients/{recipient_id}")
+async def delete_report_recipient(bot_id: str, recipient_id: int, payload: dict,
+                                  csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+                                  session: dict = Depends(require_superadmin)) -> dict:
+    if not _csrf_ok(str(payload.get("csrf_token", "")), csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        tenant = _tenant_for(db, bot_id, session)
+        row = db.scalar(select(ReporterRecipient).where(ReporterRecipient.id == recipient_id, ReporterRecipient.tenant_id == tenant.id))
+        if row is None:
+            raise HTTPException(status_code=404, detail="دریافت‌کننده پیدا نشد")
+        row.enabled, row.verification_status, row.can_post = False, "revoked", False
+        _audit(db, session, "reporter.recipient.revoked", bot_id, f"recipient_id={recipient_id}")
+        return {"ok": True}
+
+
 @app.post("/api/admin/bots/{bot_id}/owner-identity")
 async def update_owner_identity(
     bot_id: str,
     bale_user_id: Annotated[str, Form(min_length=1, max_length=100)],
     bale_chat_id: Annotated[str | None, Form()] = None,
     owner_id: Annotated[int | None, Form()] = None,
+    confirm_owner_change: Annotated[str, Form()] = "",
     csrf_token: Annotated[str, Form(min_length=1)] = "",
     csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
     session: dict = Depends(require_superadmin),
@@ -1376,6 +1873,8 @@ async def update_owner_identity(
             account = db.get(Owner, owner_id)
             if account is None or not account.is_active or account.role != "owner":
                 raise HTTPException(status_code=409, detail="حساب فعال صاحب بات انتخاب نشده است")
+            if tenant.owner_id != account.id and confirm_owner_change != "yes":
+                raise HTTPException(status_code=409, detail="تغییر مالک نیازمند تأیید صریح مدیر است")
             tenant.owner_id = account.id
         existing = db.scalar(select(BaleOwnerIdentity).where(BaleOwnerIdentity.bale_user_id == user_id))
         if existing and existing.tenant_id != tenant.id:
@@ -1455,6 +1954,255 @@ def _ops_template(request: Request, session: dict, title: str, section: dict) ->
 def _admin_csrf(request: Request) -> str:
     token = request.cookies.get(CSRF_COOKIE)
     return token if token and verify_csrf(token) else issue_csrf()
+
+
+def _owner_username(value: str) -> str:
+    """Normalize a panel username without broadening the accepted account format."""
+    username = str(value or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9_.@+-]{3,160}", username):
+        raise HTTPException(status_code=422, detail="نام کاربری باید حداقل ۳ نویسه و فقط شامل حروف انگلیسی، عدد و . _ - @ + باشد")
+    return username
+
+
+def _reporter_connection_view(db, tenant: Tenant) -> dict:
+    """Read the exact owner/reporter readiness used by the delivery path.
+
+    Reporter subscriptions are owner-scoped in ``deliver_report``.  Prefer the
+    identity observed on this tenant, then a verified identity belonging to the
+    same owner on another authorized tenant.  No external call is made here.
+    """
+    owner = db.get(Owner, tenant.owner_id) if tenant.owner_id else None
+    reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+    identities = []
+    if owner:
+        identities = db.scalars(select(BaleOwnerIdentity).where(
+            BaleOwnerIdentity.owner_id == owner.id,
+        ).order_by(
+            (BaleOwnerIdentity.tenant_id == tenant.id).desc(),
+            BaleOwnerIdentity.verified_at.desc(),
+        )).all()
+    identity = next((row for row in identities if row.status == "verified"), None)
+    source_tenant = db.get(Tenant, identity.tenant_id) if identity else None
+    owner_connected = bool(owner and owner.role == "owner" and owner.is_active)
+    identity_verified = bool(identity and identity.verification_method in {"superadmin_mapping", "admin_mapping"}
+                             and identity.verified_by is not None)
+    identity_matches = bool(identity_verified and identity.owner_id == tenant.owner_id and source_tenant
+                            and source_tenant.owner_id == tenant.owner_id and source_tenant.bot_type == "advisor"
+                            and source_tenant.status in {"active", "connection_verified", "running"})
+    reporter_active = bool(reporter and reporter.status == "active" and reporter.connection_status == "verified"
+                           and reporter.token_ciphertext and reporter.bale_bot_id)
+    reporter_chat_registered = bool(identity and identity.reporter_chat_id)
+    notifications_enabled = bool(identity and identity.reporter_enabled and reporter
+                                 and identity.reporter_bot_id == str(reporter.bale_bot_id or ""))
+    ready = all((owner_connected, identity_verified, identity_matches, reporter_chat_registered,
+                 notifications_enabled, reporter_active))
+    if not owner_connected:
+        reason = "حساب Owner فعال و متصل به این بات نیست."
+    elif not identity_verified:
+        reason = "هویت بله مالک هنوز از یک پیام واقعی همین مالک تأیید نشده است."
+    elif not identity_matches:
+        reason = "هویت بله تأییدشده با حساب Owner این بات مطابقت ندارد."
+    elif not reporter_active:
+        reason = "بات گزارشگر مرکزی فعال و تأییدشده نیست."
+    elif not reporter_chat_registered:
+        reason = "هویت مالک تأیید شده، اما هنوز گفت‌وگوی خصوصی گزارشگر ثبت نشده است. مالک باید در بات گزارشگر /start بفرستد."
+    elif not notifications_enabled:
+        reason = "گفت‌وگوی گزارشگر ثبت شده، اما دریافت اعلان‌ها فعال نیست. مالک باید دوباره /start بفرستد."
+    else:
+        reason = "گزارشگر برای این مالک فعال است."
+    member = None
+    if identity:
+        member = db.scalar(select(BotUser).where(
+            BotUser.bot_id == (source_tenant.bot_id if source_tenant else tenant.bot_id),
+            BotUser.bale_user_id == identity.bale_user_id,
+        ))
+    bale_name = " ".join(x for x in ((member.first_name if member else ""), (member.last_name if member else "")) if x).strip()
+    return {
+        "ready": ready,
+        "reason": reason,
+        "owner_connected": owner_connected,
+        "identity_verified": identity_verified,
+        "identity_matches": identity_matches,
+        "reporter_chat_registered": reporter_chat_registered,
+        "notifications_enabled": notifications_enabled,
+        "reporter_active": reporter_active,
+        "owner": {"id": owner.id, "name": owner.display_name or owner.username, "username": owner.username,
+                  "active": owner.is_active} if owner else None,
+        "identity": {"bale_name": bale_name or "ثبت نشده", "bale_user_id": identity.bale_user_id,
+                     "bale_chat_id": identity.bale_chat_id or "", "reporter_chat_id": identity.reporter_chat_id or "",
+                     "verified_at": identity.verified_at.isoformat() if identity.verified_at else None} if identity else None,
+        "reporter_username": ("@" + reporter.username.lstrip("@")) if reporter and reporter.username else "",
+    }
+
+
+def _reporter_history_view(db, tenant: Tenant, limit: int = 25) -> list[dict]:
+    rows = db.scalars(select(ReporterDeliveryLog).where(
+        ReporterDeliveryLog.tenant_id == tenant.id,
+        ReporterDeliveryLog.event_type.in_(("consultation.request", "visit.request")),
+    ).order_by(ReporterDeliveryLog.created_at.desc()).limit(limit)).all()
+    recipient_rows = db.scalars(select(ReporterRecipientDelivery).where(
+        ReporterRecipientDelivery.tenant_id == tenant.id,
+        ReporterRecipientDelivery.event_type.in_(("consultation.request", "visit.request")),
+    ).order_by(ReporterRecipientDelivery.created_at.desc()).limit(limit)).all()
+    owner_names = {}
+    bale_ids = {row.bale_owner_id for row in rows if row.bale_owner_id}
+    if bale_ids:
+        for identity, owner in db.execute(select(BaleOwnerIdentity, Owner).join(
+            Owner, Owner.id == BaleOwnerIdentity.owner_id,
+        ).where(BaleOwnerIdentity.bale_user_id.in_(bale_ids))):
+            owner_names[identity.bale_user_id] = owner.display_name or owner.username
+    event_labels = {"consultation.request": "مشاوره", "visit.request": "بازدید"}
+    status_labels = {"delivered": "موفق", "sending": "در انتظار", "pending": "در انتظار", "failed": "ناموفق"}
+    result = [{
+        "created_at": row.created_at.strftime("%Y-%m-%d %H:%M"),
+        "bot_name": tenant.display_name or tenant.bot_id,
+        "event_type": event_labels.get(row.event_type, row.event_type),
+        "owner": owner_names.get(row.bale_owner_id or "", "ثبت نشده"),
+        "status": status_labels.get(row.status, row.status),
+        "status_code": row.status,
+        "attempts": row.attempts or 0,
+        "error": row.error or "",
+    } for row in rows]
+    for row in recipient_rows:
+        recipient = db.get(ReporterRecipient, row.recipient_id)
+        result.append({
+            "created_at": row.created_at.strftime("%Y-%m-%d %H:%M"),
+            "bot_name": tenant.display_name or tenant.bot_id,
+            "event_type": event_labels.get(row.event_type, row.event_type),
+            "owner": recipient.display_name if recipient else "مقصد ثبت‌شده",
+            "status": status_labels.get(row.status, row.status), "status_code": row.status,
+            "attempts": row.attempts or 0, "error": row.error or "",
+        })
+    return sorted(result, key=lambda item: item["created_at"], reverse=True)[:limit]
+
+
+def _owners_location(*, saved: str = "", error: str = "") -> str:
+    values = []
+    if saved:
+        values.append("saved=" + quote(saved, safe=""))
+    if error:
+        values.append("error=" + quote(error, safe=""))
+    return "/admin/owners" + (("?" + "&".join(values)) if values else "")
+
+
+@app.get("/admin/owners", response_class=HTMLResponse)
+async def admin_owners(request: Request, q: str = "", status: str = "", session: dict = Depends(require_superadmin)) -> HTMLResponse:
+    csrf = _admin_csrf(request)
+    with session_scope() as db:
+        query = select(Owner).where(Owner.role == "owner")
+        if q.strip():
+            needle = f"%{q.strip()}%"
+            query = query.where(Owner.display_name.ilike(needle) | Owner.username.ilike(needle))
+        if status == "active":
+            query = query.where(Owner.is_active.is_(True))
+        elif status == "inactive":
+            query = query.where(Owner.is_active.is_(False))
+        owners = db.scalars(query.order_by(Owner.created_at.desc(), Owner.id.desc())).all()
+        rows = []
+        for owner in owners:
+            bots = db.scalars(select(Tenant).where(Tenant.owner_id == owner.id, Tenant.status != "archived").order_by(Tenant.display_name)).all()
+            identities = db.scalars(select(BaleOwnerIdentity).where(BaleOwnerIdentity.owner_id == owner.id)).all()
+            verified = next((item for item in identities if item.status == "verified" and item.verified_by is not None
+                             and item.verification_method in {"superadmin_mapping", "admin_mapping"}), None)
+            reporter_ready = any(_reporter_connection_view(db, bot)["ready"] for bot in bots)
+            rows.append({
+                "id": owner.id, "display_name": owner.display_name or "ثبت نشده", "username": owner.username,
+                "is_active": owner.is_active, "created_at": owner.created_at.strftime("%Y-%m-%d %H:%M"),
+                "bots": [{"bot_id": bot.bot_id, "name": bot.display_name or bot.bot_id} for bot in bots],
+                "bale_connected": bool(verified), "bale_user_id": verified.bale_user_id if verified else "",
+                "reporter_connected": reporter_ready,
+            })
+        _audit(db, session, "owners.list.viewed", "owners", "owner accounts list viewed")
+    response = _user_template(request, session, "مدیریت مالکان", template="owners.html", owners=rows,
+        csrf_token=csrf, q=q, status=status, saved=request.query_params.get("saved", ""),
+        error=request.query_params.get("error", ""))
+    if not request.cookies.get(CSRF_COOKIE) or not verify_csrf(request.cookies.get(CSRF_COOKIE)):
+        response.set_cookie(CSRF_COOKIE, csrf, httponly=False, samesite="lax",
+                            secure=APP_BASE_URL.startswith("https://"), max_age=SESSION_TTL_SECONDS)
+    return response
+
+
+@app.post("/api/admin/owners")
+async def create_owner_account(
+    display_name: Annotated[str, Form(min_length=1, max_length=200)],
+    username: Annotated[str, Form(min_length=3, max_length=160)],
+    password: Annotated[str, Form(min_length=8, max_length=300)],
+    password_confirm: Annotated[str, Form(min_length=8, max_length=300)],
+    is_active: Annotated[str, Form()] = "0",
+    csrf_token: Annotated[str, Form(min_length=1)] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    normalized = _owner_username(username)
+    if password != password_confirm:
+        return RedirectResponse(_owners_location(error="password_mismatch"), status_code=303)
+    with session_scope() as db:
+        if db.scalar(select(Owner.id).where(func.lower(Owner.username) == normalized)):
+            return RedirectResponse(_owners_location(error="duplicate_username"), status_code=303)
+        owner = Owner(username=normalized, display_name=display_name.strip(), password_hash=hash_password(password),
+                      role="owner", is_active=is_active == "1")
+        db.add(owner)
+        db.flush()
+        _audit(db, session, "owner.created", str(owner.id), json.dumps({"username": normalized, "active": owner.is_active}))
+    return RedirectResponse(_owners_location(saved="created"), status_code=303)
+
+
+@app.post("/api/admin/owners/{owner_id}/update")
+async def update_owner_account(
+    owner_id: int,
+    display_name: Annotated[str, Form(min_length=1, max_length=200)],
+    username: Annotated[str, Form(min_length=3, max_length=160)],
+    is_active: Annotated[str, Form()] = "0",
+    confirm_status_change: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form(min_length=1)] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    normalized = _owner_username(username)
+    with session_scope() as db:
+        owner = db.get(Owner, owner_id)
+        if owner is None or owner.role != "owner":
+            raise HTTPException(status_code=404, detail="حساب مالک پیدا نشد")
+        duplicate = db.scalar(select(Owner.id).where(func.lower(Owner.username) == normalized, Owner.id != owner.id))
+        if duplicate:
+            return RedirectResponse(_owners_location(error="duplicate_username"), status_code=303)
+        active = is_active == "1"
+        if active != owner.is_active and confirm_status_change != "yes":
+            raise HTTPException(status_code=409, detail="تغییر وضعیت حساب نیازمند تأیید صریح است")
+        old = {"username": owner.username, "display_name": owner.display_name, "active": owner.is_active}
+        owner.username, owner.display_name, owner.is_active = normalized, display_name.strip(), active
+        _audit(db, session, "owner.updated", str(owner.id), json.dumps({"old": old,
+            "new": {"username": normalized, "display_name": owner.display_name, "active": active}}, ensure_ascii=False))
+    return RedirectResponse(_owners_location(saved="updated"), status_code=303)
+
+
+@app.post("/api/admin/owners/{owner_id}/password")
+async def reset_owner_password(
+    owner_id: int,
+    password: Annotated[str, Form(min_length=8, max_length=300)],
+    password_confirm: Annotated[str, Form(min_length=8, max_length=300)],
+    confirm_reset: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form(min_length=1)] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    if confirm_reset != "yes":
+        raise HTTPException(status_code=409, detail="بازنشانی رمز عبور نیازمند تأیید صریح است")
+    if password != password_confirm:
+        return RedirectResponse(_owners_location(error="password_mismatch"), status_code=303)
+    with session_scope() as db:
+        owner = db.get(Owner, owner_id)
+        if owner is None or owner.role != "owner":
+            raise HTTPException(status_code=404, detail="حساب مالک پیدا نشد")
+        owner.password_hash = hash_password(password)
+        _audit(db, session, "owner.password_reset", str(owner.id), "password hash replaced; secret not logged")
+    return RedirectResponse(_owners_location(saved="password"), status_code=303)
 
 
 @app.get("/admin/advisors", response_class=HTMLResponse)
@@ -3443,3 +4191,32 @@ async def admin_clear_bot_cache(
                     pass
     _write_cache_control(bot_id, scope)
     return RedirectResponse(f"/admin/bots/{quote(bot_id, safe='')}?cache_cleared={scope}", status_code=303)
+
+
+# Isolated catalog endpoints reuse this application's authorization helpers.
+from .catalog_routes import register_catalog_routes
+import sys as _catalog_sys
+register_catalog_routes(app, _catalog_sys.modules[__name__])
+
+from .golden_routes import register_golden_routes
+register_golden_routes(app, _catalog_sys.modules[__name__])
+
+from .analytics_routes import register_analytics_routes
+register_analytics_routes(app, _catalog_sys.modules[__name__])
+
+# Phase 5 public publishing is registered separately so its destination and
+# delivery models remain isolated from the private reporter routes.
+from .publishing_routes import register_publishing_routes
+register_publishing_routes(app, _catalog_sys.modules[__name__])
+
+from .panel_link_routes import register_panel_link_routes
+register_panel_link_routes(app, _catalog_sys.modules[__name__])
+
+from .management_routes import register_management_routes
+register_management_routes(app, _catalog_sys.modules[__name__])
+
+from .miniapp_routes import register_miniapp_routes
+register_miniapp_routes(app, _catalog_sys.modules[__name__])
+
+from .platform_miniapp_routes import register_platform_miniapp_routes
+register_platform_miniapp_routes(app, _catalog_sys.modules[__name__])

@@ -359,10 +359,8 @@ async def _send_batch(state: UserState, chat_id: int):
                 )
                 if gallery:
                     prop["images"] = gallery
-                    # This uses the disk cache scoped to this bot/source.  The
-                    # default executor avoids nested submission to the image pool.
-                    from ..images import download_property_images_sync
-                    await loop.run_in_executor(None, download_property_images_sync, prop)
+                    # Only prefetch gallery references. The shared sender owns
+                    # bounded image preparation and delivery admission.
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -383,10 +381,15 @@ async def _send_batch(state: UserState, chat_id: int):
                 await pending
             try:
                 remember_property(state, prop)
-                await send_property(prop, chat_id)
-                state.visit_session_props.append(prop)
-                sent += 1
-                state.send_sent += 1
+                result = await send_property(prop, chat_id)
+                if result is not None and not result.ok:
+                    failed += 1
+                    state.send_failed += 1
+                    # In particular, never replay an uncertain album here.
+                else:
+                    state.visit_session_props.append(prop)
+                    sent += 1
+                    state.send_sent += 1
             except Exception as e:
                 failed += 1
                 state.send_failed += 1
@@ -539,7 +542,8 @@ async def _legacy_load_next_link_page(user_id: int, chat_id: int, state: UserSta
     state.send_failed = 0
     # With no upstream pagination metadata, a full page is the conservative
     # signal that another page may exist. An empty/short page terminates.
-    state.send_link_has_more = len(rows) >= 24
+    state.send_link_has_more = bool(_meta.get(
+        "has_more", len(rows) >= int(_meta.get("limit") or 0) > 0))
     if not unique_rows and not state.send_link_has_more:
         await send_text(chat_id, "✅ همهٔ آگهی‌های این لینک ارسال شد.", reply_markup=after_search_reply())
         return False
@@ -663,7 +667,8 @@ async def load_next_link_page(user_id: int, chat_id: int, state: UserState) -> b
         state.send_total = len(unique_rows)
         state.send_sent = 0
         state.send_failed = 0
-        state.send_link_has_more = len(rows) >= 24
+        state.send_link_has_more = bool(_meta.get(
+            "has_more", len(rows) >= int(_meta.get("limit") or 0) > 0))
         if not unique_rows and not state.send_link_has_more:
             await send_text(chat_id, "همهٔ آگهی‌های این لینک ارسال شد.", reply_markup=after_search_reply())
             return False
@@ -946,7 +951,7 @@ async def do_search(user_id, chat_id, state: UserState, prepared_properties: lis
         and (state.share_link or {}).get("filters", {}).get("mode", "filters") != "codes"
     )
     if is_filter_link:
-        state.send_link_has_more = len(all_props) >= 24
+        state.send_link_has_more = bool(state.send_link_has_more)
         state.send_link_seen_codes = {
             str(item.get("code") or "").strip()
             for item in all_props

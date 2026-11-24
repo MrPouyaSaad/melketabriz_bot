@@ -20,6 +20,7 @@ class FakeProcess:
 
 
 async def main():
+    os.environ.setdefault("BOT_RUNTIME_ALLOWED_IDS", "sales_bot,consultant_a,consultant_b,tenant_001")
     with tempfile.TemporaryDirectory() as folder:
         base = Path(folder)
         (base / "config.json").write_text(json.dumps({"admins": [{"chat_id": 111, "name": "legacy"}], "texts": {}}), encoding="utf-8")
@@ -27,10 +28,10 @@ async def main():
             (base / name).write_text(name + "\n", encoding="utf-8")
         supervisor = RuntimeSupervisor(base_dir=base)
 
-        sales = SimpleNamespace(bot_id="sales_bot", display_name="Sales", token_ciphertext=None, config_json=json.dumps({"bot_type": "sales"}))
-        consultant_a = SimpleNamespace(bot_id="consultant_a", display_name="Advisor A", token_ciphertext=None, config_json=json.dumps({"bot_type": "consultant", "bale_owner_id": "222"}))
-        consultant_b = SimpleNamespace(bot_id="consultant_b", display_name="Advisor B", token_ciphertext=None, config_json=json.dumps({"bot_type": "consultant", "bale_owner_id": "333"}))
-        tenant = SimpleNamespace(bot_id="tenant_001", display_name="Collection", token_ciphertext=None, config_json=json.dumps({"bot_type": "collection"}))
+        sales = SimpleNamespace(bot_id="sales_bot", display_name="Sales", environment="test", token_ciphertext=None, config_json=json.dumps({"bot_type": "sales"}))
+        consultant_a = SimpleNamespace(bot_id="consultant_a", display_name="Advisor A", environment="test", token_ciphertext=None, config_json=json.dumps({"bot_type": "consultant", "bale_owner_id": "222"}))
+        consultant_b = SimpleNamespace(bot_id="consultant_b", display_name="Advisor B", environment="test", token_ciphertext=None, config_json=json.dumps({"bot_type": "consultant", "bale_owner_id": "333"}))
+        tenant = SimpleNamespace(bot_id="tenant_001", display_name="Collection", environment="test", token_ciphertext=None, config_json=json.dumps({"bot_type": "collection"}))
 
         sales_env = supervisor._prepare_env(sales, "fake")
         a_env = supervisor._prepare_env(consultant_a, "fake")

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/link-builder.css?v=2">{% endblock %}
+{% block content %}
+<section class="link-page">
+  <header class="page-heading"><div><span class="eyebrow">اشتراک‌گذاری هدفمند آگهی‌ها</span><h1>لینک‌ساز بله</h1><p>کدهای منتخب یا فیلتر جستجو را به یک لینک اختصاصی بات تبدیل کنید.</p></div><span class="status-pill success">مقصد لینک: بله</span></header>
+  <form method="get" class="panel link-bot-picker"><label for="builder-bot">بات مشاور<select id="builder-bot" name="bot_id" onchange="this.form.submit()">{% for bot in bots %}<option value="{{ bot.bot_id }}" {% if bot.bot_id == selected_bot %}selected{% endif %}>{{ bot.display_name }} · {{ bot.bot_id }}</option>{% endfor %}</select></label><p>فقط بات‌های مجاز حساب شما نمایش داده می‌شوند. دامنهٔ مشاور ۲۴ متعلق به پنل است؛ لینک مشتری در بله باز می‌شود.</p></form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if selected_bot %}<section data-bot-id="{{ selected_bot }}" data-link-builder="standalone"><div class="tab-list" hidden></div></section>{% else %}<div class="panel empty-state">هنوز بات مشاور مجازی برای این حساب وجود ندارد.</div>{% endif %}
+</section>
+{% endblock %}

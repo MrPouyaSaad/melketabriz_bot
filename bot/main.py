@@ -19,8 +19,13 @@ from .images import shutdown as shutdown_images
 from .handler import handle_update
 from .constants import RESTART_FLAG
 from core.version import ADVISOR24_VERSION
-from core.db import init_db
+from core.db import engine
+from core.runtime_guards import (
+    RuntimeGuardError, check_bot_policy, install_stop_signals, poller_lock, watch_ownership,
+    validate_runtime_database, validate_registered_poller,
+)
 from core.app_logging import install_database_logging, record_log
+from core.latency_diagnostics import instrument_client, measure_dispatch, stage as latency_stage, update_queue_ms
 # bot/main.py — بالای فایل، بعد از import ها
 
 import sys
@@ -60,22 +65,6 @@ def _runtime_event(event: str, message: str = ""):
     except Exception:
         pass
 
-async def _restart_watcher():
-    restart_path = Path(__file__).parent.parent / RESTART_FLAG
-    while True:
-        try:
-            if restart_path.exists():
-                print("[BOT] restart flag detected, exiting...")
-                try:
-                    restart_path.unlink()
-                except Exception:
-                    pass
-                sys.exit(0)
-        except Exception as e:
-            print(f"[BOT] watcher error: {e}")
-        await asyncio.sleep(2)
-
-
 async def _check_network():
     import socket
     try:
@@ -90,7 +79,7 @@ async def _check_network():
         return False
 
 
-async def _restart_watcher():
+async def _restart_watcher(stop):
     restart_path = Path(__file__).parent.parent / RESTART_FLAG
     while True:
         try:
@@ -100,146 +89,117 @@ async def _restart_watcher():
                     restart_path.unlink()
                 except Exception:
                     pass
-                sys.exit(0)
+                stop.set()
+                return
         except Exception as e:
             log("BOT", f"restart watcher error: {e}")
         await asyncio.sleep(2)
 
 
-async def _poll_loop(client: AsyncBaleClient):
+async def _poll_loop(client: AsyncBaleClient, ownership=None):
     offset = 0
     error_count = 0
     active_reported = False
+    last_health = 0.0
     while True:
         try:
+            if ownership is not None:
+                ownership.assert_owned()
             updates = await client.get_updates(offset=offset, timeout=30)
             error_count = 0
             if not active_reported:
                 active_reported = True
                 _runtime_event("polling_active")
+                last_health = time.monotonic()
+            elif time.monotonic() - last_health >= 30:
+                _runtime_event("polling_active")
+                last_health = time.monotonic()
             for upd in updates:
                 offset = upd.update_id + 1
                 try:
-                    await handle_update(upd)
+                    await measure_dispatch(
+                        lambda upd=upd: handle_update(upd),
+                        queue_ms=update_queue_ms(upd),
+                    )
                 except Exception as e:
-                    log("POLL", f"handler error (update_id={upd.update_id}): {e}")
-        except asyncio.CancelledError:
+                    log("POLL", f"handler error (update_id={upd.update_id}): {type(e).__name__}")
+        except (asyncio.CancelledError, RuntimeGuardError):
             raise
         except Exception as e:
             error_count += 1
-            log("POLL", f"polling error #{error_count}: {e}")
+            log("POLL", f"polling error #{error_count}: {type(e).__name__}")
+            _runtime_event("error", "polling failed")
             await asyncio.sleep(min(30, 3 * error_count))
 
-LOCK_FILE = Path(os.getenv("BOT_LOCK_FILE", Path(__file__).parent.parent / "bot.lock"))
-_lock_handle = None
-
-def _acquire_lock():
-    global _lock_handle
-    if sys.platform == "win32":
-        try:
-            import msvcrt
-            _lock_handle = open(LOCK_FILE, "w")
-            try:
-                msvcrt.locking(_lock_handle.fileno(), msvcrt.LK_NBLCK, 1)
-                return True
-            except (IOError, OSError):
-                _lock_handle.close()
-                _lock_handle = None
-                return False
-        except Exception as e:
-            print(f"[BOT] lock error: {e}")
-            return False
-    else:
-        try:
-            import fcntl
-            _lock_handle = open(LOCK_FILE, "w")
-            try:
-                fcntl.flock(_lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return True
-            except (IOError, OSError):
-                _lock_handle.close()
-                _lock_handle = None
-                return False
-        except Exception as e:
-            print(f"[BOT] lock error: {e}")
-            return False
-
-def _release_lock():
-    global _lock_handle
-    if _lock_handle is None:
-        return
-    try:
-        if sys.platform == "win32":
-            import msvcrt
-            try:
-                msvcrt.locking(_lock_handle.fileno(), msvcrt.LK_UNLCK, 1)
-            except Exception:
-                pass
-        else:
-            import fcntl
-            try:
-                fcntl.flock(_lock_handle.fileno(), fcntl.LOCK_UN)
-            except Exception:
-                pass
-        _lock_handle.close()
-    except Exception:
-        pass
-    _lock_handle = None
-
 async def main():
+    bot_id = os.getenv("BOT_RUNTIME_ID", "")
+    check_bot_policy(bot_id)
+    validate_runtime_database()
+    validate_registered_poller(bot_id, BALE_TOKEN)
+    ownership = poller_lock(engine, BALE_TOKEN)
+    if not ownership.acquire():
+        raise RuntimeGuardError("another poller owns this bot token")
+    tasks = []
+    client = None
+    restore_signals = None
     try:
-        init_db()
         install_database_logging()
-    except Exception:
-        pass
-    log("BOT", f"{BOT_CODE_VERSION} starting...")
-    _runtime_event("started", BOT_CODE_VERSION)
-    if not _acquire_lock():
-            log("BOT", "❌ Another bot instance is already running. Exiting.")
-            sys.exit(0)
-            log("BOT", "v11 starting...")
-    config_loader.load_config()
-
-    client = AsyncBaleClient(BALE_TOKEN)
-    set_client(client)
-
-    await _check_network()
-
-    try:
-        me = await client.get_me()
-        log("BOT", f"connected as @{me.username}")
-        _runtime_event("connected")
-    except Exception as e:
-        log("BOT", f"get_me failed: {e}")
-        _runtime_event("error", "اتصال اولیه به بله ناموفق بود")
-
-    loop = asyncio.get_event_loop()
-    stop = asyncio.Event()
-
-    def _stop(*_):
-        stop.set()
-
-    for sig in (signal.SIGINT, signal.SIGTERM):
+        log("BOT", f"{BOT_CODE_VERSION} starting...")
+        _runtime_event("started", BOT_CODE_VERSION)
+        with latency_stage("startup.settings_loading"):
+            config_loader.load_config()
+        # Management is an active first-update path.  Pay its one-time import
+        # cost during startup so the first user message is not the cold-import
+        # trigger.  The module remains imported through the same public path;
+        # this does not alter routing or permissions.
+        with latency_stage("startup.management_preload"):
+            from .flows import management as _management  # noqa: F841
+        client = instrument_client(AsyncBaleClient(BALE_TOKEN, auto_retry=False, max_retries=0))
+        set_client(client)
+        stop = asyncio.Event()
+        restore_signals = install_stop_signals(stop)
+        tasks = [
+            asyncio.create_task(_restart_watcher(stop)),
+            asyncio.create_task(_poll_loop(client, ownership)),
+            asyncio.create_task(watch_ownership(ownership)),
+            asyncio.create_task(stop.wait()),
+        ]
+        # get_me is auxiliary and must not delay signal/ownership monitoring.
+        async def identify():
+            try:
+                await client.get_me()
+                _runtime_event("connected")
+            except Exception as exc:
+                log("BOT", f"get_me failed: {type(exc).__name__}")
+                _runtime_event("error", "initial connection failed")
+        identify_task = asyncio.create_task(identify())
+        tasks.append(identify_task)
+        done, _ = await asyncio.wait(tasks[:-1], return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         try:
-            loop.add_signal_handler(sig, _stop)
-        except NotImplementedError:
-            pass
-
-    watcher = asyncio.create_task(_restart_watcher())
-    poller = asyncio.create_task(_poll_loop(client))
-    await stop.wait()
-    watcher.cancel()
-    poller.cancel()
-    for t in (watcher, poller):
-        try:
-            await t
-        except asyncio.CancelledError:
-            pass
-    shutdown_images()
-    _runtime_event("stopped")
-    _release_lock()
-    log("BOT", "stopped.")
+            if client is not None:
+                close = getattr(client, "aclose", None) or getattr(client, "close", None)
+                if close is not None:
+                    result = close()
+                    if hasattr(result, "__await__"):
+                        await asyncio.wait_for(result, timeout=5)
+        finally:
+            try:
+                shutdown_images()
+                _runtime_event("stopped")
+                if restore_signals is not None:
+                    restore_signals()
+            finally:
+                ownership.release()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RuntimeGuardError as exc:
+        raise SystemExit(str(exc)) from None

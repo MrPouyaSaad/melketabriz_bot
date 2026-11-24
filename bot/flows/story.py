@@ -14,9 +14,6 @@ from ..api_client import fetch_property_by_code
 from ..images import get_executor
 from ..state import UserState
 
-from story_maker import create_story_for_property
-
-
 async def handle(chat_id, state: UserState, text: str):
     step = state.story_step
 
@@ -58,10 +55,9 @@ async def handle(chat_id, state: UserState, text: str):
         state.code_prop = prop
         state.story_step = "found"
         remember_property(state, prop)
-        await send_property(prop, chat_id, header="🔢 *آگهی موردنظر شما*")
         code_str = str(prop.get("code", "")).strip()
-        await send_text(chat_id, txt("story_found_ask"),
-                        reply_markup=kb([
+        await send_property(prop, chat_id, header="🔢 *آگهی موردنظر شما*",
+                        actions_text=txt("story_found_ask"), reply_markup=kb([
                             [("📸 ساخت استوری", f"story_{code_str}")],
                             [("📅 درخواست بازدید", f"visit_{code_str}")],
                         ]))
@@ -79,6 +75,11 @@ async def handle(chat_id, state: UserState, text: str):
 
 
 async def handle_callback_story(call, code: str):
+    # Story Maker is an optional, resource-heavy path. Keep its Pillow/font
+    # stack out of normal bot startup; feature visibility/authorization is
+    # enforced by the caller before this callback is reachable.
+    from story_maker import create_story_for_property
+
     """وقتی کاربر دکمه‌ی ساخت استوری رو می‌زند."""
     uid, chat_id = call.from_user.id, call.message.chat.id
     state = get_state(uid)

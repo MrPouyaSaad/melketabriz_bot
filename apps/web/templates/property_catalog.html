@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/property-catalog.css">{% endblock %}
+{% block content %}
+<div id="catalog-app" data-bot="{{ selected_bot }}" data-csrf="{{ csrf_token }}">
+  <div class="page-heading"><div><span class="eyebrow">ابزار حرفه‌ای مشاور</span><h1>کاتالوگ‌ساز آگهی‌ها</h1><p>آگهی‌ها را انتخاب و مرتب کنید؛ خروجی فارسی و اختصاصی بات شما آمادهٔ اشتراک‌گذاری است.</p></div><span class="catalog-badge">A4 افقی یا عمودی · فارسی</span></div>
+  <form class="filter-bar catalog-bot-filters" method="get" action="/panel/catalogs">
+    <label>جستجوی بات<input name="q" value="{{ filters.q }}" placeholder="نام بات، شناسه داخلی یا آیدی/نام کاربری بله"></label>
+    {% if is_superadmin %}<label>محیط<select name="environment"><option value="production" {% if filters.environment == 'production' %}selected{% endif %}>عملیاتی</option><option value="test" {% if filters.environment == 'test' %}selected{% endif %}>تست</option></select></label>{% endif %}
+    <input type="hidden" name="page_size" value="{{ filters.page_size }}"><button class="button secondary" type="submit">جستجو</button>
+  </form>
+  <p class="muted-text"><span data-number="{{ total }}">{{ total }}</span> بات در این فهرست · تنظیمات سربرگ، واترمارک و مشاور برای هر شناسهٔ داخلی جدا ذخیره می‌شود.</p>
+  {% if hidden_fixtures %}<p class="muted-text"><span data-number="{{ hidden_fixtures }}">{{ hidden_fixtures }}</span> fixture قطعی گزارشگر مطابق قواعد مدیریت بات‌ها از فهرست عادی کنار گذاشته شده است؛ رکورد آن محفوظ است.</p>{% endif %}
+  <section class="catalog-bot-grid" aria-label="فهرست بات‌های قابل مدیریت">
+    {% for bot in bots %}<article class="panel catalog-bot-card" data-bot-id="{{ bot.bot_id }}">
+      <div class="catalog-bot-card-head"><div><h2>{{ bot.detail_title }}</h2><span class="catalog-badge">{{ bot.environment_label }}</span></div><span class="status-pill {{ 'success' if bot.pdf_enabled else 'neutral' }}">{{ 'PDF فعال' if bot.pdf_enabled else 'PDF غیرفعال' }}</span></div>
+      <dl><div><dt>نام کاربری بله</dt><dd dir="ltr">{{ bot.username }}</dd></div><div><dt>شناسه عددی بله</dt><dd dir="ltr">{{ bot.bale_id }}</dd></div><div><dt>شناسه داخلی</dt><dd dir="ltr">{{ bot.bot_id }}</dd></div><div><dt>اتصال</dt><dd>{{ bot.connection_label }}</dd></div><div><dt>وضعیت اجرا</dt><dd>{{ bot.runtime_label }}</dd></div></dl>
+      {% if bot.pdf_enabled %}<a class="button primary" href="/panel/catalogs?bot_id={{ bot.bot_id|urlencode }}&amp;q={{ filters.q|urlencode }}&amp;page={{ filters.page }}{% if is_superadmin %}&amp;environment={{ filters.environment }}{% endif %}">انتخاب این بات</a>{% else %}<button class="button secondary" type="button" disabled>قابلیت PDF توسط Superadmin غیرفعال است</button>{% endif %}
+    </article>{% else %}<div class="panel catalog-empty"><h2>باتی پیدا نشد</h2><p>جستجو یا محیط را تغییر دهید؛ فقط بات‌های مجاز حساب شما نمایش داده می‌شوند.</p></div>{% endfor %}
+  </section>
+  <nav class="pagination" aria-label="صفحه‌بندی بات‌ها">{% if pagination.prev %}<a href="{{ pagination.prev }}">→ قبلی</a>{% endif %}<span>صفحه <span data-number="{{ pagination.page }}">{{ pagination.page }}</span> از <span data-number="{{ pagination.pages }}">{{ pagination.pages }}</span></span>{% if pagination.next %}<a href="{{ pagination.next }}">بعدی ←</a>{% endif %}</nav>
+  <section class="panel catalog-selected-summary" {% if not selected_view %}hidden{% endif %}><strong>بات انتخاب‌شده:</strong> {{ selected_view.detail_title if selected_view else '' }} <small dir="ltr">{{ selected_view.bot_id if selected_view else '' }}</small>
+    {% if selected_requested and selected_view and not selected_view.pdf_enabled %}<p class="catalog-status" role="status">قابلیت PDF برای این بات غیرفعال است. تنظیمات آن حفظ شده‌اند، اما استفاده و تولید فایل از این صفحه ممکن نیست.</p>{% elif selected and selected_view %}<span class="status-pill success">قابلیت PDF فعال</span>{% endif %}
+  </section>
+  <label class="catalog-active-picker">بات فعال برای ویرایش<select id="catalog-bot" aria-label="بات کاتالوگ">{% for bot in bots %}<option value="{{ bot.bot_id }}" {% if bot.bot_id == selected %}selected{% endif %} {% if not bot.pdf_enabled %}disabled{% endif %}>{{ bot.detail_title }} — {{ bot.bot_id }} — {{ 'PDF فعال' if bot.pdf_enabled else 'PDF غیرفعال' }}</option>{% endfor %}</select></label>
+  <p id="catalog-status" class="notice info" role="status" aria-live="polite">{% if not bots %}بات مشاوری در محدودهٔ دسترسی شما وجود ندارد.{% elif not selected %}یک بات با قابلیت PDF فعال انتخاب کنید.{% else %}در حال بارگذاری…{% endif %}</p>
+  <div class="catalog-workspace" id="catalog-workspace" {% if not selected %}hidden{% endif %}>
+    <div class="catalog-editor">
+      <section class="panel"><h2>۱. انتخاب آگهی‌ها</h2>
+        <div class="catalog-tabs" role="group" aria-label="روش انتخاب"><button class="tab-button" type="button" data-mode="codes" aria-pressed="true">کد آگهی</button><button class="tab-button" type="button" data-mode="filters" aria-pressed="false">فیلترهای جستجو</button><button class="tab-button" type="button" data-mode="saved" aria-pressed="false">لینک ذخیره‌شده</button></div>
+        <div id="catalog-code-fields"><label for="catalog-codes">کدها را با فاصله، ویرگول یا خط جدید جدا کنید</label><textarea id="catalog-codes" rows="4" placeholder="۴۸۰۰۳، ۵۸۶۲۹" dir="auto" maxlength="60000"></textarea></div>
+        <div id="catalog-filter-fields" hidden>
+          <div class="catalog-filter-grid" id="catalog-filters"></div>
+          <details class="catalog-advanced"><summary>فیلترهای تکمیلی</summary><div class="catalog-filter-grid" id="catalog-advanced-filters"></div></details>
+          <p class="muted-text" id="catalog-area-note"></p>
+        </div>
+        <div id="catalog-saved-fields" hidden><label>لینک فعال همین بات<select id="catalog-saved-link"></select></label></div>
+        <div class="catalog-actions"><button type="button" class="button primary" id="catalog-select">دریافت و بررسی آگهی‌ها</button><button type="button" class="button secondary" id="catalog-more" hidden>افزودن صفحهٔ بعد</button><button type="button" class="button ghost" id="catalog-reset-filters">پاک‌کردن فیلترها</button></div>
+        <p class="muted-text" id="catalog-limits"></p>
+      </section>
+      <section class="panel"><div class="panel-heading"><h2>۲. مرور و ترتیب آگهی‌ها</h2><span id="catalog-count">۰ آگهی</span></div>
+        <p id="catalog-unavailable" class="notice warning" hidden></p>
+        <label id="catalog-ack-label" hidden><input type="checkbox" id="catalog-ack"> کدهای ناموجود/نامعتبر را بررسی کردم؛ فقط آگهی‌های موجود در PDF درج شوند.</label>
+        <div id="catalog-selection"><p class="muted-text">هنوز آگهی‌ای انتخاب نشده است.</p></div>
+      </section>
+      <section class="panel catalog-settings-panel"><div class="panel-heading"><h2>تنظیمات PDF</h2><span class="catalog-badge">مستقل برای هر بات</span></div>
+        <form id="catalog-settings"><div id="catalog-settings-groups"></div><button class="button secondary" type="submit">ذخیره تنظیمات این بات</button></form>
+        <hr><h3>لوگوی اختصاصی</h3><p class="muted-text">PNG، JPEG یا WebP؛ حداکثر ۵ مگابایت. تصویر به‌صورت امن بازپردازش می‌شود.</p><input id="catalog-logo" type="file" accept="image/png,image/jpeg,image/webp"><div class="catalog-actions"><button class="button secondary" id="catalog-upload-logo" type="button">ذخیره لوگو</button><button class="button ghost" id="catalog-remove-logo" type="button">حذف لوگو</button><span id="catalog-logo-status"></span></div>
+      </section>
+    </div>
+    <section class="panel catalog-preview"><div class="panel-heading"><h2>پیش‌نمایش واقعی PDF</h2><span id="catalog-page-count"></span></div><p class="muted-text">با تغییر تنظیمات، پیش‌نمایش قبلی پاک می‌شود؛ خروجی تازه را تولید کنید.</p>
+      <button class="button primary" type="button" id="catalog-generate">تولید و پیش‌نمایش PDF</button>
+      <div class="catalog-actions"><button class="button secondary" type="button" id="catalog-prev" disabled>صفحهٔ قبل</button><span id="catalog-page">—</span><button class="button secondary" type="button" id="catalog-next" disabled>صفحهٔ بعد</button><a class="button secondary" id="catalog-download" hidden>دانلود PDF</a></div>
+      <iframe id="catalog-pdf" title="پیش‌نمایش فایل PDF تولیدشده" hidden></iframe><div id="catalog-preview-empty" class="catalog-empty"><span>PDF</span><h3>کاتالوگ شما اینجا نمایش داده می‌شود</h3><p>ابتدا آگهی‌ها را دریافت کنید و سپس دکمهٔ تولید را بزنید.</p></div>
+    </section>
+  </div>
+</div>
+<script src="/static/js/property-catalog.js" defer></script>
+{% endblock %}

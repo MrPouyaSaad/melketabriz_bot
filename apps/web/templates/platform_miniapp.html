@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#087f6e">
+  <title>مدیریت مرکزی مشاور ۲۴</title>
+  <link rel="stylesheet" href="/static/css/miniapp.css?v=1">
+  <link rel="stylesheet" href="/static/css/management.css?v=1">
+  <link rel="stylesheet" href="/static/css/platform-miniapp.css?v=1">
+  {% if local_browser_mode %}
+  <script src="/static/js/miniapp-local-sdk.js"></script>
+  {% else %}
+  <script src="https://tapi.bale.ai/miniapp.js"></script>
+  {% endif %}
+  <script src="/static/js/management.js?v=central1" defer></script>
+  <script src="/static/js/bale-runtime-guard.js?v=1"></script>
+  <script src="/static/js/platform-miniapp.js?v=2" defer></script>
+</head>
+<body data-feature="central" data-launch="{{ launch }}">
+<main id="central-app">
+  <header class="appbar"><h1>مدیریت مرکزی مشاور ۲۴</h1></header>
+  <p id="central-status" role="status" aria-live="polite">در حال تأیید دسترسی امن…</p>
+  <section id="central-selector" class="panel" hidden aria-label="انتخاب بات">
+    <form id="central-search" role="search">
+      <label for="central-query">جستجوی نام، نام کاربری یا شناسهٔ بات</label>
+      <div class="central-search-row"><input id="central-query" type="search" maxlength="100" autocomplete="off"><button type="submit">جستجو</button></div>
+    </form>
+    <div id="central-bots"></div>
+    <nav class="central-pager" aria-label="صفحه‌های بات‌ها"><button id="central-prev" type="button">قبلی</button><span id="central-page"></span><button id="central-next" type="button">بعدی</button></nav>
+  </section>
+  <section id="central-tenant" hidden>
+    <div class="central-selected panel">
+      <h2 id="central-tenant-name" tabindex="-1"></h2><p id="central-tenant-meta"></p>
+      <button id="central-switch" type="button">تغییر بات / بازگشت به داشبورد مرکزی</button>
+      <div class="central-launches"><button type="button" data-launch-feature="links">باز کردن مینی‌اپ لینک‌ساز</button><button type="button" data-launch-feature="publishing">باز کردن مینی‌اپ ارسال زمان‌دار</button></div>
+      <p>عملیات بخش‌های زیر روی همین بات انجام می‌شود. پیش از تأیید، نام بات را بررسی کنید.</p>
+      <nav class="central-modules" aria-label="بخش‌های مدیریت بات">
+        <a href="#central-module-admins">مدیران</a><a href="#central-module-destinations">کانال‌ها و گروه‌ها</a>
+        <a href="#central-module-publishing">ارسال زمان‌دار</a><a href="#central-module-links">لینک‌ساز</a>
+        <a href="#central-module-analytics">آمار</a><a href="#central-module-requests">درخواست‌ها</a>
+        <a href="#central-module-settings">تنظیمات</a><a href="#central-logs-title">گزارش‌ها</a>
+      </nav>
+    </div>
+    <div id="management-app" data-api-base="/api/miniapp/central/tenant" data-defer-load="true" data-csrf="">
+      <select id="management-bot" hidden aria-label="بات انتخاب‌شده"></select>
+      <div id="management-status" role="status" aria-live="polite"></div>
+      {% include "_management_modules.html" %}
+    </div>
+    <section class="panel" aria-labelledby="central-logs-title">
+      <h2 id="central-logs-title">گزارش‌های عملیاتی بات انتخاب‌شده</h2>
+      <form id="central-logs-search"><label for="central-logs-query">جستجو در گزارش‌ها</label><div class="central-search-row"><input id="central-logs-query" type="search" maxlength="100"><button type="submit">دریافت گزارش‌ها</button></div></form>
+      <p id="central-logs-status" role="status" aria-live="polite"></p>
+      <div id="central-logs"></div>
+      <nav class="central-pager" aria-label="صفحه‌های گزارش"><button id="central-logs-prev" type="button" disabled>قبلی</button><span id="central-logs-page"></span><button id="central-logs-next" type="button" disabled>بعدی</button></nav>
+    </section>
+  </section>
+  <button id="central-retry" type="button" hidden>تلاش دوباره</button>
+</main>
+</body>
+</html>

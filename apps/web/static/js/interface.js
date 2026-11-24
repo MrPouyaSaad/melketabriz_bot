@@ -20,7 +20,7 @@
   const toast = message => { const el = $('.toast'); if (!el) return; el.textContent = message; el.hidden = false; setTimeout(() => el.hidden = true, 4000); };
   $$('[data-copy-username]').forEach(b=>b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(b.dataset.copyUsername);toast('نام کاربری کپی شد.');}catch{toast('کپی خودکار در دسترس نیست.');}}));
   const linkForm = $('[data-link-form]');
-  if (linkForm) {
+  if (linkForm && !linkForm.closest('.link-builder-v2')) {
     const wrapper=document.createElement('div');wrapper.className='link-builder-layout';linkForm.before(wrapper);wrapper.append(linkForm);
     const aside=document.createElement('aside');aside.className='link-summary-aside';const heading=document.createElement('h3');heading.textContent='خلاصهٔ لینک';aside.append(heading);const summary=$('[data-link-summary]');if(summary)aside.append(summary);wrapper.append(aside);
     const cancel=document.createElement('button');cancel.type='button';cancel.className='button secondary';cancel.textContent='بستن فرم';cancel.addEventListener('click',()=>{if(linkForm.dataset.dirty==='1'&&!confirm('فرم ذخیره نشده است. فعلاً بسته شود؟'))return;$('.link-create').open=false;});aside.append(cancel);
@@ -237,7 +237,7 @@
   $$('.bottom-nav a').forEach(a => { if (location.pathname.startsWith(new URL(a.href).pathname)) { a.classList.add('active'); a.setAttribute('aria-current', 'page'); } });
   const env = $('select[data-environment]');
   if (env) { env.value = document.body.dataset.environment || new URL(location).searchParams.get('environment') || 'production'; env.addEventListener('change', () => { const url = new URL(location); url.searchParams.set('environment', env.value); if (/\/admin\/bots\/.+/.test(url.pathname)) { url.pathname = '/admin/bots'; url.hash = ''; } location.assign(url); }); }
-  $$('[data-logout]').forEach(b => b.addEventListener('click', async () => { const r = await fetch('/api/logout', {method:'POST'}); if (r.ok) location.assign('/'); else toast('خروج انجام نشد؛ دوباره تلاش کنید.'); }));
+  $$('[data-logout]').forEach(b => b.addEventListener('click', async () => { const cookieName = document.body.dataset.csrfCookie || 'advisor24_csrf'; const csrf = document.cookie.split('; ').find(x => x.startsWith(cookieName + '='))?.split('=').slice(1).join('=') || document.querySelector('input[name="csrf_token"]')?.value || ''; try { const r = await fetch('/api/logout', {method:'POST', headers:{'X-CSRF-Token':decodeURIComponent(csrf)}}); if (r.ok) location.assign('/'); else toast('خروج انجام نشد؛ دوباره تلاش کنید.'); } catch { toast('ارتباط قطع است؛ خروج انجام نشد.'); } }));
   const picker = $('.bot-quick-nav');
   if (picker) {
     const label = document.createElement('label'); label.className = 'mobile-section-picker'; label.textContent = 'بخش‌های بات';
@@ -258,7 +258,7 @@
   });
   enhanceTables(); const content = $('.page-wrap'); if (content) new MutationObserver(enhanceTables).observe(content,{childList:true,subtree:true});
   const dirty = new Set();
-  $$('form[method="post"]').forEach(form => {
+  $$('form[method="post"]:not([data-native-submit])').forEach(form => {
     form.addEventListener('input', () => { dirty.add(form); form.dataset.dirty='1'; });
     form.addEventListener('submit', async event => {
       if (event.defaultPrevented || !new URL(form.action).pathname.startsWith('/api/')) return;

@@ -1,0 +1,17 @@
+#management-app .management-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:24px}
+#management-app [hidden]{display:none!important}
+#management-app .panel,#management-app form,#management-app fieldset{min-width:0}
+#management-app form{display:grid;gap:12px;margin-block:16px}
+#management-app label{display:grid;gap:6px}
+#management-app input,#management-app select,#management-app textarea{max-width:100%;min-height:44px;box-sizing:border-box}
+#management-app fieldset{border:1px solid var(--border,#dce4ec);border-radius:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px}
+#management-app fieldset label{display:flex;align-items:center;overflow-wrap:anywhere;font-size:12px}
+#management-app input[type=checkbox]{width:18px;min-height:18px;flex:none}
+#management-app .management-card{border:1px solid var(--border,#dce4ec);border-radius:12px;padding:16px;margin-block:12px;overflow-wrap:anywhere}
+#management-app .management-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#management-app button{min-height:44px}
+#management-app .preserve-lines,#management-app pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit}
+#management-app .management-output{display:block;direction:ltr;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+#management-status{padding-block:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:1000px){#management-app .management-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:390px){#management-app fieldset{grid-template-columns:minmax(0,1fr)}}

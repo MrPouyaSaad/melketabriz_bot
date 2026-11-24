@@ -19,6 +19,11 @@ _HANDLER_MARK = "advisor24-db-log-handler"
 
 def redact_log_value(value: Any, limit: int = 500) -> str:
     text = str(value or "")
+    # Never persist authenticated URLs, raw initData or session cookies in
+    # operational logs (including exception strings from HTTP clients).
+    text = re.sub(r"https?://[^\s<>\"']+", "[URL]", text, flags=re.I)
+    text = re.sub(r"\b\d{5,}:[A-Za-z0-9_-]{12,}", "[BOT_TOKEN]", text)
+    text = re.sub(r"(?i)\b(?:launch|init_data|initData|cookie|set-cookie|csrf_token)\b\s*[:=]\s*[^\r\n]+", "[AUTH_REDACTED]", text)
     text = _SECRET_RE.sub(lambda match: f"{match.group(1)}[REDACTED]", text)
     text = _PHONE_RE.sub("[PHONE]", text)
     return text[:limit]
@@ -115,7 +120,7 @@ def log_view(row: AppLog) -> dict[str, Any]:
         "level": row.level,
         "category": row.category,
         "bot_id": row.bot_id or "—",
-        "message": row.message,
-        "technical_detail": row.technical_detail or "",
+        "message": redact_log_value(row.message),
+        "technical_detail": redact_log_value(row.technical_detail, 4000),
         "correlation_id": row.correlation_id or "—",
     }

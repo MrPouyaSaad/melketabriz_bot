@@ -1,0 +1,23 @@
+[Unit]
+Description=Advisor24 independent analytics worker (optional)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/advisor24/current
+EnvironmentFile=/opt/advisor24/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/advisor24/.venv/bin/python analytics_worker.py
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=15
+KillMode=control-group
+MemoryMax=512M
+CPUQuota=50%
+TasksMax=16
+Nice=10
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -28,7 +28,7 @@ from .db import session_scope
 from .app_logging import record_log
 from .models import BotSearchLink, Tenant
 from .property_sources import read_source_config, source_config_path
-from .settings import BASE_DIR
+from .settings import BASE_DIR, LOCAL_MINIAPP_MOCKS
 
 
 _LOCKS: dict[tuple[str, str, str], threading.Lock] = {}
@@ -105,7 +105,16 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
 
 
 def _source(bot_id: str) -> dict[str, Any]:
-    return read_source_config(source_config_path(bot_id))
+    source = read_source_config(source_config_path(bot_id))
+    if LOCAL_MINIAPP_MOCKS:
+        source.update({
+            "source_id": "local-fixture",
+            "source_version": "v1",
+            "api_base_url": "http://127.0.0.1:9/local-fixture",
+            "site_base": "http://127.0.0.1:8000/local-fixture",
+            "share_api": "http://127.0.0.1:9/local-fixture/share",
+        })
+    return source
 
 
 def filter_version(filters: dict[str, Any]) -> str:
@@ -185,7 +194,7 @@ def _normalized_codes(values: object) -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
     for value in raw_values:
-        for token in re.split(r"[\s,،]+", str(value or "").translate(text_digits)):
+        for token in re.split(r"[\s,،;؛]+", str(value or "").translate(text_digits)):
             token = token.strip()
             if token and token not in seen:
                 seen.add(token)
@@ -230,6 +239,7 @@ def _state_payload(
         "processed_count": 0 if str(filters.get("mode") or "filters") == "codes" else None,
         "missing_codes": [],
         "temporary_failed_codes": [],
+        "has_more": False,
     }
 
 
@@ -267,6 +277,48 @@ def public_status(payload: dict[str, Any] | None) -> dict[str, Any]:
     }
     return {
         "status": status,
+        "status_label": labels.get(status, "ÙˆØ¶Ø¹ÛŒØª Ù†Ø§Ù…Ø´Ø®Øµ"),
+        "filter_version": payload.get("filter_version"),
+        "page": payload.get("page", 1),
+        "limit": payload.get("limit", 24),
+        "source_id": payload.get("source_id", ""),
+        "source_version": payload.get("source_version", ""),
+        "ttl_seconds": payload.get("ttl_seconds", _DEFAULT_TTL_SECONDS),
+        "result_count": payload.get("result_count"),
+        "prepared_at": payload.get("prepared_at"),
+        "expires_at": payload.get("expires_at"),
+        "last_successful_update": payload.get("last_successful_update"),
+        "last_used_at": payload.get("last_used_at"),
+        "error": payload.get("error"),
+        "mode": payload.get("mode") or "filters",
+        "requested_count": payload.get("requested_count"),
+        "processed_count": payload.get("processed_count"),
+        "missing_codes": payload.get("missing_codes") or [],
+        "temporary_failed_codes": payload.get("temporary_failed_codes") or [],
+        "has_more": bool(payload.get("has_more")) if "has_more" in payload else (
+            int(payload.get("result_count") or 0) >= int(payload.get("limit") or 0) > 0
+        ),
+    }
+
+
+def source_page_has_more(value: dict[str, Any] | None, *, page_limit: int,
+                         row_count: int | None = None) -> bool:
+    """Read the shared source adapter's pagination decision.
+
+    ``value`` may be a source result (with ``pagination``) or a prepared cache
+    metadata object (with top-level ``has_more``).  Older cache/source payloads
+    lack metadata, so the bounded row-count rule remains a compatibility
+    fallback only.
+    """
+    value = value if isinstance(value, dict) else {}
+    if isinstance(value.get("has_more"), bool):
+        return value["has_more"]
+    pagination = value.get("pagination")
+    if isinstance(pagination, dict) and isinstance(pagination.get("has_more"), bool):
+        return pagination["has_more"]
+    return int(row_count if row_count is not None else 0) >= int(page_limit)
+    return {
+        "status": status,
         "status_label": labels.get(status, "وضعیت نامشخص"),
         "filter_version": payload.get("filter_version"),
         "page": payload.get("page", 1),
@@ -285,6 +337,7 @@ def public_status(payload: dict[str, Any] | None) -> dict[str, Any]:
         "processed_count": payload.get("processed_count"),
         "missing_codes": payload.get("missing_codes") or [],
         "temporary_failed_codes": payload.get("temporary_failed_codes") or [],
+        "has_more": bool(payload.get("has_more")),
     }
 
 
@@ -594,8 +647,16 @@ def prepare_link_cache(
                 or str(active_source.get("source_version") or "1") != str(source.get("source_version") or "1")
             ):
                 raise RuntimeError("source configuration changed during preparation")
+            source_rows = result.get("list", [])
+            if not isinstance(source_rows, list):
+                raise RuntimeError("invalid source page")
+            # The source is asked for one bounded page.  Some upstream
+            # versions ignore ``limit``; never let that turn one cache page
+            # into an unbounded snapshot or change its ordering contract.
+            source_has_more = source_page_has_more(
+                result, page_limit=page_limit, row_count=len(source_rows))
             rows: list[dict[str, Any]] = []
-            for raw in result.get("list", []):
+            for raw in source_rows[:page_limit]:
                 prop = parse_property(raw)
                 code = str(prop.get("code") or "").strip()
                 if not code:
@@ -641,6 +702,7 @@ def prepare_link_cache(
                 "expires_at": (now + timedelta(seconds=_ttl(source))).isoformat(),
                 "last_successful_update": now.isoformat(),
                 "result_count": len(rows),
+                "has_more": source_has_more,
                 "error": None,
                 "rows": rows,
             }
@@ -653,6 +715,7 @@ def prepare_link_cache(
                 "status": "error",
                 "error": str(exc)[:240],
                 "result_count": None,
+                "has_more": False,
                 "rows": [],
             }
             latest = _read_json(path)
@@ -662,16 +725,18 @@ def prepare_link_cache(
             return public_status(failed)
 
 
-def refresh_pending_search_links(max_links: int = 2) -> int:
+def refresh_pending_search_links(max_links: int = 2, *, bot_ids: set[str] | None = None) -> int:
     """Worker tick: publish new or recently-used expired link pages."""
     candidates: list[tuple[str, str, dict[str, Any], str]] = []
     with session_scope() as db:
-        rows = db.execute(
-            select(BotSearchLink, Tenant)
+        query = select(BotSearchLink, Tenant)
+        query = (query
             .join(Tenant, Tenant.bot_id == BotSearchLink.bot_id)
             .where(BotSearchLink.is_active.is_(True), Tenant.bot_type == "advisor")
-            .order_by(BotSearchLink.updated_at.asc())
-        ).all()
+        )
+        if bot_ids is not None:
+            query = query.where(Tenant.bot_id.in_(bot_ids))
+        rows = db.execute(query.order_by(BotSearchLink.updated_at.asc())).all()
         for row, tenant in rows:
             filters = json.loads(row.filters_json or "{}")
             status = link_status(tenant.bot_id, row.short_id, filters, tenant.environment)

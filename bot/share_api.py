@@ -13,6 +13,7 @@ import requests
 from core.app_logging import record_log
 
 from .constants import SHARE_API
+from core.latency_diagnostics import enabled, observe
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -87,11 +88,16 @@ def fetch_share_template(code: str, use_cache=True, source: dict | None = None) 
                 return cached
     share_api = str(source_value.get("share_api") or SHARE_API).rstrip("/")
     url = f"{share_api}/{code_str}"
+    diagnostics = enabled()
+    started = time.perf_counter() if diagnostics else 0.0
     try:
         # Share text is supplementary to the property result.  Keep it
         # bounded so a slow source cannot delay the first property send for
         # the full legacy timeout.
         r = requests.get(url, timeout=(3, 8), headers=HEADERS, proxies=NO_PROXY)
+        if diagnostics:
+            observe("property_share.http", (time.perf_counter() - started) * 1000,
+                    status=str(r.status_code), status_code=r.status_code)
         if r.status_code != 200:
             _log(f"code {code_str}: HTTP {r.status_code}")
             return None
@@ -105,6 +111,9 @@ def fetch_share_template(code: str, use_cache=True, source: dict | None = None) 
             _save_cache()
         return template
     except Exception as e:
+        if diagnostics:
+            observe("property_share.http", (time.perf_counter() - started) * 1000,
+                    status=type(e).__name__)
         _log(f"code {code_str}: request failed ({type(e).__name__})")
         return None
 

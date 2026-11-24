@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import os
 import hashlib
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from .bale import default_client_factory
 from .db import session_scope
 from .app_logging import record_log
-from .models import AdminAudit, BaleOwnerIdentity, Owner, ReporterBot, ReporterDeliveryLog, Tenant
+from .models import (AdminAudit, BaleOwnerIdentity, Owner, ReporterBot,
+                     ReporterDeliveryLog, ReporterRecipient,
+                     ReporterRecipientDelivery, Tenant)
 from .security import decrypt_token
 
 
@@ -199,7 +202,7 @@ def capture_reporter_start(*, bale_user_id: object, bale_chat_id: object,
     return result["status"] == "connected"
 
 
-async def deliver_report(*, tenant_id: int, event_type: str, text: str,
+async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
                          idempotency_key: str | None = None,
                          _idempotency_key_scoped: bool = False,
                          _allow_admin_test: bool = False) -> bool:
@@ -284,7 +287,14 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str,
                 event_type=event_type, status="sending", payload_text=text, attempts=1, idempotency_key=None,
             )
             db.add(log)
-        db.flush()
+        try:
+            # A second process may claim the same durable idempotency key at
+            # the same time.  Let the winner send; the loser must not send a
+            # duplicate or abort delivery to other destinations.
+            with db.begin_nested():
+                db.flush()
+        except IntegrityError:
+            return False
         try:
             token = decrypt_token(reporter.token_ciphertext)
         except Exception:
@@ -351,6 +361,156 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str,
     return True
 
 
+def _recipient_idempotency_key(tenant_id: int, recipient_id: int, key: str) -> str:
+    value = f"tenant:{tenant_id}:recipient:{recipient_id}:{key}"
+    if len(value) <= 200:
+        return value
+    digest = hashlib.sha256(str(key).encode("utf-8")).hexdigest()
+    return f"tenant:{tenant_id}:recipient:{recipient_id}:{digest}"
+
+
+def _is_stale_sending(row: ReporterRecipientDelivery) -> bool:
+    created = row.created_at
+    if created is None:
+        return True
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return utcnow() - created > timedelta(minutes=10)
+
+
+async def _deliver_recipient(*, recipient_id: int, event_type: str, text: str,
+                             idempotency_key: str, _idempotency_key_scoped: bool = False) -> bool:
+    """Deliver one additional recipient without holding a DB transaction over I/O."""
+    client = None
+    with session_scope() as db:
+        recipient = db.get(ReporterRecipient, recipient_id)
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+        tenant = db.get(Tenant, recipient.tenant_id) if recipient else None
+        if (not recipient or not reporter or not tenant
+                or reporter.status != "active" or reporter.connection_status != "verified"
+                or not reporter.token_ciphertext or tenant.bot_type != "advisor"
+                or tenant.status not in ACTIVE_ADVISOR_STATUSES
+                or not recipient.enabled or recipient.verification_status != "verified"
+                or not recipient.can_post or recipient.reporter_id != reporter.id):
+            return False
+        key = idempotency_key if _idempotency_key_scoped else _recipient_idempotency_key(tenant.id, recipient.id, idempotency_key)
+        previous = db.scalar(select(ReporterRecipientDelivery).where(ReporterRecipientDelivery.idempotency_key == key))
+        if previous and previous.status == "delivered":
+            return True
+        if previous and previous.status == "sending" and not _is_stale_sending(previous):
+            return False
+        if previous:
+            previous.status, previous.error, previous.delivered_at = "sending", None, None
+            previous.payload_text = text
+            previous.attempts = (previous.attempts or 0) + 1
+            log = previous
+        else:
+            log = ReporterRecipientDelivery(
+                recipient_id=recipient.id, reporter_id=reporter.id, tenant_id=tenant.id,
+                event_type=event_type, status="sending", payload_text=text,
+                attempts=1, idempotency_key=key,
+            )
+            db.add(log)
+        try:
+            with db.begin_nested():
+                db.flush()
+        except IntegrityError:
+            return False
+        try:
+            token = decrypt_token(reporter.token_ciphertext)
+        except Exception:
+            log.status, log.error = "failed", "reporter_secret_unavailable"
+            recipient.last_error = "reporter_secret_unavailable"
+            return False
+        target = recipient.bale_chat_id
+    try:
+        client = default_client_factory(token)
+        await client.send_message(target, text)
+    except asyncio.CancelledError:
+        with session_scope() as db:
+            log = db.get(ReporterRecipientDelivery, log.id)
+            if log:
+                log.status, log.error = "failed", "delivery_cancelled"
+        raise
+    except Exception as exc:
+        blocked = exc.__class__.__name__ in {"Forbidden", "NotFound"}
+        with session_scope() as db:
+            log = db.get(ReporterRecipientDelivery, log.id)
+            recipient = db.get(ReporterRecipient, recipient_id)
+            if log:
+                log.status, log.error = "failed", "recipient_blocked" if blocked else "delivery_failed"
+            if recipient:
+                recipient.last_error = "recipient_blocked" if blocked else "delivery_failed"
+                if blocked:
+                    recipient.enabled = False
+                    recipient.can_post = False
+        return False
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+    with session_scope() as db:
+        log = db.get(ReporterRecipientDelivery, log.id)
+        recipient = db.get(ReporterRecipient, recipient_id)
+        if log:
+            log.status, log.delivered_at = "delivered", utcnow()
+        if recipient:
+            recipient.last_success_at, recipient.last_error = utcnow(), ""
+    return True
+
+
+async def deliver_report(*, tenant_id: int, event_type: str, text: str,
+                         idempotency_key: str | None = None,
+                         _idempotency_key_scoped: bool = False,
+                         _allow_admin_test: bool = False) -> bool:
+    """Deliver to the legacy owner and every verified recipient independently."""
+    if event_type not in REPORTER_EVENT_CATEGORIES and not (_allow_admin_test and event_type == "reporter.test"):
+        return False
+    owner_ok = await _deliver_owner_report(
+        tenant_id=tenant_id, event_type=event_type, text=text,
+        idempotency_key=idempotency_key, _idempotency_key_scoped=_idempotency_key_scoped,
+        _allow_admin_test=_allow_admin_test,
+    )
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+        tenant = db.get(Tenant, tenant_id)
+        if not reporter or not tenant:
+            return owner_ok
+        recipient_key = idempotency_key or f"adhoc:{event_type}:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:24]}"
+        rows = db.scalars(select(ReporterRecipient).where(
+            ReporterRecipient.tenant_id == tenant_id,
+            ReporterRecipient.reporter_id == reporter.id,
+            ReporterRecipient.enabled.is_(True),
+            ReporterRecipient.verification_status == "verified",
+            ReporterRecipient.can_post.is_(True),
+        ).order_by(ReporterRecipient.id)).all()
+        owner_targets = set(db.scalars(select(BaleOwnerIdentity.reporter_chat_id).where(
+            BaleOwnerIdentity.owner_id == tenant.owner_id,
+            BaleOwnerIdentity.status == "verified",
+            BaleOwnerIdentity.reporter_enabled.is_(True),
+            BaleOwnerIdentity.reporter_bot_id == str(reporter.bale_bot_id),
+            BaleOwnerIdentity.reporter_chat_id.is_not(None),
+        )).all())
+        work = [(row.id, row.bale_chat_id) for row in rows
+                if row.bale_chat_id not in owner_targets
+                and (event_type == "consultation.request" and row.consultation_enabled
+                     or event_type == "visit.request" and row.visit_enabled
+                     or event_type == "reporter.test")]
+    if not work:
+        return owner_ok
+    rendered = _with_source_name(text, tenant.display_name or tenant.bot_id, tenant.bot_id)
+    extra_ok = False
+    for recipient_id, _target in work:
+        if await _deliver_recipient(
+            recipient_id=recipient_id, event_type=event_type, text=rendered,
+            idempotency_key=recipient_key, _idempotency_key_scoped=_idempotency_key_scoped,
+        ):
+            extra_ok = True
+    return owner_ok or extra_ok
+
+
 def _tenant_idempotency_key(tenant_id: int, key: str) -> str:
     prefix = f"tenant:{tenant_id}:"
     value = prefix + str(key)
@@ -377,7 +537,7 @@ def _find_delivery_log(db, tenant_id: int, key: str,
     return row
 
 
-async def retry_failed_reports(limit: int = 20) -> int:
+async def retry_failed_reports(limit: int = 20, *, bot_ids: set[str] | None = None) -> int:
     """Retry durable reporter failures without touching advisor-bot replies."""
     with session_scope() as db:
         # A newly registered bot must not replay a previous reporter's history.
@@ -389,6 +549,7 @@ async def retry_failed_reports(limit: int = 20) -> int:
                    ReporterDeliveryLog.payload_text != "",
                    ReporterDeliveryLog.event_type.in_(tuple(REPORTER_EVENT_CATEGORIES)))
             .where(ReporterDeliveryLog.created_at >= registered_at if registered_at else True)
+            .where(ReporterDeliveryLog.tenant_id.in_(select(Tenant.id).where(Tenant.bot_id.in_(bot_ids))) if bot_ids is not None else True)
             .order_by(ReporterDeliveryLog.created_at)
             .limit(max(1, min(limit, 100)))
         ).all()
@@ -399,5 +560,22 @@ async def retry_failed_reports(limit: int = 20) -> int:
             tenant_id=tenant_id, event_type=event_type, text=text,
             idempotency_key=key, _idempotency_key_scoped=True,
         ):
+            delivered += 1
+    with session_scope() as db:
+        extra_rows = db.scalars(
+            select(ReporterRecipientDelivery)
+            .where(ReporterRecipientDelivery.status == "failed",
+                   ReporterRecipientDelivery.attempts < 5,
+                   ReporterRecipientDelivery.payload_text != "")
+            .where(ReporterRecipientDelivery.tenant_id.in_(select(Tenant.id).where(Tenant.bot_id.in_(bot_ids))) if bot_ids is not None else True)
+            .order_by(ReporterRecipientDelivery.created_at)
+            .limit(max(0, min(limit, 100)))
+        ).all()
+        extra_work = [(row.recipient_id, row.event_type, row.payload_text, row.idempotency_key)
+                      for row in extra_rows if row.recipient_id]
+    for recipient_id, event_type, payload, key in extra_work:
+        if await _deliver_recipient(recipient_id=recipient_id, event_type=event_type,
+                                    text=payload, idempotency_key=key,
+                                    _idempotency_key_scoped=True):
             delivered += 1
     return delivered

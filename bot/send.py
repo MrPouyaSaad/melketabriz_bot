@@ -1,26 +1,58 @@
-# bot/send.py
+"""One property-delivery boundary. Callers own context/actions, not transport.
+
+No implicit retry after uncertain delivery, no album-to-single-photo replay.
+Scheduled text-ledger publishing deliberately remains outside this boundary.
 """
-ارسال متن و آگهی به بله.
-"""
+from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 import os
-import threading
-from datetime import datetime, timedelta, timezone
+import weakref
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from baleRobot import InputMediaPhoto
+from baleRobot import APIError, InputFile, InputMediaPhoto, TooManyRequests
 
+from .constants import MAX_PROPERTY_PHOTOS
 from .formatting import format_property_local, format_share_template, normalize_property_message
-from .images import download_property_images_sync, cleanup_dir
+from . import images as image_tools
 from .share_api import fetch_share_template
 
 _client = None
-_MEDIA_FILE_CACHE = {}
-_MEDIA_FILE_CACHE_LOADED = False
-_MEDIA_FILE_CACHE_LOCK = threading.RLock()
+_limits = weakref.WeakKeyDictionary()
+ALBUM_CAPTION_LIMIT = max(1, min(4096, int(os.getenv("PROPERTY_ALBUM_CAPTION_LIMIT", "1024"))))
+UPLOAD_TIMEOUT = 45.0
+MAX_PENDING_SENDS = 16
+
+
+@dataclass(frozen=True)
+class DeliveryResult:
+    status: str  # sent, partial, rejected, uncertain, unavailable, busy
+    code: str
+    mode: str = "text"
+    message_ids: tuple[str, ...] = ()
+    photo_count: int = 0
+    error: str | None = None
+    retry_after: float | None = None
+    warnings: tuple[str, ...] = ()
+    media_message_ids: tuple[str, ...] = ()
+    text_message_ids: tuple[str, ...] = ()
+    followup_text: str = ""
+    text_complete: bool = True
+    content_text: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return self.status == "sent"
+
+
+@dataclass
+class _LoopBudget:
+    semaphore: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
+    preparation: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
+    source: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
+    pending: int = 0
 
 
 def set_client(client):
@@ -32,246 +64,282 @@ def get_client():
     return _client
 
 
-def _log(msg: str):
-    import time
-    ts = time.strftime("%H:%M:%S")
-    print(f"[{ts}] [SEND] {msg}")
-
-
-def _media_file_cache_path() -> Path:
-    configured = os.getenv("BOT_SHARE_CACHE_FILE", "")
-    if configured:
-        return Path(configured).with_name("media_file_ids.json")
-    bot_id = os.getenv("BOT_RUNTIME_ID", "default") or "default"
-    return Path("runtime_data") / bot_id / "media_file_ids.json"
-
-
-def _load_media_file_cache() -> None:
-    global _MEDIA_FILE_CACHE_LOADED, _MEDIA_FILE_CACHE
-    if _MEDIA_FILE_CACHE_LOADED:
-        return
-    with _MEDIA_FILE_CACHE_LOCK:
-        if _MEDIA_FILE_CACHE_LOADED:
-            return
-        try:
-            value = json.loads(_media_file_cache_path().read_text(encoding="utf-8"))
-            if isinstance(value, dict):
-                _MEDIA_FILE_CACHE = value
-        except (OSError, ValueError, TypeError):
-            _MEDIA_FILE_CACHE = {}
-        _MEDIA_FILE_CACHE_LOADED = True
-
-
-def _media_key(prop: dict, image: object) -> str:
-    source = prop.get("__source_config") if isinstance(prop.get("__source_config"), dict) else {}
-    source_id = str(prop.get("__source_id") or source.get("source_id") or "default")
-    source_version = str(prop.get("__source_version") or source.get("source_version") or "1")
-    if isinstance(image, dict):
-        url = str(image.get("image") or image.get("url") or "")
-        version = str(image.get("version") or image.get("updatedAt") or image.get("etag") or "")
-    else:
-        url, version = str(image), ""
-    # Only a digest is persisted; source URLs, credentials and bot tokens are
-    # never put into the media-cache key or its logs.
-    raw = f"{source_id}:{source_version}:{prop.get('code', '')}:{version}:{url}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-
-def _get_media_file_id(prop: dict, image: object) -> str:
-    _load_media_file_cache()
-    key = _media_key(prop, image)
-    with _MEDIA_FILE_CACHE_LOCK:
-        value = _MEDIA_FILE_CACHE.get(key)
-        if not isinstance(value, dict):
-            return ""
-        try:
-            expires_at = datetime.fromisoformat(str(value.get("expires_at")).replace("Z", "+00:00"))
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=timezone.utc)
-            if expires_at <= datetime.now(timezone.utc):
-                _MEDIA_FILE_CACHE.pop(key, None)
-                return ""
-        except (TypeError, ValueError):
-            return ""
-        return str(value.get("file_id") or "")
-
-
-def _store_media_file_id(prop: dict, image: object, file_id: str) -> None:
-    if not file_id:
-        return
-    _load_media_file_cache()
-    source = prop.get("__source_config") if isinstance(prop.get("__source_config"), dict) else {}
-    ttl = max(60, int(source.get("image_ttl_seconds") or 300))
-    key = _media_key(prop, image)
-    with _MEDIA_FILE_CACHE_LOCK:
-        _MEDIA_FILE_CACHE[key] = {
-            "file_id": str(file_id),
-            "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=ttl)).isoformat(),
-        }
-        try:
-            path = _media_file_cache_path()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = path.with_suffix(path.suffix + f".{os.getpid()}.part")
-            temporary.write_text(json.dumps(_MEDIA_FILE_CACHE, ensure_ascii=False), encoding="utf-8")
-            os.replace(temporary, path)
-        except OSError:
-            pass
-
-
-def _drop_media_file_ids(prop: dict, images: list) -> None:
-    _load_media_file_cache()
-    with _MEDIA_FILE_CACHE_LOCK:
-        for image in images:
-            _MEDIA_FILE_CACHE.pop(_media_key(prop, image), None)
-
-
-def _message_file_id(message) -> str:
-    photos = getattr(message, "photo", None) or []
-    if not photos:
-        return ""
-    return str(getattr(photos[-1], "file_id", "") or "")
-
-
 async def send_text(chat_id, text, **kwargs):
     if _client is None:
         return None
     try:
         return await _client.send_message(chat_id, text, **kwargs)
-    except Exception as e:
-        _log(f"send_text failed (chat={chat_id}): {e}")
+    except asyncio.CancelledError:
+        raise
+    except APIError as exc:
+        # Bale returns the validation reason in ``description``.  The old log
+        # only emitted ``BadRequest`` and made payload debugging impossible.
+        # Keep this useful without logging chat text, tokens, cookies, or URLs.
+        import re
+        description = str(getattr(exc, "description", "") or "").replace("\r", " ").replace("\n", " ")
+        description = re.sub(r"https?://[^\s'\"]+", "<url-redacted>", description)
+        description = re.sub(r"(launch|token|authorization|cookie)=?[^\s&]+", r"\1=<redacted>", description, flags=re.I)
+        markup = kwargs.get("reply_markup")
+        shape = type(markup).__name__ if markup is not None else "none"
+        if markup is not None and hasattr(markup, "inline_keyboard"):
+            kinds = []
+            for row in (getattr(markup, "inline_keyboard", None) or []):
+                for button in row:
+                    kinds.append(
+                        "web_app" if getattr(button, "web_app", None) else
+                        "callback_data" if getattr(button, "callback_data", None) is not None else
+                        "url" if getattr(button, "url", None) else "other"
+                    )
+            shape += ":" + ",".join(kinds)
+        print(f"[SEND] Bale API failed code={getattr(exc, 'error_code', None)} "
+              f"description={description or '<empty>'!r} markup={shape}")
+        return None
+    except Exception as exc:
+        markup = kwargs.get("reply_markup")
+        print(f"[SEND] text failed: {type(exc).__name__} "
+              f"markup={type(markup).__name__ if markup is not None else 'none'}")
         return None
 
 
 async def typing(chat_id, delay=1.0):
-    if _client is None:
-        await asyncio.sleep(delay)
-        return
-    try:
-        await _client.send_chat_action(chat_id, "typing")
-    except Exception:
-        pass
+    if _client is not None:
+        try:
+            await _client.send_chat_action(chat_id, "typing")
+        except Exception:
+            pass
     await asyncio.sleep(delay)
 
 
-async def send_property(prop, chat_id, header=None):
-    """Send property with API template (formatted) or fallback."""
-    if _client is None:
-        return
-    loop = asyncio.get_event_loop()
-    code = str(prop.get("code", "?"))
+def _length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
 
-    template = None
-    # The list endpoint is only a summary.  The Share API is the authoritative
-    # property-detail representation for search, code lookup, pagination and
-    # cached rows alike.  Its per-bot disk cache prevents repeat requests;
-    # failure still falls back to the normalized summary below.
-    try:
-        template = await loop.run_in_executor(
-            None, fetch_share_template, code, True, prop.get("__source_config"))
-    except Exception as e:
-        _log(f"code {code}: share fetch failed ({type(e).__name__})")
 
-    if template:
-        text = format_share_template(template, code, prop)
-    else:
-        text = format_property_local(prop)
+def _chunks(text: str, limit: int = 4096) -> list[str]:
+    # Preserve every character, including astral characters and critical fields.
+    result, current, size = [], [], 0
+    for char in text:
+        width = 2 if ord(char) > 65535 else 1
+        if size + width > limit:
+            result.append("".join(current))
+            current, size = [], 0
+        current.append(char)
+        size += width
+    if current:
+        result.append("".join(current))
+    return result
 
-    if header:
-        text = f"{header}\n{text}"
-    # This is the last shared presentation boundary for code lookup, search,
-    # saved-link and cached Share responses.  It protects against an old
-    # worker/configuration or a fully formatted upstream payload bypassing the
-    # normal formatter.
-    text = normalize_property_message(text)
 
-    # Search results and code lookups may contain only a property summary.
-    # Resolve the gallery for this property now, using the same source
-    # snapshot that produced the property. Later properties are prefetched by
-    # search with a small bounded look-ahead.
-    if not prop.get("template_only") and not prop.get("images"):
+def _message_ids(messages: Any) -> tuple[str, ...]:
+    values = messages if isinstance(messages, (list, tuple)) else [messages]
+    result = []
+    for value in values:
+        mid = (value.get("message_id") or value.get("id")) if isinstance(value, dict) else (
+            getattr(value, "message_id", None) or getattr(value, "id", None))
+        if mid is not None:
+            result.append(str(mid))
+    return tuple(result)
+
+
+async def _request(call):
+    # SDK must have auto_retry=False (bot/main.py). Only an explicit 429
+    # rejection is safe to replay here. Never replay network/5xx uncertainty.
+    for attempt in range(2):
         try:
-            from .api_client import fetch_images_by_code
-            gallery_result = await loop.run_in_executor(
-                None,
-                fetch_images_by_code,
-                code,
-                True,
-                prop.get("__source_config"),
-                True,
-            )
-            gallery, gallery_status = gallery_result if isinstance(gallery_result, tuple) else (gallery_result, "ok")
-            if gallery:
-                prop["images"] = gallery
-            elif gallery_status == "error":
-                prop["gallery_source_unavailable"] = True
-        except Exception as e:
-            _log(f"code {code}: gallery fetch failed ({type(e).__name__})")
+            return await asyncio.wait_for(call(), timeout=UPLOAD_TIMEOUT)
+        except TooManyRequests as exc:
+            delay = float(exc.retry_after or 1)
+            if attempt or not 0 <= delay <= 2:
+                raise
+            await asyncio.sleep(delay)
+        except Exception:
+            raise
 
-    # Template-only or a genuinely empty gallery: send the property text.
-    if prop.get("template_only") or not prop.get("images"):
-        if prop.get("gallery_source_unavailable"):
-            await send_text(
-                chat_id,
-                text + "\n\n⚠️ عکس‌های این آگهی موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کن.",
-            )
-        else:
-            await send_text(chat_id, text)
-        return
 
-    images, save_dir = [], ""
-    sent_media = False
+async def _background(pool, slots, function, *args, timeout=None):
+    # Bound actual thread work, including work whose customer stopped waiting.
+    # A timeout/cancellation never frees an executor slot prematurely.
+    async def run():
+        await slots.acquire()
+        try:
+            future = asyncio.get_running_loop().run_in_executor(pool, function, *args)
+        except Exception:
+            slots.release()
+            raise
+        def finished(done):
+            slots.release()
+            if not done.cancelled():
+                done.exception()  # Retrieve late errors after the caller left.
+        future.add_done_callback(finished)
+        return await asyncio.shield(future)
+    return await asyncio.wait_for(run(), timeout=timeout)
+
+
+async def deliver_property_media(client, chat_id, code: str, text: str,
+                                 uploads: list[InputFile], *, reply_markup=None,
+                                 actions_text: str | None = None) -> DeliveryResult:
+    """Shared Bale transport, independent of selection/gallery/business flows.
+
+    Prepared uploads only; exactly one album for 2..MAX_PROPERTY_PHOTOS.
+    Inline controls go on one follow-up, never on sendMediaGroup.
+    """
+    uploads = uploads[:MAX_PROPERTY_PHOTOS]
+    count = len(uploads)
+    mode = "album" if count > 1 else "photo" if count else "text"
+    ids, media_ids, text_ids, warnings = [], [], [], []
+    accepted = False
+    followup = ""
+    pending_followup = ""
+    completed_followup_chunks = 0
     try:
-        prepared_paths = prop.get("__prepared_image_paths")
-        if isinstance(prepared_paths, list):
-            images = [
-                str(path) for path in prepared_paths
-                if path and os.path.isfile(str(path)) and os.path.getsize(str(path)) > 500
-            ]
-        if not images:
-            images, save_dir = await loop.run_in_executor(
-                None, download_property_images_sync, prop)
-        if images:
-            if len(images) > 1:
-                try:
-                    gallery = prop.get("images", [])[:len(images)]
-                    cached_ids = [_get_media_file_id(prop, item) for item in gallery]
-                    media_source = cached_ids if len(cached_ids) == len(images) and all(cached_ids) else [Path(p) for p in images]
-                    media = [InputMediaPhoto(item, caption=text if i == 0 else None)
-                             for i, item in enumerate(media_source)]
-                    sent_messages = await _client.send_media_group(chat_id, media)
-                    if not all(cached_ids):
-                        for item, message in zip(gallery, sent_messages or []):
-                            _store_media_file_id(prop, item, _message_file_id(message))
-                    sent_media = True
-                except Exception as e:
-                    _drop_media_file_ids(prop, prop.get("images", [])[:len(images)])
-                    _log(f"code {code}: album failed ({type(e).__name__})")
-            if not sent_media:
-                for i, path in enumerate(images):
-                    try:
-                        gallery = prop.get("images", [])
-                        cached_id = _get_media_file_id(prop, gallery[i]) if i < len(gallery) else ""
-                        if cached_id:
-                            try:
-                                sent_message = await _client.send_photo(
-                                    chat_id, cached_id, caption=text if i == 0 else None)
-                            except Exception:
-                                _drop_media_file_ids(prop, [gallery[i]])
-                                cached_id = ""
-                        if not cached_id:
-                            with open(path, "rb") as f:
-                                sent_message = await _client.send_photo(
-                                    chat_id, f, caption=text if i == 0 else None)
-                            if i < len(gallery):
-                                _store_media_file_id(prop, gallery[i], _message_file_id(sent_message))
-                        sent_media = True
-                        break
-                    except Exception as e:
-                        _log(f"code {code}: single photo {i+1} failed ({type(e).__name__})")
-        if not sent_media:
-            await send_text(chat_id, text)
-    except Exception as e:
-        _log(f"code {code}: property send failed ({type(e).__name__})")
-        await send_text(chat_id, text)
+        caption_limit = ALBUM_CAPTION_LIMIT if count > 1 else 4096
+        spill = bool(count and _length(text) > caption_limit)
+        caption = None if spill else text
+        if count > 1:
+            media = [InputMediaPhoto(upload, caption=caption if index == 0 else None)
+                     for index, upload in enumerate(uploads)]
+            response = await _request(lambda: client.send_media_group(chat_id, media))
+            accepted = True
+            media_ids.extend(_message_ids(response))
+            ids.extend(media_ids)
+            # Do not replay even a partial/malformed provider response.
+            if not isinstance(response, (tuple, list)) or len(response) != count:
+                return DeliveryResult("uncertain", code, mode, tuple(ids), count, "incomplete_album_response",
+                                      media_message_ids=tuple(media_ids), content_text=text,
+                                      text_complete=False)
+        elif count:
+            kwargs = {"caption": caption}
+            if reply_markup is not None and not spill and actions_text is None:
+                kwargs["reply_markup"] = reply_markup
+            response = await _request(lambda: client.send_photo(chat_id, uploads[0], **kwargs))
+            accepted = True
+            media_ids.extend(_message_ids(response))
+            ids.extend(media_ids)
+        # Combine overflow text and controls. No duplicated full caption.
+        followup = text if not count or spill else ""
+        if reply_markup is not None and (count != 1 or spill or actions_text is not None):
+            followup += ("\n\n" if followup else "") + (actions_text or "اقدام برای این ملک")
+        elif actions_text:
+            followup += ("\n\n" if followup else "") + actions_text
+        chunks = _chunks(followup)
+        pending_followup = followup
+        for index, chunk in enumerate(chunks):
+            kwargs = {"reply_markup": reply_markup} if reply_markup is not None and index == len(chunks) - 1 else {}
+            response = await _request(lambda chunk=chunk, kwargs=kwargs: client.send_message(chat_id, chunk, **kwargs))
+            accepted = True
+            received = _message_ids(response)
+            text_ids.extend(received)
+            ids.extend(received)
+            completed_followup_chunks = index + 1
+            pending_followup = "\n".join(chunks[completed_followup_chunks:])
+        if not ids:
+            warnings.append("provider_message_ids_unavailable")
+        return DeliveryResult("sent", code, mode, tuple(ids), count, warnings=tuple(warnings),
+                              media_message_ids=tuple(media_ids), text_message_ids=tuple(text_ids),
+                              followup_text=followup, text_complete=True, content_text=text)
+    except asyncio.CancelledError:
+        # Cancellation may occur after provider acceptance. Propagate so caller
+        # stops its session; never initiate fallback traffic while disconnecting.
+        raise
+    except TooManyRequests as exc:
+        return DeliveryResult("partial" if accepted else "rejected", code, mode, tuple(ids), count,
+                              "rate_limited", float(exc.retry_after or 1),
+                              media_message_ids=tuple(media_ids), text_message_ids=tuple(text_ids),
+                              followup_text=pending_followup,
+                              text_complete=completed_followup_chunks >= len(_chunks(followup)),
+                              content_text=text)
+    except APIError as exc:
+        state = "uncertain" if (exc.error_code or 0) >= 500 else "partial" if accepted else "rejected"
+        return DeliveryResult(state, code, mode, tuple(ids), count, f"bale_api_{exc.error_code}",
+                              media_message_ids=tuple(media_ids), text_message_ids=tuple(text_ids),
+                              followup_text=pending_followup,
+                              text_complete=completed_followup_chunks >= len(_chunks(followup)),
+                              content_text=text)
+    except Exception as exc:
+        return DeliveryResult("uncertain", code, mode, tuple(ids), count, type(exc).__name__,
+                              media_message_ids=tuple(media_ids), text_message_ids=tuple(text_ids),
+                              followup_text=pending_followup,
+                              text_complete=completed_followup_chunks >= len(_chunks(followup)),
+                              content_text=text)
+
+
+def _prepare_uploads(prop: dict, max_photos: int) -> list[InputFile]:
+    paths, directory = image_tools.download_property_images_sync(prop, max_photos=max_photos)
+    try:
+        # SDK InputFile eagerly reads files; do that off the event loop too.
+        uploads = []
+        for path in paths[:max_photos]:
+            content = Path(path).read_bytes()
+            suffix = "png" if content.startswith(b"\x89PNG\r\n\x1a\n") else "jpg"
+            uploads.append(InputFile(content, filename=f"property.{suffix}"))
+        return uploads
     finally:
-        cleanup_dir(save_dir)
+        image_tools.cleanup_dir(directory)
+
+
+def _fetch_gallery(code: str, source: dict | None, refresh: bool):
+    from .api_client import fetch_images_by_code
+    if refresh:
+        return fetch_images_by_code(code, True, source, True, force_refresh=True)
+    return fetch_images_by_code(code, True, source, True)
+
+
+async def send_property(prop, chat_id, header=None, *, caption=None, reply_markup=None,
+                        actions_text=None, resolve_gallery=True, max_photos=MAX_PROPERTY_PHOTOS,
+                        client=None, refresh_gallery=False):
+    """Compatible facade for all ordinary listing flows; structured outcome.
+
+    ``caption`` + ``resolve_gallery=False`` preserves specialized comparison
+    cards. Source identity is frozen locally before background preparation.
+    """
+    client, code = client or _client, str(prop.get("code") or "?")
+    if client is None:
+        return DeliveryResult("unavailable", code, error="client_unavailable")
+    loop = asyncio.get_running_loop()
+    budget = _limits.setdefault(loop, _LoopBudget())
+    if budget.pending >= MAX_PENDING_SENDS:
+        return DeliveryResult("busy", code, error="delivery_backpressure")
+    budget.pending += 1
+    try:
+        async with budget.semaphore:
+            value = dict(prop)
+            value["__source_config"] = dict(prop.get("__source_config") or {})
+            warnings = []
+            text = caption
+            if text is None:
+                try:
+                    template = await _background(image_tools.get_executor(), budget.source,
+                        fetch_share_template, code, True, value.get("__source_config"), timeout=15)
+                except Exception:
+                    template = None
+                    warnings.append("share_unavailable")
+                text = format_share_template(template, code, value) if template else format_property_local(value)
+                text = normalize_property_message(f"{header}\n{text}" if header else text)
+            if resolve_gallery and not value.get("template_only"):
+                try:
+                    response = await _background(image_tools.get_executor(), budget.source,
+                        _fetch_gallery, code, value.get("__source_config"), refresh_gallery, timeout=18)
+                    gallery, status = response if isinstance(response, tuple) else (response, "ok")
+                    if status == "error":
+                        warnings.append("gallery_unavailable")
+                    if gallery:
+                        # Full gallery replaces the summary, never another code.
+                        value["images"] = gallery
+                except Exception:
+                    warnings.append("gallery_unavailable")
+            uploads = []
+            if not value.get("template_only") and max_photos > 0:
+                try:
+                    uploads = await _background(image_tools.get_preparation_executor(), budget.preparation,
+                        _prepare_uploads, value, min(MAX_PROPERTY_PHOTOS, max_photos), timeout=25)
+                except Exception:
+                    warnings.append("media_preparation_failed")
+            if not uploads and ("gallery_unavailable" in warnings or value.get("gallery_source_unavailable")):
+                text += "\n\n⚠️ عکس‌های این آگهی موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کن."
+            result = await deliver_property_media(client, chat_id, code, text, uploads,
+                                reply_markup=reply_markup, actions_text=actions_text)
+            if warnings:
+                from dataclasses import replace
+                result = replace(result, warnings=result.warnings + tuple(warnings))
+            return result
+    finally:
+        budget.pending -= 1

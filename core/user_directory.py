@@ -176,7 +176,7 @@ def insert_once(db, model, values, key_columns):
         from sqlalchemy.dialects.postgresql import insert
     else:
         from sqlalchemy.dialects.sqlite import insert
-    db.execute(insert(model).values(**values).on_conflict_do_nothing(index_elements=key_columns))
+    return db.execute(insert(model).values(**values).on_conflict_do_nothing(index_elements=key_columns)).rowcount
 
 
 def _utc(value):

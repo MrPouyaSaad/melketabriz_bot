@@ -27,6 +27,7 @@ from .api_client import fetch_property_by_code
 from .images import get_executor
 from . import config_loader as CFG
 from .constants import DIV
+from core.feature_flags import callback_feature, enabled_for_bot
 
 
 # ============ لاگ محلی ============
@@ -499,6 +500,24 @@ async def cb_story(call):
     await handle_callback_story(call, code)
 
 
+async def cb_comparison(call):
+    from .flows import comparison
+    state = get_state(call.from_user.id)
+    action = (call.data or "")[len("comparison_"):]
+    await answer(call)
+    if action.startswith("priority_"):
+        await comparison.choose_priority(call.message.chat.id, state, action[len("priority_"):])
+    elif action in {"back", "cancel", "restart"}:
+        await comparison.control(call.message.chat.id, state, action)
+
+
+async def cb_catalog(call):
+    from .flows import catalog
+    await answer(call)
+    await catalog.handle_callback(call.message.chat.id, get_state(call.from_user.id),
+                                  (call.data or "")[len("catalog_"):])
+
+
 # ============ continue ============
 
 async def handle_continue_yes(call):
@@ -599,6 +618,8 @@ CALLBACK_HANDLERS = [
     (lambda d: d == "vskip", cb_visit_skip),
     (lambda d: d.startswith("visit_"), cb_visit_from_prop),
     (lambda d: d.startswith("story_"), cb_story),
+    (lambda d: d.startswith("comparison_"), cb_comparison),
+    (lambda d: d.startswith("catalog_"), cb_catalog),
     (lambda d: d.startswith("like_"), cb_like),
     (lambda d: d.startswith("dis_"), cb_dislike),
     (lambda d: len(d) > 4 and d.startswith("dr") and d[2] in "1234" and d[3] == "_",
@@ -611,6 +632,29 @@ CALLBACK_HANDLERS = [
 
 async def handle_callback(call):
     data = call.data or ""
+    feature = callback_feature(data)
+    if feature in {"property_pdf", "property_comparison"}:
+        from .smart_tools import smart_tools_visible
+        if not smart_tools_visible():
+            state = get_state(call.from_user.id)
+            if feature == "property_pdf":
+                from .flows.catalog import clear
+                clear(state)
+            else:
+                state.comparison_step = "idle"
+                state.comparison_first = state.comparison_second = None
+            await answer(call, "ابزارهای هوشمند موقتاً در دسترس نیستند.")
+            return
+    if feature and not enabled_for_bot(runtime_bot_id(), feature):
+        if feature == "property_pdf":
+            from .flows.catalog import clear
+            clear(get_state(call.from_user.id))
+        if feature == "property_comparison":
+            state = get_state(call.from_user.id)
+            state.comparison_step = "idle"
+            state.comparison_first = state.comparison_second = None
+        await answer(call, "این امکان برای این بات غیرفعال است.")
+        return
     set_current_user(call.from_user.id)
     resolve_verified_owner(call.from_user.id, getattr(call.message, "chat_id", None))
     try:

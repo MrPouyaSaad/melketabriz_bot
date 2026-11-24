@@ -121,7 +121,8 @@ class SecurityRelease(unittest.TestCase):
             owner = Owner(username="admin", password_hash="not-used", role="superadmin")
             db.add(owner)
             db.flush()
-            cookie = issue_session(owner.id, owner.role, 300)
+            # Server-side sessions must share the uncommitted owner transaction.
+            cookie = issue_session(owner.id, owner.role, 300, db=db)
         with closing(TestClient(web.app)) as client:
             client.cookies.set(SESSION_COOKIE, cookie)
             fake_verify = AsyncMock(return_value=SimpleNamespace(ok=False, message="fixture rejected"))

@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# Retained historical implementation below for reference only. It initializes
+# schema and starts pollers automatically, bypassing the reviewed cutover plan.
+echo 'BLOCKED: legacy automatic deployment is retired. Follow docs/deployment/production-cutover.md.' >&2
+exit 2
+
 ARCHIVE=${1:?usage: deploy.sh /path/to/advisor24-release.zip}
 APP_DIR=${APP_DIR:-/opt/advisor24}
 WEB_SERVICE=${WEB_SERVICE:-advisor24-web.service}

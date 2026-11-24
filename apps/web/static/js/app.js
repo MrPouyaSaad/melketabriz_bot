@@ -4,6 +4,7 @@
   const normalizeDigits = (value) => String(value ?? '').replace(/[۰-۹]/g, (char) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(char))).replace(/[٠-٩]/g, (char) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(char)));
   const parseNumericInput = (value) => { const digits = normalizeDigits(value).replace(/[^0-9]/g, ''); return digits ? Number(digits) : null; };
   const formatMoney = (value) => value === null || value === undefined || value === '' || Number.isNaN(Number(value)) ? '' : new Intl.NumberFormat('fa-IR').format(Number(value));
+  window.Advisor24NumberFormat = Object.freeze({formatMoney, parseNumericInput});
   const persianUnits = ['','یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه','ده','یازده','دوازده','سیزده','چهارده','پانزده','شانزده','هفده','هجده','نوزده'];
   const persianTens = ['','','بیست','سی','چهل','پنجاه','شصت','هفتاد','هشتاد','نود'];
   const persianHundreds = ['','صد','دویست','سیصد','چهارصد','پانصد','ششصد','هفتصد','هشتصد','نهصد'];
@@ -31,6 +32,7 @@
   const detail = document.querySelector('[data-bot-id]');
   if (!detail) return;
   const botId = encodeURIComponent(detail.dataset.botId);
+  const linkApi = `${detail.dataset.linkBuilder === 'standalone' ? '/api/panel/bots' : '/api/admin/bots'}/${botId}/search-links`;
   const state = {usersPage: 1, buttonsPage: 1, analyticsButtonsPage: 1, relatedPage: 1, relatedMetric: '', relatedButtonId: ''};
   const cachePanel = document.querySelector('#cache');
   const tabList = detail.querySelector('.tab-list');
@@ -50,7 +52,7 @@
   const analyticsTab = tabList?.querySelector('[data-analytics-tab]');
   if (tabList && !tabList.querySelector('[data-tab="links"]')) tabList.insertBefore(linkTab, analyticsTab || null);
   const linkPanel = document.createElement('div');
-  linkPanel.className = 'tab-panel'; linkPanel.dataset.panel = 'links';
+  linkPanel.className = 'tab-panel link-builder-v2'; linkPanel.dataset.panel = 'links';
   linkPanel.innerHTML = `
     <div class="panel-heading"><div><span class="eyebrow">فیلترهای ذخیره‌شده برای اشتراک در استوری</span><h3>ساخت لینک جستجو</h3></div><span class="status-pill neutral">لینک اختصاصی بات</span></div>
     <p class="muted-text">لینک‌های اختصاصی این بات را بسازید و با مشتری به اشتراک بگذارید.</p>
@@ -113,11 +115,17 @@
   (detail.querySelector('.detail-tabs') || detail.querySelector('.bot-main-sections') || detail).appendChild(linkPanel);
 
   const linkForm = linkPanel.querySelector('[data-link-form]');
-  const builder = document.createElement('details'); builder.className = 'link-create';
-  const summary = document.createElement('summary'); summary.className = 'button primary'; summary.textContent = 'ساخت لینک'; builder.append(summary);
+  const builder = document.createElement('section'); builder.className = 'link-create';
+  const summary = document.createElement('h3'); summary.textContent = 'ساخت لینک اختصاصی'; builder.append(summary);
   linkPanel.prepend(builder);
   [...linkPanel.children].filter(node => node === linkForm || node.classList.contains('link-mode-tabs')).forEach(node => builder.append(node));
   linkPanel.querySelector('h3').textContent = 'لینک‌های این بات';
+  summary.textContent = 'ساخت لینک اختصاصی';
+  const results = document.createElement('div'); results.className = 'link-results'; results.dataset.linksBody = '';
+  results.innerHTML = '<div class="empty-state">در حال دریافت لینک‌ها…</div>';
+  linkPanel.querySelector('.table-wrap').replaceWith(results);
+  linkPanel.querySelector('[data-link-error]').setAttribute('role', 'alert');
+  linkPanel.querySelector('[data-link-created]').setAttribute('role', 'status');
   linkForm.addEventListener('input', () => linkForm.dataset.dirty = '1');
 
   const linkError = linkPanel.querySelector('[data-link-error]');
@@ -128,6 +136,7 @@
   let editingShortId = '';
   let linkMode = 'filters';
   let linkCodes = [];
+  let linkDisplayLimit = 8;
   let selectedAreaIds = new Set();
   let selectedGroupIds = new Set();
   let manualAreaIds = new Set();
@@ -137,13 +146,14 @@
     const seen = new Set();
     return normalized.split(/[\s,،]+/).map((item) => item.trim()).filter((item) => item && !seen.has(item) && (seen.add(item), true));
   };
-  const renderCodePreview = () => {
+  const renderCodePreview = (syncInput = false) => {
     const preview = linkPanel.querySelector('[data-link-code-preview]');
     if (!preview) return;
-    preview.innerHTML = linkCodes.length ? `<div class="link-code-count">${formatNumber(linkCodes.length)} کد یکتا</div>${linkCodes.map((code, index) => `<span class="link-code-chip" dir="ltr"><button type="button" data-code-up="${index}" aria-label="بالا بردن">↑</button><button type="button" data-code-down="${index}" aria-label="پایین بردن">↓</button><b>${escapeHtml(code)}</b><button type="button" data-code-remove="${index}" aria-label="حذف">×</button></span>`).join('')}` : '<span class="muted-text">هنوز کدی وارد نشده است.</span>';
-    preview.querySelectorAll('[data-code-remove]').forEach((button) => button.addEventListener('click', () => { linkCodes.splice(Number(button.dataset.codeRemove), 1); renderCodePreview(); renderLinkSummary(); }));
-    preview.querySelectorAll('[data-code-up]').forEach((button) => button.addEventListener('click', () => { const index = Number(button.dataset.codeUp); if (index > 0) [linkCodes[index - 1], linkCodes[index]] = [linkCodes[index], linkCodes[index - 1]]; renderCodePreview(); renderLinkSummary(); }));
-    preview.querySelectorAll('[data-code-down]').forEach((button) => button.addEventListener('click', () => { const index = Number(button.dataset.codeDown); if (index < linkCodes.length - 1) [linkCodes[index], linkCodes[index + 1]] = [linkCodes[index + 1], linkCodes[index]]; renderCodePreview(); renderLinkSummary(); }));
+    preview.innerHTML = linkCodes.length ? `<div class="link-code-count">${formatNumber(linkCodes.length)} کد یکتا${linkCodes.length > 100 ? ' · پیش‌نمایش ۱۰۰ کد نخست؛ همهٔ کدها ذخیره می‌شوند' : ''}</div>${linkCodes.slice(0,100).map((code, index) => `<span class="link-code-chip" dir="ltr"><button type="button" data-code-up="${index}" aria-label="بالا بردن">↑</button><button type="button" data-code-down="${index}" aria-label="پایین بردن">↓</button><b>${escapeHtml(code)}</b><button type="button" data-code-remove="${index}" aria-label="حذف">×</button></span>`).join('')}` : '<span class="muted-text">هنوز کدی وارد نشده است.</span>';
+    if (syncInput) linkPanel.querySelector('[data-link-codes]').value = linkCodes.join('\n');
+    preview.querySelectorAll('[data-code-remove]').forEach((button) => button.addEventListener('click', () => { linkCodes.splice(Number(button.dataset.codeRemove), 1); renderCodePreview(true); renderLinkSummary(); }));
+    preview.querySelectorAll('[data-code-up]').forEach((button) => button.addEventListener('click', () => { const index = Number(button.dataset.codeUp); if (index > 0) [linkCodes[index - 1], linkCodes[index]] = [linkCodes[index], linkCodes[index - 1]]; renderCodePreview(true); renderLinkSummary(); }));
+    preview.querySelectorAll('[data-code-down]').forEach((button) => button.addEventListener('click', () => { const index = Number(button.dataset.codeDown); if (index < linkCodes.length - 1) [linkCodes[index], linkCodes[index + 1]] = [linkCodes[index + 1], linkCodes[index]]; renderCodePreview(true); renderLinkSummary(); }));
   };
   const setLinkMode = (mode) => {
     linkMode = mode === 'codes' ? 'codes' : 'filters';
@@ -161,8 +171,8 @@
     if (linkMode === 'codes') {
       ['trade', 'ptype', 'areas', 'price_min', 'price_max', 'space_min', 'space_max', 'floor_min', 'floor_max', 'rooms_min', 'rooms_max', 'total_floors_min', 'total_floors_max', 'units_min', 'units_max'].forEach((key) => {
         if (key === 'areas') { selectedAreaIds.clear(); manualAreaIds.clear(); selectedGroupIds.clear(); }
-        else linkPanel.querySelector(`[data-link-${key.replace('_', '-')}]`)?.setAttribute('value', '');
-        const field = linkPanel.querySelector(`[data-link-${key.replace('_', '-')}]`);
+        else linkPanel.querySelector(`[data-link-${key.replaceAll('_', '-')}]`)?.setAttribute('value', '');
+        const field = linkPanel.querySelector(`[data-link-${key.replaceAll('_', '-')}]`);
         if (field && 'value' in field) field.value = '';
       });
       linkPanel.querySelectorAll('[data-link-construct] option, [data-link-deed] option').forEach((option) => { option.selected = false; });
@@ -275,7 +285,7 @@
   };
   const renderLinks = (links) => {
     const body = linkPanel.querySelector('[data-links-body]');
-    body.innerHTML = links.map((link) => {
+    body.innerHTML = links.slice(0,linkDisplayLimit).map((link) => {
       const filterText = link.filters?.mode === 'codes'
         ? `مجموعه کد · ${formatNumber(link.filters.codes?.length || 0)} کد${(link.filters.codes || []).length ? ` · ${(link.filters.codes || []).slice(0, 4).join('، ')}${link.filters.codes.length > 4 ? ' …' : ''}` : ''}`
         : Object.entries(link.filters || {})
@@ -292,15 +302,19 @@
       const prep = link.preparation || {};
       const prepText = `${prep.status_label || 'وضعیت نامشخص'}${prep.result_count !== null && prep.result_count !== undefined ? ` · ${formatNumber(prep.result_count)} آگهی` : ''}`;
       const prepClass = prep.status === 'ready' || prep.status === 'ready_empty' ? 'success' : (prep.status === 'error' ? 'danger' : 'neutral');
-      const missingCodes = (prep.missing_codes || []).slice(0, 8).join('، ');
-      const temporaryCodes = (prep.temporary_failed_codes || []).slice(0, 8).join('، ');
+      const missingCodes = (prep.missing_codes || []).join('، ');
+      const temporaryCodes = (prep.temporary_failed_codes || []).join('، ');
       const collectionStats = prep.mode === 'codes' ? (prep.status === 'preparing'
         ? `پردازش ${formatNumber(prep.processed_count || 0)} از ${formatNumber(prep.requested_count || 0)}`
         : `آماده ${formatNumber(prep.result_count || 0)} از ${formatNumber(prep.requested_count || 0)} · ناموجود/غیرفعال ${formatNumber(prep.missing_codes?.length || 0)}${missingCodes ? ` (${missingCodes})` : ''} · خطای موقت ${formatNumber(prep.temporary_failed_codes?.length || 0)}${temporaryCodes ? ` (${temporaryCodes})` : ''}`) : '';
       const prepDetail = collectionStats || prep.error || prep.last_successful_update || 'هنوز به‌روزرسانی موفقی ثبت نشده';
       const open = link.url ? `<a class="button ghost small" href="${escapeHtml(link.url)}" target="_blank" rel="noopener">باز کردن در بله</a>` : '';
-      return `<tr><td data-label="عنوان">${escapeHtml(link.title)}</td><td data-label="شناسه" dir="ltr">${escapeHtml(link.short_id)}</td><td data-label="فیلترها" class="link-filter-cell">${escapeHtml(filterText)}</td><td data-label="آماده‌سازی"><span class="status-pill ${prepClass}">${escapeHtml(prepText)}</span><small class="table-subtext">${escapeHtml(prepDetail)}</small></td><td data-label="ورود">${formatNumber(link.entry_count)}</td><td data-label="کاربر یکتا">${formatNumber(link.unique_users)}</td><td data-label="جستجوی موفق">${formatNumber(link.successful_searches)}</td><td data-label="بازدید">${formatNumber(link.visits)}</td><td data-label="وضعیت">${link.is_active ? '<span class="status-pill success">فعال</span>' : '<span class="status-pill danger">غیرفعال</span>'}</td><td data-label="عملیات" class="link-actions">${copy}${open}${edit}${action}</td></tr>`;
-    }).join('') || '<tr><td colspan="10" class="empty-state">هنوز لینکی برای این بات ساخته نشده است.</td></tr>';
+      return `<article class="link-result-card"><header><h3>${escapeHtml(link.title)}</h3><span class="status-pill ${link.is_active ? 'success' : 'danger'}">${link.is_active ? 'فعال' : 'غیرفعال'}</span></header><p>${escapeHtml(filterText)}</p><a class="link-result-url" href="${escapeHtml(link.url || '#')}" target="_blank" rel="noopener">${escapeHtml(link.url || 'نام کاربری بات ثبت نشده است')}</a><span class="status-pill ${prepClass}">${escapeHtml(prepText)}</span><p>${escapeHtml(prepDetail)}</p><div class="link-result-stats"><span><b>${formatNumber(link.entry_count)}</b>ورود</span><span><b>${formatNumber(link.unique_users)}</b>کاربر یکتا</span><span><b>${formatNumber(link.successful_searches)}</b>جستجوی موفق</span><span><b>${formatNumber(link.visits)}</b>بازدید</span></div><div class="link-actions">${copy}${open}${edit}${action}</div></article>`;
+    }).join('') || '<div class="panel empty-state">هنوز لینکی برای این بات ساخته نشده است. کدها یا فیلترها را وارد کنید و نخستین لینک را بسازید.</div>';
+    if (links.length > linkDisplayLimit) {
+      const more = document.createElement('button'); more.type = 'button'; more.className = 'button secondary'; more.textContent = `نمایش لینک‌های بیشتر (${formatNumber(links.length - linkDisplayLimit)})`;
+      more.addEventListener('click', () => { linkDisplayLimit += 8; renderLinks(links); }); body.append(more);
+    }
     body.querySelectorAll('[data-copy-link]').forEach((button) => button.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(button.dataset.copyLink); button.textContent = '✅ کپی شد'; button.classList.add('copy-confirmed'); window.setTimeout(() => { button.textContent = 'کپی لینک'; button.classList.remove('copy-confirmed'); }, 2200); } catch (_) { window.prompt('لینک را کپی کن', button.dataset.copyLink); }
     }));
@@ -320,7 +334,7 @@
       manualAreaIds = new Set(selectedAreaIds);
       selectedGroupIds = new Set((link.filters?.area_group_ids || []).map((id) => String(id)).filter((id) => groupById(id)));
       if (link.filters?.mode !== 'codes') {
-        ['price_min', 'price_max', 'space_min', 'space_max', 'floor_min', 'floor_max', 'rooms_min', 'rooms_max', 'total_floors_min', 'total_floors_max', 'units_min', 'units_max'].forEach((key) => { const field = linkPanel.querySelector(`[data-link-${key.replace('_', '-')}]`); const value = link.filters?.[key]; field.value = key.startsWith('price_') ? formatMoney(value) : (value ?? ''); });
+        ['price_min', 'price_max', 'space_min', 'space_max', 'floor_min', 'floor_max', 'rooms_min', 'rooms_max', 'total_floors_min', 'total_floors_max', 'units_min', 'units_max'].forEach((key) => { const field = linkPanel.querySelector(`[data-link-${key.replaceAll('_', '-')}]`); const value = link.filters?.[key]; field.value = key.startsWith('price_') ? formatMoney(value) : (value ?? ''); });
       }
       linkPanel.querySelectorAll('[data-link-construct] option').forEach((option) => { option.selected = (link.filters?.construct_types || []).includes(option.value); });
       linkPanel.querySelectorAll('[data-link-deed] option').forEach((option) => { option.selected = (link.filters?.deed_types || []).includes(option.value); });
@@ -333,15 +347,19 @@
     body.querySelectorAll('[data-deactivate-link]').forEach((button) => button.addEventListener('click', async () => {
       if (!window.confirm('این لینک غیرفعال شود؟')) return;
       const csrf = document.querySelector('input[name="csrf_token"]')?.value || '';
-      const response = await fetch(`/api/admin/bots/${botId}/search-links/${encodeURIComponent(button.dataset.deactivateLink)}/deactivate`, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({csrf_token: csrf})});
+      try {
+      const response = await fetch(`${linkApi}/${encodeURIComponent(button.dataset.deactivateLink)}/deactivate`, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({csrf_token: csrf})});
       if (!response.ok) { showLinkError('غیرفعال‌کردن لینک انجام نشد.'); return; }
       loadSearchLinks();
+      } catch { showLinkError('ارتباط قطع است؛ غیرفعال‌کردن لینک تأیید نشد.'); }
     }));
     body.querySelectorAll('[data-retry-link]').forEach((button) => button.addEventListener('click', async () => {
       const csrf = document.querySelector('input[name="csrf_token"]')?.value || '';
-      const response = await fetch(`/api/admin/bots/${botId}/search-links/${encodeURIComponent(button.dataset.retryLink)}/retry`, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({csrf_token: csrf})});
+      try {
+      const response = await fetch(`${linkApi}/${encodeURIComponent(button.dataset.retryLink)}/retry`, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({csrf_token: csrf})});
       if (!response.ok) { showLinkError('تلاش دوباره برای آماده‌سازی انجام نشد.'); return; }
       loadSearchLinks();
+      } catch { showLinkError('ارتباط قطع است؛ درخواست آماده‌سازی تأیید نشد.'); }
     }));
   };
   let linkPollTimer = null;
@@ -355,7 +373,7 @@
     linkLoadInFlight = true;
     let shouldPoll = false;
     const requestedMode = linkMode;
-    fetchJson(`/api/admin/bots/${botId}/search-links?mode=${requestedMode}`).then((data) => {
+    fetchJson(`${linkApi}?mode=${requestedMode}`).then((data) => {
       if (requestedMode === 'codes') {
         window.__advisorSearchLinks = data.links || [];
         renderLinks(data.links || []);
@@ -403,7 +421,7 @@
     else if (key === 'area_search') { linkPanel.querySelector('[data-link-area-search]').value = ''; renderAreaPicker(); }
     else if (key === 'expires') linkPanel.querySelector('[data-link-expires]').value = '';
     else if (key === 'construct_types' || key === 'deed_types') linkPanel.querySelectorAll(`[data-link-${key === 'construct_types' ? 'construct' : 'deed'}] option`).forEach((option) => { option.selected = false; });
-    else { linkPanel.querySelector(`[data-link-${key.replace('_', '-')}]`).value = ''; renderPriceHelpers(); }
+    else { linkPanel.querySelector(`[data-link-${key.replaceAll('_', '-')}]`).value = ''; renderPriceHelpers(); }
     renderLinkSummary();
   }));
   linkPanel.querySelector('[data-link-cancel-edit]')?.addEventListener('click', () => {
@@ -416,6 +434,9 @@
     event.preventDefault(); if (linkForm.dataset.saving) return; showLinkError(''); linkCreated.hidden = true;
     const values = linkFormValues();
     if (values.mode === 'codes' && !values.codes.length) return showLinkError('حداقل یک کد آگهی وارد کنید.');
+    if (values.mode === 'codes' && values.codes.length > 5000) return showLinkError('حداکثر ۵۰۰۰ کد یکتا در هر لینک مجاز است.');
+    const invalidCodes = values.codes.filter(code => !/^[0-9]{1,32}$/.test(code));
+    if (invalidCodes.length) return showLinkError(`کدهای نامعتبر: ${invalidCodes.slice(0,20).join('، ')}`);
     if (values.price_min !== null && values.price_max !== null && values.price_min > values.price_max) return showLinkError('بازهٔ قیمت نامعتبر است.');
     for (const [minKey, maxKey, label] of [['price_min', 'price_max', 'قیمت'], ['space_min', 'space_max', 'متراژ'], ['floor_min', 'floor_max', 'طبقه'], ['rooms_min', 'rooms_max', 'تعداد اتاق'], ['total_floors_min', 'total_floors_max', 'کل طبقات'], ['units_min', 'units_max', 'تعداد واحد در طبقه']]) {
       if (values[minKey] !== null && values[maxKey] !== null && values[minKey] > values[maxKey]) return showLinkError(`بازهٔ ${label} نامعتبر است.`);
@@ -426,7 +447,7 @@
     if (values.mode === 'codes') submitButton.textContent = 'در حال ذخیرهٔ لینک…';
     values.csrf_token = document.querySelector('input[name="csrf_token"]')?.value || '';
     try {
-      const path = editingShortId ? `/api/admin/bots/${botId}/search-links/${encodeURIComponent(editingShortId)}` : `/api/admin/bots/${botId}/search-links`;
+      const path = editingShortId ? `${linkApi}/${encodeURIComponent(editingShortId)}` : linkApi;
       const response = await fetch(path, {method: editingShortId ? 'PUT' : 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(values)});
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'ذخیرهٔ لینک انجام نشد.');
@@ -436,7 +457,7 @@
         window.__advisorSearchLinks = [data.link, ...(window.__advisorSearchLinks || []).filter((item) => item.short_id !== data.link.short_id)];
         renderLinks(window.__advisorSearchLinks);
       }
-      linkCreated.innerHTML = `${editingShortId ? 'تغییرات لینک ذخیره شد' : 'لینک ساخته شد'}: <a href="${escapeHtml(data.link.url || '#')}" target="_blank" rel="noopener">باز کردن در بله</a> <button type="button" class="button secondary small" data-copy-created>کپی لینک</button><span class="copy-feedback" data-copy-feedback aria-live="polite"></span>`; linkCreated.hidden = false;
+      linkCreated.innerHTML = `${editingShortId ? 'تغییرات لینک ذخیره شد' : 'لینک ساخته شد'}<a class="link-result-url" href="${escapeHtml(data.link.url || '#')}" target="_blank" rel="noopener">${escapeHtml(data.link.url || '')}</a><button type="button" class="button secondary small" data-copy-created>کپی لینک</button><span class="copy-feedback" data-copy-feedback aria-live="polite"></span>`; linkCreated.hidden = false;
       linkCreated.querySelector('[data-copy-created]')?.addEventListener('click', async (event) => { const button = event.currentTarget; const feedback = linkCreated.querySelector('[data-copy-feedback]'); try { await navigator.clipboard.writeText(data.link.url); button.textContent = '✅ کپی شد'; if (feedback) feedback.textContent = 'لینک در کلیپ‌بورد ذخیره شد'; window.setTimeout(() => { button.textContent = 'کپی لینک'; if (feedback) feedback.textContent = ''; }, 2200); } catch (_) { if (feedback) feedback.textContent = 'کپی خودکار در این مرورگر در دسترس نیست؛ لینک را از متن بالا بردارید.'; } });
       delete linkForm.dataset.dirty; builder.open = false;
       editingShortId = ''; linkCodes = []; linkForm.reset(); linkPanel.querySelector('[data-link-codes]').value = ''; selectedAreaIds.clear(); manualAreaIds.clear(); selectedGroupIds.clear(); linkPanel.querySelector('[data-link-area-search]').value = ''; setLinkMode(values.mode); renderRegionGroups(); renderPriceHelpers();
@@ -445,6 +466,9 @@
       renderAreaPicker(); renderLinkSummary(); loadSearchLinks();
     } catch (error) { showLinkError(error.message); submitButton.textContent = originalSubmitLabel; } finally { delete linkForm.dataset.saving; linkForm.removeAttribute('aria-busy'); submitButton.disabled = false; }
   });
+  if (detail.dataset.linkBuilder === 'standalone') {
+    linkPanel.classList.add('active'); setLinkMode('codes'); loadSearchLinks(); return;
+  }
   // Loaded on entry to the links section.
 
   const loadUsers = () => {

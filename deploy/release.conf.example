@@ -1,0 +1,38 @@
+# Non-secret server release policy. Install as /etc/advisor24/release.conf.
+APP_ROOT=/opt/advisor24/production
+SERVICE_USER=advisor24
+SERVICE_GROUP=advisor24
+ENV_FILE=/etc/advisor24/production.env
+RELEASES_DIR=/opt/advisor24/production/releases
+CURRENT_LINK=/opt/advisor24/production/current
+SHARED_DIR=/opt/advisor24/production/shared
+RUNTIME_DATA_ROOT=/opt/advisor24/runtime_data
+# Preserve the existing receipt root unless a separately reviewed data move occurs.
+RECEIPT_STORAGE_ROOT=/opt/advisor24/runtime_data
+BACKUP_DIR=/var/backups/advisor24
+PGSERVICE=advisor24-production
+HEALTH_URL=https://advisor24.ir/health
+MINIAPP_URL=https://advisor24.ir/miniapp/links
+STATIC_JS_URL=https://advisor24.ir/static/js/miniapp.js
+STATIC_CSS_URL=https://advisor24.ir/static/css/miniapp.css
+WEB_UNIT=advisor24-web@production.service
+WORKER_UNIT=advisor24-worker@production.service
+REPORTER_UNIT=advisor24-reporter@production.service
+REFRESH_TIMER=advisor24-link-refresh.timer
+REFRESH_SERVICE=advisor24-link-refresh.service
+SYSTEMD_UNIT_DIR=/etc/systemd/system
+REPORTER_REQUIRED=1
+ENABLE_LINK_REFRESH=1
+WORKER_READY_TIMEOUT=60
+STARTUP_SETTLE_SECONDS=3
+WEB_READY_TIMEOUT=45
+MAX_NEW_RESTARTS=2
+PREFLIGHT_EVIDENCE=/etc/advisor24/production-evidence.json
+# initial-cutover and routine-release both require prechange and postchange gates.
+PREFLIGHT_PROFILE=initial-cutover
+# Set 0 only if staging truly does not exist. With 1, peer checks are mandatory.
+STAGING_EXISTS=1
+PEER_ENV_FILE=/etc/advisor24/staging.env
+PEER_ROOT=/opt/advisor24/staging/current
+LOG_FILE=/var/log/advisor24/release.log
+LEGACY_UNITS=advisor24-web.service,advisor24-worker.service,advisor24-reporter.service,advisor24-analytics.service

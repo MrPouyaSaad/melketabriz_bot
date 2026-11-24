@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/golden-radar.css">{% endblock %}
+{% block content %}
+<div id="golden-radar" data-bot="{{ selected_bot }}" data-csrf="{{ csrf_token }}" data-admin="{{ 'yes' if is_superadmin else 'no' }}">
+  <div class="page-heading"><div><span class="eyebrow">هوش تصمیم‌گیری مشاور ۲۴</span><h1>رادار فایل‌های طلایی</h1><p>ارزش اقتصادی، آمادگی معامله و تأیید انسانی؛ سه نگاه مستقل به هر فرصت.</p></div><span class="status-pill neutral">فاز اول · ارزیابی انسانی</span></div>
+  <section class="panel radar-toolbar" aria-label="انتخاب و تحلیل آگهی">
+    <label>بات مشاور<select id="radar-bot"><option value="">انتخاب بات</option>{% for bot in bots %}<option value="{{ bot.bot_id }}" {% if bot.bot_id == selected_bot %}selected{% endif %}>{{ bot.title }} — {{ bot.bot_id }}{{ '' if bot.enabled else ' — غیرفعال' }}</option>{% endfor %}</select></label>
+    <label class="radar-code-field">تحلیل با کد آگهی یا انتخاب گروهی<input id="radar-codes" maxlength="1000" placeholder="۴۸۰۰۳، ۵۸۶۲۹ — حداکثر ۲۰ کد" dir="auto"></label>
+    <button class="button primary" id="radar-analyze" type="button">دریافت و تحلیل</button>
+  </section>
+  <p id="radar-status" class="notice info" role="status" aria-live="polite">یک بات با قابلیت فعال انتخاب کنید. اطلاعات حقوقی از متن آگهی تأیید نمی‌شود.</p>
+  <div id="radar-metrics" class="radar-metrics" aria-label="خلاصه فرصت‌ها"></div>
+  <section class="panel radar-toolbar"><label>طبقه‌بندی<select id="radar-filter"><option value="">همه فرصت‌ها</option>{% for key,label in radar_schema.classes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label><label>جستجوی کد<input id="radar-query" maxlength="100" inputmode="numeric"></label><button class="button secondary" id="radar-search" type="button">اعمال فیلتر</button><button class="button ghost" id="radar-rules" type="button">قواعد و نسخه‌های امتیازدهی</button></section>
+  <div id="radar-cards" class="radar-cards"></div>
+  <nav class="pagination" aria-label="صفحه‌بندی ارزیابی‌ها"><button class="button secondary" id="radar-prev" type="button">قبلی</button><span id="radar-page"></span><button class="button secondary" id="radar-next" type="button">بعدی</button></nav>
+  <section id="radar-detail" class="panel" hidden aria-labelledby="radar-detail-title" tabindex="-1"></section>
+  <section id="radar-rule-panel" class="panel" hidden aria-label="قواعد امتیازدهی" tabindex="-1"></section>
+</div>
+<script type="application/json" id="radar-schema">{{ radar_schema|tojson }}</script>
+<script src="/static/js/golden-radar.js" defer></script>
+{% endblock %}

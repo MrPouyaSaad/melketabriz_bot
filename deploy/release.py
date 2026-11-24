@@ -1,0 +1,890 @@
+#!/usr/bin/env python3
+"""Safe, versioned Advisor24 release entry point.
+
+This tool intentionally does not import the application.  It validates a
+release, preserves the existing operational storage, prepares an independent
+virtualenv, performs an operator-approved migration policy, switches the
+release atomically, and verifies the actual services and HTTPS routes.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from urllib.error import URLError, HTTPError
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+import zipfile
+
+
+PROTOCOL_VERSION = "advisor24-release-protocol-1"
+VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+ARCHIVE_RE = re.compile(r"^advisor24-[A-Za-z0-9._-]+\.zip$")
+MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
+MAX_FILE_BYTES = 128 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
+TRUE = {"1", "true", "yes", "on"}
+
+
+class NoRedirect(HTTPRedirectHandler):
+    """Make an HTTPS health check fail instead of hiding an HTTP redirect."""
+
+    def redirect_request(self, request, response, code, msg, headers, newurl):
+        return None
+
+
+class ReleaseError(RuntimeError):
+    pass
+
+
+def safe_text(value: object) -> str:
+    text = str(value or "")
+    text = re.sub(r"https?://[^\s]+", "[URL]", text, flags=re.I)
+    text = re.sub(r"(?i)(password|secret|token|authorization|cookie|init_data|initData)[^\s=]*\s*=\s*[^\s]+", r"\1=[REDACTED]", text)
+    return text[:300]
+
+
+def parse_kv_file(path: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        result[key.strip()] = value.strip().strip('"').strip("'")
+    return result
+
+
+def load_config(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        raise ReleaseError(f"release configuration not found: {path}")
+    defaults = {
+        "APP_ROOT": "/opt/advisor24/production",
+        "SERVICE_USER": "advisor24",
+        "SERVICE_GROUP": "advisor24",
+        "ENV_FILE": "/etc/advisor24/production.env",
+        "RELEASES_DIR": "/opt/advisor24/production/releases",
+        "CURRENT_LINK": "/opt/advisor24/production/current",
+        "SHARED_DIR": "/opt/advisor24/production/shared",
+        "RUNTIME_DATA_ROOT": "/opt/advisor24/runtime_data",
+        "RECEIPT_STORAGE_ROOT": "/opt/advisor24/runtime_data",
+        "BACKUP_DIR": "/var/backups/advisor24",
+        "PGSERVICE": "advisor24-production",
+        "HEALTH_URL": "https://advisor24.ir/health",
+        "MINIAPP_URL": "https://advisor24.ir/miniapp/links",
+        "STATIC_JS_URL": "https://advisor24.ir/static/js/miniapp.js",
+        "STATIC_CSS_URL": "https://advisor24.ir/static/css/miniapp.css",
+        "WEB_UNIT": "advisor24-web@production.service",
+        "WORKER_UNIT": "advisor24-worker@production.service",
+        "REPORTER_UNIT": "advisor24-reporter@production.service",
+        "REFRESH_TIMER": "advisor24-link-refresh.timer",
+        "REPORTER_REQUIRED": "1",
+        "ENABLE_LINK_REFRESH": "1",
+        "PREFLIGHT_EVIDENCE": "/etc/advisor24/production-evidence.json",
+        "PREFLIGHT_PROFILE": "routine-release",
+        "STAGING_EXISTS": "1",
+        "PEER_ENV_FILE": "/etc/advisor24/staging.env",
+        "PEER_ROOT": "/opt/advisor24/staging/current",
+        "REFRESH_SERVICE": "advisor24-link-refresh.service",
+        "SYSTEMD_UNIT_DIR": "/etc/systemd/system",
+        "LOG_FILE": "/var/log/advisor24/release.log",
+        "LEGACY_UNITS": "advisor24-web.service,advisor24-worker.service,advisor24-reporter.service,advisor24-analytics.service",
+    }
+    defaults.update(parse_kv_file(path))
+    return defaults
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_checksum(archive: Path, checksum_file: Path) -> str:
+    if not ARCHIVE_RE.fullmatch(archive.name):
+        raise ReleaseError("archive filename does not match the release naming policy")
+    if not archive.is_file() or archive.stat().st_size > MAX_ARCHIVE_BYTES:
+        raise ReleaseError("archive is missing or exceeds the safety size limit")
+    expected = checksum_file.read_text(encoding="utf-8").strip().split()[0].lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ReleaseError("checksum file is not a SHA-256 record")
+    actual = sha256(archive)
+    if actual != expected:
+        raise ReleaseError("archive checksum mismatch; nothing was extracted")
+    return actual
+
+
+def _zip_name(info: zipfile.ZipInfo) -> str:
+    name = info.filename.replace("\\", "/")
+    parsed = PurePosixPath(name)
+    if not name or parsed.is_absolute() or ":" in name or any(part in {"", ".", ".."} for part in parsed.parts):
+        raise ReleaseError("archive contains an unsafe path")
+    mode = (info.external_attr >> 16) & 0xFFFF
+    if stat.S_ISLNK(mode):
+        raise ReleaseError("archive symlinks are not accepted")
+    return "/".join(parsed.parts)
+
+
+def safe_extract(archive: Path, destination: Path) -> None:
+    total = 0
+    seen: set[str] = set()
+    with zipfile.ZipFile(archive) as bundle:
+        for info in bundle.infolist():
+            name = _zip_name(info)
+            if name in seen:
+                raise ReleaseError("archive contains duplicate paths")
+            seen.add(name)
+            if info.file_size > MAX_FILE_BYTES:
+                raise ReleaseError("archive contains an oversized file")
+            total += info.file_size
+            if total > MAX_UNCOMPRESSED_BYTES:
+                raise ReleaseError("archive exceeds the uncompressed size limit")
+            target = destination / Path(*PurePosixPath(name).parts)
+            resolved_parent = target.parent.resolve()
+            if destination.resolve() not in (resolved_parent, *resolved_parent.parents):
+                raise ReleaseError("archive path escapes extraction directory")
+            if info.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with bundle.open(info) as source, target.open("wb") as output:
+                shutil.copyfileobj(source, output, length=1024 * 1024)
+
+
+def validate_manifest(root: Path, expected_sha256: str) -> dict:
+    required = ("requirements.txt", "web_server.py", "worker.py", "reporter_worker.py", "core", "apps", "bot", "deploy/release.py")
+    for item in required:
+        if not (root / item).exists():
+            raise ReleaseError(f"release item missing: {item}")
+    manifest_path = root / "release-manifest.json"
+    if not manifest_path.is_file():
+        raise ReleaseError("release-manifest.json is missing")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise ReleaseError("release manifest is invalid") from None
+    version = str(manifest.get("version") or "")
+    if manifest.get("protocol") != PROTOCOL_VERSION or not VERSION_RE.fullmatch(version):
+        raise ReleaseError("release manifest protocol or version is invalid")
+    if manifest.get("archive_sha256") not in {None, expected_sha256}:
+        raise ReleaseError("release manifest checksum does not match the uploaded archive")
+    return manifest
+
+
+def _write_log(config: dict[str, str], message: str) -> None:
+    try:
+        path = Path(config["LOG_FILE"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as stream:
+            record = {
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "event": "advisor24_release",
+                "message": safe_text(message),
+            }
+            stream.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+    except OSError:
+        pass
+
+
+def run_command(config: dict[str, str], label: str, args: list[str], *, env: dict[str, str] | None = None) -> None:
+    _write_log(config, f"command={label}")
+    try:
+        result = subprocess.run(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    except OSError as exc:
+        raise ReleaseError(f"{label} could not start: {type(exc).__name__}") from None
+    if result.returncode != 0:
+        _write_log(config, f"command={label} exit={result.returncode} output={result.stdout[-1000:]}")
+        raise ReleaseError(f"{label} failed with exit code {result.returncode}")
+
+
+def command_output(config: dict[str, str], label: str, args: list[str], *, env: dict[str, str] | None = None) -> str:
+    _write_log(config, f"command={label}")
+    try:
+        result = subprocess.run(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    except OSError as exc:
+        raise ReleaseError(f"{label} could not start: {type(exc).__name__}") from None
+    if result.returncode != 0:
+        _write_log(config, f"command={label} exit={result.returncode} output={result.stdout[-1000:]}")
+        raise ReleaseError(f"{label} failed with exit code {result.returncode}")
+    return result.stdout
+
+
+def require_root() -> None:
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        raise ReleaseError("this server operation must run as root")
+
+
+def path_value(config: dict[str, str], key: str) -> Path:
+    return Path(config[key]).resolve()
+
+
+def link_path(config: dict[str, str]) -> Path:
+    """Absolute name of current, never the release it presently points at."""
+    return Path(os.path.abspath(config["CURRENT_LINK"]))
+
+
+def stable_paths(config: dict[str, str]) -> dict[str, Path]:
+    shared = path_value(config, "SHARED_DIR")
+    return {
+        "runtime_data": path_value(config, "RUNTIME_DATA_ROOT"),
+        # Existing receipts may already live under runtime_data. Never replace
+        # that directory with a new empty shared directory during cutover.
+        "receipts": path_value(config, "RECEIPT_STORAGE_ROOT") if config.get("RECEIPT_STORAGE_ROOT") else path_value(config, "RUNTIME_DATA_ROOT"),
+        "private_catalogs": shared / "private_catalogs",
+        "private_media": shared / "private_media",
+        "private_backups": shared / "private_backups",
+        "stories": shared / "stories",
+        "downloaded_images": shared / "downloaded_images",
+        "cache": shared / "cache",
+        "locks": shared / "locks",
+        "logs": shared / "logs",
+    }
+
+
+def init_storage(config: dict[str, str]) -> None:
+    require_root()
+    for path in stable_paths(config).values():
+        path.mkdir(parents=True, exist_ok=True, mode=0o750)
+        try:
+            shutil.chown(path, user=config["SERVICE_USER"], group=config["SERVICE_GROUP"])
+        except LookupError as exc:
+            raise ReleaseError(f"service account is unavailable: {safe_text(exc)}") from None
+    print("STORAGE INITIALIZED")
+
+
+def validate_storage(config: dict[str, str]) -> None:
+    environment = parse_kv_file(Path(config["ENV_FILE"]))
+    for env_key, stable_name in (("RECEIPT_STORAGE_ROOT", "receipts"),
+                                 ("CATALOG_STORAGE_ROOT", "private_catalogs"),
+                                 ("REPORTER_BACKUP_DIR", "private_backups")):
+        configured = environment.get(env_key, "").strip()
+        if configured and Path(configured).resolve() != stable_paths(config)[stable_name]:
+            raise ReleaseError(f"storage policy differs from the existing production environment: {env_key}")
+    missing = [str(path) for path in stable_paths(config).values() if not path.is_dir()]
+    if missing:
+        raise ReleaseError("stable storage is incomplete; run the one-time init-storage command")
+    for name, path in stable_paths(config).items():
+        result = subprocess.run(
+            ["runuser", "-u", config["SERVICE_USER"], "--", "test", "-w", str(path)],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if result.returncode != 0:
+            raise ReleaseError(f"service account cannot write stable storage: {name}")
+
+
+@contextmanager
+def deployment_lock(config: dict[str, str]):
+    """Serialize deploy and rollback without adding a second service lock."""
+    lock_path = stable_paths(config)["locks"] / "release.lock"
+    if not lock_path.parent.is_dir():
+        raise ReleaseError("release lock storage is missing; run the one-time init-storage command")
+    try:
+        import fcntl
+    except ImportError:
+        raise ReleaseError("global release locking requires Linux fcntl") from None
+    try:
+        handle = lock_path.open("a+", encoding="utf-8")
+    except OSError:
+        raise ReleaseError("release lock cannot be opened") from None
+    try:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ReleaseError("another release operation is already running") from None
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        handle.close()
+
+
+def _service_units(config: dict[str, str]) -> list[str]:
+    return [config[key] for key in ("WEB_UNIT", "WORKER_UNIT", "REPORTER_UNIT")]
+
+
+def _required_service_units(config: dict[str, str]) -> list[str]:
+    units = [config["WEB_UNIT"], config["WORKER_UNIT"]]
+    if config.get("REPORTER_REQUIRED", "1").lower() in TRUE:
+        units.append(config["REPORTER_UNIT"])
+    return units
+
+
+def assert_legacy_units_stopped(config: dict[str, str]) -> None:
+    for unit in (item.strip() for item in config.get("LEGACY_UNITS", "").split(",")):
+        if not unit:
+            continue
+        result = subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False)
+        if result.returncode == 0:
+            raise ReleaseError(f"legacy unit is active and would overlap: {unit}")
+
+
+def assert_dropins_clear(config: dict[str, str]) -> None:
+    for unit in (config["REFRESH_SERVICE"], config["WEB_UNIT"], config["WORKER_UNIT"], config["REPORTER_UNIT"]):
+        if _systemd_properties(config, unit).get("DropInPaths", "").strip():
+            raise ReleaseError(f"systemd unit has unreviewed drop-ins: {unit}")
+
+
+def assert_units_backable(config: dict[str, str]) -> None:
+    for name, unit in unit_templates(config).items():
+        override = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system")) / name
+        fragment = _systemd_properties(config, unit).get("FragmentPath", "")
+        if not (override.is_file() or (fragment and Path(fragment).is_file())):
+            raise ReleaseError(f"prior systemd unit cannot be backed up: {unit}")
+
+
+def stop_units(config: dict[str, str]) -> None:
+    units = [config["REFRESH_TIMER"], config["REFRESH_SERVICE"], *_service_units(config)]
+    for unit in units:
+        run_command(config, f"stop-{unit}", ["systemctl", "stop", unit])
+    for unit in units:
+        result = subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False)
+        if result.returncode == 0:
+            raise ReleaseError(f"service did not stop cleanly: {unit}")
+        properties = _systemd_properties(config, unit)
+        if int(properties.get("MainPID", "0")) != 0 or properties.get("ActiveState") not in {"inactive", "failed"}:
+            raise ReleaseError(f"service or its main process remains active: {unit}")
+        group = properties.get("ControlGroup", "")
+        if group:
+            if not group.startswith("/system.slice/") or ".." in group:
+                raise ReleaseError(f"unexpected service control group: {unit}")
+            members = Path("/sys/fs/cgroup") / group.lstrip("/") / "cgroup.procs"
+            if members.is_file() and members.read_text(encoding="ascii").strip():
+                raise ReleaseError(f"service child processes remain active: {unit}")
+
+
+def install_units(config: dict[str, str], release: Path) -> None:
+    unit_root = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system"))
+    units = {
+        name: str(unit_root / name) for name in unit_templates(config)
+    }
+    for source_name, destination in units.items():
+        source = release / "deploy" / source_name
+        if not source.is_file():
+            raise ReleaseError(f"required systemd template missing: {source_name}")
+        run_command(config, f"install-{source_name}", ["install", "-m", "0644", str(source), destination])
+    run_command(config, "systemd-daemon-reload", ["systemctl", "daemon-reload"])
+    assert_dropins_clear(config)
+
+
+def link_storage(release: Path, config: dict[str, str]) -> None:
+    mappings = {
+        "runtime_data": stable_paths(config)["runtime_data"],
+        "private_receipts": stable_paths(config)["receipts"],
+        "private_catalogs": stable_paths(config)["private_catalogs"],
+        "downloaded_images": stable_paths(config)["downloaded_images"],
+        "stories": stable_paths(config)["stories"],
+        "private_backups": stable_paths(config)["private_backups"],
+    }
+    private_media = release / "apps" / "web" / "private_media"
+    private_media.parent.mkdir(parents=True, exist_ok=True)
+    mappings[str(Path("apps/web/private_media"))] = stable_paths(config)["private_media"]
+    for relative, target in mappings.items():
+        link = release / relative
+        if link.exists() or link.is_symlink():
+            raise ReleaseError(f"release path unexpectedly exists: {relative}")
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target, target_is_directory=True)
+
+
+def chown_tree(path: Path, config: dict[str, str]) -> None:
+    for item in [path, *path.rglob("*")]:
+        try:
+            os.chown(item, -1, -1, follow_symlinks=False)
+            shutil.chown(item, user=config["SERVICE_USER"], group=config["SERVICE_GROUP"], follow_symlinks=False)
+        except (OSError, LookupError) as exc:
+            raise ReleaseError(f"release ownership setup failed: {type(exc).__name__}") from None
+
+
+def seal_release(path: Path) -> None:
+    """The app user reads code but can write only stable storage symlinks."""
+    for base, dirs, files in os.walk(path, followlinks=False):
+        Path(base).chmod(0o755)
+        for name in dirs:
+            item = Path(base) / name
+            if not item.is_symlink():
+                item.chmod(0o755)
+                os.chown(item, 0, 0)
+        for name in files:
+            item = Path(base) / name
+            if not item.is_symlink():
+                item.chmod(0o644)
+                os.chown(item, 0, 0)
+    os.chown(path, 0, 0)
+
+
+def prepare_release(config: dict[str, str], archive: Path, expected_sha256: str) -> tuple[Path, dict, Path]:
+    releases = path_value(config, "RELEASES_DIR")
+    releases.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="advisor24-release-", dir=str(releases)) as temporary:
+        extracted = Path(temporary) / "source"
+        extracted.mkdir(mode=0o750)
+        safe_extract(archive, extracted)
+        manifest = validate_manifest(extracted, expected_sha256)
+        version = manifest["version"]
+        destination = releases / version
+        if destination.exists() or destination.is_symlink():
+            raise ReleaseError("release version already exists; use a new package version")
+        link_storage(extracted, config)
+        chown_tree(extracted, config)
+        os.replace(extracted, destination)
+    venv = destination / ".venv"
+    run_command(config, "create-release-venv", ["runuser", "-u", config["SERVICE_USER"], "--", "python3", "-m", "venv", str(venv)])
+    run_command(config, "install-release-dependencies", [str(venv / "bin/python"), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "-r", str(destination / "requirements.txt")])
+    run_command(config, "compile-release", [str(venv / "bin/python"), "-m", "compileall", "-q", str(destination / "core"), str(destination / "apps"), str(destination / "bot"), str(destination / "worker.py"), str(destination / "reporter_worker.py"), str(destination / "web_server.py")])
+    seal_release(destination)
+    return destination, manifest, venv
+
+
+def atomic_switch(config: dict[str, str], release: Path) -> None:
+    current = link_path(config)
+    if current.exists() and not current.is_symlink():
+        raise ReleaseError("CURRENT_LINK exists but is not a symlink")
+    next_link = current.with_name(current.name + ".next")
+    if next_link.exists() or next_link.is_symlink():
+        next_link.unlink()
+    next_link.symlink_to(release, target_is_directory=True)
+    os.replace(next_link, current)
+
+
+def pg_env(config: dict[str, str]) -> dict[str, str]:
+    service = config.get("PGSERVICE", "").strip()
+    if not service:
+        raise ReleaseError("PGSERVICE is required; database passwords must not be passed in process arguments")
+    env = os.environ.copy()
+    env["PGSERVICE"] = service
+    return env
+
+
+def backup(config: dict[str, str], previous: str, migration_state: dict | None) -> Path:
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    target = path_value(config, "BACKUP_DIR") / stamp
+    target.mkdir(parents=True, mode=0o700)
+    env_path = Path(config["ENV_FILE"])
+    if not env_path.is_file():
+        raise ReleaseError("production environment file is missing")
+    shutil.copy2(env_path, target / "production.env")
+    (target / "production.env").chmod(0o600)
+    if previous:
+        (target / "previous_release").write_text(previous + "\n", encoding="utf-8")
+    else:
+        (target / "previous_release").write_text("\n", encoding="utf-8")
+    if migration_state is not None:
+        (target / "migration-state-before.json").write_text(json.dumps(migration_state, sort_keys=True), encoding="utf-8")
+    units = target / "systemd-units"
+    units.mkdir(mode=0o700)
+    unit_state = {}
+    for name, unit in unit_templates(config).items():
+        override = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system")) / name
+        fragment = _systemd_properties(config, unit).get("FragmentPath", "")
+        original = override if override.is_file() else Path(fragment)
+        if not original.is_file():
+            raise ReleaseError(f"prior systemd unit fragment cannot be backed up: {unit}")
+        shutil.copy2(original, units / name)
+        (units / name).chmod(0o600)
+        unit_state[name] = {"had_etc": override.is_file()}
+    (units / "state.json").write_text(json.dumps(unit_state, sort_keys=True), encoding="utf-8")
+    (units / "state.json").chmod(0o600)
+    run_command(config, "postgres-backup", ["pg_dump", "--no-owner", "--format=custom", "--file", str(target / "postgresql.dump")], env=pg_env(config))
+    (target / "postgresql.dump").chmod(0o600)
+    (target / "migration-state-before.json").chmod(0o600) if (target / "migration-state-before.json").exists() else None
+    return target
+
+
+def backup_storage(config: dict[str, str], target: Path) -> None:
+    """Back up mutable files only after all application writers are stopped."""
+    runtime = path_value(config, "RUNTIME_DATA_ROOT")
+    run_command(config, "runtime-backup", ["tar", "-czf", str(target / "runtime_data.tgz"), "-C", str(runtime.parent), runtime.name])
+    shared = path_value(config, "SHARED_DIR")
+    run_command(config, "shared-storage-backup", ["tar", "-czf", str(target / "shared.tgz"), "-C", str(shared.parent), shared.name])
+    (target / "runtime_data.tgz").chmod(0o600)
+    (target / "shared.tgz").chmod(0o600)
+
+
+def restore_units(config: dict[str, str], backup_dir: Path) -> None:
+    saved = backup_dir / "systemd-units"
+    if not (saved / "state.json").is_file():
+        raise ReleaseError("previous systemd unit snapshot is unavailable")
+    state = json.loads((saved / "state.json").read_text(encoding="utf-8"))
+    if set(state) != set(unit_templates(config)):
+        raise ReleaseError("previous systemd unit snapshot is incomplete")
+    for name in unit_templates(config):
+        source = saved / name
+        if not source.is_file():
+            raise ReleaseError(f"previous systemd unit is missing: {name}")
+        destination = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system")) / name
+        if state[name]["had_etc"]:
+            run_command(config, f"restore-unit-{name}", ["install", "-m", "0644", str(source), str(destination)])
+        elif destination.is_file():
+            destination.unlink()
+    run_command(config, "systemd-daemon-reload", ["systemctl", "daemon-reload"])
+
+
+def unit_templates(config: dict[str, str]) -> dict[str, str]:
+    return {"advisor24-web@.service": config["WEB_UNIT"],
+            "advisor24-worker@.service": config["WORKER_UNIT"],
+            "advisor24-reporter@.service": config["REPORTER_UNIT"],
+            "advisor24-link-refresh.service": config["REFRESH_SERVICE"],
+            "advisor24-link-refresh.timer": config["REFRESH_TIMER"]}
+
+
+def get_previous(config: dict[str, str]) -> str:
+    current = link_path(config)
+    if current.is_symlink():
+        target = current.resolve(strict=True)
+        if not target.is_dir():
+            raise ReleaseError("CURRENT_LINK does not point to a release directory")
+        return str(target)
+    return ""
+
+
+def run_preflight(config: dict[str, str], release: Path, *, python: Path | None = None, tool_root: Path | None = None) -> None:
+    evidence = Path(config["PREFLIGHT_EVIDENCE"])
+    executable = python or release / ".venv/bin/python"
+    args = [str(executable), "-B", str((tool_root or release) / "scripts/deployment_preflight.py"), "--root", str(release), "--env-file", config["ENV_FILE"], "--http"]
+    staging = config.get("STAGING_EXISTS", "").lower()
+    if staging in TRUE:
+        peer_env, peer_root = Path(config["PEER_ENV_FILE"]), Path(config["PEER_ROOT"])
+        if not peer_env.is_file() or not peer_root.is_dir():
+            raise ReleaseError("staging is configured but peer environment or release root is missing")
+        args += ["--peer-env-file", str(peer_env), "--peer-root", str(peer_root)]
+    elif staging in {"0", "false", "no", "off"}:
+        args += ["--staging-absent"]
+    else:
+        raise ReleaseError("STAGING_EXISTS must explicitly be 0 or 1")
+    if evidence.is_file():
+        args += ["--evidence", str(evidence)]
+    else:
+        raise ReleaseError("reviewed deployment evidence file is missing; no synthetic evidence is accepted")
+    run_command(config, "read-only-preflight", args)
+
+
+def migration_plan(config: dict[str, str], release: Path) -> dict:
+    output = command_output(config, "migration-plan", [str(release / ".venv/bin/python"), str(release / "deploy/migrate.py"), "--env-file", config["ENV_FILE"], "--plan"], env=pg_env(config))
+    try:
+        return json.loads(output.strip().splitlines()[-1])
+    except (json.JSONDecodeError, IndexError):
+        raise ReleaseError("migration runner returned an invalid plan") from None
+
+
+def source_schema_delta(config: dict[str, str], release: Path) -> dict:
+    output = command_output(config, "source-schema-diff", [str(release / ".venv/bin/python"), "-B", str(release / "scripts/deployment_preflight.py"), "--root", str(release), "--env-file", config["ENV_FILE"], "--schema-diff"])
+    try:
+        result = json.loads(output.strip().splitlines()[-1])
+        if not isinstance(result.get("missing"), dict):
+            raise ValueError
+        return result
+    except (json.JSONDecodeError, IndexError, ValueError, AttributeError):
+        raise ReleaseError("source schema comparison returned invalid data") from None
+
+
+def _systemd_properties(config: dict[str, str], unit: str) -> dict[str, str]:
+    output = command_output(config, f"systemd-properties-{unit}", ["systemctl", "show", unit, "-p", "MainPID", "-p", "NRestarts", "-p", "ActiveState", "-p", "ControlGroup", "-p", "DropInPaths", "-p", "FragmentPath"])
+    properties: dict[str, str] = {}
+    for line in output.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            properties[key] = value
+    return properties
+
+
+def _restart_baseline(config: dict[str, str]) -> dict[str, int]:
+    result: dict[str, int] = {}
+    for unit in _required_service_units(config):
+        try:
+            result[unit] = int(_systemd_properties(config, unit).get("NRestarts", "0"))
+        except (ValueError, ReleaseError):
+            result[unit] = 0
+    return result
+
+
+def _runtime_not_ready(config: dict[str, str], worker_started_at: datetime | None = None) -> list[str]:
+    """Return production central bots that claim to run but are not running.
+
+    This deliberately reads plain columns plus the existing JSON config through
+    psql and parses the JSON locally. It does not import application startup
+    code, write the database, or assume that a missing desired_status is a
+    request to start a bot.
+    """
+    query = "SELECT bot_id, config_json FROM tenants WHERE environment = 'production' AND execution_mode = 'central'"
+    output = command_output(config, "health-runtime-query", ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-AtF", "\t", "-c", query], env=pg_env(config))
+    not_ready: list[str] = []
+    worker_group = _systemd_properties(config, config["WORKER_UNIT"]).get("ControlGroup", "") if worker_started_at else ""
+    for line in output.splitlines():
+        bot_id, separator, config_json = line.partition("\t")
+        if not separator:
+            continue
+        try:
+            values = json.loads(config_json or "{}")
+        except json.JSONDecodeError:
+            raise ReleaseError("runtime readiness could not parse a tenant configuration") from None
+        if values.get("desired_status") == "running":
+            pid = values.get("runtime_pid")
+            try:
+                started = datetime.fromisoformat(str(values.get("startup_at", "")).replace("Z", "+00:00"))
+                fresh = worker_started_at is None or (started.tzinfo is not None and started >= worker_started_at)
+                live = isinstance(pid, int) and pid > 0 and (Path(f"/proc/{pid}/cmdline").is_file())
+                group_file = Path(f"/proc/{pid}/cgroup") if live else None
+                in_worker = bool(worker_group and group_file and group_file.is_file() and worker_group in group_file.read_text(encoding="utf-8")) if worker_started_at else True
+            except (ValueError, OSError):
+                fresh, live, in_worker = False, False, False
+            if values.get("runtime_status") != "running" or not (fresh and live and in_worker):
+                not_ready.append(bot_id[:120])
+    return not_ready
+
+
+def service_health(
+    config: dict[str, str],
+    *,
+    require_running: bool = True,
+    check_runtime: bool = False,
+    restart_baseline: dict[str, int] | None = None,
+    worker_started_at: datetime | None = None,
+) -> None:
+    if require_running:
+        max_new_restarts = int(config.get("MAX_NEW_RESTARTS", "2"))
+        for unit in _required_service_units(config):
+            run_command(config, f"health-service-{unit}", ["systemctl", "is-active", "--quiet", unit])
+            properties = _systemd_properties(config, unit)
+            try:
+                if int(properties.get("MainPID", "0")) <= 0:
+                    raise ReleaseError(f"service has no live main process: {unit}")
+                if restart_baseline is not None:
+                    restarts = int(properties.get("NRestarts", "0"))
+                    baseline = restart_baseline.get(unit, 0)
+                    new_restarts = restarts - baseline if restarts >= baseline else restarts
+                    if new_restarts > max_new_restarts:
+                        raise ReleaseError(f"service restart loop detected: {unit}")
+            except ValueError:
+                raise ReleaseError(f"invalid systemd readiness status: {unit}") from None
+        if config.get("ENABLE_LINK_REFRESH", "1").lower() in TRUE:
+            run_command(config, "health-refresh-timer", ["systemctl", "is-active", "--quiet", config["REFRESH_TIMER"]])
+    for key, expected in (("HEALTH_URL", "json"), ("MINIAPP_URL", "html"), ("STATIC_JS_URL", "javascript"), ("STATIC_CSS_URL", "css")):
+        url = config[key]
+        opener = build_opener(NoRedirect)
+        try:
+            with opener.open(Request(url, headers={"User-Agent": "Advisor24-release-health/1"}), timeout=10) as response:
+                body = response.read(1024 * 1024)
+                if response.status != 200 or not body:
+                    raise ReleaseError(f"HTTP health check failed: {key}")
+                content_type = response.headers.get("Content-Type", "")
+                if expected == "json":
+                    if json.loads(body).get("ok") is not True:
+                        raise ReleaseError("HTTPS health JSON is not ready")
+                elif expected not in content_type.lower():
+                    raise ReleaseError(f"asset content type is invalid: {key}")
+        except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError, ReleaseError) as exc:
+            if isinstance(exc, ReleaseError):
+                raise
+            raise ReleaseError(f"HTTPS health request failed: {key}") from None
+    env = pg_env(config)
+    run_command(config, "health-database", ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-Atqc", "BEGIN; SET TRANSACTION READ ONLY; SELECT 1; ROLLBACK;"], env=env)
+    for name, path in stable_paths(config).items():
+        marker = path / f".advisor24-health-{os.getpid()}"
+        command = f"touch -- {shlex_quote(str(marker))} && rm -f -- {shlex_quote(str(marker))}"
+        run_command(config, f"health-storage-{name}", ["runuser", "-u", config["SERVICE_USER"], "--", "sh", "-c", command])
+    if check_runtime:
+        timeout = max(1, int(config.get("WORKER_READY_TIMEOUT", "60")))
+        deadline = time.monotonic() + timeout
+        while True:
+            not_ready = _runtime_not_ready(config, worker_started_at)
+            if not not_ready:
+                break
+            if time.monotonic() >= deadline:
+                raise ReleaseError("worker runtime is not ready for: " + ", ".join(not_ready[:20]))
+            time.sleep(2)
+
+
+def shlex_quote(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def enable_units(config: dict[str, str]) -> None:
+    run_command(config, "enable-services", ["systemctl", "enable", *_required_service_units(config)])
+    if config.get("ENABLE_LINK_REFRESH", "1").lower() in TRUE:
+        run_command(config, "enable-refresh", ["systemctl", "enable", config["REFRESH_TIMER"]])
+
+
+def start_and_verify(config: dict[str, str]) -> None:
+    restart_baseline = _restart_baseline(config)
+    run_command(config, "start-web", ["systemctl", "start", config["WEB_UNIT"]])
+    deadline = time.monotonic() + max(1, int(config.get("WEB_READY_TIMEOUT", "45")))
+    while True:
+        try:
+            service_health(config, require_running=False, check_runtime=False)
+            break
+        except ReleaseError:
+            if time.monotonic() >= deadline:
+                raise ReleaseError("web did not become healthy before startup timeout") from None
+            time.sleep(2)
+    worker_started_at = datetime.now(timezone.utc)
+    run_command(config, "start-worker", ["systemctl", "start", config["WORKER_UNIT"]])
+    if config.get("REPORTER_REQUIRED", "1").lower() in TRUE:
+        run_command(config, "start-reporter", ["systemctl", "start", config["REPORTER_UNIT"]])
+    if config.get("ENABLE_LINK_REFRESH", "1").lower() in TRUE:
+        run_command(config, "start-refresh", ["systemctl", "start", config["REFRESH_TIMER"]])
+    time.sleep(max(0, int(config.get("STARTUP_SETTLE_SECONDS", "3"))))
+    service_health(config, require_running=True, check_runtime=True, restart_baseline=restart_baseline, worker_started_at=worker_started_at)
+    enable_units(config)
+
+
+def validate_rollback_schema(config: dict[str, str], backup_dir: Path, current: Path) -> None:
+    state_file = backup_dir / "migration-state-before.json"
+    if not state_file.is_file():
+        raise ReleaseError("rollback compatibility state is missing; automatic rollback is refused")
+    try:
+        before = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise ReleaseError("rollback compatibility state is invalid; automatic rollback is refused") from None
+    if not current.is_dir():
+        raise ReleaseError("current release is unavailable; automatic rollback is refused")
+    current_plan = migration_plan(config, current)
+    if current_plan.get("applied") != before.get("applied"):
+        raise ReleaseError("database schema differs from the rollback release state; automatic rollback is refused")
+
+
+def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
+    validate_storage(config)
+    assert_legacy_units_stopped(config)
+    assert_dropins_clear(config)
+    assert_units_backable(config)
+    archive = Path(args.archive).resolve()
+    checksum_file = Path(args.sha256).resolve()
+    digest = verify_checksum(archive, checksum_file)
+    release, manifest, _ = prepare_release(config, archive, digest)
+    previous = get_previous(config)
+    profile = config.get("PREFLIGHT_PROFILE", "")
+    if profile not in {"initial-cutover", "routine-release"}:
+        raise ReleaseError("PREFLIGHT_PROFILE must be initial-cutover or routine-release")
+    if not previous:
+        raise ReleaseError("release requires an existing current symlink for prechange validation and rollback")
+    run_preflight(config, Path(previous), python=release / ".venv/bin/python", tool_root=release)
+    plan = migration_plan(config, release)
+    delta = source_schema_delta(config, release)
+    if plan.get("changed"):
+        raise ReleaseError("an applied migration checksum changed; migration review is required before release")
+    if plan.get("pending") and not args.apply_migrations:
+        raise ReleaseError("migration plan has pending reviewed migrations; rerun with explicit --apply-migrations and approval")
+    if delta["missing"] and not plan.get("pending"):
+        raise ReleaseError("new source schema requires migration but no reviewed migration is pending")
+    if args.apply_migrations and not args.migration_approval:
+        raise ReleaseError("--migration-approval is required for an automatic migration")
+    if plan.get("pending") and profile == "initial-cutover":
+        raise ReleaseError("initial cutover with pending migrations requires a separate reviewed schema transition")
+    backup_dir: Path | None = None
+    writers_stopping = False
+    units_changed = False
+    try:
+        writers_stopping = True
+        stop_units(config)
+        backup_dir = backup(config, previous, plan)
+        backup_storage(config, backup_dir)
+        if plan.get("pending"):
+            run_command(config, "apply-migrations", [str(release / ".venv/bin/python"), str(release / "deploy/migrate.py"), "--env-file", config["ENV_FILE"], "--apply", "--approval", args.migration_approval], env=pg_env(config))
+        units_changed = True
+        install_units(config, release)
+        atomic_switch(config, release)
+        start_and_verify(config)
+        run_preflight(config, release)
+    except Exception as exc:
+        if not writers_stopping:
+            raise
+        if not previous:
+            raise ReleaseError(f"deployment failed without a prior release: {type(exc).__name__}; manual recovery required") from None
+        try:
+            if units_changed or args.apply_migrations:
+                current_plan = migration_plan(config, release)
+                if current_plan.get("applied") != plan.get("applied"):
+                    raise ReleaseError("schema migration changed the ledger; automatic rollback is unsafe")
+            stop_units(config)
+            if units_changed:
+                if backup_dir is None:
+                    raise ReleaseError("prior systemd snapshot is unavailable")
+                restore_units(config, backup_dir)
+                atomic_switch(config, Path(previous))
+            start_and_verify(config)
+        except Exception as rollback_error:
+            raise ReleaseError(f"deploy failed at {type(exc).__name__}; automatic rollback blocked/failed: {safe_text(rollback_error)}; backup={backup_dir or 'none'}") from None
+        raise ReleaseError(f"deploy failed at {type(exc).__name__}; prior release restored and health verified; backup={backup_dir or 'none'}") from None
+    print(f"DEPLOY OK version={manifest['version']} backup={backup_dir} health=verified")
+    return 0
+
+
+def deploy(args: argparse.Namespace) -> int:
+    require_root()
+    config = load_config(args.config)
+    with deployment_lock(config):
+        return _deploy_locked(args, config)
+
+
+def _rollback_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
+    backup_dir = Path(args.backup).resolve()
+    previous_file = backup_dir / "previous_release"
+    previous = previous_file.read_text(encoding="utf-8").strip() if previous_file.is_file() else ""
+    if not previous or not Path(previous).is_dir():
+        raise ReleaseError("previous release is unavailable; automatic rollback is refused")
+    if args.restore_db:
+        raise ReleaseError("database restore is intentionally not automatic; restore into an isolated PostgreSQL candidate first")
+    current = link_path(config).resolve(strict=True)
+    validate_rollback_schema(config, backup_dir, current)
+    assert_legacy_units_stopped(config)
+    stop_units(config)
+    restore_units(config, backup_dir)
+    atomic_switch(config, Path(previous))
+    start_and_verify(config)
+    print(f"ROLLBACK OK release={previous} health=verified")
+    return 0
+
+
+def rollback(args: argparse.Namespace) -> int:
+    require_root()
+    config = load_config(args.config)
+    with deployment_lock(config):
+        return _rollback_locked(args, config)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("init-storage", "deploy", "rollback"):
+        command = sub.add_parser(name)
+        command.add_argument("--config", type=Path, required=True)
+        if name == "deploy":
+            command.add_argument("--archive", type=Path, required=True)
+            command.add_argument("--sha256", type=Path, required=True)
+            command.add_argument("--apply-migrations", action="store_true")
+            command.add_argument("--migration-approval", default="")
+        if name == "rollback":
+            command.add_argument("--backup", type=Path, required=True)
+            command.add_argument("--restore-db", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "init-storage":
+            return init_storage(load_config(args.config)) or 0
+        if args.command == "deploy":
+            return deploy(args)
+        return rollback(args)
+    except ReleaseError as exc:
+        print(f"RELEASE BLOCKED: {safe_text(exc)}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"RELEASE FAILED: {type(exc).__name__}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -23,6 +23,17 @@ async def handle(chat_id, state, text: str):
 
     if step == "waiting":
         raw = text.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")).strip()
+        codes = list(dict.fromkeys(re.findall(r"(?<!\d)\d{3,32}(?!\d)", raw)))
+        if len(codes) > 10:
+            await send_text(chat_id, "در هر نوبت حداکثر ۱۰ کد آگهی بفرست.")
+            return
+        if len(codes) > 1:
+            # Keep every property's context/buttons and album independent.
+            # Reuse the single-code workflow; no second sending implementation.
+            for selected_code in codes:
+                state.code_step = "waiting"
+                await handle(chat_id, state, selected_code)
+            return
         m = re.search(r"(\d{3,})", raw)
         if not m:
             await send_text(chat_id, txt("code_invalid"),
@@ -64,10 +75,9 @@ async def handle(chat_id, state, text: str):
             event_type="property.code_lookup",
             idempotency_key=f"code.lookup:{state.user_id}:{state.current_update_key}:{prop.get('code') or code}",
         )
-        await send_property(prop, chat_id, header="🔢 *آگهی موردنظر شما*")
         code_str = str(prop.get("code", "")).strip()
-        await send_text(chat_id, txt("code_found_ask"),
-                        reply_markup=code_result_kb(code_str))
+        await send_property(prop, chat_id, header="🔢 *آگهی موردنظر شما*",
+                            actions_text=txt("code_found_ask"), reply_markup=code_result_kb(code_str))
         return
 
     if step == "found":

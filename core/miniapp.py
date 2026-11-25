@@ -13,11 +13,13 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import os
 import re
 import secrets
+import threading
 import time
 from dataclasses import dataclass
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 from baleRobot import InvalidInitData, parse_init_data, validate_init_data
 from cryptography.fernet import InvalidToken
@@ -29,6 +31,7 @@ from .db import session_scope
 from .models import ManagementChallenge, Tenant
 from .security import decrypt_token, issue_csrf, verify_csrf
 from .settings import APP_SECRET_KEY, MINIAPP_BASE_URL
+from .version import ADVISOR24_VERSION
 
 SESSION_COOKIE = "advisor24_miniapp_session"
 CENTRAL_SESSION_COOKIE = "advisor24_miniapp_central_session"
@@ -36,11 +39,123 @@ CSRF_COOKIE = "advisor24_miniapp_csrf"
 LAUNCH_TTL_SECONDS = 120
 SESSION_TTL_SECONDS = 15 * 60
 MAX_INIT_DATA_FUTURE_SKEW_SECONDS = 30
+_SIGNATURE_DIAGNOSTIC_MAX_SECONDS = 15 * 60
+_SIGNATURE_DIAGNOSTIC_MAX_EVENTS = 20
+_SIGNATURE_DIAGNOSTIC_MAX_BYTES = 16 * 1024
+_SIGNATURE_DIAGNOSTIC_MAX_FIELDS = 512
+_SIGNATURE_DIAGNOSTIC_ALLOWED_NAMES = frozenset({
+    "auth_date", "query_id", "user", "hash", "start_param",
+    "chat_type", "chat_instance", "receiver", "can_send_after",
+})
+_SIGNATURE_DIAGNOSTIC_LOCK = threading.Lock()
+_signature_diagnostic_events = 0
 FEATURE_PERMISSIONS = {
     "publishing": "publishing.view",
     "links": "links.view",
     "central": "platform.manage",
 }
+
+
+def _signature_diagnostic_enabled(source_bot_id: str, feature: str) -> bool:
+    if os.getenv("MINIAPP_AUTH_DIAGNOSTIC_APPROVED") != "1":
+        return False
+    if os.getenv("MINIAPP_AUTH_DIAGNOSTIC_SOURCE_BOT_ID", "") != source_bot_id:
+        return False
+    if os.getenv("MINIAPP_AUTH_DIAGNOSTIC_FEATURE", "") != feature:
+        return False
+    try:
+        remaining = int(os.getenv("MINIAPP_AUTH_DIAGNOSTIC_UNTIL_EPOCH", "0")) - int(time.time())
+    except ValueError:
+        return False
+    return 0 < remaining <= _SIGNATURE_DIAGNOSTIC_MAX_SECONDS
+
+
+def _signature_diagnostic_budget_available() -> bool:
+    global _signature_diagnostic_events
+    with _SIGNATURE_DIAGNOSTIC_LOCK:
+        if _signature_diagnostic_events >= _SIGNATURE_DIAGNOSTIC_MAX_EVENTS:
+            return False
+        _signature_diagnostic_events += 1
+        return True
+
+
+def _diagnose_init_data_signature(init_data: str, source_bot_id: str, token: str, feature: str) -> None:
+    """Record bounded signature metadata without influencing authentication."""
+    if not _signature_diagnostic_enabled(source_bot_id, feature) or not _signature_diagnostic_budget_available():
+        return
+    try:
+        raw_parts = init_data.split("&") if isinstance(init_data, str) else []
+        if not isinstance(init_data, str) or len(init_data.encode("utf-8")) > _SIGNATURE_DIAGNOSTIC_MAX_BYTES:
+            fields = {
+                "source_bot_binding": True,
+                "input_within_bound": False,
+                "signed_parameter_count": None,
+                "duplicate_parameter_count": None,
+                "known_parameter_names": [],
+                "unknown_parameter_count": None,
+                "malformed_segment_count": None,
+                "hash_exists": None,
+                "hash_length": None,
+                "hash_hexadecimal": None,
+                "hash_lowercase": None,
+                "official_hmac_match": None,
+                "duplicate_preserving_hmac_match": None,
+                "duplicate_preserving_differs": None,
+                "sdk_metadata": "not_sent",
+                "release_version": ADVISOR24_VERSION[:100],
+            }
+        else:
+            malformed_segment_count = sum(1 for part in raw_parts if "=" not in part)
+            try:
+                pairs = parse_qsl(init_data, keep_blank_values=True,
+                                  max_num_fields=_SIGNATURE_DIAGNOSTIC_MAX_FIELDS)
+                parse_error = False
+            except (TypeError, ValueError):
+                pairs = []
+                parse_error = True
+            counts = {}
+            for key, _value in pairs:
+                counts[key] = counts.get(key, 0) + 1
+            signed_pairs = [(key, value) for key, value in pairs if key != "hash"]
+            hash_values = [value for key, value in pairs if key == "hash"]
+            received_hash = hash_values[-1] if hash_values else ""
+            official_fields = dict(signed_pairs)
+            official_check = "\n".join(f"{key}={value}" for key, value in sorted(official_fields.items()))
+            secret_key = hmac.new(token.encode("utf-8"), b"WebAppData", hashlib.sha256).digest()
+            official_digest = hmac.new(secret_key, official_check.encode("utf-8"), hashlib.sha256).hexdigest()
+            duplicate_check = "\n".join(
+                f"{key}={value}" for key, value in sorted(signed_pairs, key=lambda pair: pair[0])
+            )
+            duplicate_digest = hmac.new(secret_key, duplicate_check.encode("utf-8"), hashlib.sha256).hexdigest()
+            duplicate_count = sum(max(0, count - 1) for count in counts.values())
+            official_match = bool(received_hash) and hmac.compare_digest(official_digest, received_hash)
+            duplicate_match = bool(received_hash) and hmac.compare_digest(duplicate_digest, received_hash)
+            fields = {
+                "source_bot_binding": True,
+                "input_within_bound": True,
+                "signed_parameter_count": len(signed_pairs),
+                "duplicate_parameter_count": duplicate_count,
+                "known_parameter_names": sorted(set(counts) & _SIGNATURE_DIAGNOSTIC_ALLOWED_NAMES),
+                "unknown_parameter_count": sum(1 for key in counts if key not in _SIGNATURE_DIAGNOSTIC_ALLOWED_NAMES),
+                "malformed_segment_count": malformed_segment_count,
+                "parse_error": parse_error,
+                "hash_exists": bool(hash_values),
+                "hash_length": len(received_hash) if hash_values else None,
+                "hash_hexadecimal": bool(re.fullmatch(r"[0-9a-fA-F]{64}", received_hash)) if hash_values else None,
+                "hash_lowercase": bool(re.fullmatch(r"[0-9a-f]{64}", received_hash)) if hash_values else None,
+                "official_hmac_match": official_match,
+                "duplicate_preserving_hmac_match": duplicate_match,
+                "duplicate_preserving_differs": bool(duplicate_count and official_match != duplicate_match),
+                "sdk_metadata": "not_sent",
+                "release_version": ADVISOR24_VERSION[:100],
+            }
+        from .app_logging import record_log
+        record_log(level="WARNING", category="miniapp.auth.signature_diagnostic",
+                   component="miniapp.auth", message=json.dumps(fields, separators=(",", ":"), sort_keys=True),
+                   queued=True)
+    except Exception:
+        # Diagnostics must never change the authentication decision.
+        return
 
 
 @dataclass(frozen=True)
@@ -282,7 +397,9 @@ def redeem_launch(*, token: str, init_data: str | None, feature: str) -> tuple[M
                              init_data_present=True, challenge_found=True, token_lookup="missing")
             raise HTTPException(503, "توکن امن بات برای اعتبارسنجی مینی‌اپ آماده نیست.")
         try:
-            parsed = validate_init_data(init_data, decrypt_token(source_token), max_age=LAUNCH_TTL_SECONDS)
+            verification_token = decrypt_token(source_token)
+            _diagnose_init_data_signature(init_data, source_bot_id, verification_token, feature)
+            parsed = validate_init_data(init_data, verification_token, max_age=LAUNCH_TTL_SECONDS)
             auth_age = int(time.time()) - int(parsed.auth_date or 0)
             if auth_age < -MAX_INIT_DATA_FUTURE_SKEW_SECONDS:
                 _auth_diagnostic(reason="init_data_from_future", feature=feature,

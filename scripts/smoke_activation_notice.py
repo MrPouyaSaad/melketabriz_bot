@@ -17,6 +17,9 @@ DATA = Path(TEMP.name)
 os.environ.update(
     DATABASE_URL=f"sqlite:///{(DATA / 'activation.sqlite').as_posix()}",
     REPORTER_BACKUP_DIR=str(DATA / "backups"),
+    BOT_ENVIRONMENT="production",
+    BOT_RUNTIME_ALLOWED_IDS="activation-once,activation-legacy,activation-concurrent,activation-uncertain,activation-client-retry",
+    BOT_RUNTIME_DISABLED_IDS="",
 )
 os.environ["TOKEN_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 sys.path.insert(0, str(ROOT))
@@ -68,7 +71,7 @@ class ActivationNotices(unittest.TestCase):
     def _add_tenant(db, bot_id, *, config=None):
         tenant = Tenant(
             bot_id=bot_id, display_name=bot_id, bot_type="advisor",
-            environment="test", status="active", token_ciphertext=encrypt_token("mock-token"),
+            environment="production", status="active", token_ciphertext=encrypt_token("mock-token"),
             config_json=json.dumps(config or {}),
         )
         db.add(tenant)

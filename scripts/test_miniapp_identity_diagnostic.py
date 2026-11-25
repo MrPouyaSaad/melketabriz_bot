@@ -40,10 +40,51 @@ class DiagnosticTests(unittest.TestCase):
              redirect_stdout(output):
             result = diagnostic.main(["--env-file", "unused", "--source-bot-id", "source_bot"])
         report = json.loads(output.getvalue())
-        self.assertEqual(result, 0)
+        self.assertEqual(result, 2)
         self.assertEqual(report["checks"]["stored_bot_identity"], "PRESENT_UNVERIFIED")
         self.assertEqual(report["checks"]["browser_cached_assets"], "UNKNOWN")
         self.assertIsNone(report["runtime_registry_getme_match"])
+        self.assertIn("webview_signature_unverified", report["reason_codes"])
+        self.assertIn("stored_identity_unverified", report["reason_codes"])
+
+    def test_correlation_binding_is_compared_without_exposing_identifiers(self):
+        output = io.StringIO()
+        with patch.object(diagnostic, "_registry_credentials",
+                          return_value=(b"synthetic-token", "123", 123, None)), \
+             patch.object(diagnostic, "_runtime_credentials",
+                          return_value=("source_bot", b"synthetic-token")), \
+             patch.object(diagnostic, "_launch_binding",
+                          return_value={"event_found": True, "source_match": True,
+                                        "target_match": True, "signature_failure": True,
+                                        "reason_codes": []}), \
+             patch.object(diagnostic, "_asset_contract", return_value=True), \
+             redirect_stdout(output):
+            result = diagnostic.main(["--env-file", "unused", "--source-bot-id", "source_bot",
+                                      "--target-bot-id", "target_bot", "--correlation-id", "cid"])
+        report = json.loads(output.getvalue())
+        self.assertEqual(result, 2)
+        self.assertEqual(report["checks"]["launch_binding"], "VERIFIED")
+        self.assertTrue(report["launch_binding"]["signature_failure"])
+        self.assertNotIn("source_bot", output.getvalue())
+        self.assertNotIn("target_bot", output.getvalue())
+        self.assertNotIn("cid", output.getvalue())
+        self.assertIn("webview_signature_unverified", report["reason_codes"])
+
+    def test_approved_getme_still_requires_real_webview_verification(self):
+        output = io.StringIO()
+        with patch.object(diagnostic, "_registry_credentials",
+                          return_value=(b"synthetic-token", "123", 123, None)), \
+             patch.object(diagnostic, "_runtime_credentials",
+                          return_value=("source_bot", b"synthetic-token")), \
+             patch.object(diagnostic, "_getme", new=AsyncMock(side_effect=["123", "123"])), \
+             patch.object(diagnostic, "_asset_contract", return_value=True), \
+             redirect_stdout(output):
+            result = diagnostic.main(["--env-file", "unused", "--source-bot-id", "source_bot",
+                                      "--approved-getme"])
+        report = json.loads(output.getvalue())
+        self.assertEqual(result, 2)
+        self.assertEqual(report["checks"]["stored_bot_identity"], "VERIFIED")
+        self.assertIn("webview_signature_unverified", report["reason_codes"])
 
     def test_source_and_launch_binding_fail_closed(self):
         output = io.StringIO()

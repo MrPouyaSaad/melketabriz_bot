@@ -11,6 +11,7 @@ from unittest.mock import patch
 from scripts import smoke_miniapp_v6 as fixture
 from fastapi.testclient import TestClient
 from core import miniapp, platform_admin
+from core.app_logging import flush_database_logs
 from core.db import engine, session_scope
 from core.management_access import Actor, AccessDenied
 from core.models import AdminAudit, AppLog, Owner, Tenant
@@ -61,6 +62,7 @@ def main():
         wrong = client.post("/api/miniapp/session", json={"feature": "links", "launch": token(target_url),
             "init_data": sign("654321:target-only-test-token")})
         assert wrong.status_code == 401, "Target token must not verify a source-bot launch"
+        assert flush_database_logs(), "Mini App auth diagnostic was not persisted before inspection"
         with session_scope() as db:
             diagnostic = db.query(AppLog).filter_by(category="miniapp.auth").order_by(AppLog.id.desc()).first()
             assert diagnostic and "init_data_invalid_signature" in diagnostic.message

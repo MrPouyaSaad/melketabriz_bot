@@ -39,6 +39,11 @@ from apps.web import main as web
 
 
 class SecurityRelease(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        engine.dispose()
+        TEMP.cleanup()
+
     def setUp(self):
         self.assertEqual(Path(engine.url.database).resolve(), (DATA / "security.db").resolve())
         Base.metadata.drop_all(engine)
@@ -78,8 +83,14 @@ class SecurityRelease(unittest.TestCase):
         def launch(tenant, token):
             launched.append(tenant.bot_id)
             return SimpleNamespace(pid=0, poll=lambda: None)
-        supervisor = RuntimeSupervisor(launcher=launch, base_dir=DATA)
-        outcomes = asyncio.run(supervisor.restore_desired_runtimes())
+        with patch.dict(os.environ, {
+            "BOT_ENVIRONMENT": "test",
+            "ADVISOR24_PUBLISHING_DRY_RUN": "true",
+            "BOT_RUNTIME_ALLOWED_IDS": "expired,suspended,active",
+            "BOT_RUNTIME_DISABLED_IDS": "",
+        }, clear=False):
+            supervisor = RuntimeSupervisor(launcher=launch, base_dir=DATA)
+            outcomes = asyncio.run(supervisor.restore_desired_runtimes())
         self.assertEqual(launched, ["active"])
         self.assertEqual(outcomes["expired"], "error_subscription")
         self.assertEqual(outcomes["suspended"], "error_subscription")

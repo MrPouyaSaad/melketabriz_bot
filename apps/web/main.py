@@ -101,6 +101,7 @@ class TenantRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
     token: str = Field(min_length=1, max_length=500)
     owner_id: int | None = None
+    csrf_token: str = Field(default="", max_length=256)
 
 
 SUPPORTED_DEED_TYPES = {"sixdong": "شش‌دانگ"}
@@ -3836,6 +3837,23 @@ async def activate_bot(
         return_url = _sales_bot_return_url(db, str(snapshot.get("environment") or "test"))
         expires_at = invite.expires_at.replace(tzinfo=timezone.utc) if invite and invite.expires_at and invite.expires_at.tzinfo is None else (invite.expires_at if invite else None)
         if not invite or invite.used_at or (expires_at and expires_at < datetime.now(timezone.utc)):
+            return TEMPLATES.TemplateResponse(request=request, name="activation_result.html", context={"title": "لینک فعال‌سازی", "heading": "این لینک دیگر قابل استفاده نیست", "message": "لینک فعال‌سازی منقضی شده یا قبلاً استفاده شده است.", "return_url": return_url, "return_label": "بازگشت به بات فروش"}, status_code=410)
+        subscription = db.scalar(select(Subscription).where(Subscription.order_id == invite.order_id))
+        now = datetime.now(timezone.utc)
+        subscription_end = subscription.ends_at if subscription else None
+        if subscription_end and subscription_end.tzinfo is None:
+            subscription_end = subscription_end.replace(tzinfo=timezone.utc)
+        if (
+            not order
+            or order.status != "paid"
+            or not subscription
+            or subscription.status != "active"
+            or not subscription_end
+            or subscription_end <= now
+        ):
+            return TEMPLATES.TemplateResponse(request=request, name="activation_result.html", context={"title": "فعال‌سازی در دسترس نیست", "heading": "اشتراک فعال لازم است", "message": "این لینک فقط پس از تأیید پرداخت و فعال بودن اشتراک قابل استفاده است.", "return_url": return_url, "return_label": "بازگشت به بات فروش"}, status_code=409)
+        expires_at = invite.expires_at.replace(tzinfo=timezone.utc) if invite and invite.expires_at and invite.expires_at.tzinfo is None else (invite.expires_at if invite else None)
+        if not invite or invite.used_at or (expires_at and expires_at < datetime.now(timezone.utc)):
             return TEMPLATES.TemplateResponse(request=request, name="activation_result.html", context={"title": "لینک فعال‌سازی", "heading": "این لینک دیگر قابل استفاده نیست", "message": "لینک ثبت توکن منقضی شده یا قبلاً استفاده شده است. برای دریافت راهنمایی، به بات فروش برگردید.", "return_url": return_url, "return_label": "بازگشت به بات فروش"}, status_code=410)
     verification = await verify_token(token.strip())
     if not verification.ok:
@@ -3860,18 +3878,13 @@ async def activate_bot(
         except HTTPException:
             return TEMPLATES.TemplateResponse(request=request, name="activation_result.html", context={"title": "اطلاعات مشاور", "heading": "شماره تماس معتبر نیست", "message": "شماره تماس باید معتبر باشد؛ اطلاعات قبلی تغییری نکرد.", "return_url": return_url, "return_label": "بازگشت به بات فروش"}, status_code=422)
         existing_identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.bale_bot_id == verification.bale_bot_id))
-        if existing_identity:
-            tenant = db.scalar(select(Tenant).where(Tenant.id == existing_identity.tenant_id))
-        else:
-            bot_id = f"consultant_{invite.order_id}"
-            tenant = Tenant(bot_id=bot_id, display_name=advisor_name, bot_type="advisor", environment=snapshot.get("environment", "test"), execution_mode="central", status="connection_verified", token_ciphertext=encrypted, config_json=json.dumps({"bot_type": "advisor", "environment": snapshot.get("environment", "test"), "execution_mode": "central", "advisor_name": advisor_name, "advisor_phone": advisor_phone}, ensure_ascii=False))
-            db.add(tenant)
-            db.flush()
-            _record_verification_success(db, tenant, verification)
-        if existing_identity:
-            config = _tenant_config(tenant)
-            config.update({"advisor_name": advisor_name, "advisor_phone": advisor_phone})
-            _save_tenant_config(tenant, config)
+        if existing_identity or db.scalar(select(ReporterBot.id).where(ReporterBot.bale_bot_id == verification.bale_bot_id)):
+            raise HTTPException(status_code=409, detail="this Bale bot is already registered")
+        bot_id = f"consultant_{invite.order_id}"
+        tenant = Tenant(bot_id=bot_id, display_name=advisor_name, bot_type="advisor", environment=snapshot.get("environment", "test"), execution_mode="central", status="connection_verified", token_ciphertext=encrypted, config_json=json.dumps({"bot_type": "advisor", "environment": snapshot.get("environment", "test"), "execution_mode": "central", "advisor_name": advisor_name, "advisor_phone": advisor_phone}, ensure_ascii=False))
+        db.add(tenant)
+        db.flush()
+        _record_verification_success(db, tenant, verification)
         invite.bot_id = tenant.bot_id
         invite.used_at = datetime.now(timezone.utc)
         subscription = db.scalar(select(Subscription).where(Subscription.order_id == invite.order_id))
@@ -4150,7 +4163,9 @@ async def save_sales_message(
 
 
 @app.post("/api/tenants")
-async def create_tenant(payload: TenantRequest, _: dict = Depends(require_superadmin)) -> dict:
+async def create_tenant(request: Request, payload: TenantRequest, _: dict = Depends(require_superadmin)) -> dict:
+    if not _csrf_ok(payload.csrf_token, request.cookies.get(CSRF_COOKIE)):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
     verification = await verify_token(payload.token.strip())
     if not verification.ok:
         raise HTTPException(status_code=422, detail=verification.message)

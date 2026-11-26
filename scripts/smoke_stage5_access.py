@@ -43,7 +43,8 @@ from bot.keyboards import main_reply
 from bot.state import get_state, user_state
 
 ACTIONS = [("menu_search", "💰 با بودجه‌ام چی بخرم؟"), ("menu_search_code", "🔢 جستجو با کد"),
-           ("menu_support", "📞 صحبت با مشاور"), ("menu_visit", "📅 درخواست بازدید"), ("menu_start", "🔄 شروع دوباره")]
+           ("menu_support", "📞 صحبت با مشاور"), ("menu_visit", "📅 درخواست بازدید"), ("menu_start", "🔄 شروع دوباره"),
+           ("menu_share_assistant", "📤 اشتراک‌گذاری دستیار")]
 
 
 def seed():
@@ -370,7 +371,7 @@ class Stage5(unittest.TestCase):
     def test_16_historical_menu_features_stay_disabled(self):
         with patch.object(cfg, "MAIN_MENU_CFG", cfg.MAIN_MENU_CFG + [{"action": "menu_sale", "title": "hidden"}, {"action": "menu_story", "title": "hidden-story"}, cfg.MAIN_MENU_CFG[0]]):
             features.set_current_user("303")
-            self.assertEqual(len(labels()), 5)
+            self.assertEqual(len(labels()), 6)
             self.assertNotIn("hidden", labels())
 
     def test_17_changed_tenant_account_revokes_previous_owner(self):

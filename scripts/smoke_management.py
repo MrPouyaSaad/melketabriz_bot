@@ -659,6 +659,22 @@ class Tests(unittest.TestCase):
             self.assertEqual(client.post('/api/publishing/managed_a/select',json={'csrf_token':csrf,'selection':{'mode':'codes','codes':['11']}}).status_code,403)
             self.assertEqual(client.get(f'/api/publishing/jobs/{job_id}').status_code,403)
 
+    def test_55_reply_keyboard_entry_sends_fresh_message_inline_edits_active(self):
+        from bot import handler
+        from bot.flows import management as flow
+        edits=[]
+        async def edit_message_text(**kwargs):
+            edits.append(kwargs)
+        client=NS(edit_message_text=edit_message_text)
+        key=('managed_a','101','101')
+        flow._inputs.clear(); flow._screen_messages.clear(); flow._screen_messages[key]=999
+        with patch.object(flow,'send_text',new_callable=AsyncMock,return_value=NS(message_id=1000)) as send, patch.object(flow,'get_client',return_value=client), patch.object(flow,'_lifecycle_log'):
+            asyncio.run(handler.handle_update(self.bale_message(flow.ENTRY)))
+            self.assertFalse(edits, 'main ReplyKeyboard entry must not edit the stale management message')
+            self.assertEqual(flow._screen_messages.get(key),1000)
+            asyncio.run(flow.screen(101,self.bale,'صفحهٔ داخلی',[]))
+        self.assertEqual(len(edits),1, 'inline navigation should edit the active management message')
+
 
 if __name__=='__main__':
     try:unittest.main(verbosity=2)

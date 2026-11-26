@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/share.css?v=20261125.2">{% endblock %}
+{% block content %}
+<section class="share-settings page-section">
+  <div class="page-heading">
+    <div><p class="eyebrow">معرفی عمومی بات</p><h1>اشتراک‌گذاری هوشمند دستیار</h1><p>متن معرفی، لینک ارجاع، کارت تصویری و آمار اقدامات اشتراک‌گذاری هر بات را مدیریت کنید.</p></div>
+  </div>
+  {% if saved %}<div class="notice success" role="status">تنظیمات اشتراک‌گذاری ذخیره شد.</div>{% endif %}
+  {% if logo_saved %}<div class="notice success" role="status">لوگوی اختصاصی با موفقیت ذخیره شد.</div>{% endif %}
+  {% if not bots %}
+    <div class="panel empty-state"><h2>بات مشاوری در دسترس نیست</h2><p>پس از ثبت و تأیید یک بات مشاور، تنظیمات آن اینجا نمایش داده می‌شود.</p></div>
+  {% else %}
+    <form class="panel share-settings-form" method="get" action="/panel/share">
+      <label>بات مشاور
+        <select name="bot_id" onchange="this.form.submit()">
+          {% for bot in bots %}<option value="{{ bot.bot_id }}" {% if bot.bot_id == selected_bot_id %}selected{% endif %}>{{ bot.name }} ({{ bot.bot_id }})</option>{% endfor %}
+        </select>
+      </label>
+    </form>
+    {% if payload %}
+    <div class="share-settings-grid">
+      <form class="panel share-settings-form" method="post" action="/api/panel/bots/{{ selected_bot_id }}/share-settings">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>عنوان کوتاه برند
+          <input name="share_tagline" maxlength="120" value="{{ payload.tagline }}" required>
+        </label>
+        <label>متن معرفی
+          <textarea name="share_description" maxlength="500" required>{{ payload.description }}</textarea>
+        </label>
+        <label class="check-option"><input type="checkbox" name="share_enabled" value="1" {% if payload.share_enabled %}checked{% endif %}> فعال‌سازی اشتراک‌گذاری برای کاربران</label>
+        <button class="button primary" type="submit">ذخیره و اعمال در Backend</button>
+      </form>
+      <section class="panel share-preview">
+        <div class="share-logo-settings">
+          <p class="eyebrow">لوگوی اختصاصی این بات</p>
+          {% if payload.has_custom_logo %}<img class="share-settings-logo" src="{{ payload.share_logo_url }}" alt="لوگوی {{ payload.bot_name }}">{% else %}<div class="share-logo-placeholder" role="status">لوگوی تأییدشده این بات ثبت نشده است.</div>{% endif %}
+          <form class="share-logo-form" method="post" enctype="multipart/form-data" action="/api/panel/bots/{{ selected_bot_id }}/share-logo">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label>فایل PNG/JPEG با حداکثر ۵ مگابایت
+              <input type="file" name="logo" accept="image/png,image/jpeg" required>
+            </label>
+            <button class="button primary" type="submit">ذخیره لوگوی این بات</button>
+          </form>
+          {% if payload.has_custom_logo %}<form class="share-logo-form" method="post" action="/api/panel/bots/{{ selected_bot_id }}/share-logo">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="remove_logo" value="1">
+            <button class="button" type="submit">حذف لوگوی اختصاصی</button>
+          </form>{% endif %}
+        </div>
+        <p class="eyebrow">پیش‌نمایش و لینک‌ها</p>
+        <h2>{{ payload.bot_name }}</h2>
+        <div class="share-message">{{ payload.message }}</div>
+        <a href="{{ payload.share_url }}" target="_blank" rel="noopener">مشاهده صفحه عمومی</a>
+      </section>
+    </div>
+    <div class="share-stats" aria-label="آمار اشتراک‌گذاری">
+      <div class="share-stat"><b>{{ stats.view }}</b><span>بازدید صفحه</span></div>
+      <div class="share-stat"><b>{{ stats.copy }}</b><span>درخواست کپی</span></div>
+      <div class="share-stat"><b>{{ stats.share }}</b><span>درخواست اشتراک‌گذاری</span></div>
+      <div class="share-stat"><b>{{ stats.share_request }}</b><span>درخواست کارت از بات</span></div>
+      <div class="share-stat"><b>{{ stats.share_photo_sent }}</b><span>ارسال موفق عکس توسط بات</span></div>
+      <div class="share-stat"><b>{{ stats.share_text_sent }}</b><span>ارسال موفق متن بدون لوگو</span></div>
+      <div class="share-stat"><b>{{ stats.share_sheet_request }}</b><span>درخواست Share Sheet</span></div>
+      <div class="share-stat"><b>{{ stats.open }}</b><span>کلیک ورود</span></div>
+      <div class="share-stat"><b>{{ stats.bot_start }}</b><span>شروع تأییدشده در بات</span></div>
+      <div class="share-stat"><b>{{ stats.referrals }}</b><span>لینک‌های ارجاع ساخته‌شده</span></div>
+    </div>
+    {% else %}<div class="panel empty-state"><h2>اشتراک‌گذاری آماده نیست</h2><p>نام کاربری عمومی و تأییدشدهٔ بات باید در رجیستری موجود باشد.</p></div>{% endif %}
+  {% endif %}
+</section>
+{% endblock %}

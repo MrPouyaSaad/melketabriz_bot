@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import apps.web.main as web  # noqa: E402
 import core.reporter as reporter_module  # noqa: E402
 from core.bale import BotVerification  # noqa: E402
+from core.app_logging import shutdown_database_logs  # noqa: E402
 from core.db import engine, init_db, session_scope  # noqa: E402
 from core.models import BaleOwnerIdentity, BaleBotIdentity, Owner, ReporterBot, ReporterDeliveryLog, Tenant  # noqa: E402
 from core.security import hash_password  # noqa: E402
@@ -162,5 +164,13 @@ if __name__ == "__main__":
     try:
         main()
     finally:
+        logging_stopped = shutdown_database_logs(timeout=5.0)
+        if any(thread.name == "advisor24-app-log-writer" and thread.is_alive() for thread in threading.enumerate()):
+            raise RuntimeError("Reporter smoke logging thread is still alive before SQLite cleanup")
         engine.dispose()
+        if not logging_stopped:
+            raise RuntimeError("Reporter smoke logging worker did not stop before SQLite cleanup")
+        temp_dir = Path(_TEST_DB_DIR.name)
         _TEST_DB_DIR.cleanup()
+        if temp_dir.exists():
+            raise RuntimeError("Reporter smoke temporary directory was not removed")

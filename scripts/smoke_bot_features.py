@@ -62,10 +62,11 @@ class FeatureFlags(unittest.TestCase):
                                 follow_redirects=False)
 
     def test_registry_and_compatible_defaults(self):
-        self.assertEqual(len(FEATURES), 9)
+        self.assertEqual(len(FEATURES), 10)
         self.assertTrue(enabled_for_bot("feature_bot_a", "story_builder"))
         self.assertFalse(enabled_for_bot("feature_bot_a", "property_pdf"))
         self.assertEqual({item.key for item in FEATURES}, {
+            "assistant_sharing",
             "property_comparison", "property_pdf", "property_favorites", "property_alerts",
             "scheduled_channel_publishing", "property_analytics", "property_qr",
             "story_builder", "golden_property_scoring"})
@@ -145,7 +146,7 @@ class FeatureFlags(unittest.TestCase):
             audit_count = db.query(AdminAudit).count()
         _, context = self.inventory("/admin/bot-features")
         self.assertIn("event_smoke_a", [x["bot_id"] for x in context["bots"]])
-        self.assertEqual(next(x for x in context["bots"] if x["bot_id"] == "feature_bot_a")["enabled"], 2)
+        self.assertEqual(next(x for x in context["bots"] if x["bot_id"] == "feature_bot_a")["enabled"], 3)
         with session_scope() as db:
             self.assertEqual(before, [(x.id, x.bot_id, x.config_json, x.owner_id, x.status) for x in db.scalars(select(Tenant)).all()])
             self.assertEqual(flags, [(x.id, x.tenant_id, x.feature_key, x.enabled, x.updated_at) for x in db.scalars(select(TenantFeature)).all()])

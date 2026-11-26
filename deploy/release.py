@@ -35,6 +35,8 @@ MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_FILE_BYTES = 128 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
 TRUE = {"1", "true", "yes", "on"}
+HUMAN_SCOPE_SCHEMA = "advisor24-production-human-scope-1"
+DEFAULT_HUMAN_SCOPE = "production-topology-v1"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -66,6 +68,28 @@ def parse_kv_file(path: Path) -> dict[str, str]:
     return result
 
 
+def human_scope_fingerprint(config: dict[str, str]) -> str:
+    """Calculate the non-secret attestation scope without importing the active app."""
+    scope = config.get("HUMAN_EVIDENCE_SCOPE", DEFAULT_HUMAN_SCOPE)
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", scope):
+        raise ReleaseError("human evidence scope is invalid")
+    env = parse_kv_file(Path(config["ENV_FILE"]))
+    staging = config.get("STAGING_EXISTS", "").lower()
+    if staging not in TRUE and staging not in {"0", "false", "no", "off"}:
+        raise ReleaseError("STAGING_EXISTS must explicitly be 0 or 1")
+    hosts = sorted({item.strip().lower() for item in env.get("PANEL_TRUSTED_HOSTS", "").split(",") if item.strip()})
+    material = {
+        "schema_version": HUMAN_SCOPE_SCHEMA,
+        "declared_scope": scope,
+        "environment": env.get("BOT_ENVIRONMENT", ""),
+        "staging": "absent" if staging in {"0", "false", "no", "off"} else "present",
+        "app_origin": env.get("APP_BASE_URL", ""),
+        "miniapp_origin": env.get("MINIAPP_BASE_URL", ""),
+        "trusted_hosts": hosts,
+    }
+    return hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def load_config(path: Path) -> dict[str, str]:
     if not path.is_file():
         raise ReleaseError(f"release configuration not found: {path}")
@@ -93,6 +117,7 @@ def load_config(path: Path) -> dict[str, str]:
         "ENABLE_LINK_REFRESH": "1",
         "PREFLIGHT_EVIDENCE": "/etc/advisor24/production-evidence.json",
         "PREFLIGHT_PROFILE": "routine-release",
+        "HUMAN_EVIDENCE_SCOPE": "production-topology-v1",
         "STAGING_EXISTS": "1",
         "PEER_ENV_FILE": "/etc/advisor24/staging.env",
         "PEER_ROOT": "/opt/advisor24/staging/current",
@@ -242,8 +267,39 @@ def run_command(config: dict[str, str], label: str, args: list[str], *, env: dic
     except OSError as exc:
         raise ReleaseError(f"{label} could not start: {type(exc).__name__}") from None
     if result.returncode != 0:
+        detail = _preflight_blocker_summary(result.stdout) if label == "read-only-preflight" else ""
+        if detail:
+            _write_log(config, f"command={label} {detail}")
         _write_log(config, f"command={label} exit={result.returncode} output={result.stdout[-1000:]}")
-        raise ReleaseError(f"{label} failed with exit code {result.returncode}")
+        suffix = f"; {detail}" if detail else ""
+        raise ReleaseError(f"{label} failed with exit code {result.returncode}{suffix}")
+
+
+def _preflight_blocker_summary(output: str) -> str:
+    """Return a bounded, secret-free summary of blocked preflight checks."""
+    try:
+        payload = json.loads(output)
+    except (TypeError, json.JSONDecodeError):
+        return ""
+    checks = payload.get("checks") if isinstance(payload, dict) else None
+    if not isinstance(checks, list):
+        return ""
+    blocked: list[tuple[str, str]] = []
+    for item in checks:
+        if not isinstance(item, dict) or item.get("status") != "BLOCK":
+            continue
+        name = item.get("check")
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.\\/-]{1,100}", name):
+            continue
+        message = safe_text(item.get("message", ""))
+        blocked.append((name, message))
+    if not blocked:
+        return ""
+    names = ", ".join(name for name, _ in blocked[:32])
+    if len(blocked) > 32:
+        names += f", +{len(blocked) - 32} more"
+    reasons = " | ".join(f"{name}: {message}" for name, message in blocked[:8] if message)
+    return f"blocked checks: {names}" + (f"; reasons: {reasons}" if reasons else "")
 
 
 def command_output(config: dict[str, str], label: str, args: list[str], *, env: dict[str, str] | None = None) -> str:
@@ -516,6 +572,55 @@ def pg_env(config: dict[str, str]) -> dict[str, str]:
     return env
 
 
+@contextmanager
+def _temporary_rehearsal_pgpass():
+    """Make an isolated rehearsal database match the existing pgpass entry.
+
+    PostgreSQL .pgpass entries often name the production database explicitly.
+    The temporary rehearsal database has a different name, so libpq otherwise
+    prompts for a password. The temporary file is private, never appears in
+    argv/logs, and is removed before the rehearsal returns.
+    """
+    source_name = os.environ.get("PGPASSFILE") or str(Path.home() / ".pgpass")
+    source = Path(source_name)
+    if not source.is_file():
+        # Peer/trust deployments do not need a passfile; let their existing
+        # authentication path continue and fail closed if it is unavailable.
+        yield
+        return
+    try:
+        lines = source.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise ReleaseError(f"rehearsal PostgreSQL credential file is unreadable: {type(exc).__name__}") from None
+    wildcard_lines: list[str] = []
+    for line in lines:
+        if not line or line.lstrip().startswith("#"):
+            wildcard_lines.append(line)
+            continue
+        fields = line.split(":", 4)
+        if len(fields) == 5:
+            fields[2] = "*"
+            wildcard_lines.append(":".join(fields))
+        else:
+            wildcard_lines.append(line)
+    if not any(line and not line.lstrip().startswith("#") for line in wildcard_lines):
+        yield
+        return
+    with tempfile.TemporaryDirectory(prefix="advisor24-pgpass-") as folder:
+        path = Path(folder) / ".pgpass"
+        path.write_text("\n".join(wildcard_lines) + "\n", encoding="utf-8")
+        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+        old = os.environ.get("PGPASSFILE")
+        os.environ["PGPASSFILE"] = str(path)
+        try:
+            yield
+        finally:
+            if old is None:
+                os.environ.pop("PGPASSFILE", None)
+            else:
+                os.environ["PGPASSFILE"] = old
+
+
 def backup(config: dict[str, str], previous: str, migration_state: dict | None) -> Path:
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     target = path_value(config, "BACKUP_DIR") / stamp
@@ -598,10 +703,15 @@ def get_previous(config: dict[str, str]) -> str:
     return ""
 
 
-def run_preflight(config: dict[str, str], release: Path, *, python: Path | None = None, tool_root: Path | None = None) -> None:
+def _preflight_args(config: dict[str, str], release: Path, *, python: Path | None = None,
+                    tool_root: Path | None = None, include_policy_flags: bool = True) -> tuple[list[str], Path]:
     evidence = Path(config["PREFLIGHT_EVIDENCE"])
     executable = python or release / ".venv/bin/python"
-    args = [str(executable), "-B", str((tool_root or release) / "scripts/deployment_preflight.py"), "--root", str(release), "--env-file", config["ENV_FILE"], "--http"]
+    args = [str(executable), "-B", str((tool_root or release) / "scripts/deployment_preflight.py"),
+            "--root", str(release), "--env-file", config["ENV_FILE"], "--http"]
+    if include_policy_flags:
+        args += ["--profile", config.get("PREFLIGHT_PROFILE", "routine-release"),
+                 "--human-scope", config.get("HUMAN_EVIDENCE_SCOPE", "production-topology-v1")]
     staging = config.get("STAGING_EXISTS", "").lower()
     if staging in TRUE:
         peer_env, peer_root = Path(config["PEER_ENV_FILE"]), Path(config["PEER_ROOT"])
@@ -612,23 +722,84 @@ def run_preflight(config: dict[str, str], release: Path, *, python: Path | None 
         args += ["--staging-absent"]
     else:
         raise ReleaseError("STAGING_EXISTS must explicitly be 0 or 1")
+    args += ["--evidence", str(evidence)]
+    return args, evidence
+
+
+def refresh_automated_evidence(config: dict[str, str], release: Path, reviewed_release: str, *,
+                               python: Path | None = None, tool_root: Path | None = None) -> None:
+    """Refresh only read-only evidence; human attestations remain untouched."""
+    args, _ = _preflight_args(config, release, python=python, tool_root=tool_root)
+    args += ["--reviewed-release", reviewed_release, "--refresh-automated-evidence"]
+    run_command(config, "read-only-evidence-refresh", args)
+
+
+def run_preflight(config: dict[str, str], release: Path, *, python: Path | None = None,
+                  tool_root: Path | None = None, reviewed_release: str | None = None) -> None:
+    args, evidence = _preflight_args(config, release, python=python, tool_root=tool_root)
     if evidence.is_file():
-        args += ["--evidence", str(evidence)]
+        if reviewed_release:
+            args += ["--reviewed-release", reviewed_release]
     else:
         raise ReleaseError("reviewed deployment evidence file is missing; no synthetic evidence is accepted")
     run_command(config, "read-only-preflight", args)
 
 
-def migration_plan(config: dict[str, str], release: Path) -> dict:
-    output = command_output(config, "migration-plan", [str(release / ".venv/bin/python"), str(release / "deploy/migrate.py"), "--env-file", config["ENV_FILE"], "--plan"], env=pg_env(config))
+def _database_name(value: str) -> str:
+    if not re.fullmatch(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$", value):
+        raise ReleaseError("temporary rehearsal database name is invalid")
+    return value
+
+
+def _database_conninfo(config: dict[str, str], database: str) -> str:
+    _database_name(database)
+    service = config.get("PGSERVICE", "").strip()
+    if not service or not re.fullmatch(r"^[A-Za-z0-9_.-]{1,120}$", service):
+        raise ReleaseError("PGSERVICE is invalid")
+    passfile = os.environ.get("PGPASSFILE", "").strip()
+    if passfile:
+        # A service entry may contain its own passfile, which would otherwise
+        # win over the environment variable for a temporary database name.
+        # Make the private rehearsal passfile explicit in the conninfo without
+        # ever putting a password in argv or logs.
+        quoted = passfile.replace("\\", "\\\\").replace("'", "\\'")
+        return f"service={service} dbname={database} passfile='{quoted}'"
+    return f"service={service} dbname={database}"
+
+
+def _rehearsal_database_name(rehearsal_id: str) -> str:
+    digest = hashlib.sha256(rehearsal_id.encode("utf-8")).hexdigest()[:20]
+    return _database_name("advisor24_rehearsal_" + digest)
+
+
+def _database_owner(config: dict[str, str]) -> str:
+    output = command_output(config, "rehearsal-database-owner", ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-Atqc", "SELECT current_user"], env=pg_env(config))
+    owner = output.strip().splitlines()[-1] if output.strip() else ""
+    if not re.fullmatch(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$", owner):
+        raise ReleaseError("configured PostgreSQL service returned an invalid database owner")
+    return owner
+
+
+def migration_plan(config: dict[str, str], release: Path, *, database: str | None = None,
+                   python: Path | None = None) -> dict:
+    executable = python or release / ".venv/bin/python"
+    arguments = [str(executable), str(release / "deploy/migrate.py"), "--env-file", config["ENV_FILE"], "--plan"]
+    if database:
+        arguments += ["--database", _database_name(database)]
+    output = command_output(config, "migration-plan", arguments, env=pg_env(config))
     try:
         return json.loads(output.strip().splitlines()[-1])
     except (json.JSONDecodeError, IndexError):
         raise ReleaseError("migration runner returned an invalid plan") from None
 
 
-def source_schema_delta(config: dict[str, str], release: Path) -> dict:
-    output = command_output(config, "source-schema-diff", [str(release / ".venv/bin/python"), "-B", str(release / "scripts/deployment_preflight.py"), "--root", str(release), "--env-file", config["ENV_FILE"], "--schema-diff"])
+def source_schema_delta(config: dict[str, str], release: Path, *, database: str | None = None,
+                        python: Path | None = None) -> dict:
+    executable = python or release / ".venv/bin/python"
+    arguments = [str(executable), "-B", str(release / "scripts/deployment_preflight.py"), "--root", str(release), "--env-file", config["ENV_FILE"], "--schema-diff"]
+    if database:
+        arguments += ["--database", _database_name(database)]
+    output = command_output(config, "source-schema-diff", arguments, env=pg_env(config))
     try:
         result = json.loads(output.strip().splitlines()[-1])
         if not isinstance(result.get("missing"), dict):
@@ -636,6 +807,148 @@ def source_schema_delta(config: dict[str, str], release: Path) -> dict:
         return result
     except (json.JSONDecodeError, IndexError, ValueError, AttributeError):
         raise ReleaseError("source schema comparison returned invalid data") from None
+
+
+def _write_private_json(path: Path, payload: dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            descriptor = -1
+            json.dump(payload, stream, ensure_ascii=True, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_name, path)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+
+
+def database_rehearsal(config: dict[str, str], release: Path, reviewed_version: str,
+                       rehearsal_id: str, production_plan: dict) -> dict[str, object]:
+    """Run the real database migration and schema gate in an isolated database.
+
+    Only PostgreSQL client tools and the migration/schema runners are invoked.
+    No systemd unit, application process, poller, scheduler or Bale endpoint is
+    started by this pre-stop gate.
+    """
+    safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", rehearsal_id)[:80] or "release"
+    rehearsal_dir = path_value(config, "BACKUP_DIR") / f"preflight-{safe_id}"
+    report_path = rehearsal_dir / "report.json"
+    if rehearsal_dir.exists() or report_path.exists():
+        raise ReleaseError(f"pre-stop database rehearsal already exists: {report_path}")
+
+    steps: list[dict[str, object]] = []
+    database = _rehearsal_database_name(rehearsal_id)
+    database_record: dict[str, object] = {"name": database, "dropped": False}
+    report: dict[str, object] = {
+        "schema_version": "advisor24-pre-stop-rehearsal-1",
+        "job_id": rehearsal_id,
+        "reviewed_release": reviewed_version,
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "status": "running",
+        "production_services_touched": False,
+        "application_processes_started": False,
+        "database": database_record,
+        "steps": steps,
+        "production_plan": {
+            "applied": production_plan.get("applied", {}),
+            "pending": production_plan.get("pending", []),
+            "changed": production_plan.get("changed", []),
+        },
+    }
+    dump_path = rehearsal_dir / "postgresql.dump"
+    database_created = False
+    failure: Exception | None = None
+
+    def step(name: str, operation):
+        try:
+            value = operation()
+        except Exception as exc:
+            steps.append({"name": name, "status": "BLOCK", "message": safe_text(exc)})
+            raise
+        steps.append({"name": name, "status": "PASS"})
+        return value
+
+    try:
+        rehearsal_dir.mkdir(parents=True, mode=0o700)
+        owner = step("database-owner", lambda: _database_owner(config))
+        database_record["owner"] = owner
+        step("postgres-backup", lambda: run_command(
+            config,
+            "preflight-postgres-backup",
+            ["pg_dump", "--no-owner", "--format=custom", "--file", str(dump_path)],
+            env=pg_env(config),
+        ))
+        dump_path.chmod(0o600)
+        report["backup"] = {"path": str(dump_path), "size": dump_path.stat().st_size, "sha256": sha256(dump_path)}
+        step("create-isolated-database", lambda: run_command(
+            config,
+            "rehearsal-create-database",
+            ["runuser", "-u", "postgres", "--", "createdb", "--template=template0", "--owner", owner, database],
+        ))
+        database_created = True
+        with _temporary_rehearsal_pgpass():
+            target = _database_conninfo(config, database)
+            step("restore-isolated-database", lambda: run_command(
+                config,
+                "rehearsal-restore",
+                ["pg_restore", "--exit-on-error", "--no-owner", "--no-privileges", "--single-transaction", "--dbname", target, str(dump_path)],
+                env=pg_env(config),
+            ))
+            python = release / ".venv/bin/python"
+            before = step("migration-plan-before", lambda: migration_plan(config, release, database=database, python=python))
+            if before.get("applied") != production_plan.get("applied"):
+                raise ReleaseError("restored rehearsal ledger differs from the production migration plan")
+            report["migration_plan_before"] = before
+            step("apply-migrations-in-isolated-database", lambda: run_command(
+                config,
+                "rehearsal-apply-migrations",
+                [str(python), str(release / "deploy/migrate.py"), "--env-file", config["ENV_FILE"],
+                 "--database", database, "--apply", "--approval", f"rehearsal:{rehearsal_id}"],
+                env=pg_env(config),
+            ))
+            after = step("migration-plan-after", lambda: migration_plan(config, release, database=database, python=python))
+            if after.get("pending") or after.get("changed"):
+                raise ReleaseError("isolated migration runner did not produce a clean ledger")
+            report["migration_plan_after"] = after
+            schema = step("schema-gate-after-migration", lambda: source_schema_delta(config, release, database=database, python=python))
+            if schema.get("missing"):
+                raise ReleaseError("isolated schema gate still reports missing tables or columns")
+            report["schema_delta_after"] = schema
+    except Exception as exc:
+        failure = exc
+    finally:
+        if database_created:
+            try:
+                step("drop-isolated-database", lambda: run_command(
+                    config,
+                    "rehearsal-drop-database",
+                    ["runuser", "-u", "postgres", "--", "dropdb", "--if-exists", database],
+                ))
+                database_record["dropped"] = True
+            except Exception as exc:
+                if failure is None:
+                    failure = exc
+        report["finished_at"] = datetime.now(timezone.utc).isoformat()
+        report["status"] = "BLOCK" if failure is not None else "PASS"
+        if failure is not None:
+            report["failure"] = safe_text(failure)
+        try:
+            _write_private_json(report_path, report)
+        except Exception as exc:
+            if failure is None:
+                failure = exc
+                report["status"] = "BLOCK"
+    if failure is not None:
+        raise ReleaseError(f"pre-stop database rehearsal failed: {safe_text(failure)}; report={report_path}") from None
+    return {"status": "PASS", "report": str(report_path), "database": database}
 
 
 def _systemd_properties(config: dict[str, str], unit: str) -> dict[str, str]:
@@ -818,7 +1131,11 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
         raise ReleaseError("PREFLIGHT_PROFILE must be initial-cutover or routine-release")
     if not previous:
         raise ReleaseError("release requires an existing current symlink for prechange validation and rollback")
-    run_preflight(config, Path(previous), python=release / ".venv/bin/python", tool_root=release)
+    reviewed_version = manifest["version"]
+    refresh_automated_evidence(config, Path(previous), reviewed_version,
+                               python=release / ".venv/bin/python", tool_root=release)
+    run_preflight(config, Path(previous), python=release / ".venv/bin/python", tool_root=release,
+                  reviewed_release=reviewed_version)
     plan = migration_plan(config, release)
     delta = source_schema_delta(config, release)
     if plan.get("changed"):
@@ -831,6 +1148,9 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
         raise ReleaseError("--migration-approval is required for an automatic migration")
     if plan.get("pending") and profile == "initial-cutover":
         raise ReleaseError("initial cutover with pending migrations requires a separate reviewed schema transition")
+    rehearsal_id = getattr(args, "job_id", "") or reviewed_version
+    rehearsal = database_rehearsal(config, release, reviewed_version, rehearsal_id, plan)
+    setattr(args, "pre_stop_rehearsal", rehearsal)
     backup_dir: Path | None = None
     writers_stopping = False
     units_changed = False
@@ -845,7 +1165,8 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
         install_units(config, release)
         atomic_switch(config, release)
         start_and_verify(config)
-        run_preflight(config, release)
+        refresh_automated_evidence(config, release, reviewed_version)
+        run_preflight(config, release, reviewed_release=reviewed_version)
     except Exception as exc:
         if not writers_stopping:
             raise
@@ -939,6 +1260,7 @@ def run_deploy_job(args: argparse.Namespace) -> int:
             config=args.config, archive=args.archive, sha256=args.sha256,
             apply_migrations=args.apply_migrations,
             migration_approval=args.migration_approval,
+            job_id=args.job_id,
         )
         code = int(deploy(deploy_args))
         state.update(status="success" if code == 0 else "failed",
@@ -951,6 +1273,8 @@ def run_deploy_job(args: argparse.Namespace) -> int:
         code = 1
         state.update(status="failed", reason=type(exc).__name__)
         print(f"RELEASE JOB FAILED id={args.job_id}: {type(exc).__name__}", file=sys.stderr)
+    if hasattr(deploy_args, "pre_stop_rehearsal"):
+        state["pre_stop_rehearsal"] = deploy_args.pre_stop_rehearsal
     state.update(exit_code=code, finished_at=datetime.now(timezone.utc).isoformat())
     try:
         _write_job_state(path, state)
@@ -997,14 +1321,21 @@ def read_job_status(config: dict[str, str], job_id: str) -> dict[str, object]:
                     "unit_state": "not-found"}
         return {"job_id": job_id, "state": "unknown", "reason": "job_not_found_or_interrupted", "unit_state": load_state}
     terminal = active == "failed" or (active == "active" and sub == "exited") or (active == "inactive" and result_name != "success")
+    main_process_exited = properties.get("ExecMainCode") in {"1", "exited"}
     if terminal:
-        succeeded = (active == "active" and sub == "exited" and result_name == "success"
-                     and properties.get("ExecMainCode") == "exited" and exit_status == 0
+        # ExecMainStatus is the process exit code.  Some systemd versions can
+        # retain Result=exit-code after a oneshot wrapper has exited 0; the
+        # durable job record and the actual process status are the authority.
+        succeeded = (active == "active" and sub == "exited"
+                     and main_process_exited and exit_status == 0
                      and persisted.get("status") == "success" and persisted.get("exit_code") == 0
                      and persisted.get("health_verified") is True)
         if succeeded:
-            return {"job_id": job_id, "state": "success", "exit_code": 0, "health_verified": True,
-                    "finished_at": persisted.get("finished_at"), "unit_state": sub}
+            result = {"job_id": job_id, "state": "success", "exit_code": 0, "health_verified": True,
+                      "finished_at": persisted.get("finished_at"), "unit_state": sub}
+            if result_name != "success":
+                result["systemd_result_warning"] = result_name
+            return result
         return {"job_id": job_id, "state": "failed", "exit_code": exit_status if exit_status >= 0 else persisted.get("exit_code"),
                 "health_verified": False, "reason": persisted.get("reason") or "job_exit_or_health_unverified",
                 "unit_state": f"{active}/{sub}", "result": result_name}
@@ -1015,6 +1346,153 @@ def read_job_status(config: dict[str, str], job_id: str) -> dict[str, object]:
 def show_job_status(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     print(json.dumps(read_job_status(config, args.job_id), separators=(",", ":")))
+    return 0
+
+
+def _preflight_report(config: dict[str, str], release: Path) -> dict[str, object]:
+    """Run the selected release's read-only audit and retain its JSON on exit 1."""
+    runner = release / ".venv/bin/python"
+    arguments, evidence = _preflight_args(config, release, python=runner, tool_root=release)
+    if not evidence.is_file():
+        raise ReleaseError("reviewed deployment evidence file is missing; no synthetic evidence is accepted")
+    _write_log(config, "command=evidence-plan")
+    try:
+        result = subprocess.run(arguments, env=pg_env(config), stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, check=False)
+    except OSError as exc:
+        raise ReleaseError(f"evidence-plan could not start: {type(exc).__name__}") from None
+    if result.returncode != 0 and re.search(r"unrecognized arguments:.*(--profile|--human-scope)", result.stdout):
+        # The first bootstrap release may have a legacy active preflight. Keep
+        # the evidence gate read-only while using its supported CLI contract.
+        arguments, _ = _preflight_args(config, release, python=runner, tool_root=release,
+                                       include_policy_flags=False)
+        result = subprocess.run(arguments, env=pg_env(config), stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, check=False)
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        try:
+            payload = json.loads(lines[-1])
+        except (IndexError, json.JSONDecodeError):
+            _write_log(config, f"command=evidence-plan exit={result.returncode} output={result.stdout[-1000:]}")
+            raise ReleaseError("evidence-plan returned invalid JSON") from None
+    if not isinstance(payload, dict) or not isinstance(payload.get("checks"), list):
+        raise ReleaseError("evidence-plan returned an invalid check report")
+    payload["controller_exit_code"] = result.returncode
+    return payload
+
+
+def evidence_plan(args: argparse.Namespace) -> int:
+    """Show current production Evidence blockers without writing or deploying."""
+    require_root()
+    config = load_config(args.config)
+    previous = get_previous(config)
+    if not previous:
+        raise ReleaseError("current release is unavailable for evidence planning")
+    report = _preflight_report(config, Path(previous))
+    print(json.dumps(report, ensure_ascii=True, sort_keys=True))
+    return 0 if report.get("ready") is True else 1
+
+
+def _scope_fingerprint(config: dict[str, str]) -> str:
+    """Use controller-owned, secret-free inputs so bootstrap works with old code."""
+    fingerprint = human_scope_fingerprint(config)
+    if not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+        raise ReleaseError("human attestation scope fingerprint is invalid")
+    return fingerprint
+
+
+def attest_human(args: argparse.Namespace) -> int:
+    """Record only an explicit operator attestation; never refresh machine evidence."""
+    require_root()
+    config = load_config(args.config)
+    current = get_previous(config)
+    if not current:
+        raise ReleaseError("current release is unavailable for human attestation")
+    evidence_path = Path(config["PREFLIGHT_EVIDENCE"])
+    if evidence_path.is_symlink() or not evidence_path.is_file():
+        raise ReleaseError("versioned Evidence file is missing or is a symlink")
+    try:
+        data = json.loads(evidence_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise ReleaseError("versioned Evidence file is not valid JSON") from None
+    if not isinstance(data, dict) or data.get("schema_version") != "advisor24-production-evidence-2":
+        raise ReleaseError("versioned Evidence schema is unsupported; human approval cannot repair it")
+    checks = list(dict.fromkeys(args.checks or []))
+    allowed = {"single_worker_and_scheduler", "no_peer_pollers", "separate_bot_credentials",
+               "postgres_migration_rehearsed", "bale_csp_verified"}
+    if not checks or any(item not in allowed for item in checks):
+        raise ReleaseError("human attestation check set is invalid")
+    if not VERSION_RE.fullmatch(args.release_version):
+        raise ReleaseError("human attestation release version is invalid")
+    if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,160}", args.approval_reference):
+        raise ReleaseError("human attestation reference is invalid")
+    scope = _scope_fingerprint(config)
+    now = datetime.now(timezone.utc).isoformat()
+    human = data.get("human_attestations") if isinstance(data.get("human_attestations"), dict) else {}
+    human = dict(human)
+    for name in checks:
+        human[name] = {
+            "status": "PASS",
+            "attested_at": now,
+            "release_version": args.release_version,
+            "approval_reference": args.approval_reference,
+            "scope_schema": HUMAN_SCOPE_SCHEMA,
+            "scope_fingerprint": scope,
+        }
+    data["reviewed_release"] = args.release_version
+    data["attestation_scope"] = {
+        "schema_version": HUMAN_SCOPE_SCHEMA,
+        "declared_scope": config.get("HUMAN_EVIDENCE_SCOPE", DEFAULT_HUMAN_SCOPE),
+        "fingerprint": scope,
+    }
+    data["human_attestations"] = human
+    _write_private_json(evidence_path, data)
+    print(json.dumps({"evidence_updated": True, "checks": checks, "release_version": args.release_version}, sort_keys=True))
+    return 0
+
+
+def plan_release(args: argparse.Namespace) -> int:
+    """Inspect a candidate archive and database plan without stopping services."""
+    require_root()
+    config = load_config(args.config)
+    archive = Path(args.archive).resolve()
+    checksum_file = Path(args.sha256).resolve()
+    digest = verify_checksum(archive, checksum_file)
+    previous = get_previous(config)
+    if not previous:
+        raise ReleaseError("release requires an existing current symlink for preflight planning")
+    runner = Path(previous) / ".venv/bin/python"
+    if not runner.is_file():
+        raise ReleaseError("current release Python environment is unavailable for preflight planning")
+    with tempfile.TemporaryDirectory(prefix="advisor24-plan-") as folder:
+        extracted = Path(folder) / "source"
+        extracted.mkdir(mode=0o750)
+        safe_extract(archive, extracted)
+        manifest = validate_manifest(extracted, digest)
+        plan = migration_plan(config, extracted, python=runner)
+        delta = source_schema_delta(config, extracted, python=runner)
+    if plan.get("changed"):
+        raise ReleaseError("an applied migration checksum changed; migration review is required")
+    if delta.get("missing") and not plan.get("pending"):
+        raise ReleaseError("new source schema requires migration but no reviewed migration is pending")
+    approval_material = {
+        "version": manifest["version"],
+        "pending": plan.get("pending", []),
+        "checksums": {name: plan.get("available_checksums", {}).get(name) for name in plan.get("pending", [])},
+        "missing": delta.get("missing", {}),
+    }
+    approval_fingerprint = hashlib.sha256(json.dumps(approval_material, sort_keys=True).encode("utf-8")).hexdigest()
+    print(json.dumps({
+        "version": manifest["version"],
+        "archive_sha256": digest,
+        "pending": plan.get("pending", []),
+        "checksums": approval_material["checksums"],
+        "missing": delta.get("missing", {}),
+        "approval_fingerprint": approval_fingerprint,
+        "approval_required": bool(plan.get("pending")),
+    }, sort_keys=True))
     return 0
 
 
@@ -1047,11 +1525,11 @@ def rollback(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("init-storage", "deploy", "rollback", "validate", "deploy-job", "job-status"):
+    for name in ("init-storage", "deploy", "rollback", "validate", "plan-release", "evidence-plan", "attest-human", "deploy-job", "job-status"):
         command = sub.add_parser(name)
         if name != "validate":
             command.add_argument("--config", type=Path, required=True)
-        if name in {"deploy", "validate", "deploy-job"}:
+        if name in {"deploy", "validate", "plan-release", "deploy-job"}:
             command.add_argument("--archive", type=Path, required=True)
             command.add_argument("--sha256", type=Path, required=True)
         if name == "deploy-job":
@@ -1063,6 +1541,13 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--migration-approval", default="")
         if name == "job-status":
             command.add_argument("--job-id", required=True)
+        if name == "attest-human":
+            command.add_argument("--check", dest="checks", action="append", required=True,
+                                 choices=("single_worker_and_scheduler", "no_peer_pollers",
+                                          "separate_bot_credentials", "postgres_migration_rehearsed",
+                                          "bale_csp_verified"))
+            command.add_argument("--release-version", required=True)
+            command.add_argument("--approval-reference", required=True)
         if name == "rollback":
             command.add_argument("--backup", type=Path, required=True)
             command.add_argument("--restore-db", action="store_true")
@@ -1076,6 +1561,12 @@ def main(argv: list[str] | None = None) -> int:
             manifest = validate_archive(args.archive, args.sha256)
             print(f"RELEASE VALID id={manifest['version']}")
             return 0
+        if args.command == "plan-release":
+            return plan_release(args)
+        if args.command == "evidence-plan":
+            return evidence_plan(args)
+        if args.command == "attest-human":
+            return attest_human(args)
         if args.command == "deploy-job":
             return run_deploy_job(args)
         if args.command == "job-status":

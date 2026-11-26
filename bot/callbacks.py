@@ -438,6 +438,12 @@ async def cb_back_menu(call):
     await send_text(chat_id, txt("menu_help"), reply_markup=main_reply())
 
 
+async def cb_share_assistant(call):
+    await answer(call, "📋")
+    from .flows.share import send_copy_link
+    await send_copy_link(call.message.chat.id, bale_user_id=call.from_user.id)
+
+
 async def cb_search_back(call):
     """Back control for free-form search inputs after the reply keyboard is hidden."""
     uid, chat_id = call.from_user.id, call.message.chat.id
@@ -587,6 +593,7 @@ async def cb_visit_direct_again(call):
 CALLBACK_HANDLERS = [
     (lambda d: d == "restart_bot", cb_restart_bot),
     (lambda d: d == "back_menu", cb_back_menu),
+    (lambda d: d == "share_assistant", cb_share_assistant),
     (lambda d: d == "search_back", cb_search_back),
     (lambda d: d == "search_any", cb_search_any),
     (lambda d: d == "continue_yes", handle_continue_yes),

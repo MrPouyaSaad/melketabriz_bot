@@ -12,11 +12,11 @@ from .management_access import Actor, AccessDenied, audit, require
 from .models import (BaleBotIdentity, BotSearchLink, BotUser, Event, Lead,
                      PublishingDelivery, PublishingDestination, PublishingDestinationProof, PublishingJob, utcnow)
 from .search_link_cache import mark_link_preparing, link_status
+from .property_selection import MAX_CODES
 from .settings import LOCAL_MINIAPP_MOCKS
 
 
-def parse_codes(value):
-    from .property_selection import MAX_CODES
+def parse_codes(value, *, max_codes=None):
     raw = ' '.join(str(item) for item in value) if isinstance(value,list) else str(value or '')
     if len(raw) > 200_000:
         raise ValueError('ورودی کدها بیش از حد مجاز است')
@@ -25,9 +25,30 @@ def parse_codes(value):
     valid_code = lambda code: bool(re.fullmatch(r'[0-9]{1,32}', code) or (LOCAL_MINIAPP_MOCKS and re.fullmatch(r'TEST-[0-9]{1,32}', code)))
     if not codes or not codes[0] or any(not valid_code(code) for code in codes):
         raise ValueError('کدهای معتبر را با فاصله، ویرگول یا خط جدید وارد کنید')
-    if len(codes) > MAX_CODES:
-        raise ValueError(f'حداکثر {MAX_CODES} کد یکتا مجاز است')
+    limit = max(1, min(int(max_codes or MAX_CODES), MAX_CODES))
+    if len(codes) > limit:
+        raise ValueError(f'حداکثر {limit} کد یکتا مجاز است')
     return codes
+
+
+def code_link_policy(tenant) -> tuple[bool, int]:
+    """Return the server-enforced code-link flag and per-link capacity."""
+    try:
+        config = json.loads(tenant.config_json or "{}")
+    except (TypeError, ValueError):
+        config = {}
+    if not isinstance(config, dict):
+        config = {}
+    enabled = config.get("code_links_enabled", True)
+    if isinstance(enabled, str):
+        enabled = enabled.strip().lower() not in {"0", "false", "no", "off"}
+    else:
+        enabled = True if enabled is None else bool(enabled)
+    try:
+        limit = int(config.get("code_links_max_codes", MAX_CODES))
+    except (TypeError, ValueError):
+        limit = MAX_CODES
+    return bool(enabled), max(1, min(limit, MAX_CODES))
 
 
 def bale_link(username, short_id):
@@ -76,7 +97,10 @@ def create_filter_link(db, tenant, actor, filters, title="search link",
 
 def create_code_link(db, tenant, actor, codes, title='مجموعهٔ آگهی‌ها', expires_at=None, *, reuse=True, cache_marker=None):
     require(db,tenant,actor,'links.create')
-    codes = parse_codes(codes)
+    enabled, max_codes = code_link_policy(tenant)
+    if not enabled:
+        raise AccessDenied('ساخت لینک ثابت با کد برای این بات غیرفعال است')
+    codes = parse_codes(codes, max_codes=max_codes)
     if not 1 <= len(title.strip()) <= 200:
         raise ValueError('عنوان معتبر وارد کنید')
     identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
@@ -87,21 +111,67 @@ def create_code_link(db, tenant, actor, codes, title='مجموعهٔ آگهی‌
     rows = db.scalars(select(BotSearchLink).where(BotSearchLink.bot_id == tenant.bot_id,BotSearchLink.is_active.is_(True)).order_by(BotSearchLink.id.desc()).limit(500)).all()
     row = next((item for item in rows if json.loads(item.filters_json) == filters and item.expires_at is None and expires_at is None),None) if reuse else None
     if row is None:
-        row = BotSearchLink(bot_id=tenant.bot_id,short_id=secrets.token_urlsafe(7),title=title.strip(),
-            filters_json=json.dumps(filters,ensure_ascii=False),created_by=actor.account_id or tenant.owner_id,expires_at=expires_at)
+        row = BotSearchLink(bot_id=tenant.bot_id,short_id=_new_short_id(db, tenant.bot_id),title=title.strip(),
+            filters_json=json.dumps(filters,ensure_ascii=False),created_by=actor.account_id or tenant.owner_id,
+            created_by_bale_id=str(actor.bale_id or ''), content_version=1, expires_at=expires_at)
         db.add(row); db.flush()
         (cache_marker or mark_link_preparing)(tenant.bot_id,row.short_id,filters,tenant.environment)
         audit(db,tenant,actor,'link.created',row.short_id)
     status=link_status(tenant.bot_id,row.short_id,filters,tenant.environment)
     safe_status={key:status.get(key) for key in ('status','missing_codes','temporary_failed_codes','result_count')}
     return {'short_id':row.short_id,'url':bale_link(username,row.short_id),'codes':codes,'title':row.title,
-            'preparation':safe_status}
+            'content_version': int(row.content_version or 1), 'preparation':safe_status}
+
+
+def update_link(db, tenant, actor, short_id, filters, title, expires_at, expected_version, *, cache_marker=None):
+    """Atomically replace a code collection while retaining its public ID."""
+    require(db, tenant, actor, 'links.manage')
+    enabled, max_codes = code_link_policy(tenant)
+    if not enabled:
+        raise AccessDenied('مدیریت لینک ثابت با کد برای این بات غیرفعال است')
+    if not isinstance(filters, dict) or filters.get('mode') != 'codes':
+        raise ValueError('این عملیات فقط برای مجموعه کد آگهی است')
+    codes = parse_codes(filters.get('codes'), max_codes=max_codes)
+    title = str(title or '').strip()
+    if not 1 <= len(title) <= 200:
+        raise ValueError('عنوان معتبر وارد کنید')
+    try:
+        expected = int(expected_version)
+    except (TypeError, ValueError):
+        raise ValueError('نسخهٔ لینک معتبر نیست') from None
+    row = db.scalar(select(BotSearchLink).where(
+        BotSearchLink.bot_id == tenant.bot_id,
+        BotSearchLink.short_id == str(short_id),
+    ))
+    if row is None:
+        raise AccessDenied('لینک در این بات پیدا نشد')
+    current = json.loads(row.filters_json or '{}')
+    if current.get('mode') != 'codes':
+        raise ValueError('این لینک مجموعه کد آگهی نیست')
+    next_filters = {'mode': 'codes', 'codes': codes}
+    result = db.execute(update(BotSearchLink).where(
+        BotSearchLink.id == row.id,
+        BotSearchLink.content_version == expected,
+        BotSearchLink.is_active.is_(True),
+    ).values(
+        title=title,
+        filters_json=json.dumps(next_filters, ensure_ascii=False),
+        expires_at=expires_at,
+        content_version=expected + 1,
+        updated_at=utcnow(),
+    ).execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        raise ValueError('نسخهٔ لینک تغییر کرده است؛ فهرست را دوباره دریافت کنید')
+    db.expire(row)
+    (cache_marker or mark_link_preparing)(tenant.bot_id, row.short_id, next_filters, tenant.environment)
+    audit(db, tenant, actor, 'link.updated', f'{row.short_id}:{expected + 1}')
+    return row
 
 
 def links(db,tenant,actor):
     require(db,tenant,actor,'links.view')
     identity=db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == tenant.id))
-    return [{'short_id':r.short_id,'title':r.title,'active':r.is_active,'url':bale_link(identity.username if identity else '',r.short_id)}
+    return [{'short_id':r.short_id,'title':r.title,'active':r.is_active,'content_version':int(r.content_version or 1),'url':bale_link(identity.username if identity else '',r.short_id)}
         for r in db.scalars(select(BotSearchLink).where(BotSearchLink.bot_id==tenant.bot_id).order_by(BotSearchLink.id.desc()).limit(50))]
 
 

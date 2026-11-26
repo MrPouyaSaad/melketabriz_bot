@@ -31,7 +31,6 @@ from .db import session_scope
 from .models import ManagementChallenge, Tenant
 from .security import decrypt_token, issue_csrf, verify_csrf
 from .settings import APP_SECRET_KEY, MINIAPP_BASE_URL
-from .version import ADVISOR24_VERSION
 
 SESSION_COOKIE = "advisor24_miniapp_session"
 CENTRAL_SESSION_COOKIE = "advisor24_miniapp_central_session"
@@ -43,12 +42,15 @@ _SIGNATURE_DIAGNOSTIC_MAX_SECONDS = 15 * 60
 _SIGNATURE_DIAGNOSTIC_MAX_EVENTS = 20
 _SIGNATURE_DIAGNOSTIC_MAX_BYTES = 16 * 1024
 _SIGNATURE_DIAGNOSTIC_MAX_FIELDS = 512
-_SIGNATURE_DIAGNOSTIC_ALLOWED_NAMES = frozenset({
-    "auth_date", "query_id", "user", "hash", "start_param",
-    "chat_type", "chat_instance", "receiver", "can_send_after",
-})
 _SIGNATURE_DIAGNOSTIC_LOCK = threading.Lock()
 _signature_diagnostic_events = 0
+_SIGNATURE_DIAGNOSTIC_SOURCE_BOT_ID = "tenant_001"
+_SIGNATURE_DIAGNOSTIC_FEATURE = "links"
+_DIAGNOSTIC_ERROR_CODES = frozenset({
+    "nonce_missing", "fingerprint_missing", "fingerprint_malformed",
+    "crypto_unavailable", "fingerprint_failed", "init_data_empty",
+    "input_too_large", "parse_failed",
+})
 FEATURE_PERMISSIONS = {
     "publishing": "publishing.view",
     "links": "links.view",
@@ -57,6 +59,8 @@ FEATURE_PERMISSIONS = {
 
 
 def _signature_diagnostic_enabled(source_bot_id: str, feature: str) -> bool:
+    if source_bot_id != _SIGNATURE_DIAGNOSTIC_SOURCE_BOT_ID or feature != _SIGNATURE_DIAGNOSTIC_FEATURE:
+        return False
     if os.getenv("MINIAPP_AUTH_DIAGNOSTIC_APPROVED") != "1":
         return False
     if os.getenv("MINIAPP_AUTH_DIAGNOSTIC_SOURCE_BOT_ID", "") != source_bot_id:
@@ -79,79 +83,75 @@ def _signature_diagnostic_budget_available() -> bool:
         return True
 
 
-def _diagnose_init_data_signature(init_data: str, source_bot_id: str, token: str, feature: str) -> None:
-    """Record bounded signature metadata without influencing authentication."""
+def _diagnose_init_data_signature(
+    init_data: str,
+    source_bot_id: str,
+    token: str,
+    feature: str,
+    *,
+    diagnostic_nonce: str | None = None,
+    client_fingerprint: str | None = None,
+    source_binding_match: bool | None = None,
+    runtime_registry_match: bool | None = None,
+    diagnostic_error_code: str | None = None,
+) -> None:
+    """Record only bounded, secret-free transport/signature comparison fields.
+
+    This function is deliberately observational.  Its result is never used by
+    ``redeem_launch`` to accept or reject a request.
+    """
     if not _signature_diagnostic_enabled(source_bot_id, feature) or not _signature_diagnostic_budget_available():
         return
     try:
-        raw_parts = init_data.split("&") if isinstance(init_data, str) else []
+        input_error = None
         if not isinstance(init_data, str) or len(init_data.encode("utf-8")) > _SIGNATURE_DIAGNOSTIC_MAX_BYTES:
-            fields = {
-                "source_bot_binding": True,
-                "input_within_bound": False,
-                "signed_parameter_count": None,
-                "duplicate_parameter_count": None,
-                "known_parameter_names": [],
-                "unknown_parameter_count": None,
-                "malformed_segment_count": None,
-                "hash_exists": None,
-                "hash_length": None,
-                "hash_hexadecimal": None,
-                "hash_lowercase": None,
-                "official_hmac_match": None,
-                "duplicate_preserving_hmac_match": None,
-                "duplicate_preserving_differs": None,
-                "sdk_metadata": "not_sent",
-                "release_version": ADVISOR24_VERSION[:100],
-            }
+            official_match = None
+            input_error = "input_too_large"
         else:
-            malformed_segment_count = sum(1 for part in raw_parts if "=" not in part)
             try:
                 pairs = parse_qsl(init_data, keep_blank_values=True,
                                   max_num_fields=_SIGNATURE_DIAGNOSTIC_MAX_FIELDS)
-                parse_error = False
+                signed_pairs = [(key, value) for key, value in pairs if key != "hash"]
+                hash_values = [value for key, value in pairs if key == "hash"]
+                received_hash = hash_values[-1] if hash_values else ""
+                data_check_string = "\n".join(
+                    f"{key}={value}" for key, value in sorted(dict(signed_pairs).items())
+                )
+                secret_key = hmac.new(token.encode("utf-8"), b"WebAppData", hashlib.sha256).digest()
+                digest = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
+                official_match = bool(received_hash) and hmac.compare_digest(digest, received_hash)
             except (TypeError, ValueError):
-                pairs = []
-                parse_error = True
-            counts = {}
-            for key, _value in pairs:
-                counts[key] = counts.get(key, 0) + 1
-            signed_pairs = [(key, value) for key, value in pairs if key != "hash"]
-            hash_values = [value for key, value in pairs if key == "hash"]
-            received_hash = hash_values[-1] if hash_values else ""
-            official_fields = dict(signed_pairs)
-            official_check = "\n".join(f"{key}={value}" for key, value in sorted(official_fields.items()))
-            secret_key = hmac.new(token.encode("utf-8"), b"WebAppData", hashlib.sha256).digest()
-            official_digest = hmac.new(secret_key, official_check.encode("utf-8"), hashlib.sha256).hexdigest()
-            duplicate_check = "\n".join(
-                f"{key}={value}" for key, value in sorted(signed_pairs, key=lambda pair: pair[0])
-            )
-            duplicate_digest = hmac.new(secret_key, duplicate_check.encode("utf-8"), hashlib.sha256).hexdigest()
-            duplicate_count = sum(max(0, count - 1) for count in counts.values())
-            official_match = bool(received_hash) and hmac.compare_digest(official_digest, received_hash)
-            duplicate_match = bool(received_hash) and hmac.compare_digest(duplicate_digest, received_hash)
-            fields = {
-                "source_bot_binding": True,
-                "input_within_bound": True,
-                "signed_parameter_count": len(signed_pairs),
-                "duplicate_parameter_count": duplicate_count,
-                "known_parameter_names": sorted(set(counts) & _SIGNATURE_DIAGNOSTIC_ALLOWED_NAMES),
-                "unknown_parameter_count": sum(1 for key in counts if key not in _SIGNATURE_DIAGNOSTIC_ALLOWED_NAMES),
-                "malformed_segment_count": malformed_segment_count,
-                "parse_error": parse_error,
-                "hash_exists": bool(hash_values),
-                "hash_length": len(received_hash) if hash_values else None,
-                "hash_hexadecimal": bool(re.fullmatch(r"[0-9a-fA-F]{64}", received_hash)) if hash_values else None,
-                "hash_lowercase": bool(re.fullmatch(r"[0-9a-f]{64}", received_hash)) if hash_values else None,
-                "official_hmac_match": official_match,
-                "duplicate_preserving_hmac_match": duplicate_match,
-                "duplicate_preserving_differs": bool(duplicate_count and official_match != duplicate_match),
-                "sdk_metadata": "not_sent",
-                "release_version": ADVISOR24_VERSION[:100],
-            }
+                official_match = None
+                input_error = "parse_failed"
+
+        normalized_error = diagnostic_error_code if diagnostic_error_code in _DIAGNOSTIC_ERROR_CODES else None
+        normalized_error = normalized_error or input_error
+        if not init_data:
+            normalized_error = normalized_error or "init_data_empty"
+        if diagnostic_nonce is None:
+            normalized_error = normalized_error or "nonce_missing"
+        elif not isinstance(client_fingerprint, str) or not client_fingerprint:
+            normalized_error = normalized_error or "fingerprint_missing"
+        elif not re.fullmatch(r"[0-9a-f]{64}", client_fingerprint):
+            normalized_error = normalized_error or "fingerprint_malformed"
+
+        transport_match = None
+        if isinstance(diagnostic_nonce, str) and re.fullmatch(r"[A-Za-z0-9_-]{32,256}", diagnostic_nonce):
+            if isinstance(client_fingerprint, str) and re.fullmatch(r"[0-9a-f]{64}", client_fingerprint):
+                expected = hmac.new(diagnostic_nonce.encode("utf-8"), init_data.encode("utf-8"), hashlib.sha256).hexdigest()
+                transport_match = hmac.compare_digest(expected, client_fingerprint)
         from .app_logging import record_log
+        fields = {
+            "transport_fingerprint_match": transport_match,
+            "official_hmac_match": official_match,
+            "source_binding_match": source_binding_match,
+            "runtime_registry_match": runtime_registry_match,
+        }
+        if normalized_error:
+            fields["diagnostic_error_code"] = normalized_error
         record_log(level="WARNING", category="miniapp.auth.signature_diagnostic",
-                   component="miniapp.auth", message=json.dumps(fields, separators=(",", ":"), sort_keys=True),
+                   bot_id=source_bot_id, component="miniapp.auth",
+                   message=json.dumps(fields, separators=(",", ":"), sort_keys=True),
                    queued=True)
     except Exception:
         # Diagnostics must never change the authentication decision.
@@ -229,12 +229,25 @@ def issue_launch(db, tenant, actor, feature, *, source_bot_id=None,
         from .platform_admin import is_platform_admin
         if not is_platform_admin(db, actor):
             raise access.AccessDenied("انتخاب بات دیگر مجاز نیست")
-    token = access.challenge(db, tenant, "miniapp_launch", actor.bale_id, {
+    challenge_payload = {
         "feature": feature, "bot_id": tenant.bot_id, "source_bot_id": source_id,
         "source_credential_tag": _sign("miniapp-source-token:" + source_token),
         "issued_at": int(time.time()),
-    })
+    }
+    if _signature_diagnostic_enabled(source_id, feature):
+        # Store only a public, opaque tag derived from a fresh random nonce.
+        # The tag is challenge-bound and expires with the existing challenge.
+        random_nonce = secrets.token_urlsafe(18)
+        challenge_payload["diagnostic_transport_nonce"] = _sign(
+            f"miniapp-transport:{source_id}:{feature}:{random_nonce}"
+        )
+        challenge_payload["diagnostic_runtime_registry_match"] = (
+            True if source_runtime_fingerprint is not None else None
+        )
+    token = access.challenge(db, tenant, "miniapp_launch", actor.bale_id, challenge_payload)
     access.audit(db, tenant, actor, "miniapp.launch_issued", feature)
+    _lifecycle_log("miniapp.launch.created", feature=feature, bot_id=tenant.bot_id,
+                   source_bot_id=source_id)
     return launch_url(feature, token)
 
 
@@ -317,6 +330,22 @@ def peek_launch(token: str) -> tuple[Tenant, str, dict] | None:
         return tenant, row.subject, payload
 
 
+def diagnostic_nonce_for_launch(token: str, feature: str) -> str:
+    """Return only the bounded diagnostic tag for an approved links launch."""
+    if not _signature_diagnostic_enabled(_SIGNATURE_DIAGNOSTIC_SOURCE_BOT_ID, feature):
+        return ""
+    peeked = peek_launch(token)
+    if not peeked:
+        return ""
+    tenant, _subject, payload = peeked
+    if (tenant.bot_id != _SIGNATURE_DIAGNOSTIC_SOURCE_BOT_ID
+            or payload.get("feature") != feature
+            or payload.get("source_bot_id") != _SIGNATURE_DIAGNOSTIC_SOURCE_BOT_ID):
+        return ""
+    value = payload.get("diagnostic_transport_nonce")
+    return value if isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) else ""
+
+
 def _auth_diagnostic(*, reason: str, feature: str, target_bot_id: str | None = None,
                      source_bot_id: str | None = None, init_data_present: bool = False,
                      challenge_found: bool | None = None, token_lookup: str = "unknown",
@@ -343,6 +372,23 @@ def _auth_diagnostic(*, reason: str, feature: str, target_bot_id: str | None = N
         return
 
 
+def _lifecycle_log(category: str, *, feature: str, bot_id: str | None = None,
+                   source_bot_id: str | None = None, detail: str | None = None) -> None:
+    """Record only bounded Mini App lifecycle metadata; never affect auth."""
+    try:
+        from .app_logging import record_log
+        technical_detail = f"feature={feature[:32]}"
+        if source_bot_id:
+            technical_detail += f";source_bot_id={source_bot_id[:80]}"
+        if detail:
+            technical_detail += f";{detail[:160]}"
+        record_log(level="INFO", category=category, component="miniapp",
+                   bot_id=bot_id, message="Mini App lifecycle event",
+                   technical_detail=technical_detail, queued=True)
+    except Exception:
+        return
+
+
 def _unverified_auth_age(init_data: str | None) -> int | None:
     """Read only auth_date for diagnostics; never use it for authorization."""
     if not init_data:
@@ -354,7 +400,9 @@ def _unverified_auth_age(init_data: str | None) -> int | None:
         return None
 
 
-def redeem_launch(*, token: str, init_data: str | None, feature: str) -> tuple[MiniAppIdentity, str]:
+def redeem_launch(*, token: str, init_data: str | None, feature: str,
+                  diagnostic_fingerprint: str | None = None,
+                  diagnostic_error_code: str | None = None) -> tuple[MiniAppIdentity, str]:
     peeked = peek_launch(token)
     if not peeked:
         _auth_diagnostic(reason="challenge_missing_expired_or_replayed", feature=feature,
@@ -398,7 +446,19 @@ def redeem_launch(*, token: str, init_data: str | None, feature: str) -> tuple[M
             raise HTTPException(503, "توکن امن بات برای اعتبارسنجی مینی‌اپ آماده نیست.")
         try:
             verification_token = decrypt_token(source_token)
-            _diagnose_init_data_signature(init_data, source_bot_id, verification_token, feature)
+            diagnostic_nonce = payload.get("diagnostic_transport_nonce") if _signature_diagnostic_enabled(source_bot_id, feature) else None
+            source_binding_match = bool(source and source.bot_id == source_bot_id)
+            runtime_registry_match = payload.get("diagnostic_runtime_registry_match")
+            if not isinstance(runtime_registry_match, bool):
+                runtime_registry_match = None
+            _diagnose_init_data_signature(
+                init_data, source_bot_id, verification_token, feature,
+                diagnostic_nonce=diagnostic_nonce,
+                client_fingerprint=diagnostic_fingerprint,
+                source_binding_match=source_binding_match,
+                runtime_registry_match=runtime_registry_match,
+                diagnostic_error_code=diagnostic_error_code,
+            )
             parsed = validate_init_data(init_data, verification_token, max_age=LAUNCH_TTL_SECONDS)
             auth_age = int(time.time()) - int(parsed.auth_date or 0)
             if auth_age < -MAX_INIT_DATA_FUTURE_SKEW_SECONDS:
@@ -452,6 +512,9 @@ def redeem_launch(*, token: str, init_data: str | None, feature: str) -> tuple[M
             raise HTTPException(403, "پیوند مینی‌اپ معتبر نیست.")
         access.audit(db, live_tenant, actor, "miniapp.session_established", feature)
     identity = MiniAppIdentity(live_tenant.bot_id, bale_user_id, feature, int(time.time()) + SESSION_TTL_SECONDS, source_bot_id)
+    _lifecycle_log("miniapp.auth.succeeded", feature=feature, bot_id=live_tenant.bot_id,
+                   source_bot_id=source_bot_id,
+                   detail="method=" + ("verified_bale_init_data" if verified_init_data else "one_time_private_launch_fallback"))
     return identity, "verified_bale_init_data" if verified_init_data else "one_time_private_launch_fallback"
 
 

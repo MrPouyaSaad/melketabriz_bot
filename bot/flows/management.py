@@ -54,6 +54,19 @@ SCHEDULE_LABELS={'one_time':'یک‌بار','daily':'روزانه','weekly':'ه�
 DESTINATION_TYPES={'channel':'کانال','group':'گروه','supergroup':'گروه'}
 
 
+def _lifecycle_log(category, *, level='INFO', error_type=None, technical_detail=None):
+    """Record bounded management lifecycle facts without message/user data."""
+    try:
+        from core.app_logging import record_log
+        record_log(level=level, category=category, component='bot.management',
+                   bot_id=source_bot_id(), error_type=error_type,
+                   message='management lifecycle event',
+                   technical_detail=technical_detail, queued=True)
+    except Exception:
+        # Observability must never change message routing or authorization.
+        return
+
+
 def is_management_entry(value: str) -> bool:
     normalized = unicodedata.normalize('NFKC', str(value or '')).replace('ي','ی').replace('ك','ک').replace('\u200c',' ')
     normalized = re.sub(r'\s+', ' ', normalized).strip()
@@ -216,6 +229,7 @@ async def screen(chat,actor,title,buttons):
     if message_id and client and hasattr(client,'edit_message_text'):
         try:
             await client.edit_message_text(chat_id=chat,message_id=message_id,text=title,reply_markup=markup)
+            _lifecycle_log('management.message.edited')
             return
         except Exception:
             _screen_messages.pop(key,None)
@@ -223,6 +237,9 @@ async def screen(chat,actor,title,buttons):
     new_id=getattr(result,'message_id',None) if result is not None else None
     if new_id is not None:
         _screen_messages[key]=new_id
+        _lifecycle_log('management.message.sent')
+    else:
+        _lifecycle_log('management.send.failed', level='ERROR', error_type='MessageSendFailed')
 
 
 def _page(items,page,size=10):
@@ -731,9 +748,16 @@ async def _handle(update):
     key=(source_bot_id(),actor.bale_id,str(chat))
     if command=='/manage' or is_management_entry(text):
         try:
+            _lifecycle_log('management.entry.received')
             _inputs.pop(key,None)
+            # A ReplyKeyboard entry is a new navigation root.  Do not edit a
+            # message belonging to a previous management screen; inline
+            # callbacks continue to use that screen's edit-in-place behavior.
+            _screen_messages.pop(key,None)
             with session_scope() as db:
                 central=platform_admin.is_platform_admin(db,actor)
+            _lifecycle_log('management.permission.checked',
+                           technical_detail='allowed=deferred_to_snapshot;central=' + str(bool(central)).lower())
             if central: await show_platform(chat,actor)
             else: await show(chat,actor)
         except ValueError as exc: await send_text(chat,str(exc))

@@ -132,7 +132,8 @@ def main():
         assert sum(path == '/api/miniapp/session' for path,body in calls) == session_calls
         revoked = True
         page.locator('#central-search button').click()
-        expect(page.locator('#central-status')).to_have_text('Access revoked')
+        expect(page.locator('#central-status')).to_have_text('دسترسی مدیریت مرکزی برای این حساب تأیید نشد.')
+        assert 'Access revoked' not in page.locator('#central-status').text_content()
         expect(page.locator('#central-selector')).to_be_hidden()
         expect(page.locator('#central-tenant')).to_be_hidden()
         assert any(path == '/api/miniapp/central/bots' for path,body in calls)

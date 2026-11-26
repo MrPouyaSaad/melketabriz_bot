@@ -18,6 +18,7 @@ import sys
 
 
 VERSION_RE = re.compile(r"^[0-9]{8}_[0-9]{4}_[A-Za-z0-9._-]+\.sql$")
+DATABASE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 DESTRUCTIVE_RE = re.compile(r"\b(drop|truncate|delete|update|alter\s+table\s+[^;]+\s+(drop|rename)|create\s+or\s+replace)\b", re.I)
 LEDGER_SQL = """
 CREATE TABLE IF NOT EXISTS advisor24_schema_migrations (
@@ -77,24 +78,32 @@ def validate_file(path: Path) -> tuple[str, str]:
     return path.name, digest
 
 
-def connect(env: dict[str, str]):
+def connect(env: dict[str, str], database: str | None = None):
     service = os.getenv("PGSERVICE") or env.get("PGSERVICE", "")
     if not service:
         raise MigrationError("PGSERVICE is required; credentials must not be passed on the command line")
+    if database is not None and not DATABASE_NAME_RE.fullmatch(database):
+        raise MigrationError("database name is invalid")
     try:
         import psycopg
-        return psycopg.connect(service=service)
+        arguments = {"service": service}
+        passfile = os.getenv("PGPASSFILE")
+        if passfile:
+            arguments["passfile"] = passfile
+        if database:
+            arguments["dbname"] = database
+        return psycopg.connect(**arguments)
     except Exception as exc:
         raise MigrationError(f"PostgreSQL connection failed: {type(exc).__name__}") from None
 
 
-def plan(env_file: Path, root: Path) -> dict:
+def plan(env_file: Path, root: Path, database: str | None = None) -> dict:
     env = parse_env(env_file)
     files = [validate_file(path) for path in migration_files(root)]
     connection = None
     applied: dict[str, str] = {}
     try:
-        connection = connect(env)
+        connection = connect(env, database)
         with connection.cursor() as cursor:
             cursor.execute("SELECT to_regclass('public.advisor24_schema_migrations')")
             exists = cursor.fetchone()[0] is not None
@@ -107,15 +116,23 @@ def plan(env_file: Path, root: Path) -> dict:
             connection.close()
     pending = [name for name, digest in files if name not in applied]
     changed = [name for name, digest in files if name in applied and applied[name] != digest]
-    return {"runner": "advisor24-migrate-1", "ledger_exists": exists, "available": [name for name, _ in files], "applied": applied, "pending": pending, "changed": changed}
+    return {
+        "runner": "advisor24-migrate-1",
+        "ledger_exists": exists,
+        "available": [name for name, _ in files],
+        "available_checksums": {name: digest for name, digest in files},
+        "applied": applied,
+        "pending": pending,
+        "changed": changed,
+    }
 
 
-def apply(env_file: Path, root: Path, approval: str) -> dict:
+def apply(env_file: Path, root: Path, approval: str, database: str | None = None) -> dict:
     if not approval.strip() or len(approval.strip()) > 120:
         raise MigrationError("a non-empty operator approval reference is required")
     env = parse_env(env_file)
     files = [(path, *validate_file(path)) for path in migration_files(root)]
-    connection = connect(env)
+    connection = connect(env, database)
     try:
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtext('advisor24:release:migrations'))")
@@ -136,7 +153,7 @@ def apply(env_file: Path, root: Path, approval: str) -> dict:
         raise
     finally:
         connection.close()
-    return plan(env_file, root)
+    return plan(env_file, root, database)
 
 
 def self_test() -> int:
@@ -156,6 +173,12 @@ def self_test() -> int:
             pass
         else:
             raise AssertionError("destructive migration was accepted")
+        try:
+            connect({"PGSERVICE": "test-service"}, "invalid-name!")
+        except MigrationError as exc:
+            assert "database name is invalid" in str(exc)
+        else:
+            raise AssertionError("invalid database name was accepted")
     print("MIGRATION_RUNNER_SELF_TEST: PASS")
     return 0
 
@@ -164,6 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", type=Path)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("--database", help="Override the database name while retaining the configured service credentials")
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--approval", default="")
@@ -174,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.env_file or not (args.plan or args.apply) or (args.plan and args.apply):
         parser.error("choose exactly one of --plan or --apply and provide --env-file")
     try:
-        result = apply(args.env_file, args.root, args.approval) if args.apply else plan(args.env_file, args.root)
+        result = apply(args.env_file, args.root, args.approval, args.database) if args.apply else plan(args.env_file, args.root, args.database)
         print(json.dumps(result, sort_keys=True))
         if result.get("changed"):
             return 2

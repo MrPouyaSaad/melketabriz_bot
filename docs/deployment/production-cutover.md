@@ -39,7 +39,9 @@ sudo systemctl disable advisor24-worker.service advisor24-reporter.service
 sudo systemctl stop advisor24-link-refresh.timer
 ~~~
 PostgreSQL locks cannot coordinate old SQLite hosts or different PG databases.
-Record a fresh operator-reviewed [evidence file](../../deploy/cutover-evidence.example.json).
+Prepare a fresh versioned, operator-reviewed [evidence file](../../deploy/cutover-evidence.example.json).
+The release controller may refresh only its read-only automated section; it
+must not create or extend the human attestations.
 5. Install the instance templates; ensure legacy and new units never overlap.
 After backup/migration/enrollment approval, switch to the reviewed release:
 ~~~bash

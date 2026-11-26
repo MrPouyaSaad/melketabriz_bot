@@ -9,7 +9,9 @@ import json
 import os
 import shutil
 from pathlib import Path
+import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import Mock, patch
 
@@ -19,11 +21,17 @@ assert SPEC and SPEC.loader
 release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
 
+MIGRATE_SPEC = importlib.util.spec_from_file_location("advisor24_migrate_flow", Path(__file__).resolve().parents[1] / "deploy/migrate.py")
+assert MIGRATE_SPEC and MIGRATE_SPEC.loader
+migrate = importlib.util.module_from_spec(MIGRATE_SPEC)
+MIGRATE_SPEC.loader.exec_module(migrate)
+
 
 def config(root: Path) -> dict[str, str]:
     return {
         "CURRENT_LINK": str(root / "current"),
         "PREFLIGHT_PROFILE": "routine-release",
+        "HUMAN_EVIDENCE_SCOPE": "production-topology-v1",
         "PREFLIGHT_EVIDENCE": str(root / "evidence.json"),
         "STAGING_EXISTS": "1",
         "PEER_ENV_FILE": str(root / "peer.env"),
@@ -36,6 +44,7 @@ def config(root: Path) -> dict[str, str]:
         "REPORTER_UNIT": "reporter.service", "REFRESH_TIMER": "refresh.timer",
         "REFRESH_SERVICE": "refresh.service", "REPORTER_REQUIRED": "1",
         "ENABLE_LINK_REFRESH": "1", "PGSERVICE": "test-service",
+        "LOG_FILE": str(root / "release.log"),
         "STARTUP_SETTLE_SECONDS": "0", "WEB_READY_TIMEOUT": "5",
         "HEALTH_URL": "https://example.test/health", "MINIAPP_URL": "https://example.test/miniapp/links",
         "STATIC_JS_URL": "https://example.test/miniapp.js", "STATIC_CSS_URL": "https://example.test/miniapp.css",
@@ -91,10 +100,111 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(arguments[arguments.index("--peer-root") + 1], self.cfg["PEER_ROOT"])
         self.assertEqual(arguments[arguments.index("--root") + 1], str(self.old))
         self.assertIn("--evidence", arguments)
+        self.assertIn("--profile", arguments)
+        self.assertEqual(arguments[arguments.index("--profile") + 1], "routine-release")
+        self.assertIn("--human-scope", arguments)
         self.cfg["STAGING_EXISTS"] = "0"
         with patch.object(release, "run_command") as command:
             release.run_preflight(self.cfg, self.old)
         self.assertIn("--staging-absent", command.call_args.args[2])
+
+    def test_rehearsal_conninfo_explicitly_uses_private_passfile(self):
+        source = self.root / "source.pgpass"
+        source.write_text("127.0.0.1:5432:advisor24:advisor24_app:test-only-secret\n", encoding="utf-8")
+        previous = os.environ.get("PGPASSFILE")
+        with patch.dict(os.environ, {"PGPASSFILE": str(source)}, clear=False):
+            with release._temporary_rehearsal_pgpass():
+                private = Path(os.environ["PGPASSFILE"])
+                self.assertNotEqual(private, source)
+                self.assertIn(":*:advisor24_app:test-only-secret", private.read_text(encoding="utf-8"))
+                target = release._database_conninfo(self.cfg, "advisor24_rehearsal_test")
+                self.assertIn("dbname=advisor24_rehearsal_test", target)
+                self.assertIn("passfile=", target)
+                self.assertNotIn("test-only-secret", target)
+        self.assertEqual(os.environ.get("PGPASSFILE"), previous)
+
+    def test_migration_runner_passes_private_pgpassfile_to_psycopg(self):
+        connector = Mock(return_value=object())
+        psycopg = types.ModuleType("psycopg")
+        psycopg.connect = connector
+        with patch.dict(os.environ, {"PGSERVICE": "test-service", "PGPASSFILE": "/tmp/private.pgpass"}, clear=False), \
+             patch.dict(sys.modules, {"psycopg": psycopg}):
+            migrate.connect({"PGSERVICE": "fallback-service"}, "advisor24_rehearsal_test")
+        connector.assert_called_once_with(
+            service="test-service",
+            passfile="/tmp/private.pgpass",
+            dbname="advisor24_rehearsal_test",
+        )
+
+    def test_evidence_plan_parses_multiline_preflight_json(self):
+        report = {"ready": True, "checks": [{"check": "database", "status": "PASS"}]}
+        result = Mock(returncode=1, stdout=json.dumps(report, indent=2))
+        with patch.object(release.subprocess, "run", return_value=result):
+            actual = release._preflight_report(self.cfg, self.old)
+        self.assertEqual(actual["checks"], report["checks"])
+        self.assertEqual(actual["controller_exit_code"], 1)
+
+    def _rehearsal_failure(self, failing_label: str):
+        events = []
+        production_plan = {"applied": {}, "pending": ["add.sql"], "changed": []}
+
+        def command(_cfg, label, arguments, **_kwargs):
+            events.append(label)
+            if label == "preflight-postgres-backup":
+                Path(arguments[arguments.index("--file") + 1]).write_bytes(b"dump")
+            if label == failing_label:
+                raise release.ReleaseError(failing_label + " failed")
+
+        def plan(_cfg, _release, **_kwargs):
+            return production_plan
+
+        with patch.object(release, "_database_owner", return_value="advisor24_app"), \
+             patch.object(release, "migration_plan", side_effect=plan), \
+             patch.object(release, "run_command", side_effect=command):
+            with self.assertRaisesRegex(release.ReleaseError, "pre-stop database rehearsal failed") as caught:
+                release.database_rehearsal(self.cfg, self.new, "new", "rehearsal-" + failing_label, production_plan)
+        report_text = str(caught.exception)
+        report_path = Path(report_text.split("report=", 1)[1])
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        self.assertEqual(report["status"], "BLOCK")
+        self.assertFalse(report["production_services_touched"])
+        self.assertFalse(report["application_processes_started"])
+        if failing_label != "preflight-postgres-backup":
+            self.assertIn("rehearsal-drop-database", events)
+
+    def test_rehearsal_backup_failure_is_before_service_stop(self):
+        self._rehearsal_failure("preflight-postgres-backup")
+
+    def test_rehearsal_restore_failure_drops_isolated_database(self):
+        self._rehearsal_failure("rehearsal-restore")
+
+    def test_rehearsal_migration_failure_drops_isolated_database(self):
+        self._rehearsal_failure("rehearsal-apply-migrations")
+
+    def test_rehearsal_success_runs_real_gate_sequence_and_records_report(self):
+        events = []
+        production_plan = {"applied": {}, "pending": ["add.sql"], "changed": []}
+        after_plan = {"applied": {"add.sql": "hash"}, "pending": [], "changed": []}
+
+        def command(_cfg, label, arguments, **_kwargs):
+            events.append(label)
+            if label == "preflight-postgres-backup":
+                Path(arguments[arguments.index("--file") + 1]).write_bytes(b"dump")
+
+        plans = iter((production_plan, after_plan))
+        with patch.object(release, "_database_owner", return_value="advisor24_app"), \
+             patch.object(release, "migration_plan", side_effect=lambda *_a, **_k: next(plans)), \
+             patch.object(release, "source_schema_delta", return_value={"missing": {}, "source_tables": 1}), \
+             patch.object(release, "run_command", side_effect=command):
+            result = release.database_rehearsal(self.cfg, self.new, "new", "rehearsal-success", production_plan)
+        self.assertEqual(result["status"], "PASS")
+        self.assertLess(events.index("preflight-postgres-backup"), events.index("rehearsal-create-database"))
+        self.assertLess(events.index("rehearsal-create-database"), events.index("rehearsal-restore"))
+        self.assertLess(events.index("rehearsal-restore"), events.index("rehearsal-apply-migrations"))
+        self.assertLess(events.index("rehearsal-apply-migrations"), events.index("rehearsal-drop-database"))
+        report = json.loads(Path(result["report"]).read_text(encoding="utf-8"))
+        self.assertEqual(report["status"], "PASS")
+        self.assertTrue(report["database"]["dropped"])
 
     def test_refresh_writer_stops_before_backup_and_children_checked(self):
         stopped = []
@@ -169,6 +279,7 @@ class FlowTests(unittest.TestCase):
              patch.object(release, "run_preflight", side_effect=lambda *_a, **_k: events.append("preflight")), \
              patch.object(release, "migration_plan", side_effect=plan), \
              patch.object(release, "source_schema_delta", return_value={"missing": {"tenants": ["new_column"]} if migrated else {}}), \
+             patch.object(release, "database_rehearsal", side_effect=lambda *_a, **_k: events.append("rehearsal") or {"status": "PASS", "report": "rehearsal.json", "database": "isolated"}), \
              patch.object(release, "stop_units", side_effect=stop), \
              patch.object(release, "backup", side_effect=backup), patch.object(release, "backup_storage", side_effect=storage), \
              patch.object(release, "run_command", side_effect=command), patch.object(release, "install_units", side_effect=lambda *_a: events.append("install")), \
@@ -185,6 +296,7 @@ class FlowTests(unittest.TestCase):
     def test_deploy_order_with_reviewed_migration(self):
         events = self._run_deploy(migrated=True)
         self.assertLess(events.index("preflight"), events.index("stop"))
+        self.assertLess(events.index("rehearsal"), events.index("stop"))
         self.assertLess(events.index("pg_backup"), events.index("file_backup"))
         self.assertLess(events.index("file_backup"), events.index("migration"))
         self.assertEqual((self.root / "current").resolve(), self.new)
@@ -196,11 +308,32 @@ class FlowTests(unittest.TestCase):
              patch.object(release, "assert_dropins_clear"), patch.object(release, "assert_units_backable"), \
              patch.object(release, "verify_checksum", return_value="digest"), \
              patch.object(release, "prepare_release", return_value=(self.new, {"version": "new"}, self.new / ".venv")), \
-             patch.object(release, "run_preflight"), patch.object(release, "migration_plan", return_value={"applied": {}, "pending": [], "changed": []}), \
+             patch.object(release, "run_preflight"), patch.object(release, "refresh_automated_evidence"), \
+             patch.object(release, "migration_plan", return_value={"applied": {}, "pending": [], "changed": []}), \
              patch.object(release, "source_schema_delta", return_value={"missing": {"tenants": ["unknown"]}}), \
              patch.object(release, "stop_units") as stop:
             with self.assertRaisesRegex(release.ReleaseError, "requires migration"):
                 release._deploy_locked(args, self.cfg)
+            stop.assert_not_called()
+
+    def test_changed_applied_migration_blocks_before_rehearsal_or_stopping_writer(self):
+        args = argparse.Namespace(archive=str(self.root / "archive.zip"), sha256=str(self.root / "sha"),
+                                  apply_migrations=False, migration_approval="", config=self.root / "config")
+        with patch.object(release, "validate_storage"), patch.object(release, "assert_legacy_units_stopped"), \
+             patch.object(release, "assert_dropins_clear"), patch.object(release, "assert_units_backable"), \
+             patch.object(release, "verify_checksum", return_value="digest"), \
+             patch.object(release, "prepare_release", return_value=(self.new, {"version": "new"}, self.new / ".venv")), \
+             patch.object(release, "run_preflight"), patch.object(release, "refresh_automated_evidence"), \
+             patch.object(release, "migration_plan", return_value={
+                 "applied": {"20261124_0001_app_log_observability.sql": "old-checksum"},
+                 "pending": [], "changed": ["20261124_0001_app_log_observability.sql"],
+             }), \
+             patch.object(release, "source_schema_delta", return_value={"missing": {}}), \
+             patch.object(release, "database_rehearsal") as rehearsal, \
+             patch.object(release, "stop_units") as stop:
+            with self.assertRaisesRegex(release.ReleaseError, "checksum changed"):
+                release._deploy_locked(args, self.cfg)
+            rehearsal.assert_not_called()
             stop.assert_not_called()
 
     def test_crash_auto_rolls_back_compatible_first_release(self):
@@ -325,11 +458,24 @@ class FlowTests(unittest.TestCase):
         path = self.root / "jobs" / f"{job_id}.json"
         path.parent.mkdir()
         path.write_text(json.dumps({"job_id": job_id, "status": "success", "exit_code": 0, "health_verified": True}), encoding="utf-8")
-        output = "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainCode=exited\nExecMainStatus=0\n"
+        output = "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainCode=1\nExecMainStatus=0\n"
         with patch.object(release.subprocess, "run", return_value=Mock(returncode=0, stdout=output)):
             status = release.read_job_status({"JOB_DIR": str(path.parent)}, job_id)
         self.assertEqual(status["state"], "success")
         self.assertTrue(status["health_verified"])
+
+    def test_job_status_uses_stable_success_when_systemd_result_is_stale(self):
+        job_id = "advisor24-stale-result"
+        path = self.root / "jobs" / f"{job_id}.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"job_id": job_id, "status": "success", "exit_code": 0, "health_verified": True}), encoding="utf-8")
+        output = "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=exit-code\nExecMainCode=exited\nExecMainStatus=0\n"
+        with patch.object(release.subprocess, "run", return_value=Mock(returncode=0, stdout=output)):
+            status = release.read_job_status({"JOB_DIR": str(path.parent)}, job_id)
+        self.assertEqual(status["state"], "success")
+        self.assertEqual(status["exit_code"], 0)
+        self.assertTrue(status["health_verified"])
+        self.assertEqual(status["systemd_result_warning"], "exit-code")
 
     def test_job_status_transport_failure_is_not_deploy_failure(self):
         with patch.object(release.subprocess, "run", side_effect=OSError("offline")):
@@ -352,8 +498,25 @@ class FlowTests(unittest.TestCase):
         script = (Path(__file__).resolve().parents[1] / "scripts/publish.ps1").read_text(encoding="utf-8")
         self.assertIn("systemd-run --quiet --no-block", script)
         self.assertIn("job-status --config", script)
+        self.assertIn("plan-release --archive", script)
+        self.assertIn("evidence-plan --config", script)
+        self.assertIn("attest-human --config", script)
+        self.assertIn("no package was built or uploaded", script)
+        self.assertIn("Read-OperatorInput", script)
+        self.assertIn("Read-Host -Prompt", script)
+        self.assertIn("Invoke-SshCapture", script)
+        self.assertIn("[switch]$SkipTests", script)
+        self.assertIn("[string]$ArchivePath", script)
+        self.assertIn("Existing release archive version does not match its manifest", script)
+        self.assertIn("$MigrationApprovalFingerprint -ne [string]$releasePlan.approval_fingerprint", script)
+        self.assertIn("Configured test commands were not rerun", script)
+        self.assertLess(script.index("evidence-plan --config"), script.index("release package"))
         self.assertIn("if ($JobId)", script)
         self.assertIn("RemainAfterExit=yes", script)
+        self.assertIn('$jobId = "$version-$($hash.Substring(0,12))"', script)
+        self.assertIn("systemd-run can have accepted the job just before SSH loses its", script)
+        self.assertIn("same immutable unit", script)
+        self.assertNotIn("Guid]::NewGuid", script)
         self.assertNotIn("'deploy --archive '", script)
 
 

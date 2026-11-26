@@ -56,6 +56,7 @@
   linkPanel.innerHTML = `
     <div class="panel-heading"><div><span class="eyebrow">فیلترهای ذخیره‌شده برای اشتراک در استوری</span><h3>ساخت لینک جستجو</h3></div><span class="status-pill neutral">لینک اختصاصی بات</span></div>
     <p class="muted-text">لینک‌های اختصاصی این بات را بسازید و با مشتری به اشتراک بگذارید.</p>
+    <div class="link-main-tabs" role="tablist" aria-label="مدیریت لینک‌ها"><button type="button" class="tab-button active" data-link-main-tab="create">ساخت لینک جدید</button><button type="button" class="tab-button" data-link-main-tab="mine">لینک‌های من</button></div>
     <div class="link-mode-tabs" role="tablist"><button type="button" class="tab-button active" data-link-mode="filters">لینک با فیلتر</button><button type="button" class="tab-button" data-link-mode="codes">مجموعه آگهی‌ها با کد</button></div>
     <form class="form-grid link-builder-form" data-link-form>
       <label>عنوان داخلی لینک<input data-link-title maxlength="200" required placeholder="مثلاً خرید آپارتمان ولیعصر جنوبی"></label>
@@ -126,14 +127,26 @@
   linkPanel.querySelector('.table-wrap').replaceWith(results);
   linkPanel.querySelector('[data-link-error]').setAttribute('role', 'alert');
   linkPanel.querySelector('[data-link-created]').setAttribute('role', 'status');
+  const linkListHeading = linkPanel.querySelector('.link-list-heading');
+  const setLinkMainTab = (tab) => {
+    linkMainTab = tab === 'mine' ? 'mine' : 'create';
+    linkPanel.querySelectorAll('[data-link-main-tab]').forEach((button) => button.classList.toggle('active', button.dataset.linkMainTab === linkMainTab));
+    builder.hidden = linkMainTab !== 'create';
+    linkListHeading?.toggleAttribute('hidden', linkMainTab !== 'mine');
+    results.hidden = linkMainTab !== 'mine';
+  };
+  linkPanel.querySelectorAll('[data-link-main-tab]').forEach((button) => button.addEventListener('click', () => setLinkMainTab(button.dataset.linkMainTab)));
   linkForm.addEventListener('input', () => linkForm.dataset.dirty = '1');
 
   const linkError = linkPanel.querySelector('[data-link-error]');
   const linkCreated = linkPanel.querySelector('[data-link-created]');
   const linkSummary = linkPanel.querySelector('[data-link-summary]');
   const linkOptions = {trades: [], property_types: [], areas: [], region_groups: []};
+  let linkMaxCodes = 5000;
   const linkLabels = {trade: 'نوع معامله', ptype: 'نوع ملک', area_ids: 'مناطق', area_group_ids: 'گروه‌های مناطق', price_min: 'حداقل قیمت', price_max: 'حداکثر قیمت', space_min: 'حداقل متراژ', space_max: 'حداکثر متراژ'};
   let editingShortId = '';
+  let editingVersion = 0;
+  let linkMainTab = 'create';
   let linkMode = 'filters';
   let linkCodes = [];
   let linkDisplayLimit = 8;
@@ -321,8 +334,10 @@
     body.querySelectorAll('[data-edit-link]').forEach((button) => button.addEventListener('click', () => {
       const link = (window.__advisorSearchLinks || []).find((item) => item.short_id === button.dataset.editLink);
       if (!link) return;
+      setLinkMainTab('create');
       builder.open = true;
       editingShortId = link.short_id;
+      editingVersion = Number(link.content_version || 1);
       setLinkMode(link.filters?.mode === 'codes' ? 'codes' : 'filters');
       linkCodes = [...(link.filters?.codes || [])];
       linkPanel.querySelector('[data-link-codes]').value = linkCodes.join('\n');
@@ -375,6 +390,7 @@
     const requestedMode = linkMode;
     fetchJson(`${linkApi}?mode=${requestedMode}`).then((data) => {
       if (requestedMode === 'codes') {
+        linkMaxCodes = Number(data.code_links_max_codes || 5000);
         window.__advisorSearchLinks = data.links || [];
         renderLinks(data.links || []);
         shouldPoll = (data.links || []).some((item) => ['preparing', 'stale', 'not_prepared'].includes(item.preparation?.status));
@@ -425,7 +441,7 @@
     renderLinkSummary();
   }));
   linkPanel.querySelector('[data-link-cancel-edit]')?.addEventListener('click', () => {
-    editingShortId = ''; selectedAreaIds.clear(); manualAreaIds.clear(); selectedGroupIds.clear(); linkCodes = []; linkForm.reset(); linkPanel.querySelector('[data-link-codes]').value = ''; linkPanel.querySelector('[data-link-area-search]').value = ''; setLinkMode('filters'); renderRegionGroups(); renderPriceHelpers();
+    editingShortId = ''; editingVersion = 0; selectedAreaIds.clear(); manualAreaIds.clear(); selectedGroupIds.clear(); linkCodes = []; linkForm.reset(); linkPanel.querySelector('[data-link-codes]').value = ''; linkPanel.querySelector('[data-link-area-search]').value = ''; setLinkMode('filters'); renderRegionGroups(); renderPriceHelpers();
     linkPanel.querySelector('[data-link-submit]').textContent = 'ساخت لینک قابل اشتراک';
     linkPanel.querySelector('[data-link-cancel-edit]').hidden = true;
     renderAreaPicker(); renderLinkSummary();
@@ -434,7 +450,7 @@
     event.preventDefault(); if (linkForm.dataset.saving) return; showLinkError(''); linkCreated.hidden = true;
     const values = linkFormValues();
     if (values.mode === 'codes' && !values.codes.length) return showLinkError('حداقل یک کد آگهی وارد کنید.');
-    if (values.mode === 'codes' && values.codes.length > 5000) return showLinkError('حداکثر ۵۰۰۰ کد یکتا در هر لینک مجاز است.');
+    if (values.mode === 'codes' && values.codes.length > linkMaxCodes) return showLinkError(`حداکثر ${formatNumber(linkMaxCodes)} کد یکتا در هر لینک مجاز است.`);
     const invalidCodes = values.codes.filter(code => !/^[0-9]{1,32}$/.test(code));
     if (invalidCodes.length) return showLinkError(`کدهای نامعتبر: ${invalidCodes.slice(0,20).join('، ')}`);
     if (values.price_min !== null && values.price_max !== null && values.price_min > values.price_max) return showLinkError('بازهٔ قیمت نامعتبر است.');
@@ -446,6 +462,7 @@
     linkForm.dataset.saving = '1'; linkForm.setAttribute('aria-busy', 'true'); submitButton.disabled = true;
     if (values.mode === 'codes') submitButton.textContent = 'در حال ذخیرهٔ لینک…';
     values.csrf_token = document.querySelector('input[name="csrf_token"]')?.value || '';
+    if (editingShortId) values.version = editingVersion;
     try {
       const path = editingShortId ? `${linkApi}/${encodeURIComponent(editingShortId)}` : linkApi;
       const response = await fetch(path, {method: editingShortId ? 'PUT' : 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(values)});
@@ -460,14 +477,14 @@
       linkCreated.innerHTML = `${editingShortId ? 'تغییرات لینک ذخیره شد' : 'لینک ساخته شد'}<a class="link-result-url" href="${escapeHtml(data.link.url || '#')}" target="_blank" rel="noopener">${escapeHtml(data.link.url || '')}</a><button type="button" class="button secondary small" data-copy-created>کپی لینک</button><span class="copy-feedback" data-copy-feedback aria-live="polite"></span>`; linkCreated.hidden = false;
       linkCreated.querySelector('[data-copy-created]')?.addEventListener('click', async (event) => { const button = event.currentTarget; const feedback = linkCreated.querySelector('[data-copy-feedback]'); try { await navigator.clipboard.writeText(data.link.url); button.textContent = '✅ کپی شد'; if (feedback) feedback.textContent = 'لینک در کلیپ‌بورد ذخیره شد'; window.setTimeout(() => { button.textContent = 'کپی لینک'; if (feedback) feedback.textContent = ''; }, 2200); } catch (_) { if (feedback) feedback.textContent = 'کپی خودکار در این مرورگر در دسترس نیست؛ لینک را از متن بالا بردارید.'; } });
       delete linkForm.dataset.dirty; builder.open = false;
-      editingShortId = ''; linkCodes = []; linkForm.reset(); linkPanel.querySelector('[data-link-codes]').value = ''; selectedAreaIds.clear(); manualAreaIds.clear(); selectedGroupIds.clear(); linkPanel.querySelector('[data-link-area-search]').value = ''; setLinkMode(values.mode); renderRegionGroups(); renderPriceHelpers();
+      editingShortId = ''; editingVersion = 0; linkCodes = []; linkForm.reset(); linkPanel.querySelector('[data-link-codes]').value = ''; selectedAreaIds.clear(); manualAreaIds.clear(); selectedGroupIds.clear(); linkPanel.querySelector('[data-link-area-search]').value = ''; setLinkMode(values.mode); renderRegionGroups(); renderPriceHelpers();
       linkPanel.querySelector('[data-link-submit]').textContent = 'ساخت لینک قابل اشتراک';
       linkPanel.querySelector('[data-link-cancel-edit]').hidden = true;
       renderAreaPicker(); renderLinkSummary(); loadSearchLinks();
     } catch (error) { showLinkError(error.message); submitButton.textContent = originalSubmitLabel; } finally { delete linkForm.dataset.saving; linkForm.removeAttribute('aria-busy'); submitButton.disabled = false; }
   });
   if (detail.dataset.linkBuilder === 'standalone') {
-    linkPanel.classList.add('active'); setLinkMode('codes'); loadSearchLinks(); return;
+    linkPanel.classList.add('active'); setLinkMainTab('create'); setLinkMode('codes'); loadSearchLinks(); return;
   }
   // Loaded on entry to the links section.
 

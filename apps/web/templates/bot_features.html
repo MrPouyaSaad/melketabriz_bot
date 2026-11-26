@@ -5,11 +5,15 @@
   <header class="page-head feature-head"><div><a class="back-link" href="/admin/bot-features">→ همهٔ بات‌ها</a><span class="eyebrow">تنظیمات اختصاصی بات</span><h1>مدیریت امکانات بات</h1><p>{{ bot_name }} <code dir="ltr">{{ bot_id }}</code></p></div><a class="button ghost" href="/admin/bots/{{ bot_id }}">جزئیات بات</a></header>
   {% if saved %}<div class="notice ok" role="status">تنظیمات امکانات این بات ذخیره شد.</div>{% endif %}
   <form method="post" action="/admin/bots/{{ bot_id }}/features" class="feature-form" data-feature-form>
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="confirm_changes" value="yes">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="confirm_changes" value="yes"><input type="hidden" name="code_links_settings_present" value="yes">
     <div class="feature-groups">
       {% for group in groups %}<section class="panel feature-group"><div class="feature-group-head"><h2>{{ group.title }}</h2><small>{{ group.features|length }} امکان</small></div><div class="feature-grid">
         {% for feature in group.features %}<label class="feature-card"><span class="feature-card-main"><strong>{{ feature.title }}</strong><small>{{ feature.description }}</small><code dir="ltr">{{ feature.key }}</code></span><span class="feature-card-control"><input type="checkbox" name="{{ feature.key }}" {% if feature.enabled %}checked{% endif %}><span class="feature-switch" aria-hidden="true"></span><span class="feature-status">{{ 'فعال' if feature.enabled else 'غیرفعال' }}</span></span>{% if not feature.available %}<em>منطق این امکان هنوز پیاده‌سازی نشده است</em>{% endif %}</label>{% endfor %}
       </div></section>{% endfor %}
+      <section class="panel feature-group"><div class="feature-group-head"><h2>لینک ثابت با کد آگهی</h2><small>تنظیمات لینک‌ساز</small></div><div class="feature-grid">
+        <label class="feature-card"><span class="feature-card-main"><strong>فعال‌سازی لینک ثابت</strong><small>ساخت و ویرایش مجموعهٔ کد در پنل و Mini App. کنترل در Backend نیز اعمال می‌شود.</small><code dir="ltr">code_links_enabled</code></span><span class="feature-card-control"><input type="checkbox" name="code_links_enabled" {% if code_links_enabled %}checked{% endif %}><span class="feature-switch" aria-hidden="true"></span><span class="feature-status">{{ 'فعال' if code_links_enabled else 'غیرفعال' }}</span></span></label>
+        <label class="feature-card"><span class="feature-card-main"><strong>حداکثر کد در هر مجموعه</strong><small>محدودهٔ مجاز: ۱ تا ۵۰۰۰ کد یکتا.</small><code dir="ltr">code_links_max_codes</code></span><span class="feature-card-control"><input type="number" name="code_links_max_codes" min="1" max="5000" value="{{ code_links_max_codes }}"></span></label>
+      </div></section>
     </div>
     <div class="feature-save-bar"><p>تغییر هر امکان فقط بر همین بات اثر می‌گذارد. غیرفعال‌سازی، دکمه‌ها و callbackهای متصل را مسدود می‌کند.</p><button class="button primary" type="submit">ذخیرهٔ تنظیمات</button></div>
   </form>

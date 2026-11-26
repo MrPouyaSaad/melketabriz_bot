@@ -49,12 +49,20 @@ dirs or HTTPS produce explicit BLOCK entries and exit 1. Never run against an
 existing DB without authorization to read its encrypted token registry.
 The script never prints secrets; store reports privately anyway.
 
-Copy [evidence template](../../deploy/cutover-evidence.example.json) privately,
-set environment and current UTC verified_at, then mark each boolean true ONLY
-after reviewing: one worker/scheduler, no peer pollers, separate credentials,
-PostgreSQL migration rehearsal, and CSP in real Bale. Evidence expires after
-24 hours and is an operator attestation, not automated proof. The preflight is
-intended to block before those final environment checks are possible.
+Copy [evidence template](../../deploy/cutover-evidence.example.json) privately.
+The old boolean-only format is invalid and is never upgraded automatically.
+The versioned format records the release under review, the observed release,
+the manifest digest, and separate timestamps for read-only checks and human
+attestations. During a deployment the controller runs
+`--refresh-automated-evidence` against the selected environment and atomically
+updates only the `automated` section; it performs no migration, restart,
+network write, or Bale operation. The five final claims remain human
+attestations: local HTTP/CSP checks do not prove a real Bale WebView, a local
+worker snapshot does not prove other hosts have no poller, and a read-only
+database query does not prove a backup/restore rehearsal. Each attestation must
+target the exact reviewed release, carry a non-secret approval reference, and
+is rejected after 24 hours. A stale or missing attestation is never renewed by
+the automated refresh.
 
 Remaining deployment blockers:
 - No production DB/topology inventory, backups, restore rehearsal or schema check.

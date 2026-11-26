@@ -1,9 +1,61 @@
 {
-  "environment": "staging",
-  "verified_at": "REPLACE_WITH_UTC_ISO_TIMESTAMP_AFTER_REVIEW",
-  "single_worker_and_scheduler": false,
-  "no_peer_pollers": false,
-  "separate_bot_credentials": false,
-  "postgres_migration_rehearsed": false,
-  "bale_csp_verified": false
+  "schema_version": "advisor24-production-evidence-2",
+  "environment": "production",
+  "reviewed_release": "REPLACE_WITH_RELEASE_VERSION_UNDER_REVIEW",
+  "observed_release": "REPLACE_WITH_RELEASE_SEEN_DURING_READ_ONLY_CHECK",
+  "verified_at": "REPLACE_WITH_UTC_ISO_TIMESTAMP",
+  "attestation_scope": {
+    "schema_version": "advisor24-production-human-scope-1",
+    "declared_scope": "production-topology-v1",
+    "fingerprint": "REPLACE_WITH_READ_ONLY_SCOPE_FINGERPRINT"
+  },
+  "automated": {
+    "checked_at": "REPLACE_WITH_UTC_ISO_TIMESTAMP",
+    "observed_release": "REPLACE_WITH_RELEASE_SEEN_DURING_READ_ONLY_CHECK",
+    "manifest_sha256": "REPLACE_WITH_64_HEX_MANIFEST_DIGEST",
+    "result": "REPLACE_WITH_PASS_ONLY_AFTER_READ_ONLY_REFRESH",
+    "checks": {}
+  },
+  "human_attestations": {
+    "single_worker_and_scheduler": {
+      "status": "REPLACE_WITH_PASS_AFTER_HUMAN_REVIEW",
+      "attested_at": "REPLACE_WITH_UTC_ISO_TIMESTAMP",
+      "release_version": "REPLACE_WITH_RELEASE_VERSION_UNDER_REVIEW",
+      "approval_reference": "REPLACE_WITH_CHANGE_OR_INVENTORY_REFERENCE",
+      "scope_schema": "advisor24-production-human-scope-1",
+      "scope_fingerprint": "REPLACE_WITH_READ_ONLY_SCOPE_FINGERPRINT"
+    },
+    "no_peer_pollers": {
+      "status": "REPLACE_WITH_PASS_AFTER_HUMAN_REVIEW",
+      "attested_at": "REPLACE_WITH_UTC_ISO_TIMESTAMP",
+      "release_version": "REPLACE_WITH_RELEASE_VERSION_UNDER_REVIEW",
+      "approval_reference": "REPLACE_WITH_CHANGE_OR_INVENTORY_REFERENCE",
+      "scope_schema": "advisor24-production-human-scope-1",
+      "scope_fingerprint": "REPLACE_WITH_READ_ONLY_SCOPE_FINGERPRINT"
+    },
+    "separate_bot_credentials": {
+      "status": "REPLACE_WITH_PASS_AFTER_HUMAN_REVIEW",
+      "attested_at": "REPLACE_WITH_UTC_ISO_TIMESTAMP",
+      "release_version": "REPLACE_WITH_RELEASE_VERSION_UNDER_REVIEW",
+      "approval_reference": "REPLACE_WITH_CHANGE_OR_INVENTORY_REFERENCE",
+      "scope_schema": "advisor24-production-human-scope-1",
+      "scope_fingerprint": "REPLACE_WITH_READ_ONLY_SCOPE_FINGERPRINT"
+    },
+    "postgres_migration_rehearsed": {
+      "status": "REPLACE_WITH_PASS_AFTER_HUMAN_REVIEW",
+      "attested_at": "REPLACE_WITH_UTC_ISO_TIMESTAMP",
+      "release_version": "REPLACE_WITH_RELEASE_VERSION_UNDER_REVIEW",
+      "approval_reference": "REPLACE_WITH_CHANGE_OR_INVENTORY_REFERENCE",
+      "scope_schema": "advisor24-production-human-scope-1",
+      "scope_fingerprint": "REPLACE_WITH_READ_ONLY_SCOPE_FINGERPRINT"
+    },
+    "bale_csp_verified": {
+      "status": "REPLACE_WITH_PASS_AFTER_HUMAN_REVIEW",
+      "attested_at": "REPLACE_WITH_UTC_ISO_TIMESTAMP",
+      "release_version": "REPLACE_WITH_RELEASE_VERSION_UNDER_REVIEW",
+      "approval_reference": "REPLACE_WITH_CHANGE_OR_INVENTORY_REFERENCE",
+      "scope_schema": "advisor24-production-human-scope-1",
+      "scope_fingerprint": "REPLACE_WITH_READ_ONLY_SCOPE_FINGERPRINT"
+    }
+  }
 }

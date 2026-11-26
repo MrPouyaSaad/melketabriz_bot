@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 import zipfile
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,6 +97,24 @@ def main() -> None:
             raise AssertionError("destructive migration was accepted")
 
         assert release.safe_text("token=secret https://example.invalid/launch") == "token=[REDACTED] [URL]"
+
+        preflight = json.dumps({
+            "ready": False,
+            "checks": [
+                {"check": "single_worker_and_scheduler", "status": "BLOCK", "message": "Evidence is stale."},
+                {"check": "schema", "status": "PASS", "message": "ok"},
+            ],
+        })
+        with patch.object(release.subprocess, "run", return_value=Mock(returncode=1, stdout=preflight)), \
+             patch.object(release, "_write_log") as write_log:
+            try:
+                release.run_command({"LOG_FILE": str(root / "release.log")}, "read-only-preflight", ["preflight"])
+            except release.ReleaseError as exc:
+                assert "single_worker_and_scheduler" in str(exc)
+                assert "Evidence is stale." in str(exc)
+            else:
+                raise AssertionError("preflight blockers were not surfaced")
+            assert any("blocked checks: single_worker_and_scheduler" in call.args[1] for call in write_log.call_args_list)
     print("RELEASE_PIPELINE_SMOKE: PASS (checksum, archive traversal, BOM/no-BOM/invalid manifest, storage policy, migration rejection, redaction)")
 
 

@@ -38,6 +38,7 @@ from core.cache import clear_property_cache
 from core.property_sources import default_source_config, normalize_source_config, read_source_config, source_config_path, write_source_config
 from core.search_link_cache import link_status, mark_link_preparing
 from core.search_link_refresh import refresh_status, run_refresh, update_schedule
+from core import management
 from core.runtime import create_command
 from core.reporter import deliver_report, reporter_view
 from core.reporter_admin import backup_reporter_database, known_reporter_fixture_ids, lock_central_reporter, reset_central_reporter
@@ -110,6 +111,7 @@ SUPPORTED_DEED_TYPES = {"sixdong": "شش‌دانگ"}
 class SearchLinkRequest(BaseModel):
     csrf_token: str = Field(min_length=1)
     title: str = Field(min_length=1, max_length=200)
+    version: int | None = Field(default=None, ge=1)
     mode: str = Field(default="filters", max_length=20)
     codes: list[str] = Field(default_factory=list, max_length=5000)
     trade: str | None = None
@@ -610,8 +612,11 @@ async def admin_bot_features_detail(request: Request, bot_id: str,
         tenant = _tenant_for(db, bot_id, session)
         groups = _feature_groups(feature_states(db, tenant))
         name = tenant.display_name
+        from core.management import code_link_policy
+        code_links_enabled, code_links_max_codes = code_link_policy(tenant)
     response = _user_template(request, session, "مدیریت امکانات بات", template="bot_features.html",
                               bot_id=bot_id, bot_name=name, groups=groups, read_only=False,
+                              code_links_enabled=code_links_enabled, code_links_max_codes=code_links_max_codes,
                               saved=request.query_params.get("saved") == "1", csrf_token=csrf_token)
     if not csrf_cookie or not verify_csrf(csrf_cookie):
         response.set_cookie(CSRF_COOKIE, csrf_token, httponly=False, samesite="lax",
@@ -627,7 +632,8 @@ async def save_bot_features(request: Request, bot_id: str,
         raise HTTPException(status_code=403, detail="اعتبار فرم منقضی شده است.")
     if form.get("confirm_changes") != "yes":
         raise HTTPException(status_code=400, detail="تأیید تغییرات لازم است.")
-    if set(form.keys()) - set(FEATURE_BY_KEY) - {"csrf_token", "confirm_changes"}:
+    allowed_settings = {"code_links_enabled", "code_links_max_codes", "code_links_settings_present"}
+    if set(form.keys()) - set(FEATURE_BY_KEY) - allowed_settings - {"csrf_token", "confirm_changes"}:
         raise HTTPException(status_code=400, detail="شناسهٔ امکان نامعتبر است.")
     with session_scope() as db:
         tenant = _tenant_for(db, bot_id, session)
@@ -639,6 +645,29 @@ async def save_bot_features(request: Request, bot_id: str,
             if set_feature(db, tenant, feature.key, enabled, int(session["owner_id"])):
                 _audit(db, session, "bot.feature.changed", bot_id,
                        json.dumps({"feature": feature.key, "old": old, "enabled": enabled}))
+        if form.get("code_links_settings_present") == "yes":
+            from core.property_selection import MAX_CODES
+            config = _tenant_config(tenant)
+            enabled = form.get("code_links_enabled") == "on"
+            try:
+                max_codes = int(str(form.get("code_links_max_codes", MAX_CODES)).strip())
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="سقف کدها باید عددی معتبر باشد.") from None
+            if not 1 <= max_codes <= MAX_CODES:
+                raise HTTPException(status_code=422, detail=f"سقف کدها باید بین ۱ و {MAX_CODES} باشد.")
+            old_enabled = config.get("code_links_enabled", True)
+            if isinstance(old_enabled, str):
+                old_enabled = old_enabled.strip().lower() not in {"0", "false", "no", "off"}
+            try:
+                old_max = int(config.get("code_links_max_codes", MAX_CODES) or MAX_CODES)
+            except (TypeError, ValueError):
+                old_max = MAX_CODES
+            if bool(old_enabled) != enabled or old_max != max_codes:
+                config["code_links_enabled"] = enabled
+                config["code_links_max_codes"] = max_codes
+                _save_tenant_config(tenant, config)
+                _audit(db, session, "bot.code_links.settings.changed", bot_id,
+                       json.dumps({"enabled": enabled, "max_codes": max_codes}, ensure_ascii=False))
     return RedirectResponse(f"/admin/bots/{quote(bot_id, safe='')}/features?saved=1", status_code=303)
 
 
@@ -1264,6 +1293,14 @@ def _search_link_filters(payload: SearchLinkRequest, bot_id: str, db=None) -> di
     if mode not in {"filters", "codes"}:
         raise HTTPException(status_code=422, detail="حالت لینک پشتیبانی نمی‌شود")
     if mode == "codes":
+        max_codes = 5000
+        if db is not None:
+            tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
+            if tenant is None:
+                raise HTTPException(status_code=404, detail="بات پیدا نشد")
+            enabled, max_codes = management.code_link_policy(tenant)
+            if not enabled:
+                raise HTTPException(status_code=403, detail="لینک ثابت با کد برای این بات غیرفعال است")
         digit_map = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
         codes: list[str] = []
         seen: set[str] = set()
@@ -1277,8 +1314,8 @@ def _search_link_filters(payload: SearchLinkRequest, bot_id: str, db=None) -> di
                     codes.append(token)
         if not codes:
             raise HTTPException(status_code=422, detail="حداقل یک کد آگهی وارد کنید")
-        if len(codes) > 5000:
-            raise HTTPException(status_code=422, detail="تعداد کدها برای یک لینک بیش از حد مجاز است")
+        if len(codes) > max_codes:
+            raise HTTPException(status_code=422, detail=f"حداکثر {max_codes} کد یکتا برای این بات مجاز است")
         return {"mode": "codes", "codes": codes}
     trade = (payload.trade or "").strip() or None
     ptype = (payload.ptype or "").strip() or None
@@ -1388,10 +1425,12 @@ def _search_link_view(db, row: BotSearchLink, bot_username: str) -> dict:
         "id": row.id,
         "title": row.title,
         "short_id": row.short_id,
+        "content_version": int(row.content_version or 1),
         "filters": filters,
         "is_active": row.is_active,
         "expires_at": row.expires_at.isoformat() if row.expires_at else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         "entry_count": len(entries),
         "unique_users": len({event.bale_user_id for event in entries}),
         "successful_searches": sum(event.event_type == "search_success" for event in events),
@@ -1455,7 +1494,10 @@ async def admin_search_links(bot_id: str, _: dict = Depends(require_superadmin),
         area_data = ({"areas": [], "error": None} if mode == "codes"
                      else await run_in_threadpool(area_options_for_bot, bot_id))
         groups = db.scalars(select(RegionGroup).order_by(RegionGroup.name)).all()
-        return {"bot_id": bot_id, "bot_username": username, "options": _search_link_options(area_data, groups), "links": [_search_link_view(db, row, username) for row in rows]}
+        enabled, max_codes = management.code_link_policy(tenant)
+        return {"bot_id": bot_id, "bot_username": username, "code_links_enabled": enabled,
+                "code_links_max_codes": max_codes, "options": _search_link_options(area_data, groups),
+                "links": [_search_link_view(db, row, username) for row in rows]}
 
 
 @app.post("/api/admin/bots/{bot_id}/search-links")
@@ -1529,10 +1571,28 @@ async def update_admin_search_link(bot_id: str, short_id: str, payload: SearchLi
         expires_at = payload.expires_at
         if expires_at and expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if filters.get("mode") == "codes":
+            from core.management import update_link
+            from core.management_access import panel_actor, AccessDenied
+            if payload.version is None:
+                raise HTTPException(status_code=409, detail="نسخهٔ لینک ارسال نشده است؛ فهرست را دوباره دریافت کنید")
+            try:
+                updated = update_link(
+                    db, tenant, panel_actor(session), short_id, filters, payload.title,
+                    expires_at, payload.version, cache_marker=mark_link_preparing,
+                )
+            except AccessDenied as exc:
+                raise HTTPException(status_code=403, detail=str(exc)) from None
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from None
+            return {"ok": True, "link": _search_link_view(db, updated, username)}
         row.title = payload.title.strip()
+        if payload.version is not None and int(row.content_version or 1) != payload.version:
+            raise HTTPException(status_code=409, detail="نسخهٔ لینک تغییر کرده است؛ فهرست را دوباره دریافت کنید")
         unchanged_codes = filters.get("mode") == "codes" and json.loads(row.filters_json or "{}") == filters
         row.filters_json = json.dumps(filters, ensure_ascii=False)
         row.expires_at = expires_at
+        row.content_version = int(row.content_version or 1) + 1
         if not unchanged_codes:
             mark_link_preparing(bot_id, short_id, filters, tenant.environment)
         db.add(AdminAudit(owner_id=int(session["owner_id"]), action="bot.search_link.updated", target=bot_id, detail=f"link={short_id}"))
@@ -4356,3 +4416,6 @@ register_miniapp_routes(app, _catalog_sys.modules[__name__])
 
 from .platform_miniapp_routes import register_platform_miniapp_routes
 register_platform_miniapp_routes(app, _catalog_sys.modules[__name__])
+
+from .share_routes import register_share_routes
+register_share_routes(app, _catalog_sys.modules[__name__])

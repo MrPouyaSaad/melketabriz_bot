@@ -36,7 +36,7 @@ function Test-ExcludedFile {
         if ($excludedDirectories -contains $segment) { return $true }
     }
     if ($excludedFiles -contains $File.Name) { return $true }
-    if ($File.Name -like "*.db" -or $File.Name -like "*.log") { return $true }
+    if ($File.Name -like "*.log" -or $File.Name -like "*.bak" -or $File.Name -match '(?i)\.(db|sqlite|sqlite3)(\..*)?$') { return $true }
     if ($File.Name -like "advisor24-*.zip" -or $File.Name -like "advisor24-*.zip.sha256") { return $true }
     return $false
 }

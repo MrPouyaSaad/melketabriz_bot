@@ -14,11 +14,11 @@
   {% endif %}
   <script src="/static/js/miniapp-error-report.js?v=1" defer></script>
 </head>
-<body data-feature="{{ feature }}" data-launch="{{ launch }}">
+<body data-feature="{{ feature }}" data-launch="{{ launch }}" data-diagnostic-transport-nonce="{{ diagnostic_transport_nonce }}">
   <main id="miniapp" aria-live="polite">
     <div class="loading"><span class="loader"></span><p>در حال آماده‌سازی فضای امن…</p></div>
   </main>
   <script src="/static/js/bale-runtime-guard.js?v=1"></script>
-  <script src="/static/js/miniapp.js?v=2" defer></script>
+  <script src="/static/js/miniapp.js?v=4" defer></script>
 </body>
 </html>

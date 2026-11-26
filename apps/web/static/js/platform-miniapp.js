@@ -10,12 +10,35 @@
   const csrf = () => decodeURIComponent(document.cookie.split('; ').find(x => x.startsWith('advisor24_miniapp_csrf='))?.split('=')[1] || '');
   let page = 1, query = '', selected = '', inventoryVersion = 0, tenantVersion = 0;
   let authenticated = false;
+  let readyCalled = false, authAttempted = false, sessionEstablished = false;
+  let phase = 'INITIALIZING';
+  const REQUEST_TIMEOUT_MS = 10000;
   let logPage = 1, logQuery = '', logVersion = 0;
   const status = message => { $('central-status').textContent = message; };
+  const setPhase = value => { phase = value; root.dataset.phase = value; };
   const text = (tag, value) => { const node = document.createElement(tag); node.textContent = String(value ?? '—'); return node; };
+  class ApiError extends Error { constructor(message, statusCode = 0, code = 'request_failed') { super(message); this.status = statusCode; this.code = code; } }
+  const errorText = error => {
+    if (error?.status === 408 || error?.code === 'timeout') return 'ارتباط با سرویس زمان‌بر شد؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.';
+    if (error?.status === 403) return 'دسترسی مدیریت مرکزی برای این حساب تأیید نشد.';
+    if (error?.status === 429) return 'درخواست‌ها موقتاً بیش از حد مجاز است؛ چند لحظه بعد دوباره تلاش کنید.';
+    if (error?.status >= 500) return 'سرویس موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید.';
+    if (error?.status === 401) return error.message || 'نشست منقضی شده است؛ از دکمهٔ جدید مدیریت مرکزی در گفت‌وگوی خصوصی بات وارد شوید.';
+    return error?.message || 'درخواست انجام نشد؛ دوباره تلاش کنید.';
+  };
+  const clearLaunch = () => { history.replaceState(null, '', location.pathname); document.body.dataset.launch = ''; };
+  const readyOnce = () => { if (readyCalled) return; readyCalled = true; try { webApp?.expand?.(); webApp?.ready?.(); } catch (_) {} };
   async function api(path, data) {
-    const response = await fetch(path, {credentials:'same-origin', cache:'no-store',
-      ...(data ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...data, csrf_token:csrf()})} : {})});
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(path, {credentials:'same-origin', cache:'no-store', signal:controller.signal,
+        ...(data ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...data, csrf_token:csrf()})} : {})});
+    } catch (error) {
+      if (error?.name === 'AbortError') throw new ApiError('درخواست زمان‌بر شد.', 408, 'timeout');
+      throw new ApiError('ارتباط با سرویس برقرار نشد.', 0, 'network_error');
+    } finally { clearTimeout(timer); }
     const value = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
@@ -27,7 +50,7 @@
         $('central-selector').hidden = true;
         $('central-tenant').hidden = true;
       }
-      throw new Error(typeof value.detail === 'string' ? value.detail : 'درخواست انجام نشد.');
+      throw new ApiError(typeof value.detail === 'string' ? value.detail : 'درخواست انجام نشد.', response.status);
     }
     return value;
   }
@@ -37,7 +60,9 @@
     $('central-prev').disabled = true;
     $('central-next').disabled = true;
     const data = await api(`/api/miniapp/central/bots?${new URLSearchParams({q:query, page:String(page), page_size:'20'})}`);
-    if (version !== inventoryVersion || !authenticated) return;
+    if (version !== inventoryVersion) return;
+    authenticated = true;
+    setPhase('READY');
     const bots = data.items || [];
     page = data.page;
     $('central-bots').replaceChildren();
@@ -89,7 +114,8 @@
     manager.dispatchEvent(new CustomEvent('management:load', {detail:{snapshot:data}}));
   }
   function fail(error) {
-    status(error.message || 'درخواست انجام نشد.');
+    setPhase(error?.status === 403 ? 'ACCESS_DENIED' : 'RECOVERABLE_ERROR');
+    status(errorText(error));
     $('central-retry').hidden = false;
   }
   function resetTenant() {
@@ -159,25 +185,27 @@
   });
   async function boot() {
     $('central-retry').hidden = true;
+    const activeLaunch = document.body.dataset.launch || '';
     try {
-      webApp?.ready?.(); webApp?.expand?.();
-      const launch = document.body.dataset.launch;
-      // Remove one-time credentials from history before any subsequent navigation.
-      history.replaceState(null, '', location.pathname);
-      if (!authenticated) {
-        if (launch) await api('/api/miniapp/session', {feature:'central', launch, init_data:webApp?.initData || ''});
-        // A return from a tenant Mini App reuses the HttpOnly central cookie.
-        // Inventory still authenticates the session and live registry server-side.
+      readyOnce();
+      setPhase('INITIALIZING');
+      if (activeLaunch) {
+        if (authAttempted) throw new ApiError('این پیوند فقط یک‌بار مصرف است؛ از دکمهٔ جدید مدیریت مرکزی وارد شوید.', 401, 'launch_replay');
+        authAttempted = true;
+        setPhase('AUTHENTICATING');
+        await api('/api/miniapp/session', {feature:'central', launch:activeLaunch, init_data:webApp?.initData || ''});
+        sessionEstablished = true;
         authenticated = true;
-        document.body.dataset.launch = '';
+        clearLaunch();
       }
+      setPhase('LOADING_DATA');
       await inventory();
-    } catch (error) { fail(error); }
+    } catch (error) { if (activeLaunch) clearLaunch(); fail(error); }
   }
   $('central-retry').onclick = () => {
     $('central-retry').hidden = true;
     if (authenticated) { resetTenant(); inventory().catch(fail); }
-    else if (document.body.dataset.launch) boot();
+    else if (sessionEstablished || (!authAttempted && !document.body.dataset.launch)) boot();
     else status('برای دریافت دسترسی تازه، از دکمهٔ مدیریت مرکزی در گفتگوی خصوصی بات دوباره وارد شوید.');
   };
   boot();

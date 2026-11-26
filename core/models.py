@@ -494,6 +494,8 @@ class BotSearchLink(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
+    created_by_bale_id: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    content_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -555,6 +557,49 @@ class AppLog(Base):
     http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
     release_version: Mapped[str] = mapped_column(String(100), default="unknown")
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ShareReferral(Base):
+    """Stable, opaque per-user referral identity for one advisor bot.
+
+    ``owner_fingerprint`` is a keyed digest of the Bale user id.  The raw
+    identity is deliberately not persisted by the sharing subsystem.
+    """
+    __tablename__ = "share_referrals"
+    __table_args__ = (
+        UniqueConstraint("bot_id", "owner_fingerprint", name="uq_share_referral_owner"),
+        UniqueConstraint("referral_code", name="uq_share_referral_code"),
+        Index("ix_share_referrals_bot_created", "bot_id", "created_at"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bot_id: Mapped[str] = mapped_column(ForeignKey("tenants.bot_id"), index=True)
+    owner_fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    referral_code: Mapped[str] = mapped_column(String(40), index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    last_shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ShareEvent(Base):
+    """Privacy-safe, bounded sharing telemetry.
+
+    Event values and source labels are allowlisted by ``core.share``.  The
+    dedupe key is a keyed digest, never an IP, user id, cookie or URL.
+    """
+    __tablename__ = "share_events"
+    __table_args__ = (
+        UniqueConstraint("dedupe_key", name="uq_share_event_dedupe"),
+        Index("ix_share_events_bot_created", "bot_id", "occurred_at"),
+        Index("ix_share_events_referral_created", "referral_id", "occurred_at"),
+        Index("ix_share_events_type_created", "event_type", "occurred_at"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bot_id: Mapped[str] = mapped_column(ForeignKey("tenants.bot_id"), index=True)
+    referral_id: Mapped[int | None] = mapped_column(ForeignKey("share_referrals.id"), nullable=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(32), index=True)
+    source: Mapped[str] = mapped_column(String(24), default="web", server_default="web")
+    dedupe_key: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
 class BotSearchLinkEvent(Base):

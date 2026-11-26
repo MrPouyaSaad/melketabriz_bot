@@ -30,6 +30,9 @@ MAX_NEW_RESTARTS=2
 PREFLIGHT_EVIDENCE=/etc/advisor24/production-evidence.json
 # initial-cutover and routine-release both require prechange and postchange gates.
 PREFLIGHT_PROFILE=initial-cutover
+# Stable, non-secret topology label reused by routine releases. Change only when
+# the infrastructure or human-attestation scope changes.
+HUMAN_EVIDENCE_SCOPE=production-topology-v1
 # Set 0 only if staging truly does not exist. With 1, peer checks are mandatory.
 STAGING_EXISTS=1
 PEER_ENV_FILE=/etc/advisor24/staging.env

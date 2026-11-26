@@ -21,6 +21,7 @@ from .flows import sale as flow_sale
 from .flows import code as flow_code
 from .flows import story as flow_story
 from .flows import handoff as flow_handoff
+from .flows import share as flow_share
 from .constants import GREETING_WORDS
 from .formatting import esc
 from .money import to_fa
@@ -37,6 +38,7 @@ from .smart_tools import available_customer_tools, smart_tools_visible
 from core.app_logging import record_log, redact_log_value
 from core.feature_flags import action_feature, enabled_for_bot
 from core.latency_diagnostics import stage as latency_stage
+from core.share import is_referral_code, record_referral_start
 
 
 BASE_DIR = Path(__file__).parent.parent
@@ -254,6 +256,11 @@ async def handle_message(msg, update_key=None):
     if text == "/start" or text.startswith("/start ") or text in restart_titles:
         payload = text.split(None, 1)[1].strip() if text.startswith("/start ") else ""
         if payload:
+            if is_referral_code(payload):
+                record_referral_start(runtime_bot_id(), payload, user_id)
+                state.share_link = None
+                await flow_start.handle_start(msg)
+                return
             await _handle_saved_search_link(msg, payload, update_key, state)
         else:
             state.share_link = None
@@ -522,7 +529,7 @@ async def handle_message(msg, update_key=None):
     # ========== منوی اصلی ==========
     if CFG.MAIN_MENU_CFG:
         for btn in CFG.MAIN_MENU_CFG:
-            if btn.get("action") not in {"menu_visit", "menu_search", "menu_search_code", "menu_support", "menu_start"}:
+            if btn.get("action") not in {"menu_visit", "menu_search", "menu_search_code", "menu_support", "menu_start", "menu_share_assistant"}:
                 continue
             if text == btn.get("title"):
                 action = btn.get("action", "")
@@ -553,6 +560,10 @@ async def handle_message(msg, update_key=None):
                     state.reset_forms()
                     await flow_handoff.start(chat_id, state)
                     return
+                if action == "menu_share_assistant":
+                    state.reset_forms()
+                    await flow_share.send_share(chat_id, bale_user_id=user_id)
+                    return
                 if action == "menu_story":
                     state.reset_forms()
                     state.story_step = "waiting"
@@ -563,6 +574,18 @@ async def handle_message(msg, update_key=None):
                     state.reset_forms()
                     await flow_start.handle_start(msg)
                     return
+
+    if text == _t("menu_share_assistant", "📤 اشتراک‌گذاری دستیار"):
+        state.reset_forms()
+        record_button_click(
+            user_id=user_id, chat_id=chat_id,
+            update_key=update_key or getattr(msg, "message_id", None),
+            message_id=getattr(msg, "message_id", None),
+            button_id="menu.share_assistant", button_label=text,
+            menu_step="main_menu", trade_type=state.trade,
+        )
+        await flow_share.send_share(chat_id, bale_user_id=user_id)
+        return
 
     # ========== دکمه‌های میان‌بر ==========
     if text == _t("menu_search"):

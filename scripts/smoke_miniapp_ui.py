@@ -65,6 +65,7 @@ def main() -> None:
         expect(page.locator("[data-bale-runtime-diagnostic]")).to_have_count(1)
         expect(page.locator("[data-bale-runtime-diagnostic]")).to_contain_text("محیط WebView رسمی بله شناسایی نشد")
         assert session_payloads and session_payloads[0]["init_data"] == ""
+        assert "launch=" not in page.url
         assert not errors, errors
         context.close()
         browser.close()

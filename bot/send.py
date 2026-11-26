@@ -108,6 +108,42 @@ async def send_text(chat_id, text, **kwargs):
         return None
 
 
+async def send_photo(chat_id, photo: InputFile, *, caption: str | None = None, **kwargs):
+    """Send one uploaded photo without retrying uncertain provider failures.
+
+    This is intentionally a small transport boundary for share cards.  The
+    caller supplies an in-memory ``InputFile`` and a caption; no local path,
+    URL, token, or user payload is logged here.
+    """
+    if _client is None:
+        return None
+    try:
+        call_kwargs = dict(kwargs)
+        if caption is not None:
+            call_kwargs["caption"] = caption
+        return await _request(lambda: _client.send_photo(chat_id, photo, **call_kwargs))
+    except asyncio.CancelledError:
+        raise
+    except APIError as exc:
+        from core.app_logging import record_log, redact_log_value
+        description = redact_log_value(getattr(exc, "description", ""), 240).replace("\r", " ").replace("\n", " ")
+        record_log(
+            level="ERROR", category="bale.outbound", component="bot.send",
+            bot_id=os.getenv("BOT_RUNTIME_ID"), message="ارسال تصویر به بله ناموفق شد",
+            technical_detail=f"{type(exc).__name__} code={getattr(exc, 'error_code', None)} {description}",
+            error_type=type(exc).__name__, queued=True,
+        )
+        return None
+    except Exception as exc:
+        from core.app_logging import record_log
+        record_log(
+            level="ERROR", category="bale.outbound", component="bot.send",
+            bot_id=os.getenv("BOT_RUNTIME_ID"), message="ارسال تصویر به بله ناموفق شد",
+            technical_detail=type(exc).__name__, error_type=type(exc).__name__, queued=True,
+        )
+        return None
+
+
 async def typing(chat_id, delay=1.0):
     if _client is not None:
         try:

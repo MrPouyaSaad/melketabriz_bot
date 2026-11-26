@@ -28,6 +28,7 @@ from core.miniapp import (
     SESSION_COOKIE,
     csrf_token,
     csrf_valid,
+    diagnostic_nonce_for_launch,
     issue_session,
     redeem_launch,
     session_from_request,
@@ -67,6 +68,9 @@ def register_miniapp_routes(app, web):
             context={
                 "feature": feature,
                 "launch": request.query_params.get("launch", ""),
+                "diagnostic_transport_nonce": diagnostic_nonce_for_launch(
+                    request.query_params.get("launch", ""), feature
+                ),
                 "local_browser_mode": bool(getattr(web, "LOCAL_MINIAPP_MOCKS", False)),
             },
         )
@@ -93,7 +97,23 @@ def register_miniapp_routes(app, web):
                 }, separators=(",", ":"), sort_keys=True),
             )
             raise HTTPException(422, "اطلاعات ورود مینی‌اپ کامل نیست.")
-        identity, method = redeem_launch(token=launch, init_data=str(data.get("init_data") or "") or None, feature=feature)
+        diagnostic_fingerprint = data.get("diagnostic_transport_fingerprint")
+        if not isinstance(diagnostic_fingerprint, str):
+            diagnostic_fingerprint = None
+        else:
+            diagnostic_fingerprint = diagnostic_fingerprint[:128]
+        diagnostic_error_code = data.get("diagnostic_error_code")
+        if not isinstance(diagnostic_error_code, str):
+            diagnostic_error_code = None
+        else:
+            diagnostic_error_code = diagnostic_error_code[:64]
+        identity, method = redeem_launch(
+            token=launch,
+            init_data=str(data.get("init_data") or "") or None,
+            feature=feature,
+            diagnostic_fingerprint=diagnostic_fingerprint,
+            diagnostic_error_code=diagnostic_error_code,
+        )
         response = JSONResponse({"ok": True, "feature": feature, "auth_method": method, "expires_in": identity.expires_at - int(datetime.now(timezone.utc).timestamp())})
         secure = web.MINIAPP_BASE_URL.startswith("https://")
         # Bale Web embeds cross-site. Lax cookies are withheld in its iframe;
@@ -130,7 +150,7 @@ def register_miniapp_routes(app, web):
         error_type = re.sub(r"[^A-Za-z0-9_.-]", "", error_type)[:80] or "ClientError"
         stage = str(data.get("stage") or "runtime")
         stage = re.sub(r"[^A-Za-z0-9_.-]", "", stage)[:48] or "runtime"
-        record_log(level="ERROR", category="miniapp.frontend", component="miniapp.frontend",
+        record_log(level="ERROR", category="miniapp.frontend.failed", component="miniapp.frontend",
                    bot_id=tenant.bot_id, error_type=error_type,
                    message="خطای رابط Mini App گزارش شد", technical_detail=f"stage={stage}",
                    correlation_id=str(data.get("correlation_id") or "")[:64] or None,
@@ -159,6 +179,9 @@ def register_miniapp_routes(app, web):
             base["filter_options"] = web._search_link_options(area_data)
         else:
             base["options"], base["links"] = await _link_inventory(web, tenant.bot_id)
+        record_log(level="INFO", category="miniapp.frontend.ready", component="miniapp.frontend",
+                   bot_id=tenant.bot_id, message="Mini App shell data verified and loaded",
+                   technical_detail=f"feature={feature[:32]}", queued=True)
         return base
 
     @app.post("/api/miniapp/publishing/select")
@@ -233,7 +256,7 @@ def register_miniapp_routes(app, web):
                 access.require(db, live, actor, "links.create")
                 identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == live.id))
                 if payload.mode == "codes":
-                    result = management.create_code_link(db, live, actor, payload.codes, payload.title, payload.expires_at, reuse=True, cache_marker=web.mark_link_preparing)
+                    result = management.create_code_link(db, live, actor, payload.codes, payload.title, payload.expires_at, reuse=False, cache_marker=web.mark_link_preparing)
                     row = db.scalar(select(BotSearchLink).where(BotSearchLink.bot_id == live.bot_id, BotSearchLink.short_id == result["short_id"]))
                 else:
                     filters = web._search_link_filters(payload, live.bot_id, db)
@@ -253,6 +276,38 @@ def register_miniapp_routes(app, web):
         except HTTPException:
             raise
         except (ValueError, TypeError) as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @app.put("/api/miniapp/links/{short_id}")
+    async def miniapp_update_link(request: Request, short_id: str):
+        data = await _json(request)
+        if not csrf_valid(request, data.get("csrf_token")):
+            raise HTTPException(403, "اعتبار فرم منقضی شده است؛ صفحه را تازه کنید.")
+        _, actor, tenant = session_from_request(request, "links", "links.manage")
+        try:
+            payload = web.SearchLinkRequest.model_validate({**data, "csrf_token": "miniapp"})
+            if payload.mode != "codes":
+                raise HTTPException(422, "ویرایش مجموعهٔ کد فقط در حالت کد آگهی پشتیبانی می‌شود.")
+            with session_scope() as db:
+                live = db.get(Tenant, tenant.id)
+                access.require(db, live, actor, "links.manage")
+                filters = web._search_link_filters(payload, live.bot_id, db)
+                expires_at = payload.expires_at
+                if expires_at and expires_at.tzinfo is None:
+                    expires_at = expires_at.replace(tzinfo=timezone.utc)
+                row = management.update_link(
+                    db, live, actor, short_id, filters, payload.title, expires_at,
+                    payload.version, cache_marker=web.mark_link_preparing,
+                )
+                identity = db.scalar(select(BaleBotIdentity).where(BaleBotIdentity.tenant_id == live.id))
+                return {"ok": True, "link": web._search_link_view(db, row, identity.username if identity else "")}
+        except access.AccessDenied as exc:
+            raise HTTPException(403, str(exc)) from None
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except TypeError as exc:
             raise HTTPException(422, str(exc)) from None
 
     @app.post("/api/miniapp/links/{short_id}/disable")
@@ -286,8 +341,12 @@ async def _link_inventory(web, bot_id: str):
         groups = db.scalars(select(RegionGroup).order_by(RegionGroup.name)).all()
         rows = db.scalars(select(BotSearchLink).where(BotSearchLink.bot_id == bot_id).order_by(BotSearchLink.created_at.desc()).limit(50)).all()
         identity = db.scalar(select(BaleBotIdentity).join(Tenant, Tenant.id == BaleBotIdentity.tenant_id).where(Tenant.bot_id == bot_id))
+        tenant = db.scalar(select(Tenant).where(Tenant.bot_id == bot_id))
         username = identity.username if identity else ""
-        return web._search_link_options(area_data, groups), [web._search_link_view(db, row, username) for row in rows]
+        options = web._search_link_options(area_data, groups)
+        enabled, max_codes = management.code_link_policy(tenant) if tenant else (False, 5000)
+        options.update({"code_links_enabled": enabled, "code_links_max_codes": max_codes})
+        return options, [web._search_link_view(db, row, username) for row in rows]
 
 
 def _short_id(db, bot_id: str) -> str:

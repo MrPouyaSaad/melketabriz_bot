@@ -24,7 +24,9 @@
         @('scripts/smoke_reporter_bot.py')
     )
 
-    # True here OR -ApplyMigrations on the command line enables approved additive migrations.
+    # Pending migrations are displayed and approved once inside publish.ps1.
+    # These legacy fields remain for direct controller compatibility; a stale
+    # reference is never reused for a new migration plan.
     ApplyMigrations = $false
     MigrationApproval = ''
     # Remote deploy waits for actual production central runtimes to report running.

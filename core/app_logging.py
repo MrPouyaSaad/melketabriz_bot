@@ -37,6 +37,7 @@ _BATCH_SIZE = _bounded_env_int("APP_LOG_BATCH_SIZE", 100, 10, 500)
 _QUEUE: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=_QUEUE_MAX)
 _WORKER_LOCK = threading.Lock()
 _WORKER: threading.Thread | None = None
+_STOP = object()
 _SERVICE = "unknown"
 _CONTEXT: ContextVar[dict[str, Any]] = ContextVar("advisor24_log_context", default={})
 _DROPPED = 0
@@ -132,6 +133,9 @@ def _persist_batch(events: list[dict[str, Any]]) -> None:
 def _writer() -> None:
     while True:
         first = _QUEUE.get()
+        if first is _STOP:
+            _QUEUE.task_done()
+            return
         batch = [first]
         deadline = time.monotonic() + 0.15
         while len(batch) < _BATCH_SIZE:
@@ -162,6 +166,32 @@ def flush_database_logs(timeout: float = 2.0) -> bool:
     while _QUEUE.unfinished_tasks and time.monotonic() < deadline:
         time.sleep(0.01)
     return _QUEUE.unfinished_tasks == 0
+
+
+def shutdown_database_logs(timeout: float = 2.0) -> bool:
+    """Flush and stop the in-process writer for deterministic test teardown.
+
+    Production keeps the writer available for the process lifetime.  Explicit
+    callers, such as isolated smoke tests, can use this to ensure no writer
+    still owns a database connection before disposing the test engine.
+    """
+    global _WORKER
+    deadline = time.monotonic() + max(0.0, timeout)
+    if not flush_database_logs(max(0.0, deadline - time.monotonic())):
+        return False
+    with _WORKER_LOCK:
+        worker = _WORKER
+        if worker is None or not worker.is_alive():
+            _WORKER = None
+            return True
+        _QUEUE.put(_STOP)
+    worker.join(max(0.0, deadline - time.monotonic()))
+    stopped = not worker.is_alive()
+    if stopped:
+        with _WORKER_LOCK:
+            if _WORKER is worker:
+                _WORKER = None
+    return stopped
 
 
 def dropped_log_count() -> int:

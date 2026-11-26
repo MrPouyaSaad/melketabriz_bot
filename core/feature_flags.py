@@ -27,6 +27,8 @@ class Feature:
 
 
 FEATURES: tuple[Feature, ...] = (
+    Feature("assistant_sharing", "اشتراک‌گذاری دستیار", "رشد", "لینک معرفی و اشتراک‌گذاری دستیار", True, True,
+            ("menu_share_assistant",), ()),
     Feature("property_comparison", "مقایسهٔ دو ملک", "آگهی‌ها", "مقایسهٔ دو آگهی", False, True,
             (), ("comparison_",)),
     Feature("property_pdf", "کاتالوگ PDF", "آگهی‌ها", "کاتالوگ فارسی آگهی‌های منتخب", False, True,

@@ -7,6 +7,10 @@ from baleRobot import (
     InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove, KeyboardButton,
     InlineKeyboardButton, WebAppInfo,
 )
+try:
+    from baleRobot import CopyTextButton
+except ImportError:  # Older baleRobot versions simply omit this button.
+    CopyTextButton = None
 
 from .texts import TEXTS, txt
 from .money import to_fa
@@ -16,6 +20,7 @@ from . import config_loader as CFG
 from .analytics import runtime_bot_id
 from core.feature_flags import action_feature, callback_feature, enabled_for_bot
 from core.latency_diagnostics import stage as latency_stage
+from core.share import share_enabled_for_bot
 
 
 # ============ helpers ============
@@ -61,6 +66,11 @@ def kb(rows):
                 if web_app:
                     kb_row.append(InlineKeyboardButton(text=text,
                                                        web_app=WebAppInfo(url=str(web_app.get("url", "")))))
+                elif btn.get("copy_text") is not None and CopyTextButton is not None:
+                    kb_row.append(InlineKeyboardButton(
+                        text=text,
+                        copy_text=CopyTextButton(text=str(btn["copy_text"])),
+                    ))
                 elif btn.get("callback_data") is not None:
                     kb_row.append(InlineKeyboardButton(text=text,
                                                        callback_data=str(btn["callback_data"])))
@@ -98,20 +108,26 @@ def main_reply():
 
 
 def _main_reply():
-    # Keep only the five currently enabled customer actions. Historical
+    # Keep only the six currently enabled customer actions. Historical
     # handlers/config entries must never silently reappear in this keyboard.
-    allowed = {"menu_visit", "menu_search", "menu_search_code", "menu_support", "menu_start"}
+    allowed = {"menu_visit", "menu_search", "menu_search_code", "menu_support", "menu_start", "menu_share_assistant"}
     if CFG.MAIN_MENU_CFG:
         rows, row = [], []
         seen = set()
         for btn in CFG.MAIN_MENU_CFG:
             if btn.get("action") not in allowed or btn.get("action") in seen:
                 continue
+            if btn.get("action") == "menu_share_assistant" and not share_enabled_for_bot(runtime_bot_id()):
+                continue
             feature = action_feature(btn.get("action", ""))
             if feature and not enabled_for_bot(runtime_bot_id(), feature):
                 continue
             seen.add(btn["action"])
-            row.append(btn.get("title", "?"))
+            row.append(
+                TEXTS["menu_share_assistant"]
+                if btn.get("action") == "menu_share_assistant"
+                else btn.get("title", "?")
+            )
             if len(row) == 2:
                 rows.append(row)
                 row = []
@@ -123,6 +139,13 @@ def _main_reply():
             [TEXTS["menu_search_code"], TEXTS["menu_support"]],
             [TEXTS["btn_restart_bot"]],
         ]
+    if share_enabled_for_bot(runtime_bot_id()) and not any(TEXTS["menu_share_assistant"] in current_row for current_row in rows):
+        restart_row = next((current_row for current_row in rows
+                            if TEXTS["btn_restart_bot"] in current_row and len(current_row) < 2), None)
+        if restart_row is not None:
+            restart_row.append(TEXTS["menu_share_assistant"])
+        else:
+            rows.append([TEXTS["menu_share_assistant"]])
     from .smart_tools import available_customer_tools
     if available_customer_tools(runtime_bot_id()):
         rows.append(["🧰 ابزارهای هوشمند"])

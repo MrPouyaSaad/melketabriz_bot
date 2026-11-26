@@ -9,6 +9,8 @@
 .link-builder-v2 .link-create{grid-column:1;grid-row:1 / span 4;padding:24px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);margin:0}
 .link-builder-v2 .link-create>h3{margin:0 0 16px;min-height:44px;display:block;background:none;color:var(--text);padding:0;font-size:18px;font-weight:800;border:0}
 .link-builder-v2 .link-mode-tabs{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:20px}
+.link-builder-v2 .link-main-tabs{grid-column:1 / -1;display:flex;gap:8px;margin:0 0 4px}
+.link-builder-v2 .link-main-tabs .tab-button{flex:1;min-height:44px}
 .link-builder-v2 .link-mode-tabs button{flex:1;min-height:44px;font-size:13px}
 .link-builder-v2 .link-builder-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 .link-builder-v2 label{display:grid;gap:8px;line-height:1.7;min-width:0}

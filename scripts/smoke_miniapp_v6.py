@@ -73,9 +73,10 @@ def main() -> None:
         assert "frame-ancestors https://*.bale.ai" in page.headers.get("content-security-policy", "")
         response = client.post("/api/miniapp/session", json={"feature": "links", "launch": launch, "init_data": signed_init_data("101")})
         assert response.status_code == 200 and response.json()["auth_method"] == "verified_bale_init_data"
-        assert "advisor24_miniapp_session" in response.cookies and "advisor24_miniapp_csrf" in response.cookies
+        assert response.json().get("session_token")
+        session_token = response.json().get("session_token")
         with patch.object(miniapp_routes, "area_options_for_bot", return_value={"areas": []}):
-            bootstrap = client.get("/api/miniapp/links/bootstrap")
+            bootstrap = client.get("/api/miniapp/links/bootstrap", headers={"Authorization": "Bearer " + session_token})
         assert bootstrap.status_code == 200 and bootstrap.json()["feature"] == "links"
         assert client.post("/api/miniapp/session", json={"feature": "links", "launch": launch, "init_data": signed_init_data("101")}).status_code == 401
 

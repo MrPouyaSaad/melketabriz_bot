@@ -31,6 +31,7 @@ from core.miniapp import (
     diagnostic_nonce_for_launch,
     issue_session,
     redeem_launch,
+    revoke_session,
     session_from_request,
 )
 from core.models import BaleBotIdentity, BotSearchLink, PublishingDestination, PublishingJob, RegionGroup, Tenant
@@ -114,16 +115,20 @@ def register_miniapp_routes(app, web):
             diagnostic_fingerprint=diagnostic_fingerprint,
             diagnostic_error_code=diagnostic_error_code,
         )
-        response = JSONResponse({"ok": True, "feature": feature, "auth_method": method, "expires_in": identity.expires_at - int(datetime.now(timezone.utc).timestamp())})
-        secure = web.MINIAPP_BASE_URL.startswith("https://")
-        # Bale Web embeds cross-site. Lax cookies are withheld in its iframe;
-        # CSRF remains enforced for every mutation with SameSite=None.
-        session_cookie = CENTRAL_SESSION_COOKIE if feature == "central" else SESSION_COOKIE
-        response.set_cookie(session_cookie, issue_session(identity), max_age=900, httponly=True, secure=secure, samesite="none" if secure else "lax", path="/")
-        response.set_cookie(CSRF_COOKIE, csrf_token(), max_age=900, httponly=False, secure=secure, samesite="none" if secure else "lax", path="/")
+        response = JSONResponse({"ok": True, "feature": feature, "auth_method": method, "expires_in": identity.expires_at - int(datetime.now(timezone.utc).timestamp()), "session_token": issue_session(identity)})
         return response
 
-    @app.post("/api/miniapp/client-error")
+    @app.post("/api/miniapp/logout")
+    async def miniapp_logout(request: Request):
+        feature = str((await _json(request)).get("feature") or "links")
+        if feature not in {"publishing", "links", "central"}:
+            feature = "links"
+        identity, _, _ = session_from_request(request, feature)
+        auth = request.headers.get("Authorization") or ""
+        token = auth[len("Bearer "):].strip() if auth.lower().startswith("bearer ") else None
+        if token:
+            await run_in_threadpool(revoke_session, token, identity)
+        return {"ok": True}
     async def miniapp_client_error(request: Request):
         raw = bytearray()
         async for chunk in request.stream():

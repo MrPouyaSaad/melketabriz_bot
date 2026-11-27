@@ -1,0 +1,1 @@
+SELECT to_regclass('public.revoked_miniapp_sessions') AS table_exists; SELECT column_name, data_type FROM information_schema.columns WHERE table_name='revoked_miniapp_sessions' ORDER BY ordinal_position;

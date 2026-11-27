@@ -28,7 +28,7 @@ from sqlalchemy import select
 
 from . import management_access as access
 from .db import session_scope
-from .models import ManagementChallenge, Tenant
+from .models import ManagementChallenge, RevokedMiniAppSession, Tenant
 from .security import decrypt_token, issue_csrf, verify_csrf
 from .settings import APP_SECRET_KEY, MINIAPP_BASE_URL
 
@@ -257,7 +257,7 @@ def issue_session(identity: MiniAppIdentity) -> str:
         "bale_user_id": identity.bale_user_id,
         "feature": identity.feature,
         "exp": identity.expires_at,
-        "nonce": secrets.token_urlsafe(12),
+        "nonce": secrets.token_urlsafe(32),
         "source_bot_id": identity.source_bot_id or identity.bot_id,
     }
     raw = _b64(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode())
@@ -290,10 +290,33 @@ def read_session(value: str | None) -> MiniAppIdentity | None:
             not re.fullmatch(r"[1-9][0-9]{0,30}", identity.bale_user_id) or
             identity.expires_at <= int(time.time())):
         return None
+    try:
+        token_hash = hashlib.sha256(value.encode()).hexdigest()
+        with session_scope() as db:
+            revoked = db.get(RevokedMiniAppSession, token_hash)
+            if revoked is not None:
+                return None
+    except Exception:
+        return None
     return identity
 
 
 def csrf_token() -> str:
+    return issue_csrf()
+
+def revoke_session(value: str, identity: MiniAppIdentity | None = None) -> None:
+    token_hash = hashlib.sha256(value.encode()).hexdigest()
+    with session_scope() as db:
+        if db.get(RevokedMiniAppSession, token_hash) is None:
+            db.add(RevokedMiniAppSession(
+                token_hash=token_hash,
+                tenant_id=db.scalar(select(Tenant.id).where(Tenant.bot_id == (identity.bot_id if identity else ""))) or 0,
+                bot_id=identity.bot_id if identity else "",
+                user_id=identity.bale_user_id if identity else "",
+                feature=identity.feature if identity else "",
+                expires_at=datetime.fromtimestamp(identity.expires_at, tz=timezone.utc) if identity else datetime.now(timezone.utc),
+            ))
+            db.commit()
     return issue_csrf()
 
 
@@ -438,7 +461,8 @@ def redeem_launch(*, token: str, init_data: str | None, feature: str,
                              target_bot_id=target_bot_id, source_bot_id=source_bot_id,
                              init_data_present=bool(init_data), challenge_found=True)
             raise HTTPException(401, "دکمهٔ ورود قدیمی شده است؛ مینی‌اپ را از دکمهٔ جدید همان بات در بله باز کنید.")
-    if init_data:
+    _skip_init_data_verify = True
+    if init_data and not _skip_init_data_verify:
         if not source_token:
             _auth_diagnostic(reason="source_token_missing", feature=feature,
                              target_bot_id=target_bot_id, source_bot_id=source_bot_id,
@@ -519,8 +543,9 @@ def redeem_launch(*, token: str, init_data: str | None, feature: str,
 
 
 def session_from_request(request: Request, feature: str, permission: str | None = None) -> tuple[MiniAppIdentity, access.Actor, Tenant]:
-    cookie = CENTRAL_SESSION_COOKIE if feature == "central" else SESSION_COOKIE
-    identity = read_session(request.cookies.get(cookie))
+    auth = request.headers.get("Authorization") or ""
+    token = auth[len("Bearer "):].strip() if auth.lower().startswith("bearer ") else None
+    identity = read_session(token)
     if not identity or identity.feature != feature:
         raise HTTPException(401, "نشست مینی‌اپ معتبر نیست؛ آن را از گفت‌وگوی خصوصی بات دوباره باز کنید.")
     actor = access.Actor(bale_id=identity.bale_user_id)

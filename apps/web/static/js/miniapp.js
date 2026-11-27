@@ -37,13 +37,15 @@
   };
   const clearLaunch = () => { history.replaceState(null, '', location.pathname); document.body.dataset.launch = ''; };
   function readyOnce() { if (readyCalled) return; readyCalled = true; try { webApp?.expand?.(); webApp?.ready?.(); } catch (_) {} }
+  let sessionToken = '';
+  const authHeader = () => sessionToken ? {'Authorization':'Bearer ' + sessionToken} : {};
   async function api(url, options = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     let response;
     try {
       response = await fetch(url, {credentials:'same-origin', cache:'no-store', ...options, signal:controller.signal,
-        headers:{'Content-Type':'application/json', ...(options.headers || {})}});
+        headers:{'Content-Type':'application/json', ...authHeader(), ...(options.headers || {})}});
     } catch (error) {
       if (error?.name === 'AbortError') throw new ApiError('درخواست زمان‌بر شد.', 408, 'timeout');
       throw new ApiError('ارتباط با سرویس برقرار نشد.', 0, 'network_error');
@@ -77,9 +79,10 @@
         setPhase('AUTHENTICATING');
         const rawInitData = webApp?.initData || '';
         const transportDiagnostic = await diagnosticTransport(rawInitData);
-        await api('/api/miniapp/session', {method:'POST', body:JSON.stringify({
+        const sessionResponse = await api('/api/miniapp/session', {method:'POST', body:JSON.stringify({
           feature, launch:activeLaunch, init_data:rawInitData, ...transportDiagnostic,
         })});
+        sessionToken = sessionResponse.session_token || '';
         sessionEstablished = true;
         clearLaunch();
       }

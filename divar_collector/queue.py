@@ -104,7 +104,10 @@ def claim(store, worker_id):
             return None
         task = db.scalar(select(DivarQueueTask)
             .where(DivarQueueTask.status.in_(["pending", "retry"]),
-                   DivarQueueTask.available_at <= current)
+                   DivarQueueTask.available_at <= current,
+                   DivarQueueTask.job_id.in_(
+                       select(DivarCrawlJob.id).where(
+                           DivarCrawlJob.status.in_(["queued", "running"]))))
             .order_by(DivarQueueTask.available_at, DivarQueueTask.id)
             .with_for_update(skip_locked=True).limit(1))
         if task is None:

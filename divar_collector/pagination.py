@@ -20,6 +20,9 @@ SAFETY_LIMIT_REACHED = "SAFETY_LIMIT_REACHED"
 BLOCKED_BY_SOURCE = "BLOCKED_BY_SOURCE"
 PARSER_SCHEMA_CHANGED = "PARSER_SCHEMA_CHANGED"
 CURSOR_INVALID = "CURSOR_INVALID"
+# Non-terminal continuation actions.
+NEXT_URL = "NEXT_URL"
+LOAD_MORE = "LOAD_MORE"
 
 
 @dataclass
@@ -44,11 +47,17 @@ def new_cards(cards, state):
     return fresh
 
 
+def _tree(document):
+    if hasattr(document, "xpath"):
+        return document
+    from lxml import html as lxml_html
+    text = document.decode("utf-8", "replace") if isinstance(document, (bytes, bytearray)) else (document or "")
+    return lxml_html.fromstring(text or "<html></html>")
+
+
 def next_page_link(document):
     """Return an explicit public next-page href, or None. Never constructs one."""
-    tree = document if hasattr(document, "xpath") else None
-    if tree is None:
-        return None
+    tree = _tree(document)
     for selector in ("a[rel='next']", "a.next", "a[aria-label='next']"):
         nodes = selectors.query(tree, selector)
         if nodes and nodes[0].get("href"):
@@ -57,9 +66,7 @@ def next_page_link(document):
 
 
 def load_more_control(document):
-    tree = document if hasattr(document, "xpath") else None
-    if tree is None:
-        return None
+    tree = _tree(document)
     for selector in ("button.load-more", "a.load-more", "[data-testid='load-more']"):
         nodes = selectors.query(tree, selector)
         if nodes:
@@ -119,5 +126,5 @@ __all__ = [
     "PageState", "page_hash", "new_cards", "next_page_link", "load_more_control",
     "advance", "END_CONFIRMED", "NO_NEXT_PAGE", "POSSIBLE_END_UNCONFIRMED",
     "SAFETY_LIMIT_REACHED", "BLOCKED_BY_SOURCE", "PARSER_SCHEMA_CHANGED",
-    "CURSOR_INVALID",
+    "CURSOR_INVALID", "NEXT_URL", "LOAD_MORE",
 ]

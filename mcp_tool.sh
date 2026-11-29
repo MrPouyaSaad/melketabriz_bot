@@ -1,0 +1,3 @@
+KEY=$(grep MCP_API_KEY /opt/advisor24/property-mcp/.env | cut -d= -f2)
+curl -s -o /tmp/mcptool.json -w "%{http_code}\n" "https://advisor24.ir/advisor24-mcp/mcp/" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_property","arguments":{"code":"61357"}}}'
+grep -o "images[^]]*]" /tmp/mcptool.json | head -1

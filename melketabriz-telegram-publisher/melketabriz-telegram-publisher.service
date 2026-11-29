@@ -1,0 +1,15 @@
+[Unit]
+Description=Melketabriz Telegram Publisher
+After=network.target
+
+[Service]
+Type=simple
+User=melketabriz
+Group=melketabriz
+WorkingDirectory=/opt/melketabriz-telegram-publisher
+EnvironmentFile=/opt/melketabriz-telegram-publisher/.env
+ExecStart=/opt/melketabriz-telegram-publisher/.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8090
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -4419,3 +4419,6 @@ register_platform_miniapp_routes(app, _catalog_sys.modules[__name__])
 
 from .share_routes import register_share_routes
 register_share_routes(app, _catalog_sys.modules[__name__])
+
+from .property_api_routes import register_property_api_routes
+register_property_api_routes(app)

@@ -1,0 +1,14 @@
+[Unit]
+Description=Advisor24 Property Publish Provider
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/property-publish-provider
+EnvironmentFile=/opt/property-publish-provider/.env
+ExecStart=/opt/property-publish-provider/.venv/bin/uvicorn main:app --host 127.0.0.1 --port 18083
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

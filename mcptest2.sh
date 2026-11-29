@@ -1,0 +1,6 @@
+KEY=$(grep MCP_API_KEY /opt/advisor24/property-mcp/.env | cut -d= -f2)
+SESSION=$(curl -s -D /tmp/hdr2.txt -o /dev/null -w "%{http_code}" "https://advisor24.ir/advisor24-mcp/mcp/" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}')
+SID=$(grep -i "mcp-session-id" /tmp/hdr2.txt | tr -d "\r" | awk "{print \$2}")
+curl -s -o /dev/null "https://advisor24.ir/advisor24-mcp/mcp/" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -H "Mcp-Session-Id: $SID" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+curl -s -o /tmp/tool2.json -w "%{http_code}\n" "https://advisor24.ir/advisor24-mcp/mcp/" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -H "Mcp-Session-Id: $SID" -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_property","arguments":{"code":"61357"}}}'
+python3 -c 'import json; lines=open("/tmp/tool2.json").read().splitlines(); data=[l for l in lines if l.startswith("data:")][0]; d=json.loads(data[5:]); t=d["result"]["content"][0]["text"]; p=json.loads(t); print("images:", len(p["data"].get("images",[])))'

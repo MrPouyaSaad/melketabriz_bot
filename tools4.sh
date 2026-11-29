@@ -1,0 +1,5 @@
+KEY=$(grep MCP_API_KEY /opt/advisor24/property-mcp/.env | cut -d= -f2)
+SESSION=$(curl -s -D /tmp/hdr.txt -o /dev/null -w "%{http_code}" "https://advisor24.ir/advisor24-mcp/mcp/" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}')
+SID=$(grep -i "mcp-session-id" /tmp/hdr.txt | tr -d "\r" | awk "{print \$2}")
+curl -s -o /tmp/tools4.json -w "%{http_code}\n" "https://advisor24.ir/advisor24-mcp/mcp/" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -H "Mcp-Session-Id: $SID" -d '{"jsonrpc":"2.0","id":3,"method":"tools/list","params":null}'
+cat /tmp/tools4.json

@@ -27,6 +27,11 @@ CHALLENGE_MARKERS = (
     "unusual traffic",
 )
 
+# Challenge markers are not always in the first 2 KiB (Divar can place the
+# challenge script/body well past the head). Scan a larger but still bounded
+# window so a CAPTCHA is never mistaken for an empty results page.
+CHALLENGE_SCAN_BYTES = 128 * 1024
+
 # Terminal stop reasons recorded on a job. Only the first two mean the source
 # was fully traversed; the rest must never be shown as complete coverage.
 STOP_REASONS = frozenset({
@@ -104,16 +109,32 @@ class AccessDecision:
         return "BLOCKED_BY_SOURCE" if self.blocked else ""
 
 
+def challenge_marker(body_sample: str) -> str | None:
+    """Return the matched challenge marker within the bounded scan window, or None.
+
+    The window is intentionally larger than the response head so a CAPTCHA that
+    Divar embeds later in the document is still detected before any parsing.
+    """
+    if not body_sample:
+        return None
+    lowered = body_sample[:CHALLENGE_SCAN_BYTES].lower()
+    for marker in CHALLENGE_MARKERS:
+        if marker in lowered:
+            return marker
+    return None
+
+
 def inspect_response(status_code: int | None, body_sample: str = "") -> AccessDecision:
     """Decide whether a response is allowed or must stop the source.
 
     Never retries or circumvents: the caller must stop the job on ``blocked``.
+    A CAPTCHA/challenge is detected across the bounded scan window (not only the
+    response head) so it is never misclassified as an empty page or a normal end.
     """
     if status_code in BLOCKING_STATUSES:
         return AccessDecision(True, "BLOCKED_BY_SOURCE", status_code)
     if status_code is not None and 200 <= status_code < 400:
-        lowered = (body_sample or "").lower()
-        if any(marker in lowered for marker in CHALLENGE_MARKERS):
+        if challenge_marker(body_sample):
             return AccessDecision(True, "CHALLENGE_DETECTED", status_code)
         return AccessDecision(False, "", status_code)
     # Any other unexpected status is treated conservatively as a block.

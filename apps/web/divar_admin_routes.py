@@ -455,6 +455,20 @@ def register_divar_admin_routes(app, web):
 # --------------------------------------------------------------------------- #
 # Dashboard data (aggregate-only)
 # --------------------------------------------------------------------------- #
+def _region_distribution_query():
+    """Region distribution: COALESCE for display, GROUP BY the base column.
+
+    Grouping by the bare ``location_candidate`` column (not a second COALESCE)
+    keeps the SELECT expression functionally dependent on the grouped column, so
+    PostgreSQL does not raise GroupingError for distinct bound parameters.
+    """
+    from divar_collector.models import DivarPost
+    return (select(func.coalesce(DivarPost.location_candidate, "نامشخص").label("region"),
+                   func.count().label("n"))
+            .group_by(DivarPost.location_candidate)
+            .order_by(func.count().desc()).limit(8))
+
+
 def _dashboard_data(store) -> dict:
     from divar_collector.models import (
         DivarCrawlJob, DivarCrawlError, DivarPost, DivarPostObservation,
@@ -488,11 +502,7 @@ def _dashboard_data(store) -> dict:
             daily_series.append({"day": day, "count": daily.get(day, 0)})
         daily_max = max((p["count"] for p in daily_series), default=0) or 1
 
-        region_rows = db.execute(
-            select(func.coalesce(DivarPost.location_candidate, "نامشخص").label("region"),
-                   func.count().label("n"))
-            .group_by(func.coalesce(DivarPost.location_candidate, "نامشخص"))
-            .order_by(func.count().desc()).limit(8)).all()
+        region_rows = db.execute(_region_distribution_query()).all()
         regions = [{"region": r.region, "count": int(r.n)} for r in region_rows]
         region_max = max((r["count"] for r in regions), default=0) or 1
         for r in regions:

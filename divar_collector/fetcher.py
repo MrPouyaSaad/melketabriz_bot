@@ -46,11 +46,11 @@ class FetchResult:
 
     @property
     def blocked(self) -> bool:
-        return policy.inspect_response(self.status_code, self.body[:2048]).blocked
+        return policy.inspect_response(self.status_code, self.body).blocked
 
     @property
     def block_code(self) -> str:
-        return policy.inspect_response(self.status_code, self.body[:2048]).error_code
+        return policy.inspect_response(self.status_code, self.body).error_code
 
 
 def validate_destination(url):
@@ -109,7 +109,7 @@ def fetch_public_page(url, *, session=None, timeout=DEFAULT_TIMEOUT,
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     body = body_bytes.decode("utf-8", errors="replace")
 
-    decision = policy.inspect_response(status, body[:2048])
+    decision = policy.inspect_response(status, body)
     if decision.blocked:
         return FetchResult(url=url, status_code=status, content_type=content_type,
                            body=body, elapsed_ms=elapsed_ms,

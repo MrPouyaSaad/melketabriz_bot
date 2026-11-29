@@ -35,6 +35,7 @@ class Worker:
     store: object
     guard: object = None  # callable(job)->bool; False blocks (policy/flag off)
     fetch: object = None  # callable(url, throttle)->FetchResult; injected in tests
+    detail_fetch: object = None  # callable(url, throttle)->FetchResult; defaults to live detail fetcher
     identifier: str | None = None
     limits: RunLimits = field(default_factory=RunLimits)
 
@@ -128,12 +129,19 @@ class Worker:
             result = do_fetch(url, throttle)
 
             if getattr(result, "blocked", False):
+                # CAPTCHA / access restriction: stop before parsing, pagination or
+                # completion. Never retry, never advance the checkpoint, never
+                # claim a successful (or empty) extraction.
+                reason = policy.challenge_marker(getattr(result, "body", "")) or result.block_code
                 queue.record_error(self.store, job, stage="fetch",
                                    error_code=result.block_code,
-                                   http_status=result.status_code)
+                                   http_status=result.status_code,
+                                   message=f"blocked reason={reason} url={url}")
                 queue.fail(self.store, job, "BLOCKED_BY_SOURCE", retryable=False,
                            stop_reason="BLOCKED_BY_SOURCE")
-                self.log("blocked_by_source", job_id=job["job_id"], http_status=result.status_code)
+                self.log("blocked_by_source", job_id=job["job_id"],
+                         http_status=result.status_code, block_code=result.block_code,
+                         reason=reason, url=url)
                 return
 
             cards, skipped = result_parser.parse_cards(result.body)
@@ -203,8 +211,12 @@ class Worker:
 
     def _fetch_detail(self, job, card, deadline):
         try:
-            result = detail_fetcher.fetch_detail(card.url, timeout=self.limits.detail_timeout,
-                                                 throttle=lambda: queue.rate_wait(self.store, job))
+            throttle = lambda: queue.rate_wait(self.store, job)
+            if self.detail_fetch is not None:
+                result = self.detail_fetch(card.url, throttle=throttle)
+            else:
+                result = detail_fetcher.fetch_detail(card.url, timeout=self.limits.detail_timeout,
+                                                     throttle=throttle)
             if getattr(result, "blocked", False):
                 queue.record_error(self.store, job, stage="detail", post_id=card.post_id,
                                    error_code=result.block_code, http_status=result.status_code)

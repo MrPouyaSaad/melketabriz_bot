@@ -70,7 +70,7 @@ async def safe_login_validation(request: Request, exc: RequestValidationError):
 
 @app.get("/sw.js", include_in_schema=False)
 async def service_worker() -> Response:
-    source = """const CACHE='advisor24-static-v2';
+    source = """const CACHE='advisor24-static-v3';
 self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/static/manifest.webmanifest','/static/css/app.css','/static/css/design.css','/static/fonts/Vazirmatn.woff2','/static/media/logo.jpg','/static/pwa/icon-192.png','/static/pwa/icon-512.png']))); self.skipWaiting(); });
 self.addEventListener('activate', event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))); self.clients.claim(); });
 self.addEventListener('fetch', event => {
@@ -78,8 +78,18 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin') || url.pathname === '/sw.js') return;
   if (url.pathname.startsWith('/static/') || url.pathname === '/manifest.webmanifest') {
-    event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => { if (response.ok) caches.open(CACHE).then(cache => cache.put(request, response.clone())); return response; }).catch(() => caches.match('/static/media/logo.jpg'))));
+    event.respondWith(caches.match(request).then(cached => {
+      if (cached) return cached;
+      return fetch(request).then(response => {
+        if (response && response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          event.waitUntil(caches.open(CACHE).then(cache => cache.put(request, copy)).catch(() => {}));
+        }
+        return response;
+      });
+    }).catch(() => caches.match('/static/media/logo.jpg')));
   }
 });"""
     return Response(content=source, media_type="application/javascript", headers={"Cache-Control": "no-cache"})

@@ -22,7 +22,9 @@ os.environ.update(DATABASE_URL=f"sqlite:///{(Path(TEMP.name) / 'main.db').as_pos
 from divar_collector import (detail_parser, fetcher, normalizer, pagination,
                              policy, repository, result_parser, url_builder)
 from divar_collector import queue
-from divar_collector.models import DivarPost, DivarPostObservation, now
+from divar_collector.worker import Worker, RunLimits
+from divar_collector.models import (DivarCrawlError, DivarCrawlJob, DivarCrawlPage,
+                                    DivarPost, DivarPostObservation, now)
 from sqlalchemy import select
 from divar_collector.selectors import PARSER_VERSION
 from divar_collector.store import Store, Limits
@@ -312,6 +314,105 @@ class RepositoryPipeline(unittest.TestCase):
         fields = detail_parser.detail_to_fields(detail)
         self.assertIsNone(fields["area_sqm"])
         self.assertIsNone(fields["price_amount"])
+
+
+class CaptchaClassification(unittest.TestCase):
+    """Offline regression: CAPTCHA must block, never look like an empty page."""
+
+    # CAPTCHA marker placed well past the first 2 KiB (the old blind spot).
+    CAPTCHA_HTML = ("<html><head></head><body>" + ("<div>" + "x" * 3000 + "</div>")
+                    + "<script>window.__challenge = 'captcha';</script></body></html>")
+    EMPTY_HTML = "<html><body><div class='kt-post-card__empty'>نتیجه‌ای یافت نشد</div></body></html>"
+
+    def setUp(self):
+        self._prev = os.environ.get("DIVAR_COLLECTOR_ENABLED")
+        os.environ["DIVAR_COLLECTOR_ENABLED"] = "1"
+        self.addCleanup(lambda: (os.environ.__setitem__("DIVAR_COLLECTOR_ENABLED", self._prev)
+                                 if self._prev is not None else
+                                 os.environ.pop("DIVAR_COLLECTOR_ENABLED", None)))
+
+    def _fetch(self, status, body):
+        session = FakeSession(FakeResponse(status=status, body=body))
+        return fetcher.fetch_public_page("https://divar.ir/s/tabriz/buy-apartment", session=session)
+
+    def _result(self, status, body):
+        return fetcher.FetchResult(url="https://divar.ir/s/tabriz/buy-apartment",
+                                   status_code=status, content_type="text/html",
+                                   body=body, elapsed_ms=1, redirected=False,
+                                   final_url="https://divar.ir/s/tabriz/buy-apartment")
+
+    def _run_worker(self, result):
+        store = make_store()
+        self.addCleanup(store.close)
+        job = queue.enqueue(store, submission_key=uuid4().hex,
+                            search_url="https://divar.ir/s/tabriz/buy-apartment",
+                            query_fingerprint="fp", policy_version=policy.POLICY_VERSION,
+                            parser_version=PARSER_VERSION, max_pages=1, max_posts=5)
+        Worker(store, fetch=lambda url, throttle: result,
+               limits=RunLimits(max_pages=1, max_posts=5, max_runtime_seconds=30)).once()
+        with store.session() as db:
+            from sqlalchemy import func
+            row = db.get(DivarCrawlJob, job["id"])
+            posts = db.scalar(select(func.count()).select_from(DivarPost))
+            pages = db.scalar(select(func.count()).select_from(DivarCrawlPage))
+            errors = db.scalars(select(DivarCrawlError)).all()
+            return row, posts, pages, errors
+
+    def test_marker_beyond_head_is_detected(self):
+        self.assertGreater(self.CAPTCHA_HTML.lower().find("captcha"), 2048)
+        self.assertEqual(policy.challenge_marker(self.CAPTCHA_HTML), "captcha")
+        self.assertTrue(policy.inspect_response(200, self.CAPTCHA_HTML).blocked)
+
+    def test_http200_captcha_blocks(self):
+        result = self._fetch(200, self.CAPTCHA_HTML)
+        self.assertTrue(result.blocked)
+        self.assertEqual(result.block_code, "CHALLENGE_DETECTED")
+
+    def test_http200_empty_page_not_blocked(self):
+        result = self._fetch(200, self.EMPTY_HTML)
+        self.assertFalse(result.blocked)
+        cards, _ = result_parser.parse_cards(self.EMPTY_HTML)
+        self.assertEqual(cards, [])
+        self.assertEqual(pagination.advance(pagination.PageState(), cards, next_href=None),
+                         pagination.NO_NEXT_PAGE)
+
+    def test_http200_cards_not_blocked(self):
+        result = self._fetch(200, RESULT_HTML)
+        self.assertFalse(result.blocked)
+        cards, _ = result_parser.parse_cards(RESULT_HTML)
+        self.assertEqual(len(cards), 2)
+
+    def test_http403_and_429_block(self):
+        for status in (403, 429):
+            result = self._fetch(status, "denied")
+            self.assertTrue(result.blocked)
+            self.assertEqual(result.block_code, "BLOCKED_BY_SOURCE")
+
+    def test_worker_captcha_terminal_blocked_no_success(self):
+        row, posts, pages, errors = self._run_worker(self._result(200, self.CAPTCHA_HTML))
+        self.assertEqual(row.status, "failed")
+        self.assertEqual(row.stop_reason, "BLOCKED_BY_SOURCE")
+        self.assertIsNone(row.checkpoint_json)  # checkpoint never advanced
+        self.assertEqual(posts, 0)              # no extraction claimed
+        self.assertEqual(pages, 0)              # no page recorded
+        self.assertTrue(errors)
+        err = errors[0]
+        self.assertEqual(err.http_status, 200)
+        self.assertEqual(err.error_code, "CHALLENGE_DETECTED")
+        self.assertIn("divar.ir", err.message_sanitized)
+
+    def test_worker_empty_page_completes_normally(self):
+        row, posts, pages, errors = self._run_worker(self._result(200, self.EMPTY_HTML))
+        self.assertEqual(row.status, "succeeded")
+        self.assertEqual(row.stop_reason, "NO_NEXT_PAGE")
+        self.assertEqual(row.pages_seen, 1)
+        self.assertIsNotNone(row.checkpoint_json)
+        self.assertEqual(posts, 0)
+
+    def test_worker_cards_page_parses(self):
+        row, posts, pages, errors = self._run_worker(self._result(200, RESULT_HTML))
+        self.assertEqual(posts, 2)
+        self.assertEqual(row.new_posts, 2)
 
 
 if __name__ == "__main__":

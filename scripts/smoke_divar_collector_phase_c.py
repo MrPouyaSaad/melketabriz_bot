@@ -126,7 +126,7 @@ class WorkerLifecycle(unittest.TestCase):
     def test_02_multi_page_and_detail_tasks(self):
         job = self._job(max_pages=5, detail_fetch_enabled=True)
         fetch, calls = make_fetch([PAGE1, PAGE2])
-        Worker(self.store, fetch=fetch).once()
+        Worker(self.store, fetch=fetch, detail_fetch=fetch).once()
         with self.store.session() as db:
             self.assertGreaterEqual(db.get(DivarCrawlJob, job["id"]).pages_seen, 2)
             # detail fetched for the new posts

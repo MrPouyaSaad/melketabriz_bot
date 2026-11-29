@@ -108,6 +108,16 @@ class DivarAdminTests(unittest.TestCase):
         r = self.client.get("/admin/divar")
         self.assertEqual(r.status_code, 200)
         self.assertIn("خزنده دیوار", r.text)
+        # Service worker safety: GET-only, same-origin static, clone-before-put,
+        # and never caches API/admin/POST.
+        sw = self.client.get("/sw.js")
+        self.assertEqual(sw.status_code, 200)
+        src = sw.text
+        self.assertIn("request.method !== 'GET'", src)
+        self.assertIn("/api/", src)
+        self.assertIn("/admin", src)
+        self.assertIn("response.clone()", src)
+        self.assertIn("event.waitUntil", src)
 
     # -- CSRF --------------------------------------------------------------
     def test_03_csrf_rejected(self):
@@ -280,6 +290,64 @@ class DivarAdminTests(unittest.TestCase):
         with store.session() as db:
             from divar_collector.models import DivarCrawlJob
             self.assertIsNone(db.get(DivarCrawlJob, view["id"]).search_id)
+
+
+class RegionAggregationTests(unittest.TestCase):
+    """Dashboard region aggregation: PostgreSQL-compatible grouping + behavior."""
+
+    def _fresh_store(self):
+        from uuid import uuid4
+        self.divar_db = (Path(TEMP.name) / f"region_{uuid4().hex}.sqlite").as_posix()
+        os.environ["DIVAR_COLLECTOR_DATABASE_URL"] = "sqlite:///" + self.divar_db
+        D._STORE = None
+        store = D._store()
+        store.migrate()
+        self.addCleanup(store.close)
+        return store
+
+    def _add_post(self, store, region):
+        from uuid import uuid4
+        with store.session() as db:
+            ts = now()
+            db.add(DivarPost(id=uuid4().hex, source_post_id=uuid4().hex,
+                             canonical_url="https://divar.ir/v/example/" + uuid4().hex[:8],
+                             parser_version="divar-parser-1", first_seen_at=ts,
+                             last_seen_at=ts, location_candidate=region))
+
+    def _regions(self, store):
+        data = D._dashboard_data(store)
+        return {r["region"]: r["count"] for r in data["regions"]}, data
+
+    def test_multiple_regions_and_null(self):
+        store = self._fresh_store()
+        self._add_post(store, "ولیعصر")
+        self._add_post(store, "ولیعصر")
+        self._add_post(store, "رشدیه")
+        self._add_post(store, None)
+        self._add_post(store, None)
+        regions, data = self._regions(store)
+        self.assertEqual(regions.get("ولیعصر"), 2)
+        self.assertEqual(regions.get("رشدیه"), 1)
+        self.assertEqual(regions.get("نامشخص"), 2)  # NULL -> display label
+        self.assertEqual(sum(regions.values()), 5)
+
+    def test_empty_database(self):
+        store = self._fresh_store()
+        regions, data = self._regions(store)
+        self.assertEqual(regions, {})
+        self.assertEqual(data["regions"], [])
+        self.assertEqual(data["stats"]["total_posts"], 0)
+
+    def test_query_compiles_for_postgres(self):
+        from sqlalchemy.dialects import postgresql
+        query = D._region_distribution_query()
+        sql = str(query.compile(dialect=postgresql.dialect())).lower()
+        # SELECT keeps COALESCE for display ...
+        self.assertIn("coalesce(divar_posts.location_candidate", sql)
+        # ... but GROUP BY references the bare column (no second coalesce/param).
+        group_clause = sql.split("group by", 1)[1]
+        self.assertIn("divar_posts.location_candidate", group_clause)
+        self.assertNotIn("coalesce", group_clause)
 
 
 if __name__ == "__main__":

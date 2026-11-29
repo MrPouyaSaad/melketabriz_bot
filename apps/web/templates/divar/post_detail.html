@@ -1,0 +1,56 @@
+﻿{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/divar.css?v=1"><script src="/static/js/divar.js?v=1" defer></script>{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><span class="eyebrow">بانک آگهی‌ها</span><h1>{{ post.title }}</h1><p><bdi class="small">{{ post.source_post_id }}</bdi> · {{ post.region }}</p></div>
+  <div class="divar-heading-actions">
+    <a class="button primary" href="{{ post.canonical_url }}" target="_blank" rel="noopener noreferrer">لینک اصلی دیوار</a>
+    <a class="button ghost" href="/admin/divar/posts">بازگشت</a>
+  </div>
+</div>
+
+<div class="divar-detail-grid">
+  <section class="panel">
+    <h2>مشخصات ملک</h2>
+    <ul class="kv-list">
+      <li><span>عنوان</span><b>{{ post.title }}</b></li>
+      <li><span>منطقه</span><b>{{ post.region }}</b></li>
+      <li><span>متراژ</span><b>{{ post.area if post.area else '—' }}</b></li>
+      <li><span>اتاق</span><b>{{ post.rooms if post.rooms is not none else '—' }}</b></li>
+      <li><span>طبقه</span><b>{{ post.floor if post.floor is not none else '—' }} / {{ post.total_floors if post.total_floors is not none else '—' }}</b></li>
+      <li><span>سال ساخت</span><b>{{ post.build_year if post.build_year else '—' }}</b></li>
+      <li><span>قیمت</span><b>{{ post.price_text or (post.price if post.price else '—') }}</b></li>
+      <li><span>قیمت هر متر</span><b>{{ post.price_per_sqm|round(0) if post.price_per_sqm else '—' }}</b></li>
+      <li><span>تاریخ انتشار (منبع)</span><span data-date="{{ post.published_at_source }}">{{ post.published_at_source or '—' }}</span></li>
+      <li><span>اولین مشاهده</span><span data-date="{{ post.first_seen_at }}">{{ post.first_seen_at }}</span></li>
+      <li><span>آخرین مشاهده</span><span data-date="{{ post.last_seen_at }}">{{ post.last_seen_at }}</span></li>
+      <li><span>وضعیت استخراج</span><b>{{ post.detail_status }} · {{ post.validation_status }}</b></li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>امکانات</h2>
+    <ul class="kv-list">
+      {% for key, label in [('parking','پارکینگ'),('elevator','آسانسور'),('storage','انباری'),('balcony','بالکن')] %}
+      <li><span>{{ label }}</span><span class="status-pill tone-{{ 'ok' if post.amenities[key] == 'YES' else ('danger' if post.amenities[key] == 'NO' else 'neutral') }}">{{ post.amenities[key] }}</span></li>
+      {% endfor %}
+    </ul>
+    {% if post.description %}<h2>توضیحات عمومی</h2><p class="post-description">{{ post.description }}</p>{% endif %}
+    {% if post.location_text %}<p class="muted-text">محل: {{ post.location_text }}</p>{% endif %}
+  </section>
+</div>
+
+<section class="panel">
+  <h2>تاریخچه قیمت</h2>
+  {% if post.history %}
+  <div class="price-history" data-price-history="{{ post.history|tojson }}"></div>
+  {% else %}<div class="empty-state">تاریخچه قیمتی ثبت نشده است.</div>{% endif %}
+</section>
+
+<section class="panel">
+  <details class="raw-data">
+    <summary>Raw Data (مخصوص مدیر)</summary>
+    <pre class="ltr">{{ post.raw_fields if post.raw_fields is not none else 'ثبت نشده' }}</pre>
+  </details>
+</section>
+{% endblock %}

@@ -1,0 +1,96 @@
+﻿{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/divar.css?v=1"><script src="/static/js/divar.js?v=1" defer></script>{% endblock %}
+{% block content %}
+<div class="page-heading divar-heading">
+  <div>
+    <span class="eyebrow">خزنده دیوار</span>
+    <h1>خزنده دیوار</h1>
+    <p>مدیریت هوشمند دریافت و پایش آگهی‌های عمومی دیوار</p>
+  </div>
+  <div class="divar-heading-actions">
+    <span class="status-pill tone-{{ 'ok' if worker.online else 'neutral' }}">
+      <i class="dot"></i>{{ 'فعال' if worker.online else 'غیرفعال' }} · وضعیت کلی سیستم
+    </span>
+    <span class="muted-text">آخرین به‌روزرسانی: <span data-date="{{ generated_at }}">{{ generated_at }}</span></span>
+    <a class="button primary" href="/admin/divar/searches">ایجاد جست‌وجوی جدید</a>
+  </div>
+</div>
+
+<section class="stats-grid" aria-label="آمار خزنده">
+  <div class="stat-card cyan"><small>کل آگهی‌های شناسایی‌شده</small><strong data-number="{{ stats.total_posts }}">{{ stats.total_posts }}</strong><em>در بانک آگهی‌ها</em></div>
+  <div class="stat-card green"><small>آگهی‌های جدید</small><strong data-number="{{ stats.new_posts }}">{{ stats.new_posts }}</strong><em>اولین مشاهده = آخرین مشاهده</em></div>
+  <div class="stat-card amber"><small>دارای تغییر قیمت</small><strong data-number="{{ stats.price_changes }}">{{ stats.price_changes }}</strong><em>آگهی با مشاهدهٔ قیمت</em></div>
+  <div class="stat-card violet"><small>Jobهای در حال اجرا</small><strong data-number="{{ stats.running_jobs }}">{{ stats.running_jobs }}</strong><em>در حال پردازش</em></div>
+  <div class="stat-card cyan"><small>Jobهای در صف</small><strong data-number="{{ stats.queued_jobs }}">{{ stats.queued_jobs }}</strong><em>در انتظار Worker</em></div>
+  <div class="stat-card amber"><small>تعداد خطاها</small><strong data-number="{{ stats.errors }}">{{ stats.errors }}</strong><em>ثبت‌شده در گزارش خطاها</em></div>
+</section>
+
+<div class="divar-charts">
+  <section class="panel chart-panel">
+    <h2>آگهی‌های کشف‌شده در ۱۴ روز اخیر</h2>
+    {% if daily_series and (stats.total_posts or daily_max > 1) %}
+    <div class="mini-bars" role="img" aria-label="نمودار روزانهٔ آگهی‌های کشف‌شده">
+      {% for point in daily_series %}
+      <div class="mini-bar-col" title="{{ point.day }}: {{ point.count }}">
+        <div class="mini-bar-track"><span class="mini-bar-fill" style="height: {{ (point.count / daily_max * 100)|round(1) }}%"></span></div>
+        <small>{{ point.day[5:] }}</small>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">هنوز آگهی‌ای کشف نشده است؛ نمودار پس از نخستین اجرا نمایش داده می‌شود.</div>
+    {% endif %}
+  </section>
+
+  <section class="panel chart-panel">
+    <h2>توزیع آگهی‌ها بر اساس مناطق</h2>
+    {% if regions %}
+    <div class="region-bars">
+      {% for r in regions %}
+      <div class="region-row"><span class="region-name">{{ r.region }}</span><div class="region-track"><span class="region-fill" style="width: {{ r.pct }}%"></span></div><b data-number="{{ r.count }}">{{ r.count }}</b></div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">منطقه‌ای ثبت نشده است.</div>
+    {% endif %}
+  </section>
+</div>
+
+<div class="divar-bottom">
+  <section class="panel table-panel">
+    <h2>آخرین فعالیت‌ها</h2>
+    <div class="table-wrap responsive-table">
+      <table>
+        <thead><tr><th>زمان</th><th>نوع عملیات</th><th>منطقه</th><th>تعداد آگهی</th><th>وضعیت</th><th>جزئیات</th></tr></thead>
+        <tbody>
+        {% for job in activity %}
+        <tr>
+          <td data-label="زمان"><span data-date="{{ job.created_at }}">{{ job.created_at }}</span></td>
+          <td data-label="نوع عملیات">{{ job.search_name or job.query_text or 'عملیات خزنده' }}</td>
+          <td data-label="منطقه">{{ job.city_slug }}</td>
+          <td data-label="تعداد آگهی" data-number="{{ job.new_posts }}">{{ job.new_posts }}</td>
+          <td data-label="وضعیت"><span class="status-pill tone-{{ job.state_tone }}">{{ job.state_label }}</span></td>
+          <td data-label="جزئیات"><a class="button ghost small" href="/admin/divar/jobs/{{ job.id }}">مشاهده</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="empty-state">هیچ عملیاتی ثبت نشده است.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel worker-card">
+    <h2>وضعیت Worker</h2>
+    <ul class="kv-list">
+      <li><span>وضعیت Worker</span><span class="status-pill tone-{{ 'ok' if worker.online else 'neutral' }}"><i class="dot"></i>{{ 'آنلاین' if worker.online else 'اجرا نشده' }}</span></li>
+      <li><span>Heartbeat (فعال)</span><b data-number="{{ worker.workers_online }}">{{ worker.workers_online }}</b></li>
+      <li><span>Jobهای فعال</span><b data-number="{{ worker.active_jobs }}">{{ worker.active_jobs }}</b></li>
+      <li><span>Taskهای منتظر</span><b data-number="{{ worker.pending_tasks }}">{{ worker.pending_tasks }}</b></li>
+      <li><span>وضعیت Policy</span><span class="status-pill tone-{{ 'ok' if worker.policy_enabled else 'pending' }}">{{ 'فعال' if worker.policy_enabled else 'غیرفعال' }}</span></li>
+      <li><span>Live Fetch</span><span class="status-pill tone-{{ 'ok' if worker.live_fetch else 'neutral' }}">{{ 'روشن' if worker.live_fetch else 'خاموش' }}</span></li>
+      <li><span>آخرین خطا</span>{% if worker.last_error %}<span class="status-pill tone-danger">{{ worker.last_error.code }} · {{ worker.last_error.stage }}</span>{% else %}<span class="muted-text">—</span>{% endif %}</li>
+    </ul>
+  </section>
+</div>
+{% endblock %}

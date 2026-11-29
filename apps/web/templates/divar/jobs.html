@@ -1,0 +1,64 @@
+﻿{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/divar.css?v=1"><script src="/static/js/divar.js?v=1" defer></script>{% endblock %}
+{% block content %}
+<input type="hidden" id="divar-csrf" value="{{ csrf_token }}">
+<div class="page-heading">
+  <div><span class="eyebrow">خزنده دیوار</span><h1>عملیات خزنده</h1><p>مرکز کنترل Jobها؛ توقف و ادامه از صف واقعی و بدون دور زدن Lease یا Checkpoint.</p></div>
+</div>
+
+<section class="panel create-job-bar">
+  <div class="create-job-row">
+    <label>ایجاد Job از جست‌وجو
+      <select id="job-search-select">
+        <option value="">— انتخاب جست‌وجو —</option>
+        {% for s in searches %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="checkbox"><input type="checkbox" id="job-detail-toggle"> دریافت جزئیات</label>
+    <button class="button primary" type="button" id="job-create-btn">ایجاد Job</button>
+  </div>
+</section>
+
+<nav class="toolbar filter-tabs" aria-label="فیلتر وضعیت">
+  {% set fs = [('all','همه'),('pending','در انتظار'),('running','در حال اجرا'),('paused','متوقف‌شده'),('completed','تکمیل‌شده'),('completed_with_errors','تکمیل‌شده با خطا'),('blocked','مسدودشده توسط منبع'),('failed','ناموفق')] %}
+  {% for key, label in fs %}<a class="button {{ 'primary' if request.query_params.get('status','all') == key else 'ghost' }}" href="?status={{ key }}">{{ label }}</a>{% endfor %}
+</nav>
+
+<section class="panel table-panel">
+  <div class="table-wrap responsive-table">
+    <table>
+      <thead><tr><th>شناسه Job</th><th>نام جست‌وجو</th><th>منطقه</th><th>شروع</th><th>پایان</th><th>صفحات</th><th>کارت‌ها</th><th>جدید</th><th>تکراری</th><th>خطاها</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+      <tbody id="jobs-tbody">
+      {% for job in jobs['items'] %}
+      <tr data-job-row="{{ job.id }}">
+        <td data-label="شناسه"><bdi class="small">{{ job.id[:8] }}</bdi></td>
+        <td data-label="نام جست‌وجو">{{ job.search_name or job.query_text or '—' }}</td>
+        <td data-label="منطقه">{{ job.city_slug }}</td>
+        <td data-label="شروع">{% if job.started_at %}<span data-date="{{ job.started_at }}">{{ job.started_at }}</span>{% else %}—{% endif %}</td>
+        <td data-label="پایان">{% if job.finished_at %}<span data-date="{{ job.finished_at }}">{{ job.finished_at }}</span>{% else %}—{% endif %}</td>
+        <td data-label="صفحات" data-number="{{ job.pages_seen }}">{{ job.pages_seen }}</td>
+        <td data-label="کارت‌ها" data-number="{{ job.cards_seen }}">{{ job.cards_seen }}</td>
+        <td data-label="جدید" data-number="{{ job.new_posts }}">{{ job.new_posts }}</td>
+        <td data-label="تکراری" data-number="{{ job.cards_seen - job.new_posts }}">{{ [job.cards_seen - job.new_posts, 0]|max }}</td>
+        <td data-label="خطاها" data-number="{{ job.errors_count }}">{{ job.errors_count }}</td>
+        <td data-label="وضعیت"><span class="status-pill tone-{{ job.state_tone }}">{{ job.state_label }}</span></td>
+        <td data-label="عملیات" class="row-actions">
+          <a class="button ghost small" href="/admin/divar/jobs/{{ job.id }}">جزئیات</a>
+          {% if job.state in ['PENDING','RUNNING'] %}<button class="button ghost small" type="button" data-job-action="pause" data-id="{{ job.id }}">توقف</button>{% endif %}
+          {% if job.state == 'PAUSED' %}<button class="button ghost small" type="button" data-job-action="resume" data-id="{{ job.id }}">ادامه</button>{% endif %}
+          {% if job.state not in ['CANCELLED','COMPLETED','COMPLETED_WITH_ERRORS','FAILED','BLOCKED_BY_SOURCE'] %}<button class="button ghost small danger" type="button" data-job-action="cancel" data-id="{{ job.id }}">لغو</button>{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="12" class="empty-state">عملیاتی با این فیلتر موجود نیست.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <nav class="pagination" aria-label="صفحه‌بندی">
+    {% if jobs.page > 1 %}<a class="button ghost" href="?status={{ request.query_params.get('status','all') }}&page={{ jobs.page - 1 }}">قبلی</a>{% endif %}
+    <span>صفحه {{ jobs.page }} از {{ jobs.pages }} · {{ jobs.total }} عملیات</span>
+    {% if jobs.page < jobs.pages %}<a class="button ghost" href="?status={{ request.query_params.get('status','all') }}&page={{ jobs.page + 1 }}">بعدی</a>{% endif %}
+  </nav>
+</section>
+{% endblock %}

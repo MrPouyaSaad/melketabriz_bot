@@ -4422,3 +4422,7 @@ register_share_routes(app, _catalog_sys.modules[__name__])
 
 from .property_api_routes import register_property_api_routes
 register_property_api_routes(app)
+
+# Phase D: Divar collector admin panel (isolated collector store; superadmin only).
+from .divar_admin_routes import register_divar_admin_routes
+register_divar_admin_routes(app, _catalog_sys.modules[__name__])

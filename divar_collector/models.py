@@ -34,6 +34,7 @@ class DivarCrawlJob(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     submission_key: Mapped[str] = mapped_column(String(64))
     query_fingerprint: Mapped[str] = mapped_column(String(64))
+    search_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     search_url: Mapped[str] = mapped_column(Text)
     city_slug: Mapped[str] = mapped_column(String(80), default="tabriz")
     category_slug: Mapped[str] = mapped_column(String(120), default="buy-apartment")
@@ -198,3 +199,47 @@ class DivarWorker(Base):
     heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     state: Mapped[str] = mapped_column(String(24))
     active_tasks: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DivarSearch(Base):
+    """A named, independently managed public search definition (Phase D).
+
+    Stores only public listing filters; it never holds private contact data.
+    Jobs reference a search via ``DivarCrawlJob.search_id``.
+    """
+    __tablename__ = "divar_searches"
+    __table_args__ = (
+        Index("ix_divar_search_active", "is_active", "updated_at"),
+    )
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    city_slug: Mapped[str] = mapped_column(String(80), default="tabriz")
+    category_slug: Mapped[str] = mapped_column(String(120), default="buy-apartment")
+    query_text: Mapped[str] = mapped_column(String(200), default="")
+    deal: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    min_area: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_area: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    min_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rooms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    build_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bbox_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    search_url: Mapped[str] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    discovered_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class DivarSetting(Base):
+    """Admin-tunable crawler settings (Phase D), additive key/value store.
+
+    Source-security limits (live fetch, allowed hosts, rate floors) are NOT
+    stored here and can never be relaxed from the panel.
+    """
+    __tablename__ = "divar_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

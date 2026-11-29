@@ -1,0 +1,78 @@
+﻿{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/divar.css?v=1"><script src="/static/js/divar.js?v=1" defer></script>{% endblock %}
+{% block content %}
+<input type="hidden" id="divar-csrf" value="{{ csrf_token }}">
+<div class="page-heading">
+  <div><span class="eyebrow">عملیات خزنده</span><h1>جزئیات عملیات</h1><p><bdi class="small">{{ job.id }}</bdi></p></div>
+  <div class="divar-heading-actions">
+    <span class="status-pill tone-{{ job.state_tone }}">{{ job.state_label }}</span>
+    {% if job.state in ['PENDING','RUNNING'] %}<button class="button ghost" type="button" data-job-action="pause" data-id="{{ job.id }}">توقف</button>{% endif %}
+    {% if job.state == 'PAUSED' %}<button class="button ghost" type="button" data-job-action="resume" data-id="{{ job.id }}">ادامه</button>{% endif %}
+    {% if job.state not in ['CANCELLED','COMPLETED','COMPLETED_WITH_ERRORS','FAILED','BLOCKED_BY_SOURCE'] %}<button class="button ghost danger" type="button" data-job-action="cancel" data-id="{{ job.id }}">لغو</button>{% endif %}
+    <a class="button ghost" href="/admin/divar/jobs">بازگشت</a>
+  </div>
+</div>
+
+<div class="divar-detail-grid">
+  <section class="panel">
+    <h2>مشخصات Job</h2>
+    <ul class="kv-list">
+      <li><span>شناسه</span><bdi class="small">{{ job.id }}</bdi></li>
+      <li><span>نام جست‌وجو</span><b>{{ job.search_name or job.query_text or '—' }}</b></li>
+      <li><span>URL</span><span class="ltr wrap">{{ job.search_url }}</span></li>
+      <li><span>وضعیت</span><span class="status-pill tone-{{ job.state_tone }}">{{ job.state_label }}</span></li>
+      <li><span>زمان شروع</span><span data-date="{{ job.started_at }}">{{ job.started_at or '—' }}</span></li>
+      <li><span>زمان پایان</span><span data-date="{{ job.finished_at }}">{{ job.finished_at or '—' }}</span></li>
+      <li><span>دلیل توقف</span><b>{{ job.stop_reason or '—' }}</b></li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>پیشرفت</h2>
+    <ul class="kv-list">
+      <li><span>صفحات پردازش‌شده</span><b data-number="{{ pages_processed }}">{{ pages_processed }}</b></li>
+      <li><span>کل صفحات (معلوم)</span><b>{{ total_pages if total_pages else 'نامعلوم' }}</b></li>
+      <li><span>کارت‌های کشف‌شده</span><b data-number="{{ job.cards_seen }}">{{ job.cards_seen }}</b></li>
+      <li><span>آگهی‌های جدید</span><b data-number="{{ job.new_posts }}">{{ job.new_posts }}</b></li>
+      <li><span>آگهی‌های تکراری</span><b data-number="{{ [job.cards_seen - job.new_posts, 0]|max }}">{{ [job.cards_seen - job.new_posts, 0]|max }}</b></li>
+      <li><span>جزئیات موفق</span><b data-number="{{ job.details_fetched }}">{{ job.details_fetched }}</b></li>
+      <li><span>خطاها</span><b data-number="{{ job.errors_count }}">{{ job.errors_count }}</b></li>
+    </ul>
+  </section>
+</div>
+
+<section class="panel">
+  <h2>پیشرفت عملیات</h2>
+  {% if timeline %}
+  <ol class="timeline">
+    {% for step in timeline %}
+    <li class="tone-{{ step.tone }}"><span class="timeline-dot"></span><div><b>{{ step.label }}</b>{% if step.at %} <small data-date="{{ step.at }}">{{ step.at }}</small>{% endif %}</div></li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <div class="empty-state">رویدادی ثبت نشده است.</div>
+  {% endif %}
+</section>
+
+<div class="divar-detail-grid">
+  <section class="panel">
+    <h2>آخرین خطا و Checkpoint</h2>
+    <ul class="kv-list">
+      <li><span>آخرین خطا</span><b>{{ last_error.code if last_error else '—' }}</b></li>
+      <li><span>زمان خطا</span><span data-date="{{ last_error.at if last_error else '' }}">{{ last_error.at if last_error else '—' }}</span></li>
+      <li><span>نوع خطا</span><b>{{ last_error.stage if last_error else '—' }}</b></li>
+      <li><span>آخرین Checkpoint</span><b>{{ 'ثبت شده' if checkpoint else '—' }}</b></li>
+      <li><span>آخرین صفحه پردازش‌شده</span><b data-number="{{ checkpoint_last_page if checkpoint_last_page else 0 }}">{{ checkpoint_last_page if checkpoint_last_page else 0 }}</b></li>
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>خطاها</h2>
+    {% if errors %}
+    <div class="table-wrap responsive-table"><table>
+      <thead><tr><th>زمان</th><th>مرحله</th><th>کد</th><th>HTTP</th></tr></thead>
+      <tbody>{% for e in errors %}<tr><td data-label="زمان" data-date="{{ e.at }}">{{ e.at }}</td><td data-label="مرحله">{{ e.stage }}</td><td data-label="کد">{{ e.code }}</td><td data-label="HTTP">{{ e.http_status or '—' }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="empty-state">خطایی ثبت نشده است.</div>{% endif %}
+  </section>
+</div>
+{% endblock %}

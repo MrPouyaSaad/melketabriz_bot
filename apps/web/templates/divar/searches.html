@@ -1,0 +1,71 @@
+﻿{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/divar.css?v=1"><script src="/static/js/divar.js?v=1" defer></script>{% endblock %}
+{% block content %}
+<input type="hidden" id="divar-csrf" value="{{ csrf_token }}">
+<div class="page-heading">
+  <div><span class="eyebrow">خزنده دیوار</span><h1>جست‌وجوها</h1><p>تعریف و مدیریت جست‌وجوهای مستقل؛ هر جست‌وجو شناسهٔ جداگانه دارد.</p></div>
+  <div class="divar-heading-actions"><button class="button primary" type="button" data-search-new>ایجاد جست‌وجوی جدید</button></div>
+</div>
+
+<section class="panel table-panel">
+  <div class="table-wrap responsive-table">
+    <table>
+      <thead><tr><th>نام جست‌وجو</th><th>شهر</th><th>منطقه</th><th>نوع معامله</th><th>متراژ</th><th>قیمت</th><th>آگهی کشف‌شده</th><th>آخرین اجرا</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+      <tbody>
+      {% for s in searches %}
+      <tr data-search-row="{{ s.id }}">
+        <td data-label="نام"><b>{{ s.name }}</b><br><small class="ltr">{{ s.category_slug }}</small></td>
+        <td data-label="شهر">{{ s.city_slug }}</td>
+        <td data-label="منطقه">{{ s.query_text or '—' }}</td>
+        <td data-label="نوع معامله">{{ s.deal or '—' }}</td>
+        <td data-label="متراژ">{% if s.min_area or s.max_area %}{{ s.min_area or 0 }}–{{ s.max_area or '∞' }}{% else %}—{% endif %}</td>
+        <td data-label="قیمت">{% if s.min_price or s.max_price %}{{ s.min_price or 0 }}–{{ s.max_price or '∞' }}{% else %}—{% endif %}</td>
+        <td data-label="آگهی کشف‌شده" data-number="{{ s.discovered_count }}">{{ s.discovered_count }}</td>
+        <td data-label="آخرین اجرا">{% if s.last_run_at %}<span data-date="{{ s.last_run_at }}">{{ s.last_run_at }}</span>{% else %}—{% endif %}</td>
+        <td data-label="وضعیت"><span class="status-pill tone-{{ 'ok' if s.is_active else 'neutral' }}">{{ 'فعال' if s.is_active else 'غیرفعال' }}</span></td>
+        <td data-label="عملیات" class="row-actions">
+          <button class="button ghost small" type="button" data-search-edit="{{ s.id }}">ویرایش</button>
+          <button class="button ghost small" type="button" data-search-job="{{ s.id }}">ایجاد Job</button>
+          <button class="button ghost small" type="button" data-search-toggle="{{ s.id }}" data-active="{{ '1' if s.is_active else '0' }}">{{ 'غیرفعال‌سازی' if s.is_active else 'فعال‌سازی' }}</button>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="empty-state">جست‌وجویی ثبت نشده است. نخستین جست‌وجو را ایجاد کنید.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="drawer-backdrop" data-drawer-backdrop hidden></div>
+<aside class="drawer" data-search-drawer hidden aria-label="فرم جست‌وجو">
+  <form class="drawer-form" data-search-form novalidate>
+    <header class="drawer-head"><h2 data-drawer-title>ایجاد جست‌وجو</h2><button class="icon-button" type="button" data-drawer-close aria-label="بستن">✕</button></header>
+    <input type="hidden" name="id" value="">
+    <div class="form-grid">
+      <label class="span2">نام جست‌وجو<input name="name" required minlength="2" maxlength="200" placeholder="مثلاً آپارتمان ولیعصر"></label>
+      <label>شهر<input name="city_slug" value="tabriz" required></label>
+      <label>دسته‌بندی ملک<select name="category_slug">
+        {% for c in url_defaults.categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+      </select></label>
+      <label>منطقه / متن جست‌وجو<input name="query_text" placeholder="مثلاً ولیعصر"></label>
+      <label>نوع معامله<select name="deal"><option value="">همه</option>{% for d in url_defaults.deals %}<option value="{{ d }}">{{ d }}</option>{% endfor %}</select></label>
+      <label>حداقل متراژ<input name="min_area" type="number" min="0"></label>
+      <label>حداکثر متراژ<input name="max_area" type="number" min="0"></label>
+      <label>حداقل قیمت<input name="min_price" type="number" min="0"></label>
+      <label>حداکثر قیمت<input name="max_price" type="number" min="0"></label>
+      <label>تعداد اتاق<input name="rooms" type="number" min="0"></label>
+      <label>سال ساخت<input name="build_year" type="number" min="0"></label>
+    </div>
+    <div class="url-preview">
+      <label>URL نهایی جست‌وجو</label>
+      <div class="url-preview-row"><input class="ltr" name="preview" readonly value=""><button class="button ghost small" type="button" data-copy-url>کپی URL</button></div>
+    </div>
+    <p class="form-error" data-form-error hidden></p>
+    <footer class="drawer-foot">
+      <button class="button primary" type="submit">ذخیره جست‌وجو</button>
+      <button class="button ghost" type="button" data-drawer-close>انصراف</button>
+    </footer>
+  </form>
+</aside>
+{% endblock %}

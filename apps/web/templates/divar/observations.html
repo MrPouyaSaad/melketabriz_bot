@@ -1,0 +1,21 @@
+﻿{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/divar.css?v=1"><script src="/static/js/divar.js?v=1" defer></script>{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><span class="eyebrow">خزنده دیوار</span><h1>تاریخچه تغییرات</h1><p>تغییرات واقعی ثبت‌شده در observations؛ بدون دادهٔ ساختگی.</p></div>
+</div>
+
+<section class="panel table-panel">
+  <div class="table-wrap responsive-table">
+    <table>
+      <thead><tr><th>آگهی</th><th>منطقه</th><th>قیمت</th><th>وضعیت</th><th>زمان مشاهده</th><th>تاریخچه قیمت</th></tr></thead>
+      <tbody id="obs-tbody"><tr><td colspan="6" class="empty-state">در حال بارگذاری…</td></tr></tbody>
+    </table>
+  </div>
+  <nav class="pagination" aria-label="صفحه‌بندی">
+    <button class="button ghost" type="button" id="obs-prev">قبلی</button>
+    <span id="obs-pageinfo">—</span>
+    <button class="button ghost" type="button" id="obs-next">بعدی</button>
+  </nav>
+</section>
+{% endblock %}

@@ -1,0 +1,44 @@
+﻿{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/divar.css?v=1"><script src="/static/js/divar.js?v=1" defer></script>{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><span class="eyebrow">خزنده دیوار</span><h1>بانک آگهی‌ها</h1><p>آگهی‌های عمومی شناسایی‌شده؛ بدون اطلاعات خصوصی اشخاص یا شماره تماس.</p></div>
+  <div class="divar-heading-actions">
+    <div class="view-toggle" role="group" aria-label="حالت نمایش">
+      <button class="button ghost small is-active" type="button" data-view="table">جدول</button>
+      <button class="button ghost small" type="button" data-view="cards">کارت</button>
+    </div>
+  </div>
+</div>
+
+<form class="panel filter-bar" id="posts-filters" onsubmit="return false;">
+  <label>جست‌وجو<input name="q" type="search" placeholder="عنوان، شناسه آگهی یا منطقه"></label>
+  <label>منطقه<select name="region"><option value="">همه</option>{% for r in regions %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select></label>
+  <label>حداقل متراژ<input name="min_area" type="number" min="0"></label>
+  <label>حداکثر متراژ<input name="max_area" type="number" min="0"></label>
+  <label>حداقل قیمت<input name="min_price" type="number" min="0"></label>
+  <label>حداکثر قیمت<input name="max_price" type="number" min="0"></label>
+  <label>اتاق<input name="rooms" type="number" min="0"></label>
+  <label>مرتب‌سازی<select name="sort"><option value="last_seen">آخرین مشاهده</option><option value="first_seen">اولین مشاهده</option><option value="price">قیمت</option></select></label>
+  <label class="checkbox"><input type="checkbox" name="only_new"> فقط آگهی‌های جدید</label>
+  <label class="checkbox"><input type="checkbox" name="only_price_changed"> دارای تغییر قیمت</label>
+  <button class="button primary" type="submit">اعمال فیلتر</button>
+  <a class="button ghost" href="/admin/divar/posts">پاک‌کردن</a>
+</form>
+
+<section class="panel table-panel" data-posts-table-view>
+  <div class="table-wrap responsive-table">
+    <table>
+      <thead><tr><th>عنوان</th><th>منطقه</th><th>متراژ</th><th>اتاق</th><th>طبقه</th><th>سال ساخت</th><th>قیمت</th><th>قیمت هر متر</th><th>اولین مشاهده</th><th>آخرین مشاهده</th><th>اعتبار داده</th><th>جزئیات</th></tr></thead>
+      <tbody id="posts-tbody"><tr><td colspan="12" class="empty-state">در حال بارگذاری…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+<section class="panel" data-posts-cards-view hidden><div class="posts-cards" id="posts-cards"></div></section>
+
+<nav class="pagination" aria-label="صفحه‌بندی آگهی‌ها">
+  <button class="button ghost" type="button" id="posts-prev">قبلی</button>
+  <span id="posts-pageinfo">—</span>
+  <button class="button ghost" type="button" id="posts-next">بعدی</button>
+</nav>
+{% endblock %}

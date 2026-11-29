@@ -1,0 +1,37 @@
+﻿{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/divar.css?v=1"><script src="/static/js/divar.js?v=1" defer></script>{% endblock %}
+{% block content %}
+<input type="hidden" id="divar-csrf" value="{{ csrf_token }}">
+<div class="page-heading">
+  <div><span class="eyebrow">خزنده دیوار</span><h1>تنظیمات خزنده</h1><p>تنظیمات فقط توسط مدیر قابل تغییر است؛ مقادیر سمت سرور اعتبارسنجی می‌شوند.</p></div>
+</div>
+
+<p class="notice info">تنظیمات امنیتی منبع (Live Fetch، میزبان‌های مجاز، کف نرخ درخواست) قابل تغییر یا دور زدن نیستند. Feature Flag به‌صورت پیش‌فرض خاموش می‌ماند.</p>
+
+<form class="panel settings-form" id="settings-form" novalidate>
+  <div class="form-grid">
+    <label class="span2 toggle-row">
+      <span>فعال‌سازی ماژول خزنده (Feature Flag)</span>
+      <input type="checkbox" name="feature_enabled" {{ 'checked' if settings.feature_enabled else '' }}>
+    </label>
+    {% set fields = [('max_concurrent_jobs','حداکثر Job هم‌زمان'),('max_pages_per_job','حداکثر صفحات هر Job'),('max_posts_per_job','حداکثر تعداد آگهی'),('request_interval_seconds','Rate Limit (ثانیه)'),('max_runtime_seconds','Timeout اجرا (ثانیه)'),('max_attempts','تعداد Retry مجاز')] %}
+    {% for key, label in fields %}
+    <label>{{ label }}<input name="{{ key }}" type="number" value="{{ settings[key] }}" min="{{ specs[key].min }}" max="{{ specs[key].max }}" required></label>
+    {% endfor %}
+  </div>
+
+  <h2>وضعیت سیستم (فقط خواندنی)</h2>
+  <ul class="kv-list">
+    <li><span>نسخه Policy</span><bdi class="small">{{ settings.policy_version }}</bdi></li>
+    <li><span>نسخه Parser</span><bdi class="small">{{ settings.parser_version }}</bdi></li>
+    <li><span>نسخه Selector</span><bdi class="small">{{ settings.selector_version }}</bdi></li>
+    <li><span>Live Fetch</span><span class="status-pill tone-{{ 'ok' if settings.live_fetch_enabled else 'neutral' }}">{{ 'روشن' if settings.live_fetch_enabled else 'خاموش' }}</span></li>
+    <li><span>وضعیت‌های مسدودکننده</span><bdi class="small">{{ settings.blocking_statuses|join(' · ') }}</bdi></li>
+  </ul>
+
+  <p class="form-error" data-form-error hidden></p>
+  <footer class="drawer-foot">
+    <button class="button primary" type="submit">ذخیره تنظیمات</button>
+  </footer>
+</form>
+{% endblock %}

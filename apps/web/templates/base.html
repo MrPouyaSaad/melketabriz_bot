@@ -22,6 +22,14 @@
 {% for path, label, icon in [('/dashboard','داشبورد','home'),('/admin/bots','بات‌ها','bot'),('/admin/bot-features','مدیریت امکانات بات','settings'),('/admin/owners','مدیریت مالکان','users'),('/admin/region-groups','گروه‌های مناطق','map'),('/admin/users','کاربران بات‌ها','users'),('/admin/orders','سفارش‌ها و رسیدها','receipt'),('/admin/subscriptions','اشتراک‌ها','calendar'),('/admin/plans','پلن‌ها و تخفیف‌ها','tag'),('/admin/analytics','کاربران و تحلیل','chart'),('/admin/sales','محتوای بات فروش','message'),('/admin/releases','نسخه‌ها و انتشار','layers'),('/admin/sales-settings','تنظیمات','settings')] %}
 <a class="nav-link {% if current_path == path or (path == '/admin/bots' and current_path == '/admin/reporter') or (path in ['/admin/bots','/admin/orders'] and current_path.startswith(path + '/')) %}active{% endif %}" href="{{ path }}" title="{{ label }}" {% if current_path == path or (path == '/admin/bots' and current_path == '/admin/reporter') or (path in ['/admin/bots','/admin/orders'] and current_path.startswith(path + '/')) %}aria-current="page"{% endif %}><span data-icon="{{ icon }}" aria-hidden="true"></span><span class="nav-label">{{ label }}</span></a>
 {% endfor %}
+{% if user.role == 'superadmin' %}
+<div class="nav-group">
+<span class="nav-group-title"><span data-icon="layers" aria-hidden="true"></span><span class="nav-label">🕷️ خزنده دیوار</span></span>
+{% for path, label, icon in [('/admin/divar','داشبورد خزنده','chart'),('/admin/divar/searches','جست‌وجوها','tag'),('/admin/divar/jobs','عملیات خزنده','activity'),('/admin/divar/posts','بانک آگهی‌ها','layers'),('/admin/divar/observations','تاریخچه تغییرات','calendar'),('/admin/divar/errors','گزارش خطاها','help'),('/admin/divar/settings','تنظیمات خزنده','settings')] %}
+<a class="nav-link nav-sub" href="{{ path }}" title="{{ label }}"><span data-icon="{{ icon }}" aria-hidden="true"></span><span class="nav-label">{{ label }}</span></a>
+{% endfor %}
+</div>
+{% endif %}
 {% else %}
 <a class="nav-link {% if current_path == '/panel' %}active{% endif %}" href="/panel" {% if current_path == '/panel' %}aria-current="page"{% endif %}><span data-icon="bot" aria-hidden="true"></span><span class="nav-label">بات‌های من</span></a>
 <a class="nav-link {% if current_path == '/panel/features' %}active{% endif %}" href="/panel/features"><span data-icon="settings" aria-hidden="true"></span><span class="nav-label">امکانات بات‌های من</span></a>

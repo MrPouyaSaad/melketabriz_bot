@@ -1,0 +1,26 @@
+﻿{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/divar.css?v=1"><script src="/static/js/divar.js?v=1" defer></script>{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><span class="eyebrow">خزنده دیوار</span><h1>گزارش خطاها</h1><p>برای خطاهای محدودیت منبع (۴۰۳/۴۲۹/CAPTCHA) وضعیت توقف واضح است؛ هیچ دکمهٔ دور زدن وجود ندارد.</p></div>
+</div>
+
+<nav class="toolbar filter-tabs" aria-label="فیلتر خطا">
+  {% set buckets = [('all','همه'),('403','۴۰۳'),('429','۴۲۹'),('captcha','CAPTCHA'),('timeout','Timeout'),('parser','Parser Error'),('database','Database Error')] %}
+  {% for key, label in buckets %}<button class="button {{ 'primary' if key == 'all' else 'ghost' }} small" type="button" data-error-bucket="{{ key }}">{{ label }}</button>{% endfor %}
+</nav>
+
+<section class="panel table-panel">
+  <div class="table-wrap responsive-table">
+    <table>
+      <thead><tr><th>Job</th><th>نوع خطا</th><th>HTTP</th><th>زمان</th><th>صفحه مرتبط</th><th>توضیح</th><th>وضعیت رسیدگی</th></tr></thead>
+      <tbody id="errors-tbody"><tr><td colspan="7" class="empty-state">در حال بارگذاری…</td></tr></tbody>
+    </table>
+  </div>
+  <nav class="pagination" aria-label="صفحه‌بندی">
+    <button class="button ghost" type="button" id="errors-prev">قبلی</button>
+    <span id="errors-pageinfo">—</span>
+    <button class="button ghost" type="button" id="errors-next">بعدی</button>
+  </nav>
+</section>
+{% endblock %}

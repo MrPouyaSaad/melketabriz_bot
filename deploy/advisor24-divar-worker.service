@@ -1,0 +1,37 @@
+[Unit]
+# Dedicated, independent Divar collector worker. Installed but intentionally NOT
+# enabled/started until an operator explicitly approves activation. Live crawling
+# stays impossible until DIVAR_COLLECTOR_ENABLED and DIVAR_COLLECTOR_LIVE_FETCH
+# are both set to 1 in the environment file.
+Description=Advisor24 Divar collector worker (installed, disabled by default)
+Documentation=file:///opt/advisor24/current/deploy/DIVAR_DEPLOYMENT.md
+Wants=network-online.target
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/advisor24/current
+EnvironmentFile=/opt/advisor24/.env
+Environment=PYTHONUNBUFFERED=1
+# --loop runs continuously; divar_worker.py installs SIGTERM/SIGINT handlers that
+# set the worker stop flag so the current job reaches a checkpoint and exits
+# gracefully within TimeoutStopSec.
+ExecStartPre=/opt/advisor24/.venv/bin/python -c "from core.db import engine; engine.connect().close()"
+ExecStart=/opt/advisor24/.venv/bin/python divar_worker.py --loop
+Restart=on-failure
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=45
+# Resource ceilings (adjust to the host); the collector is a single-slot worker.
+MemoryMax=512M
+CPUQuota=50%
+TasksMax=64
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/opt/advisor24/current/runtime_data
+
+[Install]
+WantedBy=multi-user.target

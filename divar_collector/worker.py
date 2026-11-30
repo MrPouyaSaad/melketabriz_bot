@@ -16,9 +16,15 @@ import time
 from dataclasses import dataclass, field
 from uuid import uuid4
 
+from sqlalchemy import func, select
+
 from . import detail_fetcher, detail_parser, fetcher, normalizer, pagination, policy, queue, repository, result_parser
-from .models import now
+from .models import DivarPost, DivarPostObservation, now
 from .selectors import PARSER_VERSION
+
+
+class _SourceBlocked(Exception):
+    """A detail response restricted the source; terminate the whole job."""
 
 
 @dataclass
@@ -28,6 +34,7 @@ class RunLimits:
     max_runtime_seconds: float = 600
     max_detail_concurrency: int = 1
     detail_timeout: int = 15
+    max_browser_navigations: int | None = None
 
 
 @dataclass
@@ -61,6 +68,17 @@ class Worker:
             return self.fetch
         # Default live fetcher is only reachable when policy explicitly allows it.
         def _live(url, throttle):
+            if not policy.live_fetch_enabled():
+                raise fetcher.FetchError("live_fetch_disabled", retryable=False)
+            if policy.browser_renderer_enabled():
+                from .browser_renderer import BrowserRenderer, render_public_page
+                if self._browser_session is None:
+                    self._browser_session = BrowserRenderer(
+                        max_pages=self._browser_max_pages, sample_limit=self._browser_max_posts,
+                        stop=self.stop, resume=self._browser_resume, deadline=self._browser_deadline,
+                        max_navigations=self.limits.max_browser_navigations)
+                    self._browser_session.__enter__()
+                return render_public_page(url, throttle=throttle, session=self._browser_session)
             return fetcher.fetch_public_page(url, throttle=throttle)
         return _live
 
@@ -73,6 +91,7 @@ class Worker:
             return False
         queue.heartbeat(self.store, self.id, "running", 1)
         started = time.monotonic()
+        self._browser_session = None
         try:
             if not self._allowed(job):
                 # Policy/flag off: stop safely without fetching.
@@ -81,9 +100,19 @@ class Worker:
                 self.log("policy_disabled", job_id=job["job_id"])
                 return True
             self._run_job(job, started)
+        except _SourceBlocked:
+            queue.fail(self.store, job, "BLOCKED_BY_SOURCE", retryable=False,
+                       stop_reason="BLOCKED_BY_SOURCE")
+            self.log("blocked_by_source", job_id=job["job_id"], stage="detail")
         except queue.QueueError as exc:
             # Lease lost (cancel/pause/recovery) — never force a restart.
             self.log("job_fenced", job_id=job.get("job_id"), error_code=str(exc))
+        except fetcher.FetchError as exc:
+            queue.record_error(self.store, job, stage="fetch", error_code=exc.code,
+                               http_status=exc.http_status)
+            queue.fail(self.store, job, exc.code, retryable=exc.retryable,
+                       stop_reason="CURSOR_INVALID" if exc.code == "browser_cursor_invalid" else
+                       (None if exc.retryable else "NETWORK_ERROR"))
         except Exception:
             # A single job failure must not lose other jobs' data.
             self.log("job_error", job_id=job.get("job_id"), error_code="worker_exception")
@@ -96,6 +125,8 @@ class Worker:
             except queue.QueueError:
                 pass
         finally:
+            if self._browser_session is not None:
+                self._browser_session.__exit__(None, None, None)
             queue.heartbeat(self.store, self.id, "idle", 0)
         self.log("job_cycle_done", job_id=job.get("job_id"),
                  duration_ms=int((time.monotonic() - started) * 1000))
@@ -103,25 +134,61 @@ class Worker:
 
     def _run_job(self, job, started):
         max_pages = min(job["max_pages"] or self.limits.max_pages, self.limits.max_pages)
-        max_posts = job["max_posts"] or self.limits.max_posts
-        deadline = started + (job["max_runtime_seconds"] or self.limits.max_runtime_seconds)
+        max_posts = min(job["max_posts"] or self.limits.max_posts, self.limits.max_posts,
+                        self.store.limits.max_posts_per_job)
+        deadline = started + min(job["max_runtime_seconds"] or self.limits.max_runtime_seconds,
+                                 self.limits.max_runtime_seconds)
 
         checkpoint = _load_checkpoint(job.get("checkpoint"))
         state = checkpoint["pagination"]
+        card_cache = result_parser.CardCache(entries=checkpoint.get('card_cache') or {})
+        committed_card_cache = dict(card_cache.entries)
+        self._browser_resume = checkpoint.get("browser")
+        self._browser_max_pages = max_pages
+        self._browser_max_posts = max_posts
+        self._browser_deadline = deadline
         do_fetch = self._fetcher()
 
-        url = job["search_url"]
+        url = checkpoint.get("next_url") or job["search_url"]
         pages_this_run = 0
         new_posts_total = checkpoint["new_posts"]
+        # A repository transaction may commit immediately before a crash,
+        # while the page checkpoint still has the preceding counter. The first
+        # observation and first_seen share the creation timestamp atomically.
+        with self.store.session() as db:
+            durable_ids = set(db.scalars(select(DivarPost.source_post_id)
+                .join(DivarPostObservation, DivarPostObservation.post_id == DivarPost.id)
+                .where(DivarPostObservation.crawl_job_id == job['job_id']).distinct()))
+            committed = db.scalar(select(func.count(func.distinct(DivarPost.id)))
+                .join(DivarPostObservation, DivarPostObservation.post_id == DivarPost.id)
+                .where(DivarPostObservation.crawl_job_id == job["job_id"],
+                       DivarPostObservation.observed_at == DivarPost.first_seen_at))
+        new_posts_total = max(new_posts_total, committed)
+        recovered_ids = durable_ids != state.seen_post_ids
+        recovering_page = recovered_ids
+        state.seen_post_ids = durable_ids
+        committed_card_cache = card_cache.snapshot(durable_ids)
+        cache_sanitized = committed_card_cache != card_cache.entries
+        card_cache.entries = dict(committed_card_cache)
+        if new_posts_total != checkpoint["new_posts"] or recovered_ids or cache_sanitized:
+            recovered_state = _dump_checkpoint(state, new_posts_total, checkpoint['cards_seen'],
+                checkpoint['details_ok'], checkpoint['pages_seen'], next_url=checkpoint.get('next_url'))
+            recovered_state.update(pending_page=checkpoint.get('pending_page', False),
+                browser=checkpoint.get('browser'), card_cache=committed_card_cache)
+            queue.checkpoint(self.store, job, new_posts=new_posts_total, state=recovered_state)
         cards_total = checkpoint["cards_seen"]
         details_ok = checkpoint["details_ok"]
         stop_reason = pagination.POSSIBLE_END_UNCONFIRMED
 
-        while pages_this_run < max_pages:
+        pending_page = checkpoint.get("pending_page", False)
+        while pending_page or checkpoint["pages_seen"] + pages_this_run < max_pages:
             if self.stop.is_set():
                 stop_reason = "CANCELLED"
                 break
             if time.monotonic() > deadline:
+                stop_reason = "SAFETY_LIMIT_REACHED"
+                break
+            if new_posts_total >= max_posts:
                 stop_reason = "SAFETY_LIMIT_REACHED"
                 break
 
@@ -133,61 +200,141 @@ class Worker:
                 # completion. Never retry, never advance the checkpoint, never
                 # claim a successful (or empty) extraction.
                 reason = policy.challenge_marker(getattr(result, "body", "")) or result.block_code
+                content_type = getattr(result, "content_type", "") or ""
                 queue.record_error(self.store, job, stage="fetch",
                                    error_code=result.block_code,
                                    http_status=result.status_code,
-                                   message=f"blocked reason={reason} url={url}")
+                                   message=f"blocked reason={reason} status={result.status_code} "
+                                           f"content_type={content_type} url={url}")
                 queue.fail(self.store, job, "BLOCKED_BY_SOURCE", retryable=False,
                            stop_reason="BLOCKED_BY_SOURCE")
                 self.log("blocked_by_source", job_id=job["job_id"],
                          http_status=result.status_code, block_code=result.block_code,
-                         reason=reason, url=url)
+                         reason=reason, content_type=content_type, url=url)
                 return
 
-            cards, skipped = result_parser.parse_cards(result.body)
-            if result_parser.schema_anomaly(cards):
+            cards, skipped = result_parser.parse_cards(result.body, cache=card_cache)
+            if result_parser.schema_anomaly(cards, document=result.body):
                 queue.record_error(self.store, job, stage="parse", error_code="PARSER_SCHEMA_CHANGED")
                 queue.fail(self.store, job, "PARSER_SCHEMA_CHANGED", retryable=False,
                            stop_reason="PARSER_SCHEMA_CHANGED")
                 self.log("schema_changed", job_id=job["job_id"])
                 return
 
-            fresh = pagination.new_cards(cards, state)
+            # Keep one observation per id per page. Do not mark unpersisted
+            # cards seen: the post budget can stop in the middle of this DOM.
+            unique = list({card.post_id: card for card in cards}.values())
+            # Successful detail saves are durable, including across checkpoint
+            # recovery. Overlapping virtual DOM windows must not refetch them.
+            detailed_ids = set()
+            if job["detail_fetch_enabled"]:
+                with self.store.session() as db:
+                    detailed_ids = set(db.scalars(select(DivarPost.source_post_id).where(
+                        DivarPost.source_post_id.in_([card.post_id for card in unique]),
+                        DivarPost.detail_status == "available")))
+            fresh = [card for card in unique if card.post_id not in state.seen_post_ids]
             page_hash = pagination.page_hash(cards)
-            pages_this_run += 1
-            cards_total += len(cards)
+            repeated = page_hash in state.seen_page_hashes and not pending_page
+            if not pending_page:
+                pages_this_run += 1
+                cards_total += len(cards)
 
             new_this_page = 0
-            for card in fresh:
-                if new_posts_total >= max_posts:
+            partial = False
+            unchanged = [dict(source_post_id=card.post_id, price_text_raw=card.price_text_raw,
+                              price_normalized=(committed_card_cache.get(card.post_id) or {}).get('normalized_price'))
+                         for card in unique if card.post_id in state.seen_post_ids
+                         and card.post_id not in card_cache.changed_ids]
+            observed = repository.record_card_observations(self.store, job, observations=unchanged) if (
+                unchanged and time.monotonic() < deadline and not self.stop.is_set()) else {}
+            for card in unique:
+                if time.monotonic() >= deadline or self.stop.is_set():
                     stop_reason = "SAFETY_LIMIT_REACHED"
+                    partial = True
                     break
-                saved = repository.save_discovered_post(
-                    self.store, job, source_post_id=card.post_id,
-                    canonical_url=card.url, parser_version=PARSER_VERSION,
-                    title_raw=card.title_raw, price_text_raw=card.price_text_raw)
+                if new_posts_total >= max_posts and card.post_id not in state.seen_post_ids:
+                    stop_reason = "SAFETY_LIMIT_REACHED"
+                    partial = True
+                    break
+                saved = None
+                cached = committed_card_cache.get(card.post_id) or {}
+                if card.post_id in state.seen_post_ids and card.post_id not in card_cache.changed_ids:
+                    saved = observed.get(card.post_id)
+                if saved is None:
+                    fields = normalizer.card_fields(card)
+                    saved = repository.save_discovered_post(
+                        self.store, job, source_post_id=card.post_id,
+                        canonical_url=card.url, parser_version=PARSER_VERSION,
+                        title_raw=card.title_raw, price_text_raw=card.price_text_raw,
+                        fields=fields, card_only=True)
+                    cached = dict(normalized_price=str(fields['price_amount']) if fields.get('price_amount') is not None else None)
+                if saved.get("limit_reached"):
+                    stop_reason = "SAFETY_LIMIT_REACHED"
+                    partial = True
+                    break
+                state.seen_post_ids.add(card.post_id)
+                if card.post_id in card_cache.entries:
+                    committed_card_cache[card.post_id] = dict(card_cache.entries[card.post_id],
+                        normalized_price=cached.get('normalized_price'))
+                else:
+                    committed_card_cache.pop(card.post_id, None)
                 if saved["created"]:
                     new_posts_total += 1
                     new_this_page += 1
-                if job["detail_fetch_enabled"]:
+                if job["detail_fetch_enabled"] and card.post_id not in detailed_ids:
                     ok = self._fetch_detail(job, card, deadline)
+                    if not ok:
+                        queue.fail(self.store, job, "detail_error", retryable=False)
+                        return
                     details_ok += 1 if ok else 0
 
-            queue.record_page(self.store, job, page_sequence=pages_this_run,
+            queue.record_page(self.store, job, page_sequence=checkpoint["pages_seen"] + pages_this_run,
                               page_url=url, cards_count=len(cards),
                               new_cards_count=new_this_page,
                               response_status=result.status_code,
                               page_hash=page_hash)
+            next_href = pagination.next_page_link(result.body)
+            browser_action = getattr(result, "continuation", None)
+            if pending_page:
+                state.page_sequence = max(0, state.page_sequence - 1)
+            cursors_before_page = state.seen_cursors.copy()
+            status = pagination.advance(state, cards, next_href=next_href,
+                                        has_load_more=bool(pagination.load_more_control(result.body)) or
+                                        browser_action in {pagination.LOAD_MORE, "SCROLL"},
+                                        max_cycles=self.limits.max_pages,
+                                        fresh_cards=fresh or (unique if recovering_page else []))
+            if partial:
+                # An observed next link is not consumed until this page has
+                # finished. Resume must be allowed to follow it exactly once.
+                state.seen_cursors = cursors_before_page
+            if getattr(result, 'continuation_evidence', {}).get('stop_reason') == 'no_new_ids':
+                status = pagination.POSSIBLE_END_UNCONFIRMED
+            browser_checkpoint = getattr(result, "browser_checkpoint", None)
+            next_url = _absolute(next_href, url) if status == pagination.NEXT_URL else None
+            if partial or browser_action in {pagination.LOAD_MORE, "SCROLL"}:
+                next_url = url
+            if browser_checkpoint:
+                browser_checkpoint = dict(browser_checkpoint, pending_page=partial)
+            saved_state = _dump_checkpoint(state, new_posts_total, cards_total,
+                details_ok, checkpoint["pages_seen"] + pages_this_run, next_url=next_url)
+            saved_state.update(pending_page=partial, browser=browser_checkpoint,
+                               card_cache=result_parser.CardCache(entries=committed_card_cache).snapshot(state.seen_post_ids),
+                               incremental=card_cache.stats)
             queue.checkpoint(self.store, job, pages_seen=checkpoint["pages_seen"] + pages_this_run,
                              cards_seen=cards_total, new_posts=new_posts_total,
                              details_fetched=details_ok,
-                             state=_dump_checkpoint(state, new_posts_total, cards_total,
-                                                    details_ok, checkpoint["pages_seen"] + pages_this_run))
-
-            next_href = pagination.next_page_link(result.body)
-            status = pagination.advance(state, cards, next_href=next_href,
-                                        has_load_more=bool(pagination.load_more_control(result.body)),
-                                        max_cycles=self.limits.max_pages)
+                             state=saved_state)
+            pending_page = False
+            if partial or new_posts_total >= max_posts or (
+                    checkpoint["pages_seen"] + pages_this_run >= max_pages and
+                    status in {pagination.NEXT_URL, pagination.LOAD_MORE}):
+                stop_reason = "SAFETY_LIMIT_REACHED"
+                break
+            resume_replay = recovering_page
+            recovering_page = False
+            if (repeated or not fresh) and not resume_replay:
+                stop_reason = status if status in {pagination.NO_NEXT_PAGE, pagination.END_CONFIRMED} else "POSSIBLE_END_UNCONFIRMED"
+                break
             if status in (pagination.END_CONFIRMED, pagination.NO_NEXT_PAGE,
                           pagination.POSSIBLE_END_UNCONFIRMED,
                           pagination.SAFETY_LIMIT_REACHED):
@@ -200,9 +347,9 @@ class Worker:
             # NEXT_URL / LOAD_MORE: continue with the explicit public next URL.
             url = _absolute(next_href, url) if next_href else url
             if status == pagination.LOAD_MORE:
-                # Without an explicit next URL we cannot advance safely.
-                stop_reason = "POSSIBLE_END_UNCONFIRMED"
-                break
+                if browser_action not in {pagination.LOAD_MORE, "SCROLL"}:
+                    stop_reason = "POSSIBLE_END_UNCONFIRMED"
+                    break
 
         queue.complete(self.store, job, stop_reason=stop_reason)
         self.log("job_completed", job_id=job["job_id"], stop_reason=stop_reason,
@@ -220,8 +367,11 @@ class Worker:
             if getattr(result, "blocked", False):
                 queue.record_error(self.store, job, stage="detail", post_id=card.post_id,
                                    error_code=result.block_code, http_status=result.status_code)
-                return False
+                raise _SourceBlocked()
             detail = detail_parser.parse_detail(result.body, post_id=card.post_id)
+            if not detail.title_raw or not (detail.rows or detail.description_raw):
+                raise fetcher.FetchError("detail_content_missing", retryable=False,
+                                         http_status=result.status_code)
             fields = detail_parser.detail_to_fields(detail)
             repository.save_discovered_post(
                 self.store, job, source_post_id=card.post_id, canonical_url=card.url,
@@ -231,7 +381,7 @@ class Worker:
             queue.record_error(self.store, job, stage="detail", post_id=card.post_id,
                                error_code=exc.code, http_status=exc.http_status)
             return False
-        except queue.QueueError:
+        except (queue.QueueError, _SourceBlocked):
             raise
         except Exception:
             queue.record_error(self.store, job, stage="detail", post_id=card.post_id,
@@ -260,22 +410,23 @@ class Worker:
 def _absolute(href, base):
     if not href:
         return base
-    if href.startswith("http://") or href.startswith("https://"):
-        return href
-    from urllib.parse import urlsplit
-    parts = urlsplit(base)
-    return f"{parts.scheme}://{parts.netloc}{href if href.startswith('/') else '/' + href}"
+    from urllib.parse import urljoin
+    return urljoin(base, href)
 
 
 def _load_checkpoint(raw):
-    from .store import encode
     if not raw:
         return {"pagination": pagination.PageState(), "new_posts": 0,
                 "cards_seen": 0, "details_ok": 0, "pages_seen": 0}
     import json
     try:
         data = json.loads(raw)
+        # Older workers encoded the state before queue.checkpoint encoded it.
+        if isinstance(data, str):
+            data = json.loads(data)
     except (ValueError, TypeError):
+        data = {}
+    if not isinstance(data, dict):
         data = {}
     pg = pagination.PageState()
     saved = data.get("pagination") or {}
@@ -287,12 +438,13 @@ def _load_checkpoint(raw):
     pg.no_change_cycles = saved.get("no_change_cycles", 0)
     return {"pagination": pg, "new_posts": data.get("new_posts", 0),
             "cards_seen": data.get("cards_seen", 0), "details_ok": data.get("details_ok", 0),
-            "pages_seen": data.get("pages_seen", 0)}
+            "pages_seen": data.get("pages_seen", 0), "next_url": data.get("next_url"),
+            "pending_page": data.get("pending_page", False), "browser": data.get("browser"),
+            "card_cache": data.get("card_cache") if isinstance(data.get("card_cache"), dict) else {}}
 
 
-def _dump_checkpoint(state, new_posts, cards_seen, details_ok, pages_seen):
-    from .store import encode
-    return encode({
+def _dump_checkpoint(state, new_posts, cards_seen, details_ok, pages_seen, *, next_url=None):
+    return {
         "pagination": {
             "page_sequence": state.page_sequence,
             "seen_page_hashes": sorted(state.seen_page_hashes),
@@ -303,4 +455,5 @@ def _dump_checkpoint(state, new_posts, cards_seen, details_ok, pages_seen):
         },
         "new_posts": new_posts, "cards_seen": cards_seen, "details_ok": details_ok,
         "pages_seen": pages_seen,
-    })
+        "next_url": next_url,
+    }

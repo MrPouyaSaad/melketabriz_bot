@@ -1,0 +1,272 @@
+{
+  "report_created_utc": "2026-11-29T14:54:39.597684+00:00",
+  "result": "DEPLOYED_AND_VERIFIED",
+  "root_cause": "The prior (?<!re)captcha regex matched CAPTCHA_SITE_KEY/CAPTCHA_DOMAIN in ordinary client-side configuration and blocked normal search HTML before parsing.",
+  "policy_correction": {
+    "version": "divar-policy-2",
+    "classification": "Inspect parsed DOM identifiers, visible challenge instructions and explicit active challenge scripts; ignore ordinary configuration, JSON, comments and normal reCAPTCHA includes.",
+    "scan_ceiling": "4 MiB, matching the fetcher's bounded response ceiling",
+    "listing_card_presence_is_not_a_bypass": true,
+    "blocking_statuses_preserved": [
+      401,
+      403,
+      429
+    ],
+    "no_source_block_retries": true,
+    "detail_block_fix": "A blocked detail response now terminates the entire source job with BLOCKED_BY_SOURCE before a page checkpoint."
+  },
+  "regressions_added": {
+    "new_test_methods": 12,
+    "cases": [
+      "CAPTCHA_SITE_KEY",
+      "CAPTCHA_DOMAIN",
+      "normal four-card fixture",
+      "challenge with stale listing cards",
+      "JSON/JS configuration and comments",
+      "visible English/Persian instructions and security markup",
+      "four persisted offline records and checkpoint",
+      "duplicate IDs and SQL NULL optional fields",
+      "401/403/429 with one fetch and no checkpoint",
+      "empty/malformed/incomplete HTML",
+      "blocked second page preserves prior checkpoint",
+      "blocked details terminate the source for 401/403/429/challenge"
+    ],
+    "existing_recaptcha_and_grecaptcha_tests_preserved": true,
+    "fixtures": [
+      "scripts/fixtures/divar/normal_four_cards.html",
+      "scripts/fixtures/divar/challenge.html"
+    ],
+    "fixture_provenance": "Synthetic public-shaped fixtures with no cookies, tokens, private user/session data. No captured production HTML was available in the inspected locations.",
+    "offline_persisted_unique_records": 4,
+    "production_extraction_performed": false
+  },
+  "quality_gates": {
+    "executed_sequentially": true,
+    "phase_a": {
+      "tests": 13,
+      "result": "PASS",
+      "exit_code": 0
+    },
+    "phase_b": {
+      "tests": 49,
+      "existing": 37,
+      "new": 12,
+      "result": "PASS",
+      "exit_code": 0
+    },
+    "phase_c": {
+      "tests": 17,
+      "result": "PASS",
+      "exit_code": 0
+    },
+    "phase_d": {
+      "tests": 19,
+      "result": "PASS",
+      "exit_code": 0
+    },
+    "har_analyzer": {
+      "tests": 6,
+      "result": "PASS",
+      "exit_code": 0
+    },
+    "total_divar_and_har_tests": 104,
+    "migration_runner_self_test": "PASS, exit 0",
+    "deployment_preflight_self_test": {
+      "tests": 14,
+      "result": "PASS",
+      "exit_code": 0
+    },
+    "py_compile": "PASS, exit 0",
+    "offline_import_verification": "PASS, flags OFF, no worker started",
+    "git_diff_check": "PASS, exit 0",
+    "editor_diagnostics_changed_python_files": "No errors found",
+    "initial_reproduction": "Before the correction, the 48-test expanded B suite failed with 9 failures (including subtests) and a separate WinError 32 cleanup failure. The final suite contains 49 tests and exits 0.",
+    "windows_cleanup_root_cause_and_fix": "core.db's independent SQLite engine retained main.db. Dispose that pool before TEMP.cleanup; close the TestClient/collector store in D. Removed C/D cleanup-error suppression. Final B/C/D cleanup succeeds.",
+    "non_fatal_existing_warnings": [
+      "Starlette httpx TestClient deprecation",
+      "SQLAlchemy Subquery coercion in admin filtering",
+      "Git LF/CRLF conversion notices"
+    ],
+    "test_suites_run_on_production": false
+  },
+  "local_files_changed_by_this_task": [
+    "divar_collector/policy.py",
+    "divar_collector/worker.py",
+    "scripts/smoke_divar_collector_phase_b.py",
+    "scripts/smoke_divar_collector_phase_c.py",
+    "scripts/smoke_divar_collector_phase_d.py",
+    "scripts/fixtures/divar/normal_four_cards.html",
+    "scripts/fixtures/divar/challenge.html"
+  ],
+  "preexisting_changes_preserved": [
+    "deploy/DIVAR_DEPLOYMENT.md",
+    "scripts/analyze_divar_har.py",
+    "scripts/smoke_divar_har_analyzer.py",
+    "prior policy/worker/B-suite work"
+  ],
+  "deployment": {
+    "ssh_destination": "root@2.188.205.187:2238",
+    "ssh_host_key_verification": "Default SSH verification preserved",
+    "method": "Restricted staging; official safe ZIP extraction; cp -a --reflink=auto clone of active release; overlay two runtime files; preserve ownership/mode; official manifest validation/deployment lock/atomic switch.",
+    "official_controller": "/opt/advisor24/production/tools/release.py",
+    "native_incremental_mode_available": false,
+    "runtime_files_deployed": [
+      "divar_collector/policy.py",
+      "divar_collector/worker.py"
+    ],
+    "runtime_sha256": {
+      "divar_collector/policy.py": "1063365a902fc8947043ca012d54778a3898e25651c6224a38397788a8c59daa",
+      "divar_collector/worker.py": "dfbf32f6bb551929452eccb79759a967cee1e53d65f55267aa34bc40d6c31460"
+    },
+    "archive": "advisor24-20261129-144236-divarctx-delta.zip",
+    "archive_bytes": 6998,
+    "archive_sha256": "0fb701a57c9086e00c53ee337897240a35e26ce7bc3028c3be3785a67d3c01c9",
+    "archive_checksum_verified_on_server": true,
+    "full_archive_uploaded": false,
+    "test_files_uploaded_or_overlaid": false,
+    "new_release_id": "advisor24-20261129-144236-divarctx",
+    "immediate_rollback_release_id": "advisor24-20261129-135122-divarfp",
+    "additional_preserved_rollback_release_id": "advisor24-20261129-161436-d7a6597",
+    "additional_rollback_manifest_sha256": "95e2d7f933f61e2f59b29f5cad9f40d19ddd4445aa3684312d974003753239bc",
+    "new_manifest_sha256": "fab4edccd03ba553f51477860bec0eb5414a8dbb899c78fe066ab5ad95421d5d",
+    "manifest_repair": "The previous active manifest was malformed JSON. Its exact three-field schema was written as valid JSON only in the new candidate and accepted by the official validator. The previous release was preserved unchanged.",
+    "runtime_source_and_dependency_verification": "Exact deployed byte hashes match local sources; all unchanged collector Python dependencies/entrypoint/requirements match tested local content after CRLF normalization.",
+    "runtime_ownership_mode": "Both deployed modules and manifest remain uid=0,gid=0,mode=0644",
+    "database_backup": {
+      "bytes": 7408697,
+      "event": "backup_verified",
+      "path": "/var/backups/advisor24/advisor24-20261129-144236-divarctx"
+    },
+    "rollback_command_prepared_and_bash_syntax_checked": "bash /var/backups/advisor24/advisor24-20261129-144236-divarctx/rollback.sh",
+    "rollback_executed": false,
+    "services_restarted": [
+      "advisor24-web@production.service"
+    ],
+    "service_restart_reason": "The web admin routes load the changed collector policy. Main supervisor/reporter do not load these modified modules.",
+    "service_pids_before": {
+      "advisor24-web@production.service": 330062,
+      "advisor24-worker@production.service": 330067,
+      "advisor24-reporter@production.service": 330105
+    },
+    "service_pids_after": {
+      "advisor24-web@production.service": 335171,
+      "advisor24-worker@production.service": 330067,
+      "advisor24-reporter@production.service": 330105
+    },
+    "migration_planner": {
+      "PGSERVICE": "advisor24-production",
+      "ledger_exists": true,
+      "pending": [],
+      "changed": [],
+      "migration_applied": false
+    },
+    "database_writes_by_release_operator": false
+  },
+  "resources": {
+    "cpus": 1,
+    "total_memory_mib": 1967,
+    "initial_available_memory": "677 MiB (free -h)",
+    "initial_sample_cpu_busy_percent": [
+      11,
+      11
+    ],
+    "pressure_observed_and_deployment_deferred": "Available memory fell to 164 MiB. The operator aborted before candidate/backup creation or symlink/service changes; a low-memory shell monitor waited for 3 consecutive samples >=400 MiB.",
+    "safe_memory_samples_kib": [
+      688768,
+      688784,
+      735076
+    ],
+    "before_switch": {
+      "available_kib": 683056,
+      "load": "0.78 0.67 0.85 4/195 335166",
+      "oom_kill": 44
+    },
+    "immediate_post_verification": {
+      "available_kib": 694828,
+      "oom_kill": 44,
+      "load": "0.89 0.70 0.86 1/192 335211"
+    },
+    "final_available_memory_mib": 628,
+    "final_cpu_busy_percent_samples": [
+      47,
+      10,
+      12
+    ],
+    "oom_kill_counter_before_and_after": 44,
+    "new_oom_events_during_work": 0,
+    "prior_oom_event": "2026-11-29 14:07:21 UTC, before this work; no process was killed or reconfigured by this task to free memory.",
+    "deployment_resource_controls": "Sequential work, nice/ionice for dump/copy, uncompressed small backup, child-operation monitoring with a 300 MiB floor and sustained CPU saturation guard."
+  },
+  "post_deployment_actual_verification": {
+    "current": "/opt/advisor24/production/releases/advisor24-20261129-144236-divarctx",
+    "manifest": {
+      "protocol": "advisor24-release-protocol-1",
+      "version": "advisor24-20261129-144236-divarctx",
+      "archive_sha256": null
+    },
+    "runtime_sha256": {
+      "divar_collector/policy.py": "1063365a902fc8947043ca012d54778a3898e25651c6224a38397788a8c59daa",
+      "divar_collector/worker.py": "dfbf32f6bb551929452eccb79759a967cee1e53d65f55267aa34bc40d6c31460"
+    },
+    "manifest_sha256": "fab4edccd03ba553f51477860bec0eb5414a8dbb899c78fe066ab5ad95421d5d",
+    "database": {
+      "identity": [
+        "advisor24",
+        "advisor24_app"
+      ],
+      "outstanding": 0,
+      "occupied_slots": 0,
+      "database_config_matches_service": true
+    },
+    "services": {
+      "advisor24-web@production.service": "active",
+      "advisor24-worker@production.service": "active",
+      "advisor24-reporter@production.service": "active",
+      "advisor24-link-refresh.timer": "active"
+    },
+    "health_http": 200,
+    "service_pids": {
+      "advisor24-web@production.service": 335171,
+      "advisor24-worker@production.service": 330067,
+      "advisor24-reporter@production.service": 330105
+    },
+    "running_process_divar_flags": {
+      "advisor24-web@production.service": {
+        "DIVAR_COLLECTOR_ENABLED": "0",
+        "DIVAR_COLLECTOR_LIVE_FETCH": "0"
+      },
+      "advisor24-worker@production.service": {
+        "DIVAR_COLLECTOR_ENABLED": "0",
+        "DIVAR_COLLECTOR_LIVE_FETCH": "0"
+      },
+      "advisor24-reporter@production.service": {
+        "DIVAR_COLLECTOR_ENABLED": "0",
+        "DIVAR_COLLECTOR_LIVE_FETCH": "0"
+      }
+    },
+    "divar_worker": "disabled/inactive/no process",
+    "flags": {
+      "DIVAR_COLLECTOR_ENABLED": "0",
+      "DIVAR_COLLECTOR_LIVE_FETCH": "0"
+    },
+    "previous_release_unchanged": true,
+    "preserved_rollback_exists": true,
+    "resources": {
+      "available_kib": 694828,
+      "oom_kill": 44,
+      "load": "0.89 0.70 0.86 1/192 335211"
+    }
+  },
+  "final_guarantees": {
+    "no_live_divar_request_made": true,
+    "no_crawl_performed": true,
+    "divar_worker_never_started_or_enabled": true,
+    "both_divar_feature_flags_off": true,
+    "outstanding_divar_tasks": 0,
+    "occupied_worker_slots": 0,
+    "foreign_telegram_server_contacted_or_modified": false,
+    "user_deployment_runbook_modified": false,
+    "unrelated_changes_committed": false,
+    "previous_and_additional_rollback_releases_preserved": true
+  }
+}

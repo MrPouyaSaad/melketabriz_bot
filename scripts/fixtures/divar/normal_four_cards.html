@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><title>Public search</title>
+<script src="https://www.google.com/recaptcha/api.js"></script>
+<script>
+window.config = {CAPTCHA_SITE_KEY: "public-fixture-key", CAPTCHA_DOMAIN: "divar.ir",
+  captcha: {provider: "recaptcha"}, messages: {blocked: "access denied"}};
+function renderWidget() { grecaptcha.render("optional-widget"); }
+</script></head><body>
+<div class="kt-post-card"><a class="kt-post-card__action" href="/v/sample/fixture1">
+<h2 class="kt-post-card__title">آپارتمان نمونه یک</h2>
+<div class="kt-post-card__description">۱۲,۰۰۰,۰۰۰,۰۰۰ تومان</div></a></div>
+<div class="kt-post-card"><a class="kt-post-card__action" href="/v/sample/fixture2">
+<h2 class="kt-post-card__title">آپارتمان نمونه دو</h2></a></div>
+<div class="kt-post-card"><a class="kt-post-card__action" href="/v/sample/fixture3">
+<h2 class="kt-post-card__title">آپارتمان نمونه سه</h2></a></div>
+<div class="kt-post-card"><a class="kt-post-card__action" href="/v/sample/fixture4"></a></div>
+</body></html>

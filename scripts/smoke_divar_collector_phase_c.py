@@ -120,7 +120,8 @@ class WorkerLifecycle(unittest.TestCase):
         self.assertTrue(worker.once())
         with self.store.session() as db:
             row = db.get(DivarCrawlJob, job["id"])
-            self.assertEqual(row.status, "succeeded")
+            self.assertEqual(row.status, "incomplete")
+            self.assertEqual(row.stop_reason, "POSSIBLE_END_UNCONFIRMED")
             self.assertEqual(db.scalar(select(func.count()).select_from(DivarPost)), 2)
 
     def test_02_multi_page_and_detail_tasks(self):
@@ -241,17 +242,18 @@ class WorkerLifecycle(unittest.TestCase):
             repository.save_discovered_post = original
         with self.store.session() as db:
             # The job is never lost; a DB error is recorded.
-            self.assertIsNotNone(db.get(DivarCrawlJob, job["id"]))
+            self.assertNotEqual(db.get(DivarCrawlJob, job["id"]).status, "succeeded")
             self.assertGreaterEqual(db.scalar(select(func.count()).select_from(DivarCrawlError)), 1)
 
     def test_11_parser_error_schema_change(self):
         job = self._job()
-        # Empty result with a next link but zero cards repeatedly -> schema anomaly guard.
+        # Unknown markup without explicit empty-result evidence must fail.
         fetch, _ = make_fetch(["<html><body>بدون کارت</body></html>"])
         Worker(self.store, fetch=fetch).once()
         with self.store.session() as db:
             row = db.get(DivarCrawlJob, job["id"])
-            self.assertIn(row.status, {"succeeded", "failed"})
+            self.assertEqual(row.status, "failed")
+            self.assertEqual(row.stop_reason, "PARSER_SCHEMA_CHANGED")
 
     def test_12_sigterm_safe_stop(self):
         job = self._job(max_pages=5)
@@ -313,8 +315,7 @@ class WorkerLifecycle(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(verbosity=2, exit=False).result
-    try:
-        TEMP.cleanup()
-    except OSError:
-        pass
+    if "core.db" in sys.modules:
+        sys.modules["core.db"].engine.dispose()
+    TEMP.cleanup()
     sys.exit(0 if result.wasSuccessful() else 1)

@@ -1,0 +1,950 @@
+[
+  {
+    "name": "bundled-headless-shell",
+    "version": {
+      "protocolVersion": "1.3",
+      "product": "HeadlessChrome/159.0.8154.6",
+      "revision": "@98a2592026af8d673b9fa83b626ac68bdf4ae78a",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
+      "jsVersion": "15.9.128.1"
+    },
+    "arguments": [
+      "unavailable: CDPSession.send: Protocol error (Browser.getBrowserCommandLine): Command line not returned because --enable-automation not set."
+    ],
+    "page_http_requests": [],
+    "search_navigations": 0,
+    "transport_events": [
+      {
+        "type": "QUIC_SESSION_POOL_CLOSE_ALL_SESSIONS",
+        "source": {
+          "id": 13,
+          "start_time": "362156137",
+          "type": 48
+        },
+        "phase": 0,
+        "params": {
+          "after_active_sessions_size": 0,
+          "after_all_sessions_size": 0,
+          "before_active_sessions_size": 0,
+          "before_all_sessions_size": 0,
+          "net_error": -3,
+          "quic_error": "QUIC_CONNECTION_CANCELLED"
+        }
+      },
+      {
+        "type": "QUIC_SESSION_POOL_CLOSE_ALL_SESSIONS",
+        "source": {
+          "id": 9,
+          "start_time": "362156075",
+          "type": 48
+        },
+        "phase": 0,
+        "params": {
+          "after_active_sessions_size": 0,
+          "after_all_sessions_size": 0,
+          "before_active_sessions_size": 0,
+          "before_all_sessions_size": 0,
+          "net_error": -3,
+          "quic_error": "QUIC_CONNECTION_CANCELLED"
+        }
+      },
+      {
+        "type": "QUIC_SESSION_POOL_CLOSE_ALL_SESSIONS",
+        "source": {
+          "id": 4,
+          "start_time": "362156074",
+          "type": 48
+        },
+        "phase": 0,
+        "params": {
+          "after_active_sessions_size": 0,
+          "after_all_sessions_size": 0,
+          "before_active_sessions_size": 0,
+          "before_all_sessions_size": 0,
+          "net_error": -3,
+          "quic_error": "QUIC_CONNECTION_CANCELLED"
+        }
+      }
+    ]
+  },
+  {
+    "name": "installed-chrome",
+    "version": {
+      "protocolVersion": "1.3",
+      "product": "Chrome/158.0.8127.38",
+      "revision": "@bd978cc8489e498e709a40f55b1037e521b5a22d",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "jsVersion": "15.8.62.31"
+    },
+    "arguments": [
+      "unavailable: CDPSession.send: Protocol error (Browser.getBrowserCommandLine): Command line not returned because --enable-automation not set."
+    ],
+    "page_http_requests": [],
+    "search_navigations": 0,
+    "transport_events": [
+      {
+        "type": "PROXY_RESOLUTION_SERVICE",
+        "source": {
+          "id": 15,
+          "start_time": "362163478",
+          "type": 32
+        },
+        "phase": 1,
+        "params": {}
+      },
+      {
+        "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+        "source": {
+          "id": 15,
+          "start_time": "362163478",
+          "type": 32
+        },
+        "phase": 0,
+        "params": {
+          "proxy_info": "DIRECT"
+        }
+      },
+      {
+        "type": "PROXY_RESOLUTION_SERVICE",
+        "source": {
+          "id": 15,
+          "start_time": "362163478",
+          "type": 32
+        },
+        "phase": 2,
+        "params": {}
+      },
+      {
+        "type": "QUIC_SESSION_POOL_JOB",
+        "source": {
+          "id": 19,
+          "start_time": "362163478",
+          "type": 35
+        },
+        "phase": 1,
+        "params": {
+          "host": "www.gstatic.com",
+          "network_anonymization_key": "null",
+          "port": 443,
+          "privacy_mode": "enabled",
+          "proxy_chain": "[direct://]"
+        }
+      },
+      {
+        "type": "QUIC_SESSION_POOL_JOB_BOUND_TO",
+        "source": {
+          "id": 19,
+          "start_time": "362163478",
+          "type": 35
+        },
+        "phase": 0,
+        "params": {
+          "source_dependency": {
+            "id": 18,
+            "type": 17
+          }
+        }
+      },
+      {
+        "type": "BOUND_TO_QUIC_SESSION_POOL_JOB",
+        "source": {
+          "id": 18,
+          "start_time": "362163478",
+          "type": 17
+        },
+        "phase": 0,
+        "params": {
+          "source_dependency": {
+            "id": 19,
+            "type": 35
+          }
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_REQUEST",
+        "source": {
+          "id": 19,
+          "start_time": "362163478",
+          "type": 35
+        },
+        "phase": 1,
+        "params": {
+          "allow_cached_response": true,
+          "dns_query_type": "UNSPECIFIED",
+          "host": "https://www.gstatic.com",
+          "is_speculative": false,
+          "network_anonymization_key": "null",
+          "secure_dns_policy": 0
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_IPV6_REACHABILITY_CHECK",
+        "source": {
+          "id": 19,
+          "start_time": "362163478",
+          "type": 35
+        },
+        "phase": 0,
+        "params": {
+          "cached": false,
+          "ipv6_available": false
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_TASK_SEQUENCE_CREATED",
+        "source": {
+          "id": 19,
+          "start_time": "362163478",
+          "type": 35
+        },
+        "phase": 0,
+        "params": {
+          "tasks": [
+            4,
+            9,
+            0
+          ]
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_CREATE_JOB",
+        "source": {
+          "id": 19,
+          "start_time": "362163478",
+          "type": 35
+        },
+        "phase": 0,
+        "params": {}
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_JOB",
+        "source": {
+          "id": 22,
+          "start_time": "362163481",
+          "type": 14
+        },
+        "phase": 1,
+        "params": {
+          "dns_query_types": [
+            "A",
+            "AAAA",
+            "HTTPS"
+          ],
+          "host": "https://www.gstatic.com",
+          "network_anonymization_key": "null",
+          "secure_dns_mode": 0,
+          "source_dependency": {
+            "id": 19,
+            "type": 35
+          },
+          "tasks": [
+            0
+          ]
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_JOB_ATTACH",
+        "source": {
+          "id": 19,
+          "start_time": "362163478",
+          "type": 35
+        },
+        "phase": 0,
+        "params": {
+          "source_dependency": {
+            "id": 22,
+            "type": 14
+          }
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_JOB_REQUEST_ATTACH",
+        "source": {
+          "id": 22,
+          "start_time": "362163481",
+          "type": 14
+        },
+        "phase": 0,
+        "params": {
+          "priority": "IDLE",
+          "source_dependency": {
+            "id": 19,
+            "type": 35
+          }
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_JOB_STARTED",
+        "source": {
+          "id": 22,
+          "start_time": "362163481",
+          "type": 14
+        },
+        "phase": 0,
+        "params": {}
+      },
+      {
+        "type": "HOST_RESOLVER_SYSTEM_TASK",
+        "source": {
+          "id": 22,
+          "start_time": "362163481",
+          "type": 14
+        },
+        "phase": 1,
+        "params": {}
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_ATTEMPT_STARTED",
+        "source": {
+          "id": 22,
+          "start_time": "362163481",
+          "type": 14
+        },
+        "phase": 0,
+        "params": {
+          "attempt_number": 1
+        }
+      },
+      {
+        "type": "QUIC_SESSION_POOL_MARK_ALL_ACTIVE_SESSIONS_GOING_AWAY",
+        "source": {
+          "id": 9,
+          "start_time": "362163441",
+          "type": 48
+        },
+        "phase": 0,
+        "params": {}
+      },
+      {
+        "type": "QUIC_SESSION_POOL_MARK_ALL_ACTIVE_SESSIONS_GOING_AWAY",
+        "source": {
+          "id": 25,
+          "start_time": "362164182",
+          "type": 48
+        },
+        "phase": 0,
+        "params": {}
+      },
+      {
+        "type": "HOST_RESOLVER_SYSTEM_TASK",
+        "source": {
+          "id": 22,
+          "start_time": "362163481",
+          "type": 14
+        },
+        "phase": 2,
+        "params": {
+          "address_list": [
+            "142.251.151.120:0",
+            "142.251.150.120:0",
+            "142.251.152.120:0",
+            "142.251.153.120:0",
+            "142.251.157.120:0",
+            "142.251.156.120:0",
+            "142.251.155.120:0",
+            "142.251.154.120:0"
+          ],
+          "aliases": []
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_ATTEMPT_FINISHED",
+        "source": {
+          "id": 22,
+          "start_time": "362163481",
+          "type": 14
+        },
+        "phase": 0,
+        "params": {
+          "attempt_number": 1
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_JOB",
+        "source": {
+          "id": 22,
+          "start_time": "362163481",
+          "type": 14
+        },
+        "phase": 2,
+        "params": {}
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_REQUEST",
+        "source": {
+          "id": 19,
+          "start_time": "362163478",
+          "type": 35
+        },
+        "phase": 2,
+        "params": {}
+      },
+      {
+        "type": "QUIC_SESSION_POOL_JOB",
+        "source": {
+          "id": 19,
+          "start_time": "362163478",
+          "type": 35
+        },
+        "phase": 2,
+        "params": {}
+      },
+      {
+        "type": "SSL_CONNECT_JOB_CONNECT",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 1,
+        "params": {}
+      },
+      {
+        "type": "TCP_CONNECT_JOB_CONNECT",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 1,
+        "params": {}
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_IPV6_REACHABILITY_CHECK",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 0,
+        "params": {
+          "cached": true,
+          "ipv6_available": false
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_TASK_SEQUENCE_CREATED",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 0,
+        "params": {
+          "tasks": [
+            4,
+            9,
+            0
+          ]
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_CACHE_HIT",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 0,
+        "params": {
+          "results": {
+            "aliases": [],
+            "canonical_names": [],
+            "endpoint_metadatas": [],
+            "expiration": "13440443972980341",
+            "host_ports": [],
+            "hostname_results": [],
+            "ip_endpoints": [
+              {
+                "endpoint_address": "142.251.151.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.150.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.152.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.153.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.157.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.156.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.155.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.154.120",
+                "endpoint_port": 0
+              }
+            ],
+            "text_records": []
+          }
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_CACHE_HIT",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 0,
+        "params": {
+          "results": {
+            "aliases": [],
+            "canonical_names": [],
+            "endpoint_metadatas": [],
+            "expiration": "13440443972980341",
+            "host_ports": [],
+            "hostname_results": [],
+            "ip_endpoints": [
+              {
+                "endpoint_address": "142.251.151.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.150.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.152.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.153.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.157.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.156.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.155.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.154.120",
+                "endpoint_port": 0
+              }
+            ],
+            "text_records": []
+          }
+        }
+      },
+      {
+        "type": "TCP_CONNECT_JOB_CONNECTOR_CONNECT_START",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 0,
+        "params": {
+          "address": "142.251.151.120:443",
+          "connector": "first",
+          "source_dependency": {
+            "id": 28,
+            "type": 10
+          }
+        }
+      },
+      {
+        "type": "TCP_CONNECT",
+        "source": {
+          "id": 28,
+          "start_time": "362164225",
+          "type": 10
+        },
+        "phase": 1,
+        "params": {
+          "address_list": [
+            "142.251.151.120:443"
+          ],
+          "aliases": []
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "source": {
+          "id": 28,
+          "start_time": "362164225",
+          "type": 10
+        },
+        "phase": 1,
+        "params": {
+          "address": "142.251.151.120:443"
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "source": {
+          "id": 28,
+          "start_time": "362164225",
+          "type": 10
+        },
+        "phase": 2,
+        "params": {}
+      },
+      {
+        "type": "TCP_CONNECT",
+        "source": {
+          "id": 28,
+          "start_time": "362164225",
+          "type": 10
+        },
+        "phase": 2,
+        "params": {
+          "local_address": "10.4.2.2:65346",
+          "remote_address": "142.251.151.120:443"
+        }
+      },
+      {
+        "type": "TCP_CONNECT_JOB_CONNECTOR_CONNECT_COMPLETE",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 0,
+        "params": {
+          "connector": "first"
+        }
+      },
+      {
+        "type": "TCP_CONNECT_JOB_VERIFY_IP_ENDPOINT_USABLE",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 0,
+        "params": {
+          "connector": "first",
+          "is_usable": true
+        }
+      },
+      {
+        "type": "TCP_CONNECT_JOB_CONNECTOR_DONE",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 0,
+        "params": {
+          "connector": "first"
+        }
+      },
+      {
+        "type": "TCP_CONNECT_JOB_CONNECT",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 2,
+        "params": {}
+      },
+      {
+        "type": "SSL_CONNECT_JOB_SSL_CONNECT",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 0,
+        "params": {
+          "ech_config_list": "",
+          "ech_enabled": true,
+          "selected_trust_anchor_ids": "44947.2.1, 44947.2.6, 44947.2.13, 44947.2.14, 44947.2.15, 44947.2.18, 44947.2.19, 44947.2.20, 52580.200109.1.7, 52580.200109.1.8, 52580.200109.1.9, 52580.200109.1.10, 52580.200109.1.11, 52580.200109.1.12, 52580.200109.1.13, 52580.200109.1.18, 52580.200109.1.19, 11129.9.1, 11129.9.4, 11129.9.5, 11129.9.6, 11129.9.7, 11129.9.8, 11129.9.10, 11129.9.11, 11129.9.12, 11129.9.13, 11129.9.15"
+        }
+      },
+      {
+        "type": "SSL_CONNECT",
+        "source": {
+          "id": 28,
+          "start_time": "362164225",
+          "type": 10
+        },
+        "phase": 1,
+        "params": {}
+      },
+      {
+        "type": "SSL_CONNECT",
+        "source": {
+          "id": 28,
+          "start_time": "362164225",
+          "type": 10
+        },
+        "phase": 2,
+        "params": {
+          "cipher_suite": 4865,
+          "encrypted_client_hello": false,
+          "is_resumed": false,
+          "key_exchange_group": 4588,
+          "next_proto": "h2",
+          "peer_signature_algorithm": 1027,
+          "received_server_padding": false,
+          "requested_server_padding": false,
+          "version": "TLS 1.3"
+        }
+      },
+      {
+        "type": "SSL_CONNECT_JOB_CONNECT",
+        "source": {
+          "id": 27,
+          "start_time": "362164225",
+          "type": 5
+        },
+        "phase": 2,
+        "params": {}
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_REQUEST",
+        "source": {
+          "id": 2,
+          "start_time": "362163258",
+          "type": 31
+        },
+        "phase": 1,
+        "params": {
+          "allow_cached_response": true,
+          "dns_query_type": "UNSPECIFIED",
+          "host": "https://www.gstatic.com",
+          "is_speculative": false,
+          "network_anonymization_key": "null",
+          "secure_dns_policy": 0
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_IPV6_REACHABILITY_CHECK",
+        "source": {
+          "id": 2,
+          "start_time": "362163258",
+          "type": 31
+        },
+        "phase": 0,
+        "params": {
+          "cached": false,
+          "ipv6_available": false
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_TASK_SEQUENCE_CREATED",
+        "source": {
+          "id": 2,
+          "start_time": "362163258",
+          "type": 31
+        },
+        "phase": 0,
+        "params": {
+          "tasks": [
+            4,
+            9
+          ]
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_CACHE_HIT",
+        "source": {
+          "id": 2,
+          "start_time": "362163258",
+          "type": 31
+        },
+        "phase": 0,
+        "params": {
+          "results": {
+            "aliases": [],
+            "canonical_names": [],
+            "endpoint_metadatas": [],
+            "expiration": "13440443972980340",
+            "host_ports": [],
+            "hostname_results": [],
+            "ip_endpoints": [
+              {
+                "endpoint_address": "142.251.151.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.150.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.152.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.153.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.157.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.156.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.155.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.154.120",
+                "endpoint_port": 0
+              }
+            ],
+            "text_records": []
+          }
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_CACHE_HIT",
+        "source": {
+          "id": 2,
+          "start_time": "362163258",
+          "type": 31
+        },
+        "phase": 0,
+        "params": {
+          "results": {
+            "aliases": [],
+            "canonical_names": [],
+            "endpoint_metadatas": [],
+            "expiration": "13440443972980341",
+            "host_ports": [],
+            "hostname_results": [],
+            "ip_endpoints": [
+              {
+                "endpoint_address": "142.251.151.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.150.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.152.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.153.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.157.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.156.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.155.120",
+                "endpoint_port": 0
+              },
+              {
+                "endpoint_address": "142.251.154.120",
+                "endpoint_port": 0
+              }
+            ],
+            "text_records": []
+          }
+        }
+      },
+      {
+        "type": "HOST_RESOLVER_MANAGER_REQUEST",
+        "source": {
+          "id": 2,
+          "start_time": "362163258",
+          "type": 31
+        },
+        "phase": 2,
+        "params": {}
+      },
+      {
+        "type": "QUIC_SESSION_POOL_CLOSE_ALL_SESSIONS",
+        "source": {
+          "id": 9,
+          "start_time": "362163441",
+          "type": 48
+        },
+        "phase": 0,
+        "params": {
+          "after_active_sessions_size": 0,
+          "after_all_sessions_size": 0,
+          "before_active_sessions_size": 0,
+          "before_all_sessions_size": 0,
+          "net_error": -3,
+          "quic_error": "QUIC_CONNECTION_CANCELLED"
+        }
+      },
+      {
+        "type": "QUIC_SESSION_POOL_CLOSE_ALL_SESSIONS",
+        "source": {
+          "id": 12,
+          "start_time": "362163477",
+          "type": 48
+        },
+        "phase": 0,
+        "params": {
+          "after_active_sessions_size": 0,
+          "after_all_sessions_size": 0,
+          "before_active_sessions_size": 0,
+          "before_all_sessions_size": 0,
+          "net_error": -3,
+          "quic_error": "QUIC_CONNECTION_CANCELLED"
+        }
+      },
+      {
+        "type": "QUIC_SESSION_POOL_CLOSE_ALL_SESSIONS",
+        "source": {
+          "id": 25,
+          "start_time": "362164182",
+          "type": 48
+        },
+        "phase": 0,
+        "params": {
+          "after_active_sessions_size": 0,
+          "after_all_sessions_size": 0,
+          "before_active_sessions_size": 0,
+          "before_all_sessions_size": 0,
+          "net_error": -3,
+          "quic_error": "QUIC_CONNECTION_CANCELLED"
+        }
+      },
+      {
+        "type": "QUIC_SESSION_POOL_CLOSE_ALL_SESSIONS",
+        "source": {
+          "id": 6,
+          "start_time": "362163290",
+          "type": 48
+        },
+        "phase": 0,
+        "params": {
+          "after_active_sessions_size": 0,
+          "after_all_sessions_size": 0,
+          "before_active_sessions_size": 0,
+          "before_all_sessions_size": 0,
+          "net_error": -3,
+          "quic_error": "QUIC_CONNECTION_CANCELLED"
+        }
+      }
+    ]
+  }
+]

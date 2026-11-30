@@ -1,0 +1,13 @@
+{
+  "all_passed": true,
+  "previous_total": 122,
+  "total": 135,
+  "suites": {
+    "A": {"count": 13, "exit_code": 0, "seconds": 65.762, "log": "tests-A-final.log"},
+    "B": {"count": 62, "exit_code": 0, "seconds": 198.060, "log": "tests-B.log"},
+    "C": {"count": 17, "exit_code": 0, "seconds": 131.514, "log": "tests-C.log"},
+    "D": {"count": 19, "exit_code": 0, "seconds": 107.195, "log": "tests-D-final.log"},
+    "renderer": {"count": 11, "exit_code": 0, "seconds": 30.900, "log": "tests-renderer-final.log"},
+    "pagination": {"count": 13, "exit_code": 0, "seconds": 88.058, "log": "tests-pagination-final.log"}
+  }
+}

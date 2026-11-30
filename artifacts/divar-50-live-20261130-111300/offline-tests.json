@@ -1,0 +1,16 @@
+{
+  "all_passed": true,
+  "total": 145,
+  "previous_135_preserved": true,
+  "suites": {
+    "A": {"count": 13, "exit_code": 0, "seconds": 79.219, "log": "tests-A.log"},
+    "B": {"count": 62, "exit_code": 0, "seconds": 188.625, "log": "tests-B.log"},
+    "C": {"count": 17, "exit_code": 0, "seconds": 132.851, "log": "tests-C.log"},
+    "D": {"count": 19, "exit_code": 0, "seconds": 122.965, "log": "tests-D.log"},
+    "renderer": {"count": 11, "exit_code": 0, "seconds": 36.483, "log": "tests-renderer-final.log"},
+    "pagination": {"count": 13, "exit_code": 0, "seconds": 153.672, "log": "tests-pagination.log"},
+    "fifty_bounds": {"count": 10, "exit_code": 0, "seconds": 84.170, "log": "tests-fifty-final.log"}
+  },
+  "network_query_redaction_checked": true,
+  "public_title_matching_checked": true
+}

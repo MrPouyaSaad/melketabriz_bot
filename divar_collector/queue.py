@@ -272,7 +272,11 @@ def rate_wait(store, job):
         if row is None:
             db.add(DivarSourceRate(key=key, next_at=current + timedelta(seconds=store.limits.request_interval)))
             return 0
-        return max(.01, (utc(row.next_at) - current).total_seconds())
+        wait = max(.01, (utc(row.next_at) - current).total_seconds())
+        # The waiting request consumes the reserved slot too. Otherwise the
+        # next request can start immediately when that wait finishes.
+        row.next_at = max(utc(row.next_at), current) + timedelta(seconds=store.limits.request_interval)
+        return wait
 
 
 def defer(store, job, seconds):

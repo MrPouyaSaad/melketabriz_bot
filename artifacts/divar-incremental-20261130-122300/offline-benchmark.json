@@ -1,0 +1,26 @@
+{
+  "repeats": 100,
+  "fixture": "../divar-browser-discovery-20261129-192531/final-sanitized.html",
+  "before": {
+    "observed": 900,
+    "unique": 9,
+    "full_parsed": 900,
+    "duplicate_full_parses": 891,
+    "seconds": 1.8535441999556497,
+    "cpu_seconds": 1.78125,
+    "ms_per_observed_card": 2.059493555506277,
+    "peak_working_set_mib": 24.7734375,
+    "titles_urls_identical": true
+  },
+  "after": {
+    "observed": 900,
+    "unique": 9,
+    "full_parsed": 9,
+    "duplicate_full_parses": 0,
+    "seconds": 1.2796088999602944,
+    "cpu_seconds": 1.28125,
+    "ms_per_observed_card": 1.4217876666225493,
+    "peak_working_set_mib": 25.234375,
+    "titles_urls_identical": true
+  }
+}

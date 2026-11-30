@@ -1,0 +1,451 @@
+{
+  "job_id": "0210f2d03e0343379a9a5c76fe06a579",
+  "job_status": "cancelled",
+  "stop_reason": "EXECUTION_INTERRUPTED",
+  "target": 250,
+  "records_persisted": 9,
+  "unique_ids_persisted": 9,
+  "full_250_success": false,
+  "ready_for_controlled_1000_test": false,
+  "scope": {
+    "max_scrolls": 80,
+    "max_seconds": 600,
+    "detail_fetch": false,
+    "jobs": 1,
+    "workers": 1,
+    "browsers": 1,
+    "automatic_retry": false,
+    "production_touched": false
+  },
+  "execution_interrupted": true,
+  "interruption_evidence": {
+    "tool_call_status": "aborted",
+    "original_exec_session_no_longer_exists": true,
+    "python_collector_process_present_after_interruption": false,
+    "no_playwright_browser_or_driver_process_observed_after_interruption": true,
+    "live_finally_report_not_written": true,
+    "pre_cleanup": {
+      "job_status": "running",
+      "stop_reason": null,
+      "workers": [
+        {
+          "id": "13eff66e84ce4a1994e66f351d942948",
+          "state": "running",
+          "active_tasks": 1
+        }
+      ],
+      "tasks": [
+        {
+          "id": "8ffa2d361bc04ab98aec9444cb25216e",
+          "status": "running",
+          "attempts": 1,
+          "max_attempts": 1
+        }
+      ]
+    }
+  },
+  "stop_explanation": "Execution tool was interrupted. The live process exited without its finally report. No browser/source timeout, exhaustion or access block can be inferred.",
+  "recorded_cards_seen": 9,
+  "recorded_pages": 1,
+  "full_parse_total": null,
+  "duplicate_sightings_total": null,
+  "scrolls": null,
+  "request_events": null,
+  "http_response_events": null,
+  "total_seconds": null,
+  "cpu_average": null,
+  "cpu_peak": null,
+  "ram_average": null,
+  "ram_peak": null,
+  "unavailable_measurements_reason": "Measurements were held in process memory and lost when execution was interrupted. These are unknown, not zero.",
+  "milestones_50": [
+    {
+      "records": 50,
+      "reached": false
+    },
+    {
+      "records": 100,
+      "reached": false
+    },
+    {
+      "records": 150,
+      "reached": false
+    },
+    {
+      "records": 200,
+      "reached": false
+    },
+    {
+      "records": 250,
+      "reached": false
+    }
+  ],
+  "persisted_pages": [
+    {
+      "id": "fb1d48ff3ecf470a9c6bbac0d6ce8534",
+      "job_id": "0210f2d03e0343379a9a5c76fe06a579",
+      "page_sequence": 1,
+      "page_url": "https://divar.ir/s/tabriz/buy-apartment",
+      "cursor_fingerprint": null,
+      "response_status": 200,
+      "content_type": null,
+      "cards_count": 9,
+      "new_cards_count": 9,
+      "page_hash": "7c3a054762bc6c33fa6318c446a4d1966dcbeee0b60878e22122fa8d36dfe125",
+      "fetched_at": "2026-11-30 09:52:44.624215",
+      "parse_status": "ok",
+      "error_code": null
+    }
+  ],
+  "recorded_worker_errors": [],
+  "renderer_stop": {
+    "last_scroll_position": null,
+    "scroll_height": null,
+    "last_dom_post_ids": null,
+    "new_id_count": null,
+    "pending_result_requests": null,
+    "pending_telemetry_requests": null,
+    "reason": "EXECUTION_INTERRUPTED",
+    "source_end_confirmed": false,
+    "source_has_no_more_listings": "unknown",
+    "renderer_missed_new_dom": "unknown",
+    "note": "No stop-time snapshot survived; checkpoint IDs are not the final DOM IDs."
+  },
+  "checkpoint": {
+    "browser": {
+      "history": [
+        {
+          "fingerprint": "aa123887b5c06b3dc465956e864a154fefcce155ef17eb952b11f5e1a4e2b695",
+          "url": "https://divar.ir/s/tabriz/buy-apartment"
+        }
+      ],
+      "pending_page": false
+    },
+    "card_cache": {
+      "ga3q6KZV": {
+        "card": {
+          "area_text_raw": "3,600,000,000 تومان",
+          "badges": [
+            "۱۶"
+          ],
+          "description_lines": [
+            "۳,۶۰۰,۰۰۰,۰۰۰ تومان"
+          ],
+          "post_id": "ga3q6KZV",
+          "price_text_raw": "۳,۶۰۰,۰۰۰,۰۰۰ تومان",
+          "published_text_raw": null,
+          "rooms_text_raw": null,
+          "skip_reason": null,
+          "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/b3lVIrydM-NdVS_8-eBFhQ/55514cd9-c8ae-4fb5-ac32-ffcdeabc04eb.webp",
+          "title_raw": "واحد ۷۰ متری نوساز کلید نخورده اصمعی",
+          "url": "https://divar.ir/v/%D9%88%D8%A7%D8%AD%D8%AF-%DB%B7%DB%B0-%D9%85%D8%AA%D8%B1%DB%8C-%D9%86%D9%88%D8%B3%D8%A7%D8%B2-%DA%A9%D9%84%DB%8C%D8%AF-%D9%86%D8%AE%D9%88%D8%B1%D8%AF%D9%87-%D8%A7%D8%B5%D9%85%D8%B9%DB%8C/ga3q6KZV"
+        },
+        "normalized_price": "3600000000",
+        "signature": "semantic-v1:0230219a54288884180e05085af843e39ee4cd478125a34b881a8c6a47bb78fd"
+      },
+      "ga6ijNK8": {
+        "card": {
+          "area_text_raw": "117,000,000,000 تومان",
+          "badges": [
+            "پله"
+          ],
+          "description_lines": [
+            "۱۱۷,۰۰۰,۰۰۰,۰۰۰ تومان"
+          ],
+          "post_id": "ga6ijNK8",
+          "price_text_raw": "۱۱۷,۰۰۰,۰۰۰,۰۰۰ تومان",
+          "published_text_raw": null,
+          "rooms_text_raw": null,
+          "skip_reason": null,
+          "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/wAE_RI4OWHnBbTD0iffjHQ/5b3280e6-5e20-446c-9043-9ebc30908bd9.webp",
+          "title_raw": "اپارتمان لوکس",
+          "url": "https://divar.ir/v/%D8%A7%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D9%84%D9%88%DA%A9%D8%B3/ga6ijNK8"
+        },
+        "normalized_price": "117000000000",
+        "signature": "semantic-v1:4425cde90ea31a6bc80f6472cf154e51f32d04bb2edb8ec4541865954b52cf1f"
+      },
+      "gaWjwZ9K": {
+        "card": {
+          "area_text_raw": "5,800,000,000 تومان",
+          "badges": [
+            "۱۶"
+          ],
+          "description_lines": [
+            "۵,۸۰۰,۰۰۰,۰۰۰ تومان"
+          ],
+          "post_id": "gaWjwZ9K",
+          "price_text_raw": "۵,۸۰۰,۰۰۰,۰۰۰ تومان",
+          "published_text_raw": null,
+          "rooms_text_raw": null,
+          "skip_reason": null,
+          "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/Y1z5CO_9OvyGA-oZzdLGGQ/8ee17964-3008-4681-9826-8af64b333886.webp",
+          "title_raw": "آپارتمان ۱۰۰ متری لوکس بر خیابان ایده لو",
+          "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B1%DB%B0%DB%B0-%D9%85%D8%AA%D8%B1%DB%8C-%D9%84%D9%88%DA%A9%D8%B3-%D8%A8%D8%B1-%D8%AE%DB%8C%D8%A7%D8%A8%D8%A7%D9%86-%D8%A7%DB%8C%D8%AF%D9%87-%D9%84%D9%88/gaWjwZ9K"
+        },
+        "normalized_price": "5800000000",
+        "signature": "semantic-v1:0f109a9fbb3567e6b5b54a8975aba88e3da21de43418b4c936c85b95bf492e4d"
+      },
+      "galvhVKV": {
+        "card": {
+          "area_text_raw": "35,500,000,000 تومان",
+          "badges": [
+            "۴"
+          ],
+          "description_lines": [
+            "۳۵,۵۰۰,۰۰۰,۰۰۰ تومان"
+          ],
+          "post_id": "galvhVKV",
+          "price_text_raw": "۳۵,۵۰۰,۰۰۰,۰۰۰ تومان",
+          "published_text_raw": null,
+          "rooms_text_raw": null,
+          "skip_reason": null,
+          "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/r4a-Y74LOthh9dwebuLsSQ/3ab93e90-8aa2-4dc0-80a9-161a14840d81.webp",
+          "title_raw": "فروش آپارتمان ۱۴۲ متر زعفرانیه شبنم میرداماد",
+          "url": "https://divar.ir/v/%D9%81%D8%B1%D9%88%D8%B4-%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B1%DB%B4%DB%B2-%D9%85%D8%AA%D8%B1-%D8%B2%D8%B9%D9%81%D8%B1%D8%A7%D9%86%DB%8C%D9%87-%D8%B4%D8%A8%D9%86%D9%85-%D9%85%DB%8C%D8%B1%D8%AF%D8%A7%D9%85%D8%A7%D8%AF/galvhVKV"
+        },
+        "normalized_price": "35500000000",
+        "signature": "semantic-v1:f33c0ad655a21e1f5d2db625cbd8920b09ae138a50a289afb3412bd8f3551e98"
+      },
+      "ganbxL5p": {
+        "card": {
+          "area_text_raw": "6,500,000,000 تومان",
+          "badges": [
+            "عکس تزئینی"
+          ],
+          "description_lines": [
+            "۶,۵۰۰,۰۰۰,۰۰۰ تومان"
+          ],
+          "post_id": "ganbxL5p",
+          "price_text_raw": "۶,۵۰۰,۰۰۰,۰۰۰ تومان",
+          "published_text_raw": null,
+          "rooms_text_raw": null,
+          "skip_reason": null,
+          "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/WMLQrbnj-Ixfpt3M0O_QDw/d8d144bf-ff29-43be-9c27-c4e72196f7b1.webp",
+          "title_raw": "آپارتمان60متر/علامه امینی/کوچه باغ/کد423",
+          "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%8660%D9%85%D8%AA%D8%B1-%D8%B9%D9%84%D8%A7%D9%85%D9%87-%D8%A7%D9%85%DB%8C%D9%86%DB%8C-%DA%A9%D9%88%DA%86%D9%87-%D8%A8%D8%A7%D8%BA-%DA%A9%D8%AF423/ganbxL5p"
+        },
+        "normalized_price": "6500000000",
+        "signature": "semantic-v1:8d0ccbcea1b93c290818241ebb96659cc08f2378bfd88031bc6bdb13d0721f28"
+      },
+      "waFEoFJ5": {
+        "card": {
+          "area_text_raw": "3,700,000,000 تومان",
+          "badges": [
+            "پله"
+          ],
+          "description_lines": [
+            "۳,۷۰۰,۰۰۰,۰۰۰ تومان"
+          ],
+          "post_id": "waFEoFJ5",
+          "price_text_raw": "۳,۷۰۰,۰۰۰,۰۰۰ تومان",
+          "published_text_raw": null,
+          "rooms_text_raw": null,
+          "skip_reason": null,
+          "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/pUdcWY_esevB36E3MgB6Fg/98e94494-15ac-49af-84da-09de5cfaabc1.webp",
+          "title_raw": "فروش ۵۰ متر آپارتمان مجتمع مهستان اندیشه",
+          "url": "https://divar.ir/v/%D9%81%D8%B1%D9%88%D8%B4-%DB%B5%DB%B0-%D9%85%D8%AA%D8%B1-%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D9%85%D8%AC%D8%AA%D9%85%D8%B9-%D9%85%D9%87%D8%B3%D8%AA%D8%A7%D9%86-%D8%A7%D9%86%D8%AF%DB%8C%D8%B4%D9%87/waFEoFJ5"
+        },
+        "normalized_price": "3700000000",
+        "signature": "semantic-v1:7570327e9d03c87953eb8dc06f0d201c233a38cf0b3ba243b5db0165f7180ef2"
+      },
+      "waJw9hPd": {
+        "card": {
+          "area_text_raw": "8,350,000,000 تومان",
+          "badges": [
+            "۶"
+          ],
+          "description_lines": [
+            "۸,۳۵۰,۰۰۰,۰۰۰ تومان"
+          ],
+          "post_id": "waJw9hPd",
+          "price_text_raw": "۸,۳۵۰,۰۰۰,۰۰۰ تومان",
+          "published_text_raw": null,
+          "rooms_text_raw": null,
+          "skip_reason": null,
+          "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/h6RONGibUVgIA_IsA0CKRA/c1b6e5e4-eda3-42af-91bd-f20d2d2abf00.webp",
+          "title_raw": "آپارتمان ۷۰متر نقلی قره آغاج/کوچه باغ/تالار",
+          "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B7%DB%B0%D9%85%D8%AA%D8%B1-%D9%86%D9%82%D9%84%DB%8C-%D9%82%D8%B1%D9%87-%D8%A2%D8%BA%D8%A7%D8%AC-%DA%A9%D9%88%DA%86%D9%87-%D8%A8%D8%A7%D8%BA-%D8%AA%D8%A7%D9%84%D8%A7%D8%B1/waJw9hPd"
+        },
+        "normalized_price": "8350000000",
+        "signature": "semantic-v1:c921310af510ca244491cd21ef3ca32692441face84f39719ef3cece904b01d2"
+      },
+      "waKkHqio": {
+        "card": {
+          "area_text_raw": "12,500,000,000 تومان",
+          "badges": [
+            "۱۰"
+          ],
+          "description_lines": [
+            "۱۲,۵۰۰,۰۰۰,۰۰۰ تومان"
+          ],
+          "post_id": "waKkHqio",
+          "price_text_raw": "۱۲,۵۰۰,۰۰۰,۰۰۰ تومان",
+          "published_text_raw": null,
+          "rooms_text_raw": null,
+          "skip_reason": null,
+          "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/alGd1jx3GvJjLpyIycwewQ/4c735f31-1208-4483-9ba0-90ecf45a7591.webp",
+          "title_raw": "آپارتمان ۱۲۶متر در باغمیشه/۳خواب",
+          "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B1%DB%B2%DB%B6%D9%85%D8%AA%D8%B1-%D8%AF%D8%B1-%D8%A8%D8%A7%D8%BA%D9%85%DB%8C%D8%B4%D9%87-%DB%B3%D8%AE%D9%88%D8%A7%D8%A8/waKkHqio"
+        },
+        "normalized_price": "12500000000",
+        "signature": "semantic-v1:79ae006eec663a1446e590699c0c188935e27c3bb696594c31005bc25fd09360"
+      },
+      "waNY0WA-": {
+        "card": {
+          "area_text_raw": "5,300,000,000 تومان",
+          "badges": [
+            "عکس تزئینی"
+          ],
+          "description_lines": [
+            "۵,۳۰۰,۰۰۰,۰۰۰ تومان"
+          ],
+          "post_id": "waNY0WA-",
+          "price_text_raw": "۵,۳۰۰,۰۰۰,۰۰۰ تومان",
+          "published_text_raw": null,
+          "rooms_text_raw": null,
+          "skip_reason": null,
+          "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/i_CRq6_VLSqRXKfo-NW75w/650a67fb-4d82-4ea1-a370-d2a231c827e9.webp",
+          "title_raw": "فروش آپارتمان ۴۹ متری ۳ نبش در اول البرز",
+          "url": "https://divar.ir/v/%D9%81%D8%B1%D9%88%D8%B4-%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B4%DB%B9-%D9%85%D8%AA%D8%B1%DB%8C-%DB%B3-%D9%86%D8%A8%D8%B4-%D8%AF%D8%B1-%D8%A7%D9%88%D9%84-%D8%A7%D9%84%D8%A8%D8%B1%D8%B2/waNY0WA-"
+        },
+        "normalized_price": "5300000000",
+        "signature": "semantic-v1:c549e790f1c533ccc6f50d201532fb2a33456d4d83c1183db23d9d0c306d7173"
+      }
+    },
+    "cards_seen": 9,
+    "details_ok": 0,
+    "incremental": {
+      "full_parsed": 9,
+      "observed": 9,
+      "reused": 0
+    },
+    "new_posts": 9,
+    "next_url": "https://divar.ir/s/tabriz/buy-apartment",
+    "pages_seen": 1,
+    "pagination": {
+      "last_post_id": "waNY0WA-",
+      "no_change_cycles": 0,
+      "page_sequence": 1,
+      "seen_cursors": [],
+      "seen_page_hashes": [
+        "7c3a054762bc6c33fa6318c446a4d1966dcbeee0b60878e22122fa8d36dfe125"
+      ],
+      "seen_post_ids": [
+        "ga3q6KZV",
+        "ga6ijNK8",
+        "gaWjwZ9K",
+        "galvhVKV",
+        "ganbxL5p",
+        "waFEoFJ5",
+        "waJw9hPd",
+        "waKkHqio",
+        "waNY0WA-"
+      ]
+    },
+    "pending_page": false
+  },
+  "verification": {
+    "sqlite_quick_check": "ok",
+    "no_duplicate_main_rows": true,
+    "valid_ids": true,
+    "valid_urls": true,
+    "nonempty_titles": true,
+    "checkpoint_ids_equal_sqlite": true,
+    "checkpoint_count_equals_sqlite": true,
+    "cache_matches_sqlite": true,
+    "observations": 9,
+    "titles_urls_match_live_dom": null
+  },
+  "cleanup": {
+    "outstanding_tasks": 0,
+    "slot_free": true,
+    "worker_state": "stopped",
+    "browser_process_present": false,
+    "graceful_browser_close_unverified": true,
+    "local_flags": {
+      "enabled": 0,
+      "live_fetch": 0,
+      "browser": 0
+    }
+  },
+  "collector_code_unchanged": true,
+  "offline_tests_reexecuted": false,
+  "additional_live_jobs_launched": false,
+  "pagination_proven_this_run": false,
+  "live_resume_attempted": false,
+  "records": [
+    {
+      "source_post_id": "waFEoFJ5",
+      "title": "فروش ۵۰ متر آپارتمان مجتمع مهستان اندیشه",
+      "url": "https://divar.ir/v/%D9%81%D8%B1%D9%88%D8%B4-%DB%B5%DB%B0-%D9%85%D8%AA%D8%B1-%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D9%85%D8%AC%D8%AA%D9%85%D8%B9-%D9%85%D9%87%D8%B3%D8%AA%D8%A7%D9%86-%D8%A7%D9%86%D8%AF%DB%8C%D8%B4%D9%87/waFEoFJ5",
+      "price": "۳,۷۰۰,۰۰۰,۰۰۰ تومان",
+      "first_seen": "2026-11-30 09:52:44.238165",
+      "last_seen": "2026-11-30 09:52:44.238165"
+    },
+    {
+      "source_post_id": "ga6ijNK8",
+      "title": "اپارتمان لوکس",
+      "url": "https://divar.ir/v/%D8%A7%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D9%84%D9%88%DA%A9%D8%B3/ga6ijNK8",
+      "price": "۱۱۷,۰۰۰,۰۰۰,۰۰۰ تومان",
+      "first_seen": "2026-11-30 09:52:44.284669",
+      "last_seen": "2026-11-30 09:52:44.284669"
+    },
+    {
+      "source_post_id": "galvhVKV",
+      "title": "فروش آپارتمان ۱۴۲ متر زعفرانیه شبنم میرداماد",
+      "url": "https://divar.ir/v/%D9%81%D8%B1%D9%88%D8%B4-%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B1%DB%B4%DB%B2-%D9%85%D8%AA%D8%B1-%D8%B2%D8%B9%D9%81%D8%B1%D8%A7%D9%86%DB%8C%D9%87-%D8%B4%D8%A8%D9%86%D9%85-%D9%85%DB%8C%D8%B1%D8%AF%D8%A7%D9%85%D8%A7%D8%AF/galvhVKV",
+      "price": "۳۵,۵۰۰,۰۰۰,۰۰۰ تومان",
+      "first_seen": "2026-11-30 09:52:44.304888",
+      "last_seen": "2026-11-30 09:52:44.304888"
+    },
+    {
+      "source_post_id": "gaWjwZ9K",
+      "title": "آپارتمان ۱۰۰ متری لوکس بر خیابان ایده لو",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B1%DB%B0%DB%B0-%D9%85%D8%AA%D8%B1%DB%8C-%D9%84%D9%88%DA%A9%D8%B3-%D8%A8%D8%B1-%D8%AE%DB%8C%D8%A7%D8%A8%D8%A7%D9%86-%D8%A7%DB%8C%D8%AF%D9%87-%D9%84%D9%88/gaWjwZ9K",
+      "price": "۵,۸۰۰,۰۰۰,۰۰۰ تومان",
+      "first_seen": "2026-11-30 09:52:44.325065",
+      "last_seen": "2026-11-30 09:52:44.325065"
+    },
+    {
+      "source_post_id": "waKkHqio",
+      "title": "آپارتمان ۱۲۶متر در باغمیشه/۳خواب",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B1%DB%B2%DB%B6%D9%85%D8%AA%D8%B1-%D8%AF%D8%B1-%D8%A8%D8%A7%D8%BA%D9%85%DB%8C%D8%B4%D9%87-%DB%B3%D8%AE%D9%88%D8%A7%D8%A8/waKkHqio",
+      "price": "۱۲,۵۰۰,۰۰۰,۰۰۰ تومان",
+      "first_seen": "2026-11-30 09:52:44.368801",
+      "last_seen": "2026-11-30 09:52:44.368801"
+    },
+    {
+      "source_post_id": "ga3q6KZV",
+      "title": "واحد ۷۰ متری نوساز کلید نخورده اصمعی",
+      "url": "https://divar.ir/v/%D9%88%D8%A7%D8%AD%D8%AF-%DB%B7%DB%B0-%D9%85%D8%AA%D8%B1%DB%8C-%D9%86%D9%88%D8%B3%D8%A7%D8%B2-%DA%A9%D9%84%DB%8C%D8%AF-%D9%86%D8%AE%D9%88%D8%B1%D8%AF%D9%87-%D8%A7%D8%B5%D9%85%D8%B9%DB%8C/ga3q6KZV",
+      "price": "۳,۶۰۰,۰۰۰,۰۰۰ تومان",
+      "first_seen": "2026-11-30 09:52:44.405717",
+      "last_seen": "2026-11-30 09:52:44.405717"
+    },
+    {
+      "source_post_id": "waJw9hPd",
+      "title": "آپارتمان ۷۰متر نقلی قره آغاج/کوچه باغ/تالار",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B7%DB%B0%D9%85%D8%AA%D8%B1-%D9%86%D9%82%D9%84%DB%8C-%D9%82%D8%B1%D9%87-%D8%A2%D8%BA%D8%A7%D8%AC-%DA%A9%D9%88%DA%86%D9%87-%D8%A8%D8%A7%D8%BA-%D8%AA%D8%A7%D9%84%D8%A7%D8%B1/waJw9hPd",
+      "price": "۸,۳۵۰,۰۰۰,۰۰۰ تومان",
+      "first_seen": "2026-11-30 09:52:44.438551",
+      "last_seen": "2026-11-30 09:52:44.438551"
+    },
+    {
+      "source_post_id": "ganbxL5p",
+      "title": "آپارتمان60متر/علامه امینی/کوچه باغ/کد423",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%8660%D9%85%D8%AA%D8%B1-%D8%B9%D9%84%D8%A7%D9%85%D9%87-%D8%A7%D9%85%DB%8C%D9%86%DB%8C-%DA%A9%D9%88%DA%86%D9%87-%D8%A8%D8%A7%D8%BA-%DA%A9%D8%AF423/ganbxL5p",
+      "price": "۶,۵۰۰,۰۰۰,۰۰۰ تومان",
+      "first_seen": "2026-11-30 09:52:44.471016",
+      "last_seen": "2026-11-30 09:52:44.471016"
+    },
+    {
+      "source_post_id": "waNY0WA-",
+      "title": "فروش آپارتمان ۴۹ متری ۳ نبش در اول البرز",
+      "url": "https://divar.ir/v/%D9%81%D8%B1%D9%88%D8%B4-%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B4%DB%B9-%D9%85%D8%AA%D8%B1%DB%8C-%DB%B3-%D9%86%D8%A8%D8%B4-%D8%AF%D8%B1-%D8%A7%D9%88%D9%84-%D8%A7%D9%84%D8%A8%D8%B1%D8%B2/waNY0WA-",
+      "price": "۵,۳۰۰,۰۰۰,۰۰۰ تومان",
+      "first_seen": "2026-11-30 09:52:44.543958",
+      "last_seen": "2026-11-30 09:52:44.543958"
+    }
+  ],
+  "sqlite_sha256": "6249b8e668f6f1c07338dfed52e4e12faf04ab0221eff2334c2415fa831d639c"
+}

@@ -7,30 +7,48 @@ immediately. Circumvention of access limits is never permitted.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 
+from lxml import etree, html
+
 # Bumped whenever the access policy or permitted behavior changes.
-POLICY_VERSION = "divar-policy-1"
+POLICY_VERSION = "divar-policy-2"
 
 # HTTP statuses that must stop the source immediately, with no circumvention.
 BLOCKING_STATUSES = frozenset({401, 403, 429})
 
-# Substrings that indicate a CAPTCHA / bot-challenge / access-denied page.
+# Visible instructions only: never search script/configuration text for these.
 CHALLENGE_MARKERS = (
-    "captcha",
-    "cf-challenge",
-    "cf_chl",
     "attention required",
     "access denied",
     "guvenlik",
     "are you a robot",
     "unusual traffic",
+    "checking your browser",
+    "just a moment",
+    "verify you are human",
+    "verify that you are human",
+    "complete the captcha",
+    "solve the captcha",
+    "ربات نیستید",
+    "ربات نیستم",
+)
+
+# Exact DOM identifiers for challenge pages, not generic widget containers.
+_CHALLENGE_ELEMENTS = frozenset({
+    "cf-challenge", "cf-challenge-running", "challenge-form", "challenge-stage",
+    "captcha-page", "captcha_challenge", "captcha-challenge",
+})
+_ACTIVE_CHALLENGE_SCRIPT = re.compile(
+    r"(?:window\s*\.\s*)?__challenge\s*=\s*['\"]captcha['\"]"
+    r"|(?:window\s*\.\s*)?_cf_chl_opt\s*=\s*\{", re.I,
 )
 
 # Challenge markers are not always in the first 2 KiB (Divar can place the
 # challenge script/body well past the head). Scan a larger but still bounded
 # window so a CAPTCHA is never mistaken for an empty results page.
-CHALLENGE_SCAN_BYTES = 128 * 1024
+CHALLENGE_SCAN_BYTES = 4 * 1024 * 1024  # matches the fetcher's response ceiling
 
 # Terminal stop reasons recorded on a job. Only the first two mean the source
 # was fully traversed; the rest must never be shown as complete coverage.
@@ -110,14 +128,48 @@ class AccessDecision:
 
 
 def challenge_marker(body_sample: str) -> str | None:
-    """Return the matched challenge marker within the bounded scan window, or None.
+    """Classify challenge structure/instructions, ignoring client configuration.
 
-    The window is intentionally larger than the response head so a CAPTCHA that
-    Divar embeds later in the document is still detected before any parsing.
+    Inspect the entire bounded response, including challenges after stale cards.
+    Listing presence never overrides source protection. Parsing here is offline:
+    lxml does not execute scripts or load referenced resources.
     """
     if not body_sample:
         return None
-    lowered = body_sample[:CHALLENGE_SCAN_BYTES].lower()
+    sample = body_sample[:CHALLENGE_SCAN_BYTES]
+    try:
+        tree = html.fromstring(sample)
+    except (etree.ParserError, ValueError):
+        return None
+    for node in tree.iter("script"):
+        if "/cdn-cgi/challenge-platform/" in (node.get("src") or "").lower():
+            return "cf-challenge"
+        if (node.get("type") or "").lower() not in {"application/json", "application/ld+json"}:
+            if _ACTIVE_CHALLENGE_SCRIPT.search(node.text or ""):
+                return "captcha"
+    # Remove nonvisible data before inspecting DOM attributes or instructions.
+    for node in tree.xpath("//script | //style | //template | //comment() | //*[@hidden or @aria-hidden='true']"):
+        parent = node.getparent()
+        if parent is not None:
+            # Preserve any visible tail text following a hidden/config node.
+            tail = node.tail or ""
+            previous = node.getprevious()
+            if previous is not None:
+                previous.tail = (previous.tail or "") + tail
+            else:
+                parent.text = (parent.text or "") + tail
+            parent.remove(node)
+        elif node is tree:
+            return None
+    for node in tree.iter():
+        identifiers = set((node.get("id") or "").lower().split())
+        identifiers.update((node.get("class") or "").lower().split())
+        matched = identifiers & _CHALLENGE_ELEMENTS
+        if matched:
+            return sorted(matched)[0]
+        if node.tag in {"title", "h1", "h2"} and node.text_content().strip().lower() == "captcha":
+            return "captcha"
+    lowered = " ".join(tree.text_content().lower().split())
     for marker in CHALLENGE_MARKERS:
         if marker in lowered:
             return marker

@@ -123,3 +123,37 @@ Only after explicit approval: set the feature flag to on in the panel, and set
 `DIVAR_COLLECTOR_LIVE_FETCH=1`) in the environment, then
 `systemctl enable --now advisor24-divar-worker.service`. **Phase E stops before
 this step.**
+
+---
+
+## Limited live acceptance test (operator, on the Iran host only)
+
+Run only after backup verified, migration applied, panel reachable, and the
+operator approves live fetch. This is a single, tightly bounded job — **not** a
+broad crawl.
+
+1. Define one saved search in `/admin/divar/searches`:
+   one city + one area (`query_text`), category `buy-apartment`.
+2. Enable the feature flag in `/admin/divar/settings` (temporary).
+3. Set the job limits to the minimum: `max_pages=1`, `max_posts=5`,
+   `detail_fetch_enabled=off`. In the environment keep
+   `DIVAR_COLLECTOR_LIVE_FETCH=1` and `DIVAR_COLLECTOR_BROWSER` unset/`0`
+   (no browser automation), and do **not** configure any proxy rotation.
+4. Create one job from that search and run the worker for only that job:
+   ```bash
+   sudo systemctl start advisor24-divar-worker.service
+   # watch one cycle; it exits/loops per unit. Stop as soon as the job finishes:
+   sudo systemctl stop advisor24-divar-worker.service
+   ```
+5. **Stop immediately** if any response is 401/403/429 or a CAPTCHA/challenge is
+   detected — the collector records `BLOCKED_BY_SOURCE` and does not retry or
+   circumvent. Do not change IP, headers, or add proxies to get around it.
+6. Record the real outcome from the panel/DB: fetch result, cards seen, post
+   source ids, titles, and extracted fields (price/area/rooms). Confirm the
+   Parser/Normalizer output on the real cards.
+7. After the test: stop the worker (step 4) and turn the feature flag **off**
+   again in `/admin/divar/settings`. Leave `DIVAR_COLLECTOR_LIVE_FETCH` unset so
+   no further live fetch can occur.
+
+No test data is written to any other module's operational tables; the collector
+uses its own isolated schema only.

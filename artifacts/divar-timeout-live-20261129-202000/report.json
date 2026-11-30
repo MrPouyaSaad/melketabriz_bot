@@ -1,0 +1,1302 @@
+{
+  "platform": "Windows-10-10.0.19045-SP0",
+  "search_url": "https://divar.ir/s/tabriz/buy-apartment",
+  "sqlite": "C:\\Users\\pouya\\Desktop\\melketabriz_bot\\melketabriz_bot\\artifacts\\divar-timeout-live-20261129-202000\\collector-test.sqlite3",
+  "scope": {
+    "pages": 1,
+    "posts": 5,
+    "details": false,
+    "pagination": false,
+    "proxy": null,
+    "login": false,
+    "solver": false
+  },
+  "renderer_calls": 1,
+  "navigation_count": 1,
+  "http_status": 200,
+  "dom_cards": 9,
+  "parsed_cards": 9,
+  "unique_ids": 9,
+  "records_persisted": 5,
+  "storage_ms": 104.996,
+  "success": true,
+  "job_id": "2bca16ee77ca420b9a1a227cba959924",
+  "navigation_attempts": 1,
+  "network_responses": [
+    {
+      "url": "https://divar.ir/s/tabriz/buy-apartment",
+      "status": 200,
+      "resource_type": "document",
+      "content_type": "text/html; charset=utf-8"
+    },
+    {
+      "url": "https://map.divarcdn.com/places-web.json",
+      "status": 200,
+      "resource_type": "other",
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/vendors-pb-8159.400a4952.desktop.css",
+      "status": 200,
+      "resource_type": "stylesheet",
+      "content_type": "text/css"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/main-8792.b1c49f54.desktop.css",
+      "status": 200,
+      "resource_type": "stylesheet",
+      "content_type": "text/css"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/bootstrap-7547.f7cc0c6a.desktop.css",
+      "status": 200,
+      "resource_type": "stylesheet",
+      "content_type": "text/css"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/widget-base-2183.a9e7d592.desktop.css",
+      "status": 200,
+      "resource_type": "stylesheet",
+      "content_type": "text/css"
+    },
+    {
+      "url": "https://s100.divarcdn.com/static/public/search/filters-config.json?version=1.0",
+      "status": 200,
+      "resource_type": "other",
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/khesht-6326.0c046f90.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/framework-pb-2535.9429c8d6.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://www.googletagmanager.com/gtag/js?id=G-1G1K17N77F",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "application/javascript; charset=UTF-8"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/polyfills.d2f18ab7.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/observer-pb-5256.fe34ff93.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/runtime.b2a1aa2e.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/bootstrap-7547.e1e3f8f4.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/main.8459ea25.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/services-6671.d0e2ad2a.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/IRANSansWeb_Medium.9f338149.woff2",
+      "status": 200,
+      "resource_type": "font",
+      "content_type": "font/woff2"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/per-localization-9094.07ddcc01.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/components-5179.8e2541df.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/store-3962.20ff313e.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/widget-base-2183.45efe934.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/IRANSansWeb.cdb118d6.woff2",
+      "status": 200,
+      "resource_type": "font",
+      "content_type": "font/woff2"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/browse-5493.ba89f8ff.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/utils-5738.845a3011.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/vendors-pb.49aad822.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/mapbox-pb-3705.fd0339e3.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/sonnat-icons.8d898248.woff2",
+      "status": 200,
+      "resource_type": "font",
+      "content_type": "font/woff2"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/malaat-1547.fe7b5263.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/mapbox-pb-8145.3fb55164.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/lib-pb-9ff50a78-938.9c3c1b26.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/sh-b0a332a6-4631.f50abb8c.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/mapbox-pb-9540.cbf9902e.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/lazyplaceselector-3329.229a91dd.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/ic-pb-5930.1baa9ddf.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/5906.3fe3b19d.desktop.css",
+      "status": 200,
+      "resource_type": "stylesheet",
+      "content_type": "text/css"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/1827.83ee0440.desktop.css",
+      "status": 200,
+      "resource_type": "stylesheet",
+      "content_type": "text/css"
+    },
+    {
+      "url": "https://api.divar.ir/v8/search-bookmark/web/get-search-bar-empty-state",
+      "status": 200,
+      "resource_type": "xhr",
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://api.divar.ir/v8/my-divar/web/menu",
+      "status": 200,
+      "resource_type": "xhr",
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-chat-assets/2026/11/static/css/main.2cda3567.css",
+      "status": 200,
+      "resource_type": "stylesheet",
+      "content_type": "text/css"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/mapbox-pb-5906.354d61a2.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/mapbox-pb-5414.f5865dd0.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/web-assets/2026/11/mapbox-pb-1827.c6e6cccf.desktop.js",
+      "status": 200,
+      "resource_type": "script",
+      "content_type": "text/javascript"
+    },
+    {
+      "url": "https://s100.divarcdn.com/static/imgs/widget-icons/light/white_primary/v1/stairs.png",
+      "status": 200,
+      "resource_type": "image",
+      "content_type": "image/png"
+    },
+    {
+      "url": "https://s100.divarcdn.com/static/imgs/widget-icons/light/white_primary/v1/camera.png",
+      "status": 200,
+      "resource_type": "image",
+      "content_type": "image/png"
+    }
+  ],
+  "network_failures": [
+    {
+      "url": "https://region1.google-analytics.com/g/collect?v=2&tid=G-1G1K17N77F&gtm=45je6bh1v9208714227za200zd9208714227xf1&_p=1795970693689&gcd=13l3l3l3l1l1&npa=0&dma=0&_eu=AEAAAAQ&ae=a&cid=1084461182.1795970699&frm=0&ngs=1&pscdl=noapi&rcb=7&sr=1365x900&uaa=x86&uab=64&uafvl=HeadlessChrome%3B159.0.8154.6%7CNot%252FA)Brand%3B8.0.0.0%7CChromium%3B159.0.8154.6&uam=&uamb=0&uap=Windows&uapv=10.0.0&uaw=0&ul=en-us&_s=2&tag_exp=115938466~115938469~120213116~120385422~120469145~120469153~121246026~121246034~123785233&sid=1795970698&sct=1&seg=0&dl=https%3A%2F%2Fdivar.ir%2Fs%2Ftabriz%2Fbuy-apartment&dt=%D8%AE%D8%B1%DB%8C%D8%AF%20%D9%88%20%D9%81%D8%B1%D9%88%D8%B4%20%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86%D8%8C%20%D9%BE%D9%86%D8%AA%20%D9%87%D8%A7%D9%88%D8%B3%20%D9%88%20%D8%A8%D8%B1%D8%AC%20%D8%AF%D8%B1%20%D8%AA%D8%A8%D8%B1%DB%8C%D8%B2%20%D8%A8%D8%A7%20%D8%A8%D9%87%D8%AA%D8%B1%DB%8C%D9%86%20%D9%82%DB%8C%D9%85%D8%AA%20%7C%20%D8%AF%DB%8C%D9%88%D8%A7%D8%B1&en=scroll&epn.percent_scrolled=90&_et=14&tfd=12556",
+      "method": "POST",
+      "resource_type": "fetch",
+      "failure": "net::ERR_NAME_NOT_RESOLVED"
+    },
+    {
+      "url": "https://region1.google-analytics.com/g/collect?v=2&tid=G-1G1K17N77F&gtm=45je6bh1v9208714227za208zd9208714227xf1&_p=1795970693689&gcd=13l3l3l3l1l1&npa=0&dma=0&cid=1084461182.1795970699&frm=0&ngs=1&pscdl=noapi&rcb=7&sr=1365x900&uaa=x86&uab=64&uafvl=HeadlessChrome%3B159.0.8154.6%7CNot%252FA)Brand%3B8.0.0.0%7CChromium%3B159.0.8154.6&uam=&uamb=0&uap=Windows&uapv=10.0.0&uaw=0&ul=en-us&_s=1&tag_exp=115938466~115938469~120213116~120385422~120469145~120469153~121246026~121246034~123785233&sid=1795970698&sct=1&seg=0&dl=https%3A%2F%2Fdivar.ir%2Fs%2Ftabriz%2Fbuy-apartment&dt=%D8%AE%D8%B1%DB%8C%D8%AF%20%D9%88%20%D9%81%D8%B1%D9%88%D8%B4%20%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86%D8%8C%20%D9%BE%D9%86%D8%AA%20%D9%87%D8%A7%D9%88%D8%B3%20%D9%88%20%D8%A8%D8%B1%D8%AC%20%D8%AF%D8%B1%20%D8%AA%D8%A8%D8%B1%DB%8C%D8%B2%20%D8%A8%D8%A7%20%D8%A8%D9%87%D8%AA%D8%B1%DB%8C%D9%86%20%D9%82%DB%8C%D9%85%D8%AA%20%7C%20%D8%AF%DB%8C%D9%88%D8%A7%D8%B1&en=page_view&_fv=1&_nsi=1&_ss=1&_ee=1&tfd=7537",
+      "method": "POST",
+      "resource_type": "fetch",
+      "failure": "net::ERR_NAME_NOT_RESOLVED"
+    }
+  ],
+  "launch_settings": {
+    "headless": true,
+    "args": [
+      "--no-proxy-server",
+      "--log-net-log=C:\\Users\\pouya\\Desktop\\melketabriz_bot\\melketabriz_bot\\artifacts\\divar-timeout-live-20261129-202000\\netlog.json"
+    ]
+  },
+  "browser_version": "159.0.8154.6",
+  "navigation_settings": {
+    "wait_until": "domcontentloaded",
+    "timeout": 44343.049000017345
+  },
+  "completed_navigations": 1,
+  "navigation_ms": 3098.492,
+  "document_http_status": 200,
+  "content_type": "text/html; charset=utf-8",
+  "blocked": false,
+  "block_code": "",
+  "blocked_url": "",
+  "challenge_marker": null,
+  "renderer_ms": 35916,
+  "final_dom_bytes": 848348,
+  "browser_closed": true,
+  "final_dom_sha256": "585ecfba6f90840df8a3d463a0c6c5bb3fa9c0c11da0089b7becb568be5a964e",
+  "browser_samples": [
+    {
+      "href": "/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%B3%D9%86%D8%AF-%D8%AF%D8%A7%D8%B1-%D9%81%D8%B1%D9%88%D8%B4-%D9%81%D9%88%D8%B1%DB%8C/waBIY1wR",
+      "title": "آپارتمان سند دار فروش فوری"
+    },
+    {
+      "href": "/v/%DB%B1%DB%B3%DB%B5%D9%85%D8%AA%D8%B1-%D8%B7%DB%B2-%D9%81%D9%88%D9%82-%D8%AE%D9%88%D8%B4-%D9%86%D9%82%D8%B4%D9%87-%D8%A8%D8%A7%D8%BA%DA%86%D9%87-%D8%A8%D8%A7%D9%86/waKM_Ocx",
+      "title": "۱۳۵متر ط۲ فوق خوش نقشه باغچه بان"
+    },
+    {
+      "href": "/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D9%87%D9%85%DA%A9%D9%81-%D8%AF%D8%B1-%D8%AA%D9%88%DA%A9%D9%84%DB%8C-%D9%BE%D8%A7%D8%AF%D8%A7%D8%B4/waMYVQtH",
+      "title": "آپارتمان همکف در توکلی ،پاداش"
+    },
+    {
+      "href": "/v/%DB%B8%DB%B2-%D9%85%D8%AA%D8%B1-%D9%81%D9%88%D9%84-%D8%A8%D8%A7%D8%B2%D8%B3%D8%A7%D8%B2%DB%8C-%D8%B4%D8%AF%D9%87-%D9%88%D9%84%DB%8C-%D8%A7%D9%85%D8%B1-%D8%B1%D8%B4%D8%AF%DB%8C%D9%87/waMUF1Bn",
+      "title": "۸۲ متر/ فول بازسازی شده/ ولی امر/رشدیه"
+    },
+    {
+      "href": "/v/%D9%81%D8%B1%D9%88%D8%B4-%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%8683%D9%85%D8%AA%D8%B1-%D9%88%D8%B1%D8%B2%D8%B4-%D9%BE%D8%A7%D9%85%DA%86%D8%A7%D9%84/waMU1fZD",
+      "title": "فروش آپارتمان83متر/ورزش/پامچال"
+    }
+  ],
+  "skipped": [],
+  "duplicate_cards": 0,
+  "worker_ms": 38269.823,
+  "job_status": "incomplete",
+  "stop_reason": "POSSIBLE_END_UNCONFIRMED",
+  "pages_recorded": 1,
+  "checkpoint": {
+    "cards_seen": 9,
+    "details_ok": 0,
+    "new_posts": 5,
+    "next_url": null,
+    "pages_seen": 1,
+    "pagination": {
+      "last_post_id": "waMQVezn",
+      "no_change_cycles": 0,
+      "page_sequence": 1,
+      "seen_cursors": [],
+      "seen_page_hashes": [
+        "aef1ba14dc9b722c0419673143813e3d8df34a865bbd42a0272d5831ddd12d1f"
+      ],
+      "seen_post_ids": [
+        "gaTbEMNB",
+        "gacXbomc",
+        "waBIY1wR",
+        "waKM_Ocx",
+        "waMQVezn",
+        "waMU1fZD",
+        "waMUF1Bn",
+        "waMUVBL0",
+        "waMYVQtH"
+      ]
+    }
+  },
+  "observations_before_dedup": 5,
+  "errors": [],
+  "persisted": [
+    {
+      "source_post_id": "waBIY1wR",
+      "title": "آپارتمان سند دار فروش فوری",
+      "price": "۸,۰۰۰,۰۰۰,۰۰۰ تومان",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%B3%D9%86%D8%AF-%D8%AF%D8%A7%D8%B1-%D9%81%D8%B1%D9%88%D8%B4-%D9%81%D9%88%D8%B1%DB%8C/waBIY1wR"
+    },
+    {
+      "source_post_id": "waKM_Ocx",
+      "title": "۱۳۵متر ط۲ فوق خوش نقشه باغچه بان",
+      "price": "۲۳,۰۰۰,۰۰۰,۰۰۰ تومان",
+      "url": "https://divar.ir/v/%DB%B1%DB%B3%DB%B5%D9%85%D8%AA%D8%B1-%D8%B7%DB%B2-%D9%81%D9%88%D9%82-%D8%AE%D9%88%D8%B4-%D9%86%D9%82%D8%B4%D9%87-%D8%A8%D8%A7%D8%BA%DA%86%D9%87-%D8%A8%D8%A7%D9%86/waKM_Ocx"
+    },
+    {
+      "source_post_id": "waMYVQtH",
+      "title": "آپارتمان همکف در توکلی ،پاداش",
+      "price": "۴,۸۰۰,۰۰۰,۰۰۰ تومان",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D9%87%D9%85%DA%A9%D9%81-%D8%AF%D8%B1-%D8%AA%D9%88%DA%A9%D9%84%DB%8C-%D9%BE%D8%A7%D8%AF%D8%A7%D8%B4/waMYVQtH"
+    },
+    {
+      "source_post_id": "waMUF1Bn",
+      "title": "۸۲ متر/ فول بازسازی شده/ ولی امر/رشدیه",
+      "price": "۱۲,۵۰۰,۰۰۰,۰۰۰ تومان",
+      "url": "https://divar.ir/v/%DB%B8%DB%B2-%D9%85%D8%AA%D8%B1-%D9%81%D9%88%D9%84-%D8%A8%D8%A7%D8%B2%D8%B3%D8%A7%D8%B2%DB%8C-%D8%B4%D8%AF%D9%87-%D9%88%D9%84%DB%8C-%D8%A7%D9%85%D8%B1-%D8%B1%D8%B4%D8%AF%DB%8C%D9%87/waMUF1Bn"
+    },
+    {
+      "source_post_id": "waMU1fZD",
+      "title": "فروش آپارتمان83متر/ورزش/پامچال",
+      "price": "۹,۴۰۰,۰۰۰,۰۰۰ تومان",
+      "url": "https://divar.ir/v/%D9%81%D8%B1%D9%88%D8%B4-%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%8683%D9%85%D8%AA%D8%B1-%D9%88%D8%B1%D8%B2%D8%B4-%D9%BE%D8%A7%D9%85%DA%86%D8%A7%D9%84/waMU1fZD"
+    }
+  ],
+  "titles_and_urls_match_browser": true,
+  "unique_ids_selected": 5,
+  "dedup_verification_job_id": "09d40bdad8da4d6ab84f70cd074a9f3f",
+  "records_after_dedup": 5,
+  "observations_after_dedup": 10,
+  "dedup_new_records": 0,
+  "dedup_reobserved": 5,
+  "outstanding_tasks": 0,
+  "slot_free": true,
+  "worker_final_status": "stopped",
+  "final_process_flags": {
+    "enabled": 0,
+    "live_fetch": 0,
+    "browser": 0
+  },
+  "sqlite_direct_post_count": 5,
+  "sqlite_distinct_ids": 5,
+  "total_ms": 38688.469,
+  "transport_evidence": [
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 14,
+      "offset_ms": 0.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 22,
+      "offset_ms": 8.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.7:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 22,
+      "offset_ms": 9.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51142",
+        "remote_address": "185.166.104.7:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 22,
+      "offset_ms": 9.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 22,
+      "offset_ms": 835.0,
+      "phase": 2,
+      "params": {
+        "cipher_suite": 4866,
+        "encrypted_client_hello": false,
+        "is_resumed": false,
+        "key_exchange_group": 4588,
+        "next_proto": "h2",
+        "peer_signature_algorithm": 2052,
+        "received_server_padding": false,
+        "requested_server_padding": false,
+        "version": "TLS 1.3"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 51,
+      "offset_ms": 1927.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 57,
+      "offset_ms": 1928.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 63,
+      "offset_ms": 1929.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 67,
+      "offset_ms": 1930.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 71,
+      "offset_ms": 1930.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 75,
+      "offset_ms": 1931.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 79,
+      "offset_ms": 1932.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 83,
+      "offset_ms": 1934.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 87,
+      "offset_ms": 1935.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 91,
+      "offset_ms": 1937.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 95,
+      "offset_ms": 1939.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 99,
+      "offset_ms": 1941.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 103,
+      "offset_ms": 1943.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 107,
+      "offset_ms": 1944.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 112,
+      "offset_ms": 1947.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 116,
+      "offset_ms": 1947.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 120,
+      "offset_ms": 1948.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 124,
+      "offset_ms": 1949.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 128,
+      "offset_ms": 1951.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 131,
+      "offset_ms": 1965.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 137,
+      "offset_ms": 2103.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.7:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 139,
+      "offset_ms": 2104.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 141,
+      "offset_ms": 2104.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 143,
+      "offset_ms": 2105.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 145,
+      "offset_ms": 2105.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 147,
+      "offset_ms": 2105.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 149,
+      "offset_ms": 2106.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 137,
+      "offset_ms": 2106.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51155",
+        "remote_address": "185.166.104.7:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 137,
+      "offset_ms": 2106.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 139,
+      "offset_ms": 2107.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51156",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 139,
+      "offset_ms": 2107.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 141,
+      "offset_ms": 2108.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51158",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 141,
+      "offset_ms": 2108.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 143,
+      "offset_ms": 2109.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51160",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 143,
+      "offset_ms": 2109.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 145,
+      "offset_ms": 2110.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51162",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 145,
+      "offset_ms": 2110.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 147,
+      "offset_ms": 2110.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51164",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 147,
+      "offset_ms": 2110.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 149,
+      "offset_ms": 2111.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51165",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 149,
+      "offset_ms": 2111.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 151,
+      "offset_ms": 2202.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.6:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 151,
+      "offset_ms": 2203.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51169",
+        "remote_address": "185.166.104.6:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 151,
+      "offset_ms": 2204.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 137,
+      "offset_ms": 2590.0,
+      "phase": 2,
+      "params": {
+        "cipher_suite": 4866,
+        "encrypted_client_hello": false,
+        "is_resumed": false,
+        "key_exchange_group": 4588,
+        "next_proto": "h2",
+        "peer_signature_algorithm": 2052,
+        "received_server_padding": false,
+        "requested_server_padding": false,
+        "version": "TLS 1.3"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 149,
+      "offset_ms": 2591.0,
+      "phase": 2,
+      "params": {
+        "cipher_suite": 4866,
+        "encrypted_client_hello": false,
+        "is_resumed": false,
+        "key_exchange_group": 4588,
+        "next_proto": "h2",
+        "peer_signature_algorithm": 2052,
+        "received_server_padding": false,
+        "requested_server_padding": false,
+        "version": "TLS 1.3"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 161,
+      "offset_ms": 2659.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 166,
+      "offset_ms": 2660.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 166,
+      "offset_ms": 2661.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51175",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 166,
+      "offset_ms": 2661.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 168,
+      "offset_ms": 2662.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 173,
+      "offset_ms": 2663.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 178,
+      "offset_ms": 2665.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 184,
+      "offset_ms": 2876.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 192,
+      "offset_ms": 2884.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 198,
+      "offset_ms": 2964.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 200,
+      "offset_ms": 2964.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 198,
+      "offset_ms": 2964.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51178",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 198,
+      "offset_ms": 2964.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 200,
+      "offset_ms": 2965.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51180",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 200,
+      "offset_ms": 2965.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 202,
+      "offset_ms": 2966.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.9:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 202,
+      "offset_ms": 2967.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51182",
+        "remote_address": "185.166.104.9:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 202,
+      "offset_ms": 2967.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 212,
+      "offset_ms": 3058.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 217,
+      "offset_ms": 3060.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 222,
+      "offset_ms": 3061.0,
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "142.251.110.97:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": 222,
+      "offset_ms": 3061.0,
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:51184",
+        "remote_address": "142.251.110.97:443"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 222,
+      "offset_ms": 3061.0,
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 224,
+      "offset_ms": 3062.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 229,
+      "offset_ms": 3064.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 234,
+      "offset_ms": 3065.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 239,
+      "offset_ms": 3067.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 244,
+      "offset_ms": 3070.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": 249,
+      "offset_ms": 3071.0,
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": 151,
+      "offset_ms": 3572.0,
+      "phase": 2,
+      "params": {
+        "cipher_suite": 4866,
+        "encrypted_client_hello": false,
+        "is_resumed": false,
+        "key_exchange_group": 4588,
+        "next_proto": "h2",
+        "peer_signature_algorithm": 2052,
+        "received_server_padding": false,
+        "requested_server_padding": false,
+        "version": "TLS 1.3"
+      }
+    }
+  ],
+  "independent_sqlite_verification": {
+    "posts": 5,
+    "unique_ids": 5,
+    "observations": 10,
+    "tasks": [
+      [
+        "succeeded",
+        1,
+        1
+      ],
+      [
+        "succeeded",
+        1,
+        3
+      ]
+    ],
+    "occupied_slots": 0,
+    "workers": [
+      [
+        "stopped",
+        0
+      ]
+    ]
+  },
+  "offline_tests": {
+    "browser_renderer": 11,
+    "passed": true
+  },
+  "diagnosis": {
+    "previous_error": "Chromium net::ERR_TIMED_OUT, before an HTTP response was captured",
+    "previous_root_cause": "Not established: the failed run has no DNS/TCP/TLS NetLog",
+    "reproduced": false,
+    "runtime_code_changes_this_task": [],
+    "connection_settings_changed": false,
+    "timeout_increased": false,
+    "diagnostic_only_launch_argument": "--log-net-log",
+    "proxy": "DIRECT; environment and WinHTTP have no active proxy; WinINET ProxyEnable=0",
+    "dns": "OS resolved divar.ir to 185.166.104.7 and 185.166.104.6; no IPv6 address returned",
+    "network_adapter_changed": false,
+    "fetcher_difference": "requests HTTP/1.1 with OS DNS/OpenSSL versus Chromium network service, TLS and negotiated HTTP/2",
+    "separate_head_diagnostic": "One HEAD, zero navigations: HTTP 200 over HTTP/2 and TLS 1.3. JavaScript access rejected by Cross-Origin-Resource-Policy: same-origin; not a timeout",
+    "live_scope": "One search navigation, one result page, zero detail requests, no scrolling; DOM contains nine cards, Worker persists at most five",
+    "job_terminal_status": "incomplete / POSSIBLE_END_UNCONFIRMED: existing worker does not declare the full search exhausted",
+    "conclusion": "Real DOM -> existing Parser -> existing Repository -> independent SQLite succeeded with unchanged connection settings; no evidence-based transport fix justified"
+  }
+}

@@ -1,0 +1,3 @@
+# Optional: only needed with DIVAR_COLLECTOR_BROWSER=1.
+# Install the Chromium runtime separately with: playwright install chromium
+playwright>=1.65.2,<2.0

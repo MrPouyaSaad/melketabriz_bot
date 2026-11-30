@@ -41,9 +41,11 @@ def page_hash(cards):
 
 
 def new_cards(cards, state):
-    fresh = [c for c in cards if c.post_id not in state.seen_post_ids]
-    for card in fresh:
-        state.seen_post_ids.add(card.post_id)
+    fresh = []
+    for card in cards:
+        if card.post_id not in state.seen_post_ids:
+            state.seen_post_ids.add(card.post_id)
+            fresh.append(card)
     return fresh
 
 
@@ -75,7 +77,7 @@ def load_more_control(document):
 
 
 def advance(state, cards, *, next_href=None, has_load_more=False,
-            explicit_end=False, blocked=False, max_cycles=50):
+            explicit_end=False, blocked=False, max_cycles=50, fresh_cards=None):
     """Decide the next pagination action. Returns a status string.
 
     Pure decision logic (no network); the caller performs the actual fetch/scroll
@@ -91,7 +93,9 @@ def advance(state, cards, *, next_href=None, has_load_more=False,
     state.seen_page_hashes.add(current_hash)
     state.page_sequence += 1
 
-    fresh = new_cards(cards, state)
+    # The worker already deduplicates before persistence. Reusing that result
+    # avoids consuming the same page twice and falsely confirming its end.
+    fresh = new_cards(cards, state) if fresh_cards is None else fresh_cards
     if cards:
         state.last_post_id = cards[-1].post_id
 

@@ -14,11 +14,13 @@ from __future__ import annotations
 import re
 
 # Independent parser version; bump on any selector or extraction change.
-PARSER_VERSION = "divar-parser-1"
+PARSER_VERSION = "divar-parser-3"
 
 # Result-list card selectors (public search results page).
 RESULT_SELECTORS = {
     "card": "a.kt-post-card__action",
+    "card_container": ".kt-post-card",
+    "empty": ".kt-post-card__empty",
     "title": ".kt-post-card__title",
     "description": ".kt-post-card__description",
     "thumbnail": ".kt-post-card-thumbnail img",

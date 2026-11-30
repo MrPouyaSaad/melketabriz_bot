@@ -1,0 +1,1318 @@
+{
+  "platform": "Windows-10-10.0.19045-SP0",
+  "browser": "installed Google Chrome, headed",
+  "url": "https://divar.ir/s/tabriz/buy-apartment",
+  "explicit_navigations": 1,
+  "scrolls": 0,
+  "endpoint_replays": 0,
+  "proxy": null,
+  "cards": [
+    {
+      "source_post_id": "waAwo6Y_",
+      "title": "۹۸ متر دوخواب در کوی پرورش /حافظ/مارالان",
+      "url": "https://divar.ir/v/%DB%B9%DB%B8-%D9%85%D8%AA%D8%B1-%D8%AF%D9%88%D8%AE%D9%88%D8%A7%D8%A8-%D8%AF%D8%B1-%DA%A9%D9%88%DB%8C-%D9%BE%D8%B1%D9%88%D8%B1%D8%B4-%D8%AD%D8%A7%D9%81%D8%B8-%D9%85%D8%A7%D8%B1%D8%A7%D9%84%D8%A7%D9%86/waAwo6Y_",
+      "collector_parsed_source_post_id": null,
+      "id_evidence": "Literal last path segment of the observed DOM href; no endpoint was constructed or requested."
+    },
+    {
+      "source_post_id": "gaMY2fON",
+      "title": "آپارتمان 120متری بهار خرم دل کوی قاجار",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-120%D9%85%D8%AA%D8%B1%DB%8C-%D8%A8%D9%87%D8%A7%D8%B1-%D8%AE%D8%B1%D9%85-%D8%AF%D9%84-%DA%A9%D9%88%DB%8C-%D9%82%D8%A7%D8%AC%D8%A7%D8%B1/gaMY2fON",
+      "collector_parsed_source_post_id": "gaMY2fON",
+      "id_evidence": "Literal last path segment of the observed DOM href; no endpoint was constructed or requested."
+    },
+    {
+      "source_post_id": "waIwThoG",
+      "title": "آپارتمان در اندیشه مجتمع کوثر ، با قیمت مناسب",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%AF%D8%B1-%D8%A7%D9%86%D8%AF%DB%8C%D8%B4%D9%87-%D9%85%D8%AC%D8%AA%D9%85%D8%B9-%DA%A9%D9%88%D8%AB%D8%B1-%D8%A8%D8%A7-%D9%82%DB%8C%D9%85%D8%AA-%D9%85%D9%86%D8%A7%D8%B3%D8%A8/waIwThoG",
+      "collector_parsed_source_post_id": "waIwThoG",
+      "id_evidence": "Literal last path segment of the observed DOM href; no endpoint was constructed or requested."
+    },
+    {
+      "source_post_id": "ga931zsS",
+      "title": "واحد فروشی در بهشتی",
+      "url": "https://divar.ir/v/%D9%88%D8%A7%D8%AD%D8%AF-%D9%81%D8%B1%D9%88%D8%B4%DB%8C-%D8%AF%D8%B1-%D8%A8%D9%87%D8%B4%D8%AA%DB%8C/ga931zsS",
+      "collector_parsed_source_post_id": "ga931zsS",
+      "id_evidence": "Literal last path segment of the observed DOM href; no endpoint was constructed or requested."
+    },
+    {
+      "source_post_id": "ganT2CS9",
+      "title": "فروش اپارتمان۱۱۵متری/نصف راه/کوچه باغ/آزادی",
+      "url": "https://divar.ir/v/%D9%81%D8%B1%D9%88%D8%B4-%D8%A7%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86%DB%B1%DB%B1%DB%B5%D9%85%D8%AA%D8%B1%DB%8C-%D9%86%D8%B5%D9%81-%D8%B1%D8%A7%D9%87-%DA%A9%D9%88%DA%86%D9%87-%D8%A8%D8%A7%D8%BA-%D8%A2%D8%B2%D8%A7%D8%AF%DB%8C/ganT2CS9",
+      "collector_parsed_source_post_id": "ganT2CS9",
+      "id_evidence": "Literal last path segment of the observed DOM href; no endpoint was constructed or requested."
+    }
+  ],
+  "security_stop": null,
+  "related_responses": [
+    {
+      "index": 20,
+      "timestamp": "2026-11-29T15:57:36.107840+00:00",
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "resource_type": "fetch",
+      "request_payload": {
+        "reports": [
+          {
+            "user_event": {
+              "timestamp": "1795967856057",
+              "web_page_load_event": {
+                "context": {
+                  "view_id": "50d3ae8f-811a-4372-b3ae-e9b2c117f4d8",
+                  "page": "POST_LIST",
+                  "app_name": "APP_THE_WALL",
+                  "is_pwa": false,
+                  "serving_mode": "desktop",
+                  "render_mode": "ssr",
+                  "browser_tier": "HEADLESS",
+                  "app_version": "the-wall-v16-10-0",
+                  "script_mode": "ASYNC"
+                },
+                "liveness": {}
+              }
+            }
+          }
+        ],
+        "device": {
+          "os": {
+            "name": "web",
+            "version": "158"
+          }
+        }
+      },
+      "status": 200,
+      "content_type": "application/json",
+      "response_bytes": 3,
+      "response_structure": {},
+      "listing_examples": [],
+      "response_body_file": "response-020.json"
+    },
+    {
+      "index": 37,
+      "timestamp": "2026-11-29T15:57:43.824572+00:00",
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "resource_type": "fetch",
+      "request_payload": {
+        "reports": [
+          {
+            "user_event": {
+              "timestamp": "1795967863623",
+              "web_page_load_event": {
+                "context": {
+                  "view_id": "50d3ae8f-811a-4372-b3ae-e9b2c117f4d8",
+                  "page": "POST_LIST",
+                  "app_name": "APP_THE_WALL",
+                  "is_pwa": false,
+                  "serving_mode": "desktop",
+                  "render_mode": "ssr",
+                  "browser_tier": "HEADLESS",
+                  "app_version": "the-wall-v16-10-0",
+                  "script_mode": "ASYNC"
+                },
+                "load_status": {
+                  "status": "BOOT",
+                  "cause": "CAUSE_UNSPECIFIED",
+                  "elapsed": 7567
+                }
+              }
+            }
+          }
+        ],
+        "device": {
+          "os": {
+            "name": "web",
+            "version": "158"
+          }
+        }
+      },
+      "status": 200,
+      "content_type": "application/json",
+      "response_bytes": 3,
+      "response_structure": {},
+      "listing_examples": [],
+      "response_body_file": "response-037.json"
+    },
+    {
+      "index": 45,
+      "timestamp": "2026-11-29T15:57:44.433389+00:00",
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "resource_type": "fetch",
+      "request_payload": {
+        "reports": [
+          {
+            "user_event": {
+              "timestamp": "1795967864391",
+              "web_page_load_event": {
+                "context": {
+                  "view_id": "50d3ae8f-811a-4372-b3ae-e9b2c117f4d8",
+                  "page": "POST_LIST",
+                  "app_name": "APP_THE_WALL",
+                  "is_pwa": false,
+                  "serving_mode": "desktop",
+                  "render_mode": "ssr",
+                  "browser_tier": "HEADLESS",
+                  "app_version": "the-wall-v16-10-0",
+                  "script_mode": "ASYNC"
+                },
+                "load_status": {
+                  "status": "READY",
+                  "elapsed": 8335
+                }
+              }
+            }
+          }
+        ],
+        "device": {
+          "os": {
+            "name": "web",
+            "version": "158"
+          }
+        }
+      },
+      "status": 200,
+      "content_type": "application/json",
+      "response_bytes": 3,
+      "response_structure": {},
+      "listing_examples": [],
+      "response_body_file": "response-045.json"
+    },
+    {
+      "index": 49,
+      "timestamp": "2026-11-29T15:57:44.551825+00:00",
+      "url": "https://api.divar.ir/v8/search-bookmark/web/get-search-bar-empty-state",
+      "method": "POST",
+      "resource_type": "xhr",
+      "request_payload": {
+        "recent_searches": [],
+        "support_search_data": true,
+        "city_ids": [
+          "5"
+        ],
+        "user_selected_location": {
+          "places": [
+            {
+              "place_id": "5"
+            }
+          ]
+        }
+      },
+      "status": 200,
+      "content_type": "application/json",
+      "response_bytes": 23,
+      "response_structure": {
+        "widget_list": {
+          "type": "array",
+          "length": 0,
+          "first_item": null
+        }
+      },
+      "listing_examples": [],
+      "response_body_file": "response-049.json"
+    },
+    {
+      "index": 46,
+      "timestamp": "2026-11-29T15:57:44.435362+00:00",
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "resource_type": "fetch",
+      "request_payload": {
+        "reports": [
+          {
+            "user_event": {
+              "timestamp": "1795967864392",
+              "web_resources_event": {
+                "context": {
+                  "view_id": "50d3ae8f-811a-4372-b3ae-e9b2c117f4d8",
+                  "page": "POST_LIST",
+                  "app_name": "APP_THE_WALL",
+                  "is_pwa": false,
+                  "serving_mode": "desktop",
+                  "render_mode": "ssr",
+                  "browser_tier": "HEADLESS",
+                  "app_version": "the-wall-v16-10-0",
+                  "script_mode": "ASYNC"
+                },
+                "resources": [
+                  {
+                    "name": "runtime.b2a1aa2e.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 2175
+                  },
+                  {
+                    "name": "observer-pb-5256.fe34ff93.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 2801
+                  },
+                  {
+                    "name": "widget-base-2183.45efe934.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 3461
+                  },
+                  {
+                    "name": "main.8459ea25.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 3838
+                  },
+                  {
+                    "name": "khesht-6326.0c046f90.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 3850
+                  },
+                  {
+                    "name": "vendors-pb.49aad822.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 4704
+                  },
+                  {
+                    "name": "polyfills.d2f18ab7.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 4883
+                  },
+                  {
+                    "name": "browse-5493.ba89f8ff.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 4939
+                  },
+                  {
+                    "name": "bootstrap-7547.e1e3f8f4.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 5483
+                  },
+                  {
+                    "name": "per-localization-9094.07ddcc01.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 5530
+                  },
+                  {
+                    "name": "store-3962.20ff313e.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 5766
+                  },
+                  {
+                    "name": "components-5179.8e2541df.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 5847
+                  },
+                  {
+                    "name": "utils-5738.845a3011.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 5967
+                  },
+                  {
+                    "name": "services-6671.d0e2ad2a.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 6366
+                  },
+                  {
+                    "name": "framework-pb-2535.9429c8d6.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 6697
+                  },
+                  {
+                    "name": "lazyplaceselector-3329.229a91dd.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 6891
+                  },
+                  {
+                    "name": "mapbox-pb-9540.cbf9902e.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 6892
+                  },
+                  {
+                    "name": "sh-b0a332a6-4631.f50abb8c.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 6893
+                  },
+                  {
+                    "name": "mapbox-pb-8145.3fb55164.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 6895
+                  },
+                  {
+                    "name": "lib-pb-9ff50a78-938.9c3c1b26.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 6947
+                  },
+                  {
+                    "name": "ic-pb-5930.1baa9ddf.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 7041
+                  },
+                  {
+                    "name": "mapbox-pb-3705.fd0339e3.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 7266
+                  },
+                  {
+                    "name": "malaat-1547.fe7b5263.desktop.js",
+                    "resource_type": "JAVASCRIPT",
+                    "module_type": "MODULE",
+                    "status": "SUCCESS",
+                    "duration": 7569
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "device": {
+          "os": {
+            "name": "web",
+            "version": "158"
+          }
+        }
+      },
+      "status": 200,
+      "content_type": "application/json",
+      "response_bytes": 3,
+      "response_structure": {},
+      "listing_examples": [],
+      "response_body_file": "response-046.json"
+    },
+    {
+      "index": 50,
+      "timestamp": "2026-11-29T15:57:44.553511+00:00",
+      "url": "https://api.divar.ir/v8/my-divar/web/menu",
+      "method": "POST",
+      "resource_type": "xhr",
+      "request_payload": {
+        "menu_id": "MY_DIVAR_MENU_ID_HEADER"
+      },
+      "status": 200,
+      "content_type": "application/json",
+      "response_bytes": 6561,
+      "response_structure": {
+        "widget_list": {
+          "type": "array",
+          "length": 6,
+          "first_item": {
+            "widget_type": "str",
+            "data": {
+              "@type": "str",
+              "title": "str",
+              "image_url": "str",
+              "action": {
+                "type": "str",
+                "payload": {
+                  "@type": "str",
+                  "open_form_page_payload": "dict"
+                },
+                "page_pop_link": "bool"
+              },
+              "has_divider": "bool",
+              "has_notification": "bool",
+              "icon": {
+                "image_url_dark": "str",
+                "image_url_light": "str",
+                "icon_name": "str",
+                "icon_color": "str"
+              },
+              "notification_text": "str",
+              "description": "str",
+              "has_arrow": "bool",
+              "small": "bool",
+              "last_notification_date": "str",
+              "uid": "str",
+              "fullwidth": "bool",
+              "truncate_title": "bool"
+            },
+            "visibility_condition": {
+              "type": "array",
+              "length": 0,
+              "first_item": null
+            },
+            "uid": "str"
+          }
+        }
+      },
+      "listing_examples": [],
+      "response_body_file": "response-050.json"
+    },
+    {
+      "index": 54,
+      "timestamp": "2026-11-29T15:57:46.033530+00:00",
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "resource_type": "fetch",
+      "request_payload": {
+        "reports": [
+          {
+            "user_event": {
+              "timestamp": "1795967863806",
+              "web_view_event": {
+                "serving_mode": "desktop",
+                "is_pwa": false,
+                "host_os_name": "Windows",
+                "theme": "light",
+                "browser": "Chrome",
+                "browser_version": "158",
+                "os_version": "10",
+                "rwv": {
+                  "platform": "",
+                  "version": "",
+                  "api_version": "",
+                  "version_code": ""
+                }
+              }
+            }
+          },
+          {
+            "api_call": {
+              "timestamp": "1795967863916",
+              "path": "https://s100.divarcdn.com/static/public/search/filters-config.json?version=1.0",
+              "method": "GET",
+              "status_code": 200,
+              "response_time": 107,
+              "cdn_edge_node": "70004",
+              "cdn_provider": "sotoon cdn",
+              "cdn_cache_status": "HIT"
+            }
+          },
+          {
+            "api_call": {
+              "timestamp": "1795967864225",
+              "path": "https://map.divarcdn.com/places-web.json",
+              "method": "GET",
+              "status_code": 200,
+              "response_time": 417,
+              "cdn_edge_node": "2003",
+              "cdn_provider": "sotoon cdn",
+              "cdn_cache_status": "HIT"
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967864403",
+              "widget_render_event": {
+                "widget_name": "I_SELECTIVE_RANGE_ROW",
+                "version": "v2"
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967864404",
+              "widget_render_event": {
+                "widget_name": "I_MULTI_SELECT_V2_ROW",
+                "version": "v2"
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967864404",
+              "widget_render_event": {
+                "widget_name": "TITLE_ROW",
+                "version": "v2"
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967864404",
+              "widget_render_event": {
+                "widget_name": "I_TOGGLE_ROW",
+                "version": "v2"
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967864404",
+              "widget_render_event": {
+                "widget_name": "I_TOGGLE_ROW",
+                "version": "v2"
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967864408",
+              "widget_render_event": {
+                "widget_name": "I_SINGLE_SELECT_ROW",
+                "version": "v2"
+              }
+            }
+          },
+          {
+            "api_call": {
+              "timestamp": "1795967864935",
+              "path": "https://api.divar.ir/v8/my-divar/web/menu",
+              "method": "POST",
+              "status_code": 200,
+              "response_time": 391,
+              "cdn_edge_node": "70004",
+              "cdn_provider": "sotoon cdn",
+              "cdn_cache_status": "BYPASS"
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967865936",
+              "read_flag_event": {
+                "name": "web_sentry_sample_rate",
+                "double_value": 0.2
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967865936",
+              "read_flag_event": {
+                "name": "web_sentry_replays_sample_rate",
+                "double_value": 0
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967865936",
+              "read_flag_event": {
+                "name": "is_circle_location_enabled",
+                "bool_value": true
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967865936",
+              "read_flag_event": {
+                "name": "post-stats-batch-event-web-flush-interval-sec",
+                "double_value": 20
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967865936",
+              "read_flag_event": {
+                "name": "post-stats-batch-event-web-max-batch-size",
+                "double_value": 20
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967865936",
+              "read_flag_event": {
+                "name": "is_web_proactive_refresh_enabled",
+                "bool_value": true
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967865936",
+              "read_flag_event": {
+                "name": "web_client_exporter_disabled",
+                "bool_value": false
+              }
+            }
+          },
+          {
+            "user_event": {
+              "timestamp": "1795967865936",
+              "read_flag_event": {
+                "name": "web_client_exporter_user_event_sample_rate",
+                "double_value": 1
+              }
+            }
+          }
+        ],
+        "device": {
+          "os": {
+            "name": "web",
+            "version": "158.0.0.0"
+          }
+        }
+      },
+      "status": 200,
+      "content_type": "application/json",
+      "response_bytes": 3,
+      "response_structure": {},
+      "listing_examples": [],
+      "response_body_file": "response-054.json"
+    },
+    {
+      "index": 73,
+      "timestamp": "2026-11-29T15:58:02.836889+00:00",
+      "url": "https://map.divar.ir/back/style/prod/style-light-view-port-v1.0.0-abef6830-balad.json",
+      "method": "GET",
+      "resource_type": "fetch",
+      "request_payload": null,
+      "status": 200,
+      "content_type": "application/json",
+      "response_bytes": 95763,
+      "response_structure": {
+        "version": "int",
+        "name": "str",
+        "metadata": {
+          "mapbox:type": "str",
+          "mapbox:print": {
+            "units": "str",
+            "width": "str",
+            "format": "str",
+            "height": "str",
+            "resolution": "str"
+          },
+          "mapbox:groups": {
+            "114a6786f2fca8d9e4f3d6896623489c": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "1370eb84c947af67c4d9c379379c2b27": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "1f73a93a904c9538aa69c0164d47e524": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "25e272c4deedf80ba29f6c3a848b36f8": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "35b681838ea74acadca2508f091e9421": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "4d2e6105a3195da94c11fe1074deb1e8": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "50e54122de3a97bf10df671024056c6e": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "54190af360cd6d410b7c43d23a6f98b2": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "607d3711d50c33c885d04e2f734723ca": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "69474a95c6c26932b07d0aa16440077a": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "6d0bdb4734ce89fd25a3cb754a559c4b": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "a82c0f5e830fa7000a58e51f892bcb92": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "b3039f00f949deaa0b46070bae2b2157": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "b78d5db70baad87124a2c1aefe76a748": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "ba35af5ab06c84391ccde917286a6d88": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "e83e1e55fdad70324b2a9f5f49edc70f": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "f51a8cb54b70ab21afdf386fd58246a6": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "f7027807b47f250797b52f3a5684ca43": {
+              "name": "str",
+              "collapsed": "bool"
+            },
+            "f835a9c4a71ba83b30540afa16ceb99a": {
+              "name": "str",
+              "collapsed": "bool"
+            }
+          },
+          "maputnik:renderer": "str",
+          "balad_studio::name": "str",
+          "mapbox:sdk-support": {
+            "js": "str",
+            "ios": "str",
+            "android": "str"
+          },
+          "mapbox:autocomposite": "bool",
+          "mapbox:trackposition": "bool"
+        },
+        "center": {
+          "type": "array",
+          "length": 2,
+          "first_item": "float"
+        },
+        "zoom": "int",
+        "bearing": "int",
+        "pitch": "int",
+        "sources": {
+          "high_update": {
+            "type": "str",
+            "tiles": {
+              "type": "array",
+              "length": 1,
+              "first_item": "str"
+            },
+            "minzoom": "int",
+            "maxzoom": "int"
+          },
+          "low_update": {
+            "type": "str",
+            "tiles": {
+              "type": "array",
+              "length": 1,
+              "first_item": "str"
+            },
+            "minzoom": "int",
+            "maxzoom": "int"
+          },
+          "freezed_zoom_11": {
+            "type": "str",
+            "tiles": {
+              "type": "array",
+              "length": 1,
+              "first_item": "str"
+            },
+            "minzoom": "int",
+            "maxzoom": "int"
+          },
+          "divar-map-discovery-active-marker-source": {
+            "type": "str",
+            "data": {
+              "type": "str",
+              "features": {
+                "type": "array",
+                "length": 0,
+                "first_item": null
+              }
+            }
+          },
+          "divar-map-discovery-posts-history-source": {
+            "type": "str",
+            "data": {
+              "type": "str",
+              "features": {
+                "type": "array",
+                "length": 0,
+                "first_item": null
+              }
+            }
+          },
+          "divar-map-discovery-place-outline-source": {
+            "type": "str",
+            "data": {
+              "type": "str",
+              "geometry": {
+                "type": "str",
+                "coordinates": {
+                  "type": "array",
+                  "length": 0,
+                  "first_item": null
+                }
+              },
+              "properties": {}
+            }
+          },
+          "divar-map-discovery-view-port-posts-source": {
+            "type": "str",
+            "data": {
+              "type": "str",
+              "features": {
+                "type": "array",
+                "length": 0,
+                "first_item": null
+              }
+            }
+          },
+          "divar-map-discovery-view-port-clusters-source": {
+            "type": "str",
+            "data": {
+              "type": "str",
+              "features": {
+                "type": "array",
+                "length": 0,
+                "first_item": null
+              }
+            }
+          },
+          "divar-map-discovery-draw-fill-source": {
+            "type": "str",
+            "data": {
+              "type": "str",
+              "geometry": {
+                "type": "str",
+                "coordinates": {
+                  "type": "array",
+                  "length": 0,
+                  "first_item": null
+                }
+              },
+              "properties": {}
+            }
+          },
+          "divar-map-discovery-draw-outline-source": {
+            "type": "str",
+            "data": {
+              "type": "str",
+              "geometry": {
+                "type": "str",
+                "coordinates": {
+                  "type": "array",
+                  "length": 0,
+                  "first_item": null
+                }
+              },
+              "properties": {}
+            }
+          }
+        },
+        "sprite": "str",
+        "glyphs": "str",
+        "layers": {
+          "type": "array",
+          "length": 128,
+          "first_item": {
+            "id": "str",
+            "type": "str",
+            "layout": {
+              "visibility": "str"
+            },
+            "paint": {
+              "background-color": "str"
+            }
+          }
+        },
+        "draft": "bool",
+        "owner": "str",
+        "created": "str",
+        "modified": "str",
+        "visibility": "str",
+        "id": "str"
+      },
+      "listing_examples": [],
+      "response_body_file": "response-073.json"
+    },
+    {
+      "index": 76,
+      "timestamp": "2026-11-29T15:58:03.419450+00:00",
+      "url": "https://map.divar.ir/back/style/prod/sprite/v1.0.0-abef6830/sprite.json",
+      "method": "GET",
+      "resource_type": "fetch",
+      "request_payload": null,
+      "status": 200,
+      "content_type": "application/json",
+      "response_bytes": 30167,
+      "response_structure": {
+        "AliQapuPalace": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "AvicennaMausoleum": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Azadi2": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "BaqchehJooqPalace": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "BazaarofArak": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "BeladShapoorCaravanserai": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Blue-08": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Book-fair-20": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Casualties-01": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Casualties-02": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Casualties-03": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Casualties-04": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Casualties-05": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Casualties-06": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "ChaleshtorCastle": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "ChehelsotounQazvin": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "DomeofSoltaniyeh": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "DowlatAbadGarden": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "ElGoli": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "FatimaMasumehShrine": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "FavoriteIcons-home": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "FavoriteIcons-other": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "FavoriteIcons-work": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "GonbadGhabous": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "GregorianChurch": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Hafezieh": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "ImamRezashrine": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "JamehMosqueofSari": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "MofakhamMirrorHouse": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "MoshirDivaanMansion": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "NazaretHouseShahrestanak": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Pin-destination": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Pin-disable": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Pin-origin": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "RAIN": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "RangoonihaMosque": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "SemnanArgGate": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "ShazdehGarden": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "SheikhZahedGilani": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "SoltaniMosqueofBorujerd": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Tarh-box-03": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Tarh-box-04": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "Tarh-box-05": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "TekyehBiglarbeygi": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        },
+        "TissMosque": {
+          "height": "int",
+          "pixelRatio": "int",
+          "width": "int",
+          "x": "int",
+          "y": "int"
+        }
+      },
+      "listing_examples": [],
+      "response_body_file": "response-076.json"
+    }
+  ],
+  "console_errors": [
+    "Failed to load resource: net::ERR_NAME_NOT_RESOLVED",
+    "Failed to load resource: net::ERR_NAME_NOT_RESOLVED",
+    "Failed to load resource: net::ERR_FAILED"
+  ],
+  "page_errors": [],
+  "browser_version": "158.0.8127.38",
+  "initial_html": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "bytes": 710829,
+    "sha256": "328f7991ad2b2f919a39c45ba2227bea016f911cbec6eb8f4db0d112001977ad",
+    "parsed_cards": 0,
+    "captcha_site_key_present": true,
+    "captcha_domain_present": true,
+    "challenge_marker": null
+  },
+  "final_url": "https://divar.ir/s/tabriz/buy-apartment",
+  "page_title": "خرید و فروش آپارتمان، پنت هاوس و برج در تبریز با بهترین قیمت | دیوار",
+  "final_selector_count": 9,
+  "final_progressbar_count": 1,
+  "browser_closed": true,
+  "elapsed_seconds": 34.571,
+  "network_requests": 92,
+  "network_responses": 76,
+  "findings": {
+    "rendering": "Initial document has zero parsed cards; after normal JavaScript execution the DOM contains 9 matching anchors. Only the first five were inspected.",
+    "listing_api_observed": false,
+    "network_json_listing_examples": 0,
+    "data_origin": "JavaScript renders the cards. No separate listing-bearing XHR/fetch response was observed. Embedded bootstrap data is a hypothesis, not a verified payload path.",
+    "capture_limitation": "Inline scripts were removed when sanitizing the initial and final HTML. Their bootstrap payload structure was not retained. The browser is closed, and no second navigation is authorized or attempted.",
+    "current_fetcher": "FetchResult transports HTML but does not execute JavaScript. The current HTML result parser therefore cannot extract these rendered cards from the initial response alone.",
+    "browser_renderer": "A browser renderer is a demonstrated working source of card DOM for this first page. Direct HTTP access to a listing API was not tested or established.",
+    "parser_bug_observed": {
+      "source_post_id": "waAwo6Y_",
+      "current_parser_result": null,
+      "reason": "_post_id_from_href requires isalnum(), which excludes the underscore present in this real observed URL. No project code was modified."
+    },
+    "main_code_changes": false
+  }
+}

@@ -1,0 +1,434 @@
+{
+  "report_created_utc": "2026-11-29T15:26:35.083141+00:00",
+  "result": "NOT_EXECUTED_RESOURCE_PRESSURE_AND_FINAL_SERVER_ACCESS_TIMEOUT",
+  "extraction_success": false,
+  "objective_complete": false,
+  "ssh_destination": "root@2.188.205.187:2238",
+  "active_release_last_verified": "advisor24-20261129-144236-divarctx",
+  "requested_search": "https://divar.ir/s/tabriz/buy-apartment",
+  "requested_limits": {
+    "pages": 1,
+    "listings": 5,
+    "worker_slots": 1,
+    "request_interval_seconds": 2,
+    "details": false,
+    "browser": false,
+    "proxy": null
+  },
+  "test_results": {
+    "job_id": null,
+    "job_created": false,
+    "live_divar_request_count": 0,
+    "http_status": null,
+    "pages_fetched": 0,
+    "cards_detected": null,
+    "cards_parsed": null,
+    "unique_ids": null,
+    "records_persisted_by_this_test": 0,
+    "duplicate_count": null,
+    "observations_created": 0,
+    "checkpoint_created": false,
+    "job_terminal_status": null,
+    "null_count_explanation": "Card/ID/duplicate counts were not measured because no live request or job was executed; they are not invented zero-card extraction results."
+  },
+  "initial_read_only_verification": {
+    "utc": "2026-11-29T15:05:52Z",
+    "health_http": 200,
+    "main_services": {
+      "web": "active",
+      "worker": "active",
+      "reporter": "active"
+    },
+    "divar_worker": {
+      "enabled": "disabled",
+      "active": "inactive"
+    },
+    "environment_flags": {
+      "DIVAR_COLLECTOR_ENABLED": "0",
+      "DIVAR_COLLECTOR_LIVE_FETCH": "0"
+    },
+    "browser_flag": "unset; defaults OFF",
+    "request_interval_seconds": "unset; defaults 2",
+    "configured_proxy_keys": [],
+    "database_preflight": {
+      "historical_jobs_total": 10,
+      "historical_jobs_by_status": {
+        "cancelled": 5,
+        "failed": 2,
+        "succeeded": 3
+      },
+      "active_jobs": 0,
+      "outstanding_tasks": 0,
+      "worker_slot_count": 1,
+      "occupied_slots": 0,
+      "posts_total": 0
+    },
+    "runtime_hashes_match_deployed_fix": true
+  },
+  "resource_verification": {
+    "total_ram_mib": 1967,
+    "initial_available_ram_mib": 395,
+    "initial_cpu_busy_percent_samples": [
+      82,
+      56
+    ],
+    "later_pretest_cpu_busy_percent_samples": [
+      12,
+      13
+    ],
+    "monitor_samples": [
+      {
+        "utc": "2026-11-29T15:12:36Z",
+        "available_kib": 261652,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:12:46Z",
+        "available_kib": 269628,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:12:56Z",
+        "available_kib": 269632,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:13:06Z",
+        "available_kib": 263060,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:13:16Z",
+        "available_kib": 263060,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:13:26Z",
+        "available_kib": 263060,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:13:36Z",
+        "available_kib": 270884,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:13:46Z",
+        "available_kib": 270660,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:13:56Z",
+        "available_kib": 270660,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:14:06Z",
+        "available_kib": 259176,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:14:16Z",
+        "available_kib": 259176,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:14:26Z",
+        "available_kib": 259184,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:14:36Z",
+        "available_kib": 259196,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:14:46Z",
+        "available_kib": 259196,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:14:56Z",
+        "available_kib": 266284,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:15:06Z",
+        "available_kib": 265076,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:15:16Z",
+        "available_kib": 265076,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:15:26Z",
+        "available_kib": 265088,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:15:37Z",
+        "available_kib": 273656,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:15:47Z",
+        "available_kib": 281404,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:15:57Z",
+        "available_kib": 281420,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:16:07Z",
+        "available_kib": 311972,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:16:17Z",
+        "available_kib": 311972,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:16:27Z",
+        "available_kib": 312024,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:16:37Z",
+        "available_kib": 312032,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:16:47Z",
+        "available_kib": 312104,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:16:57Z",
+        "available_kib": 312396,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:17:07Z",
+        "available_kib": 266712,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:17:17Z",
+        "available_kib": 266728,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:17:27Z",
+        "available_kib": 274316,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:18:50Z",
+        "available_kib": 269816,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:19:00Z",
+        "available_kib": 273684,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:19:10Z",
+        "available_kib": 263024,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:19:20Z",
+        "available_kib": 263144,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:19:30Z",
+        "available_kib": 263144,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:19:41Z",
+        "available_kib": 263140,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:19:51Z",
+        "available_kib": 263148,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:20:01Z",
+        "available_kib": 263272,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:20:11Z",
+        "available_kib": 267144,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:20:21Z",
+        "available_kib": 267144,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:20:31Z",
+        "available_kib": 267156,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:20:41Z",
+        "available_kib": 267156,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:20:51Z",
+        "available_kib": 267156,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:21:01Z",
+        "available_kib": 267152,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:21:11Z",
+        "available_kib": 274716,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:21:21Z",
+        "available_kib": 274716,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:21:31Z",
+        "available_kib": 275224,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:21:41Z",
+        "available_kib": 275512,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:21:51Z",
+        "available_kib": 283324,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:22:01Z",
+        "available_kib": 258404,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:22:11Z",
+        "available_kib": 262496,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:22:21Z",
+        "available_kib": 270396,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:22:31Z",
+        "available_kib": 342400,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:22:41Z",
+        "available_kib": 330736,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:22:51Z",
+        "available_kib": 313484,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:23:01Z",
+        "available_kib": 265884,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:23:11Z",
+        "available_kib": 305840,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:23:21Z",
+        "available_kib": 298156,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:23:33Z",
+        "available_kib": 4700,
+        "oom_kill": 44
+      },
+      {
+        "utc": "2026-11-29T15:23:44Z",
+        "available_kib": 2736,
+        "oom_kill": 44
+      }
+    ],
+    "last_available_ram_kib": 2736,
+    "last_available_ram_mib": 2.672,
+    "last_memory_sample_utc": "2026-11-29T15:23:44Z",
+    "final_cpu_busy_percent": null,
+    "oom_kill_counter_last_observed": 44,
+    "oom_counter_increases_observed_during_monitoring": 0,
+    "state_after_last_memory_sample": "Unknown: SSH banner exchange timed out; do not infer final OOM/service state.",
+    "safety_gate": "Require stable memory headroom before starting the controlled worker; the gate never opened."
+  },
+  "mandatory_cleanup_and_final_verification": {
+    "worker_started_by_this_test": false,
+    "worker_enabled_by_this_test": false,
+    "feature_flags_enabled_by_this_test": false,
+    "production_environment_file_modified": false,
+    "runtime_service_override_created": false,
+    "cleanup_watchdog_armed": false,
+    "either_monitor_left_running": false,
+    "future_live_run_scheduled": false,
+    "last_verified_worker_status": "disabled/inactive",
+    "last_verified_flags": {
+      "DIVAR_COLLECTOR_ENABLED": "0",
+      "DIVAR_COLLECTOR_LIVE_FETCH": "0"
+    },
+    "last_verified_outstanding_tasks": 0,
+    "last_verified_slot_occupied": false,
+    "final_fresh_worker_queue_flag_and_service_verification_completed": false,
+    "final_ssh_error": "Connection timed out during banner exchange; connection to 2.188.205.187 port 2238 timed out (exit 255).",
+    "last_actual_health_http_response": 200,
+    "final_https_probe_from_local_machine": {
+      "http_response_received": false,
+      "curl_exit_code": 28,
+      "reason": "Connection timed out after 15000 milliseconds"
+    },
+    "final_health_is_confirmed": false,
+    "explanation": "No activation occurred, so no activated worker/flags/job needed restoration. Fresh final status could not be reconfirmed because SSH became unavailable. Initial healthy status is not claimed as final health."
+  },
+  "scope_preserved": {
+    "application_code_modified": false,
+    "new_release_uploaded": false,
+    "active_symlink_modified": false,
+    "main_production_services_restarted": false,
+    "existing_production_processes_killed": false,
+    "foreign_telegram_server_contacted": false,
+    "another_job_launched": false,
+    "operational_helpers_only": "Two standalone helpers were copied into /run/advisor24-divar-live-20261129-1508; neither live helper was executed."
+  },
+  "implementation_observation_not_live_test_result": {
+    "image_persistence": "The inspected collector model and migration have no image/thumbnail URL column. A later authorized test should distinguish parser thumbnail_url from persisted DB columns; no application changes were made here."
+  },
+  "local_evidence_files": [
+    ".ui-work/divar-live-once-20261129/resource-monitor.log",
+    ".ui-work/divar-live-once-20261129/live-test.log"
+  ]
+}

@@ -7,10 +7,12 @@ BLOCKED_BY_SOURCE stop. Run after Phase A.
 from __future__ import annotations
 
 import os
+import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 TEMP = tempfile.TemporaryDirectory(prefix="advisor24-divar-phase-b-")
@@ -22,7 +24,7 @@ os.environ.update(DATABASE_URL=f"sqlite:///{(Path(TEMP.name) / 'main.db').as_pos
 from divar_collector import (detail_parser, fetcher, normalizer, pagination,
                              policy, repository, result_parser, url_builder)
 from divar_collector import queue
-from divar_collector.worker import Worker, RunLimits
+from divar_collector.worker import Worker, RunLimits, _load_checkpoint
 from divar_collector.models import (DivarCrawlError, DivarCrawlJob, DivarCrawlPage,
                                     DivarPost, DivarPostObservation, now)
 from sqlalchemy import select
@@ -136,6 +138,17 @@ class URLBuilder(unittest.TestCase):
 
 
 class ResultParser(unittest.TestCase):
+    def test_url_safe_ids_are_bounded_ascii(self):
+        for post_id in ("waAwo6Y_", "ab-CD_12", "abc123", "A" * 64):
+            with self.subTest(post_id=post_id):
+                self.assertEqual(result_parser._post_id_from_href("/v/sample/" + post_id), post_id)
+        self.assertEqual(result_parser._post_id_from_href("/v/sample/waAwo6Y_?q=1#fragment"), "waAwo6Y_")
+        self.assertIsNone(result_parser._post_id_from_href(None))
+        self.assertIsNone(result_parser._post_id_from_href(""))
+        for post_id in ("abc12", "A" * 65, "abcdef!", "abc.defg", "abc+defg", "abcdef%5F", "abcdefش"):
+            with self.subTest(post_id=post_id):
+                self.assertIsNone(result_parser._post_id_from_href("/v/sample/" + post_id))
+
     def test_extract_cards_and_skip_invalid(self):
         cards, skipped = result_parser.parse_cards(RESULT_HTML)
         self.assertEqual(len(cards), 2)
@@ -151,7 +164,7 @@ class ResultParser(unittest.TestCase):
         self.assertEqual(cards[1].badges, [])
 
     def test_schema_change_and_empty(self):
-        self.assertFalse(result_parser.schema_anomaly([]))
+        self.assertTrue(result_parser.schema_anomaly([]))
         cards, _ = result_parser.parse_cards("<html><body>بدون کارت</body></html>")
         self.assertEqual(cards, [])
 
@@ -316,6 +329,98 @@ class RepositoryPipeline(unittest.TestCase):
         self.assertIsNone(fields["price_amount"])
 
 
+class RenderedDOMFixture(unittest.TestCase):
+    """Real captured page.content() enters the existing Worker.fetch contract."""
+
+    @classmethod
+    def setUpClass(cls):
+        capture = ROOT / "artifacts/divar-browser-discovery-20261129-192531"
+        cls.rendered = (capture / "final-sanitized.html").read_text(encoding="utf-8")
+        cls.initial = (capture / "initial-sanitized.html").read_text(encoding="utf-8")
+        cls.expected = json.loads((capture / "report.json").read_text(encoding="utf-8"))["cards"]
+        assert [card["source_post_id"] for card in cls.expected] == [
+            "waAwo6Y_", "gaMY2fON", "waIwThoG", "ga931zsS", "ganT2CS9"]
+
+    def setUp(self):
+        flags = patch.dict(os.environ, DIVAR_COLLECTOR_ENABLED="1", DIVAR_COLLECTOR_LIVE_FETCH="0",
+                           DIVAR_COLLECTOR_BROWSER="0")
+        flags.start()
+        self.addCleanup(flags.stop)
+        self.store = make_store()
+        self.addCleanup(self.store.close)
+
+    def _job(self):
+        return queue.enqueue(self.store, submission_key=uuid4().hex,
+                             search_url="https://divar.ir/s/tabriz/buy-apartment",
+                             query_fingerprint="real-rendered-fixture", policy_version=policy.POLICY_VERSION,
+                             parser_version=PARSER_VERSION, max_pages=1, max_posts=5,
+                             detail_fetch_enabled=False)
+
+    def _assert_five(self, rows):
+        actual = {row.source_post_id: row for row in rows}
+        self.assertEqual(set(actual), {card["source_post_id"] for card in self.expected})
+        for expected in self.expected:
+            row = actual[expected["source_post_id"]]
+            self.assertEqual(row.title_raw, expected["title"])
+            self.assertEqual(row.canonical_url, expected["url"])
+
+    def test_first_five_cards_match_browser_capture(self):
+        cards, skipped = result_parser.parse_cards(self.rendered)
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(cards), 9)  # Full capture has nine; inspect only the first five.
+        for card, expected in zip(cards[:5], self.expected):
+            self.assertEqual((card.post_id, card.title_raw, card.url),
+                             (expected["source_post_id"], expected["title"], expected["url"]))
+
+    def test_worker_accepts_final_dom_and_persists_exactly_five(self):
+        job = self._job()
+        calls = []
+        def captured_dom(url, throttle):
+            calls.append(url)
+            return fetcher.FetchResult(url=url, status_code=200, content_type="text/html",
+                                       body=self.rendered, elapsed_ms=0, redirected=False, final_url=url)
+        with patch("requests.sessions.Session.request", side_effect=AssertionError("Network forbidden")):
+            Worker(self.store, fetch=captured_dom, limits=RunLimits(max_pages=1, max_posts=5)).once()
+        self.assertEqual(calls, [job["search_url"]])
+        with self.store.session() as db:
+            self._assert_five(db.scalars(select(DivarPost)).all())
+            row = db.get(DivarCrawlJob, job["id"])
+            self.assertEqual((row.pages_seen, row.new_posts, row.details_fetched), (1, 5, 0))
+            self.assertEqual(len(db.scalars(select(DivarPostObservation)).all()), 5)
+            self.assertEqual(db.scalars(select(DivarCrawlError)).all(), [])
+            self.assertIsInstance(json.loads(row.checkpoint_json), dict)
+
+    def test_same_five_cards_are_not_inserted_twice(self):
+        self._job()
+        claimed = queue.claim(self.store, "rendered-fixture-dedup")
+        cards, _ = result_parser.parse_cards(self.rendered)
+        for pass_number in range(2):
+            for card in cards[:5]:
+                saved = repository.save_discovered_post(
+                    self.store, claimed, source_post_id=card.post_id, canonical_url=card.url,
+                    parser_version=PARSER_VERSION, title_raw=card.title_raw, price_text_raw=card.price_text_raw)
+                self.assertEqual(saved["created"], pass_number == 0)
+            with self.store.session() as db:
+                self._assert_five(db.scalars(select(DivarPost)).all())
+        with self.store.session() as db:
+            # A second observation is allowed; the listing row remains unique.
+            self.assertEqual(len(db.scalars(select(DivarPostObservation)).all()), 10)
+
+    def test_initial_html_is_not_treated_as_rendered_results(self):
+        self.assertFalse(policy.inspect_response(200, self.initial).blocked)
+        self.assertEqual(result_parser.parse_cards(self.initial)[0], [])
+        self.assertTrue(result_parser.schema_anomaly([], document=self.initial))
+        job = self._job()
+        result = fetcher.FetchResult(url=job["search_url"], status_code=200, content_type="text/html",
+                                     body=self.initial, elapsed_ms=0, redirected=False, final_url=job["search_url"])
+        with patch("requests.sessions.Session.request", side_effect=AssertionError("Network forbidden")):
+            Worker(self.store, fetch=lambda url, throttle: result).once()
+        with self.store.session() as db:
+            self.assertEqual(db.scalars(select(DivarPost)).all(), [])
+            row = db.get(DivarCrawlJob, job["id"])
+            self.assertEqual((row.status, row.stop_reason), ("failed", "PARSER_SCHEMA_CHANGED"))
+
+
 class CaptchaClassification(unittest.TestCase):
     """Offline regression: CAPTCHA must block, never look like an empty page."""
 
@@ -341,14 +446,17 @@ class CaptchaClassification(unittest.TestCase):
                                    body=body, elapsed_ms=1, redirected=False,
                                    final_url="https://divar.ir/s/tabriz/buy-apartment")
 
-    def _run_worker(self, result):
+    def _run_worker(self, result, detail_fetch=None):
         store = make_store()
+        self.worker_store = store
         self.addCleanup(store.close)
         job = queue.enqueue(store, submission_key=uuid4().hex,
                             search_url="https://divar.ir/s/tabriz/buy-apartment",
                             query_fingerprint="fp", policy_version=policy.POLICY_VERSION,
-                            parser_version=PARSER_VERSION, max_pages=1, max_posts=5)
+                            parser_version=PARSER_VERSION, max_pages=1, max_posts=5,
+                            detail_fetch_enabled=detail_fetch is not None)
         Worker(store, fetch=lambda url, throttle: result,
+               detail_fetch=detail_fetch,
                limits=RunLimits(max_pages=1, max_posts=5, max_runtime_seconds=30)).once()
         with store.session() as db:
             from sqlalchemy import func
@@ -382,11 +490,268 @@ class CaptchaClassification(unittest.TestCase):
         cards, _ = result_parser.parse_cards(RESULT_HTML)
         self.assertEqual(len(cards), 2)
 
+    def test_recaptcha_script_is_not_a_challenge(self):
+        # Benign Google reCAPTCHA include on a normal 200 listing page (the
+        # production false positive: "captcha" is a substring of "recaptcha").
+        body = ("<html><head><script src='https://www.google.com/recaptcha/api.js'></script>"
+                "</head><body>" + RESULT_HTML + "</body></html>")
+        result = self._fetch(200, body)
+        self.assertFalse(result.blocked)
+        cards, _ = result_parser.parse_cards(body)
+        self.assertEqual(len(cards), 2)
+
+    def test_grecaptcha_render_is_not_a_challenge(self):
+        body = "<html><body><script>grecaptcha.render('x');</script></body></html>"
+        self.assertFalse(self._fetch(200, body).blocked)
+        self.assertIsNone(policy.challenge_marker(body))
+
+    def test_standalone_captcha_blocks(self):
+        body = "<html><body><div id='captcha'>verify you are human</div></body></html>"
+        result = self._fetch(200, body)
+        self.assertTrue(result.blocked)
+        self.assertEqual(result.block_code, "CHALLENGE_DETECTED")
+
+    def test_worker_recaptcha_page_persists_cards(self):
+        body = ("<html><head><script src='https://www.google.com/recaptcha/api.js'></script>"
+                "</head><body>" + RESULT_HTML + "</body></html>")
+        row, posts, pages, errors = self._run_worker(self._result(200, body))
+        self.assertEqual(posts, 2)
+        self.assertEqual(row.new_posts, 2)
+        self.assertEqual(errors, [])
+
     def test_http403_and_429_block(self):
         for status in (403, 429):
             result = self._fetch(status, "denied")
             self.assertTrue(result.blocked)
             self.assertEqual(result.block_code, "BLOCKED_BY_SOURCE")
+
+    def test_captcha_site_key_configuration_is_allowed(self):
+        self.assertFalse(self._fetch(200, '<script>window.CAPTCHA_SITE_KEY="public";</script>').blocked)
+
+    def test_captcha_domain_configuration_is_allowed(self):
+        self.assertFalse(self._fetch(200, '<script>window.CAPTCHA_DOMAIN="divar.ir";</script>').blocked)
+
+    def test_four_card_fixture_reaches_parser(self):
+        body = (ROOT / "scripts/fixtures/divar/normal_four_cards.html").read_text(encoding="utf-8")
+        result = self._fetch(200, body)
+        self.assertFalse(result.blocked)
+        cards, skipped = result_parser.parse_cards(result.body)
+        self.assertEqual([card.post_id for card in cards], ["fixture1", "fixture2", "fixture3", "fixture4"])
+        self.assertEqual(skipped, [])
+
+    def test_large_normal_html_with_captcha_configuration_is_allowed(self):
+        # Representative fixture, not a captured live response. Keep the cards
+        # after a large application script to cover the production page shape.
+        body = (ROOT / "scripts/fixtures/divar/normal_four_cards.html").read_text(encoding="utf-8")
+        body = body.replace("</head>", "<script>/*" + "x" * (694 * 1024) + "*/</script></head>")
+        result = self._fetch(200, body)
+        self.assertFalse(result.blocked)
+        self.assertEqual(len(result_parser.parse_cards(result.body)[0]), 4)
+
+    def test_challenge_with_stale_cards_still_blocks(self):
+        body = (ROOT / "scripts/fixtures/divar/challenge.html").read_text(encoding="utf-8") + RESULT_HTML
+        result = self._fetch(200, body)
+        self.assertTrue(result.blocked)
+        row, posts, pages, errors = self._run_worker(result)
+        self.assertEqual(row.stop_reason, "BLOCKED_BY_SOURCE")
+        self.assertIsNone(row.checkpoint_json)
+        self.assertEqual((posts, pages), (0, 0))
+
+    def test_configuration_strings_and_comments_are_not_challenges(self):
+        body = ('<!-- captcha-page access denied --><script type="application/json">'
+                '{"captcha": {"error": "unusual traffic", "type": "geetest"}}</script>'
+                '<script>window.CAPTCHA_SITE_KEY="public";</script>')
+        self.assertFalse(self._fetch(200, body).blocked)
+
+    def test_visible_instructions_and_security_markup_block(self):
+        for body in ("<h1>Complete the CAPTCHA to continue</h1>",
+                     "<h1>لطفاً تأیید کنید که ربات نیستید</h1>",
+                     '<form id="challenge-form"></form>',
+                     '<script src="/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"></script>'):
+            with self.subTest(body=body):
+                self.assertTrue(self._fetch(200, body).blocked)
+
+    def test_four_cards_persist_and_checkpoint(self):
+        body = (ROOT / "scripts/fixtures/divar/normal_four_cards.html").read_text(encoding="utf-8")
+        row, posts, pages, errors = self._run_worker(self._fetch(200, body))
+        self.assertEqual((posts, pages, row.new_posts), (4, 1, 4))
+        self.assertEqual(errors, [])
+        self.assertIsNotNone(row.checkpoint_json)
+        with self.worker_store.session() as db:
+            saved = db.scalars(select(DivarPost).order_by(DivarPost.source_post_id)).all()
+            self.assertEqual([post.source_post_id for post in saved],
+                             ["fixture1", "fixture2", "fixture3", "fixture4"])
+            cards, _ = result_parser.parse_cards(body)
+            for post, card in zip(saved, cards):
+                self.assertEqual(post.canonical_url, card.url)
+                self.assertEqual(post.title_raw, card.title_raw)
+                self.assertEqual(post.price_text_raw, card.price_text_raw)
+            self.assertEqual(len(db.scalars(select(DivarPostObservation)).all()), 4)
+        # No explicit continuation or confirmed end: extraction worked, but
+        # complete coverage must not be claimed from consuming ids twice.
+        self.assertEqual(row.status, "incomplete")
+        self.assertEqual(row.stop_reason, "POSSIBLE_END_UNCONFIRMED")
+
+    def test_checkpoint_is_an_object_with_completed_page_state(self):
+        body = (ROOT / "scripts/fixtures/divar/normal_four_cards.html").read_text(encoding="utf-8")
+        row, posts, pages, errors = self._run_worker(self._fetch(200, body))
+        data = json.loads(row.checkpoint_json)
+        self.assertIsInstance(data, dict)
+        self.assertEqual(data["pagination"]["page_sequence"], 1)
+        self.assertEqual(len(data["pagination"]["seen_page_hashes"]), 1)
+        self.assertEqual(data["pagination"]["last_post_id"], "fixture4")
+        restored = _load_checkpoint(row.checkpoint_json)
+        self.assertEqual(restored["pagination"].seen_post_ids,
+                         {"fixture1", "fixture2", "fixture3", "fixture4"})
+        self.assertEqual(restored["pages_seen"], 1)
+
+    def test_legacy_double_encoded_checkpoint_is_loadable(self):
+        data = {"pagination": {"seen_post_ids": ["fixture1"]}, "new_posts": 1}
+        restored = _load_checkpoint(json.dumps(json.dumps(data)))
+        self.assertEqual(restored["new_posts"], 1)
+        self.assertEqual(restored["pagination"].seen_post_ids, {"fixture1"})
+
+    def test_retry_resumes_saved_url_and_preserves_page_history(self):
+        from datetime import timedelta
+        store = make_store()
+        self.addCleanup(store.close)
+        job = queue.enqueue(store, submission_key=uuid4().hex,
+                            search_url="https://divar.ir/s/tabriz/buy-apartment",
+                            query_fingerprint="fp", policy_version=policy.POLICY_VERSION,
+                            parser_version=PARSER_VERSION, max_pages=3, max_posts=10)
+        calls = []
+        def interrupted_fetch(url, throttle):
+            calls.append(url)
+            if len(calls) == 1:
+                return self._fetch(200, RESULT_HTML)
+            raise fetcher.FetchError("timeout")
+        Worker(store, fetch=interrupted_fetch).once()
+        with store.session() as db:
+            row = db.get(DivarCrawlJob, job["id"])
+            self.assertNotEqual(row.status, "succeeded")
+            task = db.scalar(select(queue.DivarQueueTask).where(queue.DivarQueueTask.job_id == job["id"]))
+            self.assertEqual(task.status, "retry")
+            task.available_at = now() - timedelta(seconds=1)
+        def resumed_fetch(url, throttle):
+            calls.append(url)
+            return self._fetch(200, self.EMPTY_HTML)
+        self.assertTrue(Worker(store, fetch=resumed_fetch).once())
+        self.assertEqual(calls[1:], ["https://divar.ir/s/tabriz/buy-apartment?page=2"] * 2)
+        with store.session() as db:
+            row = db.get(DivarCrawlJob, job["id"])
+            self.assertEqual((row.pages_seen, row.new_posts), (2, 2))
+            self.assertEqual(row.status, "succeeded")
+            pages = db.scalars(select(DivarCrawlPage).order_by(DivarCrawlPage.page_sequence)).all()
+            self.assertEqual([page.page_sequence for page in pages], [1, 2])
+            self.assertEqual(len(db.scalars(select(DivarPostObservation)).all()), 2)
+
+    def test_duplicate_cards_do_not_repeat_observations(self):
+        body = (ROOT / "scripts/fixtures/divar/normal_four_cards.html").read_text(encoding="utf-8")
+        duplicate = '<a class="kt-post-card__action" href="/v/sample/fixture4"></a>'
+        self._run_worker(self._fetch(200, body.replace("</body>", duplicate + "</body>")))
+        with self.worker_store.session() as db:
+            self.assertEqual(len(db.scalars(select(DivarPostObservation)).all()), 4)
+
+    def test_unknown_html_fails_instead_of_claiming_empty_success(self):
+        for body in ("", "<html><body>unexpected structure</body></html>",
+                     '<html><body><div class="kt-post-card">changed markup</div></body></html>'):
+            with self.subTest(body=body):
+                row, posts, pages, errors = self._run_worker(self._fetch(200, body))
+                self.assertEqual(row.status, "failed")
+                self.assertEqual(row.stop_reason, "PARSER_SCHEMA_CHANGED")
+                self.assertIsNone(row.checkpoint_json)
+                self.assertEqual((posts, pages), (0, 0))
+                self.assertEqual(errors[0].stage, "parse")
+
+    def test_invalid_cards_are_not_an_empty_page(self):
+        body = self.EMPTY_HTML.replace("</body>", '<a class="kt-post-card__action" href="/v/example/x"></a></body>')
+        row, posts, pages, errors = self._run_worker(self._fetch(200, body))
+        self.assertEqual(row.status, "failed")
+        self.assertEqual(row.stop_reason, "PARSER_SCHEMA_CHANGED")
+
+    def test_detail_error_never_reports_job_success(self):
+        def offline_detail(url, throttle):
+            raise fetcher.FetchError("timeout")
+        body = (ROOT / "scripts/fixtures/divar/normal_four_cards.html").read_text(encoding="utf-8")
+        row, posts, pages, errors = self._run_worker(self._fetch(200, body), offline_detail)
+        self.assertNotEqual(row.status, "succeeded")
+        self.assertTrue(errors)
+
+    def test_duplicate_ids_persist_once_and_missing_fields_stay_null(self):
+        body = (ROOT / "scripts/fixtures/divar/normal_four_cards.html").read_text(encoding="utf-8")
+        duplicate = '<a class="kt-post-card__action" href="/v/sample/fixture4"></a>'
+        body = body.replace("</body>", duplicate + "</body>")
+        row, posts, pages, errors = self._run_worker(self._fetch(200, body))
+        self.assertEqual((posts, row.new_posts), (4, 4))
+        # Verify the actual repository output, including the fieldless fourth card.
+        store = make_store()
+        self.addCleanup(store.close)
+        job = queue.enqueue(store, submission_key=uuid4().hex,
+                            search_url="https://divar.ir/s/tabriz/buy-apartment",
+                            query_fingerprint="fp", policy_version=policy.POLICY_VERSION,
+                            parser_version=PARSER_VERSION, max_pages=1, max_posts=5)
+        Worker(store, fetch=lambda url, throttle: self._fetch(200, body)).once()
+        with store.session() as db:
+            post = db.scalar(select(DivarPost).where(DivarPost.source_post_id == "fixture4"))
+            for name in ("title_raw", "price_text_raw", "area_sqm", "rooms", "price_amount_normalized"):
+                self.assertIsNone(getattr(post, name), name)
+
+    def test_http_status_blocks_never_checkpoint_or_retry(self):
+        for status in (401, 403, 429):
+            with self.subTest(status=status):
+                session = FakeSession(FakeResponse(status=status, body=RESULT_HTML))
+                result = fetcher.fetch_public_page("https://divar.ir/s/tabriz/buy-apartment", session=session)
+                row, posts, pages, errors = self._run_worker(result)
+                self.assertEqual(len(session.calls), 1)
+                self.assertEqual(row.stop_reason, "BLOCKED_BY_SOURCE")
+                self.assertIsNone(row.checkpoint_json)
+                self.assertEqual((posts, pages), (0, 0))
+
+    def test_incomplete_html_allowed_without_fabricated_cards(self):
+        for body in ("", "<html><body><div", "<html><body>empty", "not html"):
+            with self.subTest(body=body):
+                result = self._fetch(200, body)
+                self.assertFalse(result.blocked)
+                self.assertEqual(result_parser.parse_cards(body)[0], [])
+
+    def test_blocked_second_page_preserves_existing_checkpoint(self):
+        store = make_store()
+        self.addCleanup(store.close)
+        job = queue.enqueue(store, submission_key=uuid4().hex,
+                            search_url="https://divar.ir/s/tabriz/buy-apartment",
+                            query_fingerprint="fp", policy_version=policy.POLICY_VERSION,
+                            parser_version=PARSER_VERSION, max_pages=3, max_posts=5)
+        calls = []
+        saved = []
+        def offline_fetch(url, throttle):
+            calls.append(url)
+            if len(calls) == 1:
+                return self._fetch(200, RESULT_HTML)
+            with store.session() as db:
+                saved.append(db.get(DivarCrawlJob, job["id"]).checkpoint_json)
+            return self._fetch(200, self.CAPTCHA_HTML)
+        Worker(store, fetch=offline_fetch).once()
+        with store.session() as db:
+            row = db.get(DivarCrawlJob, job["id"])
+            self.assertEqual(row.stop_reason, "BLOCKED_BY_SOURCE")
+            self.assertEqual(row.checkpoint_json, saved[0])
+            self.assertEqual(row.pages_seen, 1)
+        self.assertEqual(len(calls), 2)
+
+    def test_blocked_detail_stops_entire_source_before_checkpoint(self):
+        for status, body in ((401, ""), (403, ""), (429, ""), (200, self.CAPTCHA_HTML)):
+            with self.subTest(status=status):
+                calls = []
+                def offline_detail(url, throttle):
+                    calls.append(url)
+                    return self._fetch(status, body)
+                row, posts, pages, errors = self._run_worker(self._fetch(200, RESULT_HTML), offline_detail)
+                self.assertEqual(row.status, "failed")
+                self.assertEqual(row.stop_reason, "BLOCKED_BY_SOURCE")
+                self.assertIsNone(row.checkpoint_json)
+                self.assertEqual(pages, 0)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(errors[0].stage, "detail")
 
     def test_worker_captcha_terminal_blocked_no_success(self):
         row, posts, pages, errors = self._run_worker(self._result(200, self.CAPTCHA_HTML))
@@ -417,5 +782,9 @@ class CaptchaClassification(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(verbosity=2, exit=False).result
+    # queue's audit imports can open core.db's independent SQLite pool. Release
+    # it before deleting main.db; hiding WinError 32 would mask a failed gate.
+    if "core.db" in sys.modules:
+        sys.modules["core.db"].engine.dispose()
     TEMP.cleanup()
     sys.exit(0 if result.wasSuccessful() else 1)

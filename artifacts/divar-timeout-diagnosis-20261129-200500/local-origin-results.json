@@ -1,0 +1,286 @@
+[
+  {
+    "runtime": "shell-local",
+    "local_http_status": 200,
+    "local_navigation_ms": 78.806,
+    "http_requests": [
+      "http://127.0.0.1:49457/"
+    ],
+    "origin_events": [],
+    "connection_events": [
+      {
+        "type": "TCP_CONNECT",
+        "phase": 1,
+        "source": {
+          "id": 19,
+          "start_time": "362263949",
+          "type": 10
+        },
+        "params": {
+          "address_list": [
+            "127.0.0.1:49457"
+          ],
+          "aliases": []
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "phase": 1,
+        "source": {
+          "id": 19,
+          "start_time": "362263949",
+          "type": 10
+        },
+        "params": {
+          "address": "127.0.0.1:49457"
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "phase": 2,
+        "source": {
+          "id": 19,
+          "start_time": "362263949",
+          "type": 10
+        },
+        "params": {}
+      },
+      {
+        "type": "TCP_CONNECT",
+        "phase": 2,
+        "source": {
+          "id": 19,
+          "start_time": "362263949",
+          "type": 10
+        },
+        "params": {
+          "local_address": "127.0.0.1:49465",
+          "remote_address": "127.0.0.1:49457"
+        }
+      }
+    ]
+  },
+  {
+    "runtime": "chrome-local",
+    "local_http_status": 200,
+    "local_navigation_ms": 195.768,
+    "http_requests": [
+      "http://127.0.0.1:49457/"
+    ],
+    "origin_events": [],
+    "connection_events": [
+      {
+        "type": "HOST_RESOLVER_SYSTEM_TASK",
+        "phase": 1,
+        "source": {
+          "id": 22,
+          "start_time": "362270728",
+          "type": 14
+        },
+        "params": {}
+      },
+      {
+        "type": "HOST_RESOLVER_SYSTEM_TASK",
+        "phase": 2,
+        "source": {
+          "id": 22,
+          "start_time": "362270728",
+          "type": 14
+        },
+        "params": {
+          "address_list": [
+            "142.251.151.120:0",
+            "142.251.150.120:0",
+            "142.251.152.120:0",
+            "142.251.153.120:0",
+            "142.251.157.120:0",
+            "142.251.156.120:0",
+            "142.251.155.120:0",
+            "142.251.154.120:0"
+          ],
+          "aliases": []
+        }
+      },
+      {
+        "type": "TCP_CONNECT",
+        "phase": 1,
+        "source": {
+          "id": 24,
+          "start_time": "362270741",
+          "type": 10
+        },
+        "params": {
+          "address_list": [
+            "142.251.151.120:443"
+          ],
+          "aliases": []
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "phase": 1,
+        "source": {
+          "id": 24,
+          "start_time": "362270741",
+          "type": 10
+        },
+        "params": {
+          "address": "142.251.151.120:443"
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "phase": 2,
+        "source": {
+          "id": 24,
+          "start_time": "362270741",
+          "type": 10
+        },
+        "params": {}
+      },
+      {
+        "type": "TCP_CONNECT",
+        "phase": 2,
+        "source": {
+          "id": 24,
+          "start_time": "362270741",
+          "type": 10
+        },
+        "params": {
+          "local_address": "10.4.2.2:49502",
+          "remote_address": "142.251.151.120:443"
+        }
+      },
+      {
+        "type": "SSL_CONNECT",
+        "phase": 1,
+        "source": {
+          "id": 24,
+          "start_time": "362270741",
+          "type": 10
+        },
+        "params": {}
+      },
+      {
+        "type": "TCP_CONNECT",
+        "phase": 1,
+        "source": {
+          "id": 29,
+          "start_time": "362270748",
+          "type": 10
+        },
+        "params": {
+          "address_list": [
+            "127.0.0.1:49457"
+          ],
+          "aliases": []
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "phase": 1,
+        "source": {
+          "id": 29,
+          "start_time": "362270748",
+          "type": 10
+        },
+        "params": {
+          "address": "127.0.0.1:49457"
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "phase": 2,
+        "source": {
+          "id": 29,
+          "start_time": "362270748",
+          "type": 10
+        },
+        "params": {}
+      },
+      {
+        "type": "TCP_CONNECT",
+        "phase": 2,
+        "source": {
+          "id": 29,
+          "start_time": "362270748",
+          "type": 10
+        },
+        "params": {
+          "local_address": "127.0.0.1:49504",
+          "remote_address": "127.0.0.1:49457"
+        }
+      },
+      {
+        "type": "TCP_CONNECT",
+        "phase": 1,
+        "source": {
+          "id": 43,
+          "start_time": "362271255",
+          "type": 10
+        },
+        "params": {
+          "address_list": [
+            "127.0.0.1:49457"
+          ],
+          "aliases": []
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "phase": 1,
+        "source": {
+          "id": 43,
+          "start_time": "362271255",
+          "type": 10
+        },
+        "params": {
+          "address": "127.0.0.1:49457"
+        }
+      },
+      {
+        "type": "TCP_CONNECT_ATTEMPT",
+        "phase": 2,
+        "source": {
+          "id": 43,
+          "start_time": "362271255",
+          "type": 10
+        },
+        "params": {}
+      },
+      {
+        "type": "TCP_CONNECT",
+        "phase": 2,
+        "source": {
+          "id": 43,
+          "start_time": "362271255",
+          "type": 10
+        },
+        "params": {
+          "local_address": "127.0.0.1:49508",
+          "remote_address": "127.0.0.1:49457"
+        }
+      },
+      {
+        "type": "SSL_CONNECT",
+        "phase": 2,
+        "source": {
+          "id": 24,
+          "start_time": "362270741",
+          "type": 10
+        },
+        "params": {
+          "cipher_suite": 4865,
+          "encrypted_client_hello": false,
+          "is_resumed": false,
+          "key_exchange_group": 4588,
+          "next_proto": "h2",
+          "peer_signature_algorithm": 1027,
+          "received_server_padding": false,
+          "requested_server_padding": false,
+          "version": "TLS 1.3"
+        }
+      }
+    ]
+  }
+]

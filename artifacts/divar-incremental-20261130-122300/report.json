@@ -1,0 +1,566 @@
+{
+  "platform": "Windows-10-10.0.19045-SP0",
+  "sqlite": "C:\\Users\\pouya\\Desktop\\melketabriz_bot\\melketabriz_bot\\artifacts\\divar-incremental-20261130-122300\\collector-test.sqlite3",
+  "search_url": "https://divar.ir/s/tabriz/buy-apartment",
+  "scope": {
+    "max_dom_batches": 26,
+    "max_scrolls": 25,
+    "max_posts": 100,
+    "max_seconds": 120,
+    "work_seconds": 110,
+    "cleanup_reserve_seconds": 10,
+    "jobs": 1,
+    "workers": 1,
+    "browsers": 1,
+    "detail_fetch": false,
+    "login": false,
+    "proxy": null,
+    "solver": false
+  },
+  "browser_launches": 1,
+  "navigations": 1,
+  "scrolls": 0,
+  "render_calls": 1,
+  "pages": [
+    {
+      "number": 1,
+      "url": "https://divar.ir/s/tabriz/buy-apartment",
+      "dom_cards": 9,
+      "parsed_cards": 0,
+      "unique_ids": 0,
+      "new_ids_discovered": 0,
+      "duplicate_ids": 0,
+      "records_inserted": 0,
+      "records_updated": 0,
+      "parse_skipped": [],
+      "fetch_ms": 9109.55,
+      "document_http_status": 200,
+      "http_status": 200,
+      "blocked": false,
+      "block_code": "",
+      "continuation": "SCROLL",
+      "scroll_geometry": {
+        "tag": "DIV",
+        "id": "",
+        "class": "content-dd848",
+        "scroll_top": 0,
+        "scroll_height": 4748,
+        "client_height": 836,
+        "can_scroll": true
+      },
+      "html_sha256": "a0ba5515896a2db3a3f3c91087bbf33f94d1569b9dd7d19c2d4d3996f5d12544",
+      "dom_samples": [
+        {
+          "href": "/v/%D9%88%D8%A7%D8%AD%D8%AF-%DB%B1%DB%B1%DB%B5-%D9%85%D8%AA%D8%B1-%D9%85%D8%B1%D8%B2%D8%AF%D8%A7%D8%B1%D8%A7%D9%86-%D8%AF%D8%B3%D8%AA%D8%B1%D8%B3%DB%8C-%D8%A2%D8%B3%D8%A7%D9%86-%D8%AA%D8%A7%D9%BE-%D9%84%D9%88%DA%A9%DB%8C%D8%B4%D9%86/waG0eJ65",
+          "title": "واحد ۱۱۵ متر مرزداران /دسترسی آسان/تاپ لوکیشن"
+        },
+        {
+          "href": "/v/%D9%81%D8%B1%D9%88%D8%B4-%D9%88%D8%A7%D8%AD%D8%AF196%D9%85%D8%AA%D8%B1%DB%8C-%D8%B2%D8%B9%D9%81%D8%B1%D8%A7%D9%86%DB%8C%D9%87-%D9%88%DB%8C%D9%84%D8%A7%D8%B4%D9%87%D8%B1-%D8%A7%D8%A6%D9%84-%DA%AF%D9%84%DB%8C-%D9%85%DB%8C%D8%B1%D8%AF%D8%A7%D9%85%D8%A7%D8%AF/waNgjeLq",
+          "title": "فروش واحد196متری زعفرانیه/ویلاشهر/ائل گلی/میرداماد"
+        },
+        {
+          "href": "/v/%D8%A7%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%AF%D8%B1-%D8%A8%D8%A7%D8%BA%D9%85%DB%8C%D8%B4%D9%87-%D8%B4%DB%8C%D8%AA-%DB%B7/ga-Xvole",
+          "title": "اپارتمان در باغمیشه شیت ۷"
+        },
+        {
+          "href": "/v/%D9%81%D8%B1%D9%88%D8%B4-150%D9%85%D8%AA%D8%B1%DB%8C-%D9%86%D8%B5%D8%B1-%D9%85%D8%B1%D8%B2%D8%AF%D8%A7%D8%B1%D8%A7%D9%86-%D9%81%D8%B1%D8%B4%D8%AA%D9%87-%D8%A7%D9%84%D9%87%DB%8C%D9%87-%D8%A7%D8%B3%D8%AA%D8%A7%D9%86%D8%AF%D8%A7%D8%B1%DB%8C/waNgDpun",
+          "title": "فروش 150متری نصر مرزداران فرشته الهیه استانداری"
+        },
+        {
+          "href": "/v/%D9%81%D8%B1%D9%88%D8%B4-%D9%88%D8%A7%D8%AD%D8%AF-%DB%B1%DB%B2%DB%B0%D9%85%D8%AA%D8%B1%DB%8C-%D9%84%D9%88%DA%A9%D8%B3-%D8%AF%D8%B1-%D8%A8%D8%A7%D8%BA%D9%85%DB%8C%D8%B4%D9%87-%D8%A7%D9%84%D9%87%DB%8C%D9%87/waNgjYjn",
+          "title": "فروش واحد ۱۲۰متری لوکس در باغمیشه/الهیه"
+        },
+        {
+          "href": "/v/%D8%A7%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%AF%D8%B1-%D8%A8%D8%A7%D8%BA%D9%85%DB%8C%D8%B4%D9%87-%D9%85%D9%88%D9%82%DB%8C%D8%B9%D8%AA-%D8%B9%D8%A7%D9%84%DB%8C/waDkNxeV",
+          "title": "اپارتمان در باغمیشه موقیعت عالی"
+        },
+        {
+          "href": "/v/%D9%81%D8%B1%D9%88%D8%B4-%D9%88%D8%A7%D8%AD%D8%AF-%D8%AF%D9%88%D8%AE%D9%88%D8%A7%D8%A8%D9%87-%D8%AF%D9%88%DA%A9%D9%84%D9%87-%D8%AF%D8%B1-%D8%A8%D8%A7%D8%BA%D9%85%DB%8C%D8%B4%D9%87-%D8%A7%D9%84%D9%87%DB%8C%D9%87/waNYzuto",
+          "title": "فروش واحد دوخوابه دوکله در باغمیشه/الهیه"
+        },
+        {
+          "href": "/v/%D8%A7%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%AF%D8%B1-%D8%A8%D8%A7%D8%BA%D9%85%DB%8C%D8%B4%D9%87-%D8%A8%D9%87%D8%AA%D8%B1%DB%8C%D9%86-%D9%85%D9%88%D9%82%DB%8C%D8%B9%D8%AA/waL8tiTT",
+          "title": "اپارتمان در باغمیشه بهترین موقیعت"
+        },
+        {
+          "href": "/v/%D9%81%D8%B1%D9%88%D8%B4-%D9%88%D8%A7%D8%AD%D8%AF-%DB%B1%DB%B0%DB%B0-%D9%85%D8%AA%D8%B1%DB%8C-%D9%84%D9%88%DA%A9%D8%B3-%D8%AF%D8%B1-%D8%A8%D8%A7%D8%BA%D9%85%DB%8C%D8%B4%D9%87-%D8%A7%D9%84%D9%87%DB%8C%D9%87/waJ0nPcI",
+          "title": "فروش واحد ۱۰۰ متری لوکس در باغمیشه/الهیه"
+        }
+      ],
+      "renderer_ms": 9091,
+      "visible_data_indexes": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8"
+      ],
+      "incremental": {
+        "observed": 0,
+        "full_parsed": 0,
+        "reused": 0
+      },
+      "source_post_ids": [],
+      "duplicate_cards_within_dom": 0
+    }
+  ],
+  "network": [
+    {
+      "response_id": 1,
+      "url": "https://divar.ir/s/tabriz/buy-apartment",
+      "method": "GET",
+      "status": 200,
+      "resource_type": "document",
+      "content_type": "text/html; charset=utf-8",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 681203,
+      "response_ms": 980.297,
+      "received_at_ms": 5160.091,
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 2,
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 3,
+      "response_ms": 1374.404,
+      "received_at_ms": 6419.963,
+      "response_top_keys": [],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 3,
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 3,
+      "response_ms": 580.058,
+      "received_at_ms": 10434.113,
+      "response_top_keys": [],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 4,
+      "url": "https://api.divar.ir/v8/search-bookmark/web/get-search-bar-empty-state",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "xhr",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 23,
+      "response_ms": 815.54,
+      "received_at_ms": 11217.697,
+      "response_top_keys": [
+        "widget_list"
+      ],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 5,
+      "url": "https://api.divar.ir/v8/my-divar/web/menu",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "xhr",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 6561,
+      "response_ms": 814.108,
+      "received_at_ms": 11218.021,
+      "response_top_keys": [
+        "widget_list"
+      ],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 6,
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 3,
+      "response_ms": 965.519,
+      "received_at_ms": 11248.652,
+      "response_top_keys": [],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 7,
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 3,
+      "response_ms": 966.659,
+      "received_at_ms": 11249.204,
+      "response_top_keys": [],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 8,
+      "url": "https://map.divar.ir/back/style/prod/style-light-view-port-v1.0.0-abef6830-neshan.json",
+      "method": "GET",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 67665,
+      "response_ms": 366.746,
+      "received_at_ms": 12536.569,
+      "response_top_keys": [
+        "version",
+        "name",
+        "metadata",
+        "center",
+        "zoom",
+        "bearing",
+        "pitch",
+        "sources",
+        "sprite",
+        "glyphs",
+        "layers",
+        "id"
+      ],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 9,
+      "url": "https://map.divar.ir/back/style/prod/sprite/v1.0.0-abef6830/sprite.json",
+      "method": "GET",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "diagnostic_read_error": "TargetClosedError"
+    }
+  ],
+  "network_failures": [],
+  "success": false,
+  "job_id": "73aa77cdf0b54f1f954bde5bf955e911",
+  "timings_ms": {
+    "normalize": 0,
+    "database_repository": 0,
+    "detail_fetch_including_rate_wait": 0,
+    "parse_cards": 20.84759995341301,
+    "parse_details": 0,
+    "checkpoint": 0,
+    "initial_result_render": 9109.55,
+    "scroll_and_result_render": 0
+  },
+  "detail_requests": [],
+  "details_with_content": 0,
+  "browser_requests_total": 65,
+  "browser_requests_first_party": 10,
+  "browser_version": "159.0.8154.6",
+  "initial_html_bytes": 681203,
+  "initial_html_cards": 0,
+  "collector_process_resources": [
+    {
+      "monotonic": 420712.8263798,
+      "cpu_seconds_cumulative": 1.9375,
+      "cpu_percent_one_core": null,
+      "cpu_percent_machine_capacity": null,
+      "working_set_sum_mib": 68.58984375,
+      "private_bytes_sum_mib": 57.2265625,
+      "live_process_count": 1,
+      "tracked_process_count": 1,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420713.8479385,
+      "cpu_seconds_cumulative": 3.0625,
+      "cpu_percent_one_core": 110.1258302617081,
+      "cpu_percent_machine_capacity": 13.765728782713513,
+      "working_set_sum_mib": 166.23046875,
+      "private_bytes_sum_mib": 171.5390625,
+      "live_process_count": 3,
+      "tracked_process_count": 3,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420714.8686574,
+      "cpu_seconds_cumulative": 3.75,
+      "cpu_percent_one_core": 67.35448907488085,
+      "cpu_percent_machine_capacity": 8.419311134360106,
+      "working_set_sum_mib": 305.6796875,
+      "private_bytes_sum_mib": 261.7109375,
+      "live_process_count": 6,
+      "tracked_process_count": 6,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420715.883168,
+      "cpu_seconds_cumulative": 5.078125,
+      "cpu_percent_one_core": 130.91287563279676,
+      "cpu_percent_machine_capacity": 16.364109454099594,
+      "working_set_sum_mib": 418.546875,
+      "private_bytes_sum_mib": 338.02734375,
+      "live_process_count": 6,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420716.9030205,
+      "cpu_seconds_cumulative": 5.9375,
+      "cpu_percent_one_core": 84.26463630758285,
+      "cpu_percent_machine_capacity": 10.533079538447856,
+      "working_set_sum_mib": 433.10546875,
+      "private_bytes_sum_mib": 345.0078125,
+      "live_process_count": 6,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420717.9232319,
+      "cpu_seconds_cumulative": 6.75,
+      "cpu_percent_one_core": 79.64035689085438,
+      "cpu_percent_machine_capacity": 9.955044611356797,
+      "working_set_sum_mib": 450.5546875,
+      "private_bytes_sum_mib": 362.265625,
+      "live_process_count": 6,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420718.9469552,
+      "cpu_seconds_cumulative": 7.3125,
+      "cpu_percent_one_core": 54.94648798045485,
+      "cpu_percent_machine_capacity": 6.868310997556856,
+      "working_set_sum_mib": 462.25390625,
+      "private_bytes_sum_mib": 374.8828125,
+      "live_process_count": 6,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420719.9623515,
+      "cpu_seconds_cumulative": 8.15625,
+      "cpu_percent_one_core": 83.09563467938729,
+      "cpu_percent_machine_capacity": 10.386954334923411,
+      "working_set_sum_mib": 491.3671875,
+      "private_bytes_sum_mib": 397.48046875,
+      "live_process_count": 6,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420720.980593,
+      "cpu_seconds_cumulative": 9.65625,
+      "cpu_percent_one_core": 147.31279367183376,
+      "cpu_percent_machine_capacity": 18.41409920897922,
+      "working_set_sum_mib": 539.421875,
+      "private_bytes_sum_mib": 442.39453125,
+      "live_process_count": 6,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420722.0152602,
+      "cpu_seconds_cumulative": 11.421875,
+      "cpu_percent_one_core": 170.6466581715911,
+      "cpu_percent_machine_capacity": 21.330832271448887,
+      "working_set_sum_mib": 641.2265625,
+      "private_bytes_sum_mib": 580.125,
+      "live_process_count": 6,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420723.1509077,
+      "cpu_seconds_cumulative": 14.609375,
+      "cpu_percent_one_core": 280.6768825733622,
+      "cpu_percent_machine_capacity": 35.084610321670276,
+      "working_set_sum_mib": 386.515625,
+      "private_bytes_sum_mib": 380.5,
+      "live_process_count": 5,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420724.173041,
+      "cpu_seconds_cumulative": 14.875,
+      "cpu_percent_one_core": 25.987314962660022,
+      "cpu_percent_machine_capacity": 3.248414370332503,
+      "working_set_sum_mib": 208.96484375,
+      "private_bytes_sum_mib": 212.52734375,
+      "live_process_count": 2,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    },
+    {
+      "monotonic": 420724.3073191,
+      "cpu_seconds_cumulative": 14.984375,
+      "cpu_percent_one_core": 81.45408667956777,
+      "cpu_percent_machine_capacity": 10.18176083494597,
+      "working_set_sum_mib": 84.85546875,
+      "private_bytes_sum_mib": 73.61328125,
+      "live_process_count": 1,
+      "tracked_process_count": 7,
+      "memory_read_failed_pids": []
+    }
+  ],
+  "resources": [
+    {
+      "time": 1796028851.8585815,
+      "available_ram_mb": 6912.5,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": null
+    },
+    {
+      "time": 1796028852.8620682,
+      "available_ram_mb": 6838.41,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 80.19
+    },
+    {
+      "time": 1796028853.8915787,
+      "available_ram_mb": 6682.09,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 62.5
+    },
+    {
+      "time": 1796028854.8998098,
+      "available_ram_mb": 6592.17,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 43.08
+    },
+    {
+      "time": 1796028855.9259892,
+      "available_ram_mb": 6577.55,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 36.24
+    },
+    {
+      "time": 1796028856.9433513,
+      "available_ram_mb": 6589.45,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 22.65
+    },
+    {
+      "time": 1796028857.9671845,
+      "available_ram_mb": 6571.65,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 16.76
+    },
+    {
+      "time": 1796028858.9824562,
+      "available_ram_mb": 6538.12,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 34.36
+    },
+    {
+      "time": 1796028860.003108,
+      "available_ram_mb": 6471.53,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 43.26
+    },
+    {
+      "time": 1796028861.0229826,
+      "available_ram_mb": 6375.16,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 37.24
+    },
+    {
+      "time": 1796028862.0790555,
+      "available_ram_mb": 6305.15,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 65.49
+    },
+    {
+      "time": 1796028863.1852918,
+      "available_ram_mb": 6646.37,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 58.1
+    },
+    {
+      "time": 1796028863.320497,
+      "available_ram_mb": 6748.16,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 46.17
+    }
+  ],
+  "resource_summary": {
+    "before": {
+      "time": 1796028852.8620682,
+      "available_ram_mb": 6838.41,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 80.19
+    },
+    "after": {
+      "time": 1796028863.320497,
+      "available_ram_mb": 6748.16,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 46.17
+    },
+    "min_available_ram_mb": 6305.15,
+    "peak_cpu_percent": 80.19
+  },
+  "outstanding_tasks": 0,
+  "job_status": "failed",
+  "stop_reason": "PARSER_SCHEMA_CHANGED",
+  "job_count": 1,
+  "records_persisted": 0,
+  "unique_ids_persisted": 0,
+  "observations": 0,
+  "pages_recorded": 0,
+  "slot_free": true,
+  "worker_final_state": "stopped",
+  "checkpoint": null,
+  "errors": [
+    {
+      "stage": "parse",
+      "code": "PARSER_SCHEMA_CHANGED",
+      "http_status": null
+    }
+  ],
+  "persisted": [],
+  "initial_html_contains_extracted_ids": [],
+  "listing_sources": {},
+  "listing_data_requests": [],
+  "listing_data_request_count": 0,
+  "server_pagination_success": false,
+  "new_server_response_ids": [],
+  "continuation_actions": 0,
+  "total_ms": 14410.886,
+  "duplicate_checks": [],
+  "deduplication": {
+    "reobservations": 0,
+    "first_seen_preserved": true,
+    "last_seen_advanced": true,
+    "new_records": 0
+  },
+  "final_process_flags": {
+    "enabled": 0,
+    "live_fetch": 0,
+    "browser": 0
+  },
+  "sqlite_direct_count": 0,
+  "sqlite_distinct_ids": 0,
+  "within_120_seconds": true,
+  "details_successful_http": 0,
+  "details_unique_requests": 0,
+  "extraction_success": false,
+  "overall_success": false
+}

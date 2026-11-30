@@ -1,0 +1,113 @@
+{
+  "platform": "Windows-10-10.0.19045-SP0",
+  "sqlite": "C:\\Users\\pouya\\Desktop\\melketabriz_bot\\melketabriz_bot\\artifacts\\divar-250-capacity-20261130-120000\\collector-test.sqlite3",
+  "search_url": "https://divar.ir/s/tabriz/buy-apartment",
+  "scope": {
+    "max_dom_batches": 81,
+    "max_scrolls": 80,
+    "max_posts": 250,
+    "max_seconds": 1200,
+    "work_seconds": 1190,
+    "cleanup_reserve_seconds": 10,
+    "jobs": 1,
+    "workers": 1,
+    "browsers": 1,
+    "detail_fetch": true,
+    "login": false,
+    "proxy": null,
+    "solver": false
+  },
+  "browser_launches": 0,
+  "navigations": 0,
+  "scrolls": 0,
+  "render_calls": 0,
+  "pages": [],
+  "network": [],
+  "network_failures": [],
+  "success": false,
+  "job_id": "e44fbe0daad34fb5b522aa0cf8c786b8",
+  "timings_ms": {
+    "normalize": 0,
+    "database_repository": 0,
+    "detail_fetch_including_rate_wait": 0,
+    "parse_cards": 0,
+    "parse_details": 0,
+    "checkpoint": 0,
+    "initial_result_render": 0,
+    "scroll_and_result_render": 0
+  },
+  "detail_requests": [],
+  "details_with_content": 0,
+  "browser_requests_total": 0,
+  "browser_requests_first_party": 0,
+  "resources": [
+    {
+      "time": 1796027255.323686,
+      "available_ram_mb": 7076.06,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": null
+    },
+    {
+      "time": 1796027255.3478992,
+      "available_ram_mb": 7076.98,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 68.75
+    }
+  ],
+  "resource_summary": {
+    "before": {
+      "time": 1796027255.323686,
+      "available_ram_mb": 7076.06,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": null
+    },
+    "after": {
+      "time": 1796027255.3478992,
+      "available_ram_mb": 7076.98,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 68.75
+    },
+    "min_available_ram_mb": 7076.06,
+    "peak_cpu_percent": 68.75
+  },
+  "outstanding_tasks": 0,
+  "job_status": "cancelled",
+  "stop_reason": "CANCELLED",
+  "job_count": 1,
+  "records_persisted": 0,
+  "unique_ids_persisted": 0,
+  "observations": 0,
+  "pages_recorded": 0,
+  "slot_free": true,
+  "worker_final_state": "stopped",
+  "checkpoint": null,
+  "errors": [],
+  "persisted": [],
+  "initial_html_contains_extracted_ids": [],
+  "listing_sources": {},
+  "listing_data_requests": [],
+  "listing_data_request_count": 0,
+  "server_pagination_success": false,
+  "new_server_response_ids": [],
+  "continuation_actions": 0,
+  "total_ms": 2761.714,
+  "duplicate_checks": [],
+  "deduplication": {
+    "reobservations": 0,
+    "first_seen_preserved": true,
+    "last_seen_advanced": true,
+    "new_records": 0
+  },
+  "final_process_flags": {
+    "enabled": 0,
+    "live_fetch": 0,
+    "browser": 0
+  },
+  "sqlite_direct_count": 0,
+  "sqlite_distinct_ids": 0,
+  "within_1200_seconds": true,
+  "details_successful_http": 0,
+  "details_unique_requests": 0,
+  "extraction_success": false,
+  "overall_success": false
+}

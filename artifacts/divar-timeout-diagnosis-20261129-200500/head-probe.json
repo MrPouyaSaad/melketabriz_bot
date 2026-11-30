@@ -1,0 +1,1079 @@
+{
+  "method": "HEAD",
+  "url": "https://divar.ir/s/tabriz/buy-apartment",
+  "search_navigations": 0,
+  "requests": [
+    {
+      "method": "HEAD",
+      "url": "https://divar.ir/s/tabriz/buy-apartment"
+    }
+  ],
+  "responses": [],
+  "fetch_result": {
+    "completed": false,
+    "name": "TypeError",
+    "message": "Failed to fetch"
+  },
+  "events": [
+    {
+      "type": "NETWORK_DELEGATE_BEFORE_URL_REQUEST",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "NETWORK_DELEGATE_BEFORE_URL_REQUEST",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "URL_REQUEST_START_JOB",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 1,
+      "params": {
+        "initiator": "null",
+        "load_flags": 64,
+        "method": "HEAD",
+        "network_isolation_key": "null [internally: (AF61C8CAAE5DC97259AB10CF599B873F) anonymous] null [internally: (AF61C8CAAE5DC97259AB10CF599B873F) anonymous]",
+        "request_type": "other",
+        "site_for_cookies": "SiteForCookies: {site=null; schemefully_same=false}",
+        "url": "https://divar.ir/s/tabriz/buy-apartment"
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB_CONTROLLER",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 1,
+      "params": {
+        "allowed_bad_certs": [],
+        "is_preconnect": false,
+        "privacy_mode": "enabled",
+        "url": "https://divar.ir/s/tabriz/buy-apartment"
+      }
+    },
+    {
+      "type": "HTTP_STREAM_REQUEST",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB_CONTROLLER_BOUND",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 0,
+      "params": {
+        "source_dependency": {
+          "id": 13,
+          "type": 32
+        }
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB_CONTROLLER_BOUND",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 0,
+      "params": {
+        "source_dependency": {
+          "id": 12,
+          "type": 1
+        }
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 0,
+      "params": {
+        "proxy_info": "DIRECT"
+      }
+    },
+    {
+      "type": "PROXY_RESOLUTION_SERVICE",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB_CONTROLLER_PROXY_SERVER_RESOLVED",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 0,
+      "params": {
+        "proxy_chain": "[direct://]"
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB",
+      "source": {
+        "id": 15,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 1,
+      "params": {
+        "destination": "https://divar.ir",
+        "expect_spdy": false,
+        "logical_destination": "https://divar.ir",
+        "priority": "MEDIUM",
+        "source_dependency": {
+          "id": 13,
+          "type": 32
+        },
+        "type": "dns_alpn_h3",
+        "using_quic": true
+      }
+    },
+    {
+      "type": "HTTP_STREAM_REQUEST_STARTED_JOB",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 0,
+      "params": {
+        "source_dependency": {
+          "id": 15,
+          "type": 17
+        }
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB_WAITING",
+      "source": {
+        "id": 15,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 1,
+      "params": {
+        "should_wait": false
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB_WAITING",
+      "source": {
+        "id": 15,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB_INIT_CONNECTION",
+      "source": {
+        "id": 15,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_REQUEST",
+      "source": {
+        "id": 16,
+        "start_time": "362354638",
+        "type": 35
+      },
+      "phase": 1,
+      "params": {
+        "allow_cached_response": true,
+        "dns_query_type": "UNSPECIFIED",
+        "host": "https://divar.ir",
+        "is_speculative": false,
+        "network_anonymization_key": "null",
+        "secure_dns_policy": 0
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_IPV6_REACHABILITY_CHECK",
+      "source": {
+        "id": 16,
+        "start_time": "362354638",
+        "type": 35
+      },
+      "phase": 0,
+      "params": {
+        "cached": false,
+        "ipv6_available": false
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_TASK_SEQUENCE_CREATED",
+      "source": {
+        "id": 16,
+        "start_time": "362354638",
+        "type": 35
+      },
+      "phase": 0,
+      "params": {
+        "tasks": [
+          4,
+          9,
+          0
+        ]
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_CREATE_JOB",
+      "source": {
+        "id": 16,
+        "start_time": "362354638",
+        "type": 35
+      },
+      "phase": 0,
+      "params": {}
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_JOB",
+      "source": {
+        "id": 19,
+        "start_time": "362354640",
+        "type": 14
+      },
+      "phase": 1,
+      "params": {
+        "dns_query_types": [
+          "A",
+          "AAAA",
+          "HTTPS"
+        ],
+        "host": "https://divar.ir",
+        "network_anonymization_key": "null",
+        "secure_dns_mode": 0,
+        "source_dependency": {
+          "id": 16,
+          "type": 35
+        },
+        "tasks": [
+          0
+        ]
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_JOB_ATTACH",
+      "source": {
+        "id": 16,
+        "start_time": "362354638",
+        "type": 35
+      },
+      "phase": 0,
+      "params": {
+        "source_dependency": {
+          "id": 19,
+          "type": 14
+        }
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_JOB_REQUEST_ATTACH",
+      "source": {
+        "id": 19,
+        "start_time": "362354640",
+        "type": 14
+      },
+      "phase": 0,
+      "params": {
+        "priority": "MEDIUM",
+        "source_dependency": {
+          "id": 16,
+          "type": 35
+        }
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_JOB_STARTED",
+      "source": {
+        "id": 19,
+        "start_time": "362354640",
+        "type": 14
+      },
+      "phase": 0,
+      "params": {}
+    },
+    {
+      "type": "HOST_RESOLVER_SYSTEM_TASK",
+      "source": {
+        "id": 19,
+        "start_time": "362354640",
+        "type": 14
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_ATTEMPT_STARTED",
+      "source": {
+        "id": 19,
+        "start_time": "362354640",
+        "type": 14
+      },
+      "phase": 0,
+      "params": {
+        "attempt_number": 1
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB",
+      "source": {
+        "id": 14,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 1,
+      "params": {
+        "destination": "https://divar.ir",
+        "expect_spdy": false,
+        "logical_destination": "https://divar.ir",
+        "priority": "MEDIUM",
+        "source_dependency": {
+          "id": 13,
+          "type": 32
+        },
+        "type": "main",
+        "using_quic": false
+      }
+    },
+    {
+      "type": "HTTP_STREAM_REQUEST_STARTED_JOB",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 0,
+      "params": {
+        "source_dependency": {
+          "id": 14,
+          "type": 17
+        }
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB_WAITING",
+      "source": {
+        "id": 14,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 1,
+      "params": {
+        "should_wait": true
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_SYSTEM_TASK",
+      "source": {
+        "id": 19,
+        "start_time": "362354640",
+        "type": 14
+      },
+      "phase": 2,
+      "params": {
+        "address_list": [
+          "185.166.104.7:0",
+          "185.166.104.6:0"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_ATTEMPT_FINISHED",
+      "source": {
+        "id": 19,
+        "start_time": "362354640",
+        "type": 14
+      },
+      "phase": 0,
+      "params": {
+        "attempt_number": 1
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_JOB",
+      "source": {
+        "id": 19,
+        "start_time": "362354640",
+        "type": 14
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_REQUEST",
+      "source": {
+        "id": 16,
+        "start_time": "362354638",
+        "type": 35
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB_INIT_CONNECTION",
+      "source": {
+        "id": 15,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB_DELAYED",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 0,
+      "params": {
+        "delay": 0
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB",
+      "source": {
+        "id": 15,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB_RESUMED",
+      "source": {
+        "id": 14,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 0,
+      "params": {
+        "delay": 0
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB_WAITING",
+      "source": {
+        "id": 14,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB_INIT_CONNECTION",
+      "source": {
+        "id": 14,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "SSL_CONNECT_JOB_CONNECT",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT_JOB_CONNECT",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_IPV6_REACHABILITY_CHECK",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 0,
+      "params": {
+        "cached": true,
+        "ipv6_available": false
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_TASK_SEQUENCE_CREATED",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 0,
+      "params": {
+        "tasks": [
+          4,
+          9,
+          0
+        ]
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_CACHE_HIT",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 0,
+      "params": {
+        "results": {
+          "aliases": [],
+          "canonical_names": [],
+          "endpoint_metadatas": [],
+          "expiration": "13440444163566949",
+          "host_ports": [],
+          "hostname_results": [],
+          "ip_endpoints": [
+            {
+              "endpoint_address": "185.166.104.7",
+              "endpoint_port": 0
+            },
+            {
+              "endpoint_address": "185.166.104.6",
+              "endpoint_port": 0
+            }
+          ],
+          "text_records": []
+        }
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_CACHE_HIT",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 0,
+      "params": {
+        "results": {
+          "aliases": [],
+          "canonical_names": [],
+          "endpoint_metadatas": [],
+          "expiration": "13440444163566949",
+          "host_ports": [],
+          "hostname_results": [],
+          "ip_endpoints": [
+            {
+              "endpoint_address": "185.166.104.7",
+              "endpoint_port": 0
+            },
+            {
+              "endpoint_address": "185.166.104.6",
+              "endpoint_port": 0
+            }
+          ],
+          "text_records": []
+        }
+      }
+    },
+    {
+      "type": "TCP_CONNECT_JOB_CONNECTOR_CONNECT_START",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 0,
+      "params": {
+        "address": "185.166.104.7:443",
+        "connector": "first",
+        "source_dependency": {
+          "id": 25,
+          "type": 10
+        }
+      }
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": {
+        "id": 25,
+        "start_time": "362354812",
+        "type": 10
+      },
+      "phase": 1,
+      "params": {
+        "address_list": [
+          "185.166.104.7:443"
+        ],
+        "aliases": []
+      }
+    },
+    {
+      "type": "TCP_CONNECT_ATTEMPT",
+      "source": {
+        "id": 25,
+        "start_time": "362354812",
+        "type": 10
+      },
+      "phase": 1,
+      "params": {
+        "address": "185.166.104.7:443"
+      }
+    },
+    {
+      "type": "TCP_CONNECT_ATTEMPT",
+      "source": {
+        "id": 25,
+        "start_time": "362354812",
+        "type": 10
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "TCP_CONNECT",
+      "source": {
+        "id": 25,
+        "start_time": "362354812",
+        "type": 10
+      },
+      "phase": 2,
+      "params": {
+        "local_address": "10.4.2.2:50244",
+        "remote_address": "185.166.104.7:443"
+      }
+    },
+    {
+      "type": "TCP_CONNECT_JOB_CONNECTOR_CONNECT_COMPLETE",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 0,
+      "params": {
+        "connector": "first"
+      }
+    },
+    {
+      "type": "TCP_CONNECT_JOB_VERIFY_IP_ENDPOINT_USABLE",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 0,
+      "params": {
+        "connector": "first",
+        "is_usable": true
+      }
+    },
+    {
+      "type": "TCP_CONNECT_JOB_CONNECTOR_DONE",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 0,
+      "params": {
+        "connector": "first"
+      }
+    },
+    {
+      "type": "TCP_CONNECT_JOB_CONNECT",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "SSL_CONNECT_JOB_SSL_CONNECT",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 0,
+      "params": {
+        "ech_config_list": "",
+        "ech_enabled": true
+      }
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": {
+        "id": 25,
+        "start_time": "362354812",
+        "type": 10
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "SSL_CONNECT",
+      "source": {
+        "id": 25,
+        "start_time": "362354812",
+        "type": 10
+      },
+      "phase": 2,
+      "params": {
+        "cipher_suite": 4866,
+        "encrypted_client_hello": false,
+        "is_resumed": false,
+        "key_exchange_group": 4588,
+        "next_proto": "h2",
+        "peer_signature_algorithm": 2052,
+        "received_server_padding": false,
+        "requested_server_padding": false,
+        "version": "TLS 1.3"
+      }
+    },
+    {
+      "type": "SSL_CONNECT_JOB_CONNECT",
+      "source": {
+        "id": 24,
+        "start_time": "362354812",
+        "type": 5
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB_INIT_CONNECTION",
+      "source": {
+        "id": 14,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_REQUEST_PROTO",
+      "source": {
+        "id": 14,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 0,
+      "params": {
+        "proto": "h2"
+      }
+    },
+    {
+      "type": "HTTP_STREAM_REQUEST_BOUND_TO_JOB",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 0,
+      "params": {
+        "source_dependency": {
+          "id": 14,
+          "type": 17
+        }
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB_BOUND_TO_REQUEST",
+      "source": {
+        "id": 14,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 0,
+      "params": {
+        "source_dependency": {
+          "id": 12,
+          "type": 1
+        }
+      }
+    },
+    {
+      "type": "HTTP_STREAM_JOB_BOUND_TO_REQUEST",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 0,
+      "params": {
+        "source_dependency": {
+          "id": 12,
+          "type": 1
+        }
+      }
+    },
+    {
+      "type": "HTTP_STREAM_REQUEST",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB",
+      "source": {
+        "id": 14,
+        "start_time": "362354637",
+        "type": 17
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "HTTP_STREAM_JOB_CONTROLLER",
+      "source": {
+        "id": 13,
+        "start_time": "362354637",
+        "type": 32
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "URL_REQUEST_DELEGATE_CONNECTED",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "URL_REQUEST_DELEGATE_CONNECTED",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "URL_REQUEST_FILTERS_SET",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 0,
+      "params": {
+        "filters": "GZIP"
+      }
+    },
+    {
+      "type": "URL_REQUEST_START_JOB",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "URL_REQUEST_DELEGATE_RESPONSE_STARTED",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 1,
+      "params": {}
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_REQUEST",
+      "source": {
+        "id": 2,
+        "start_time": "362354548",
+        "type": 31
+      },
+      "phase": 1,
+      "params": {
+        "allow_cached_response": true,
+        "dns_query_type": "UNSPECIFIED",
+        "host": "https://divar.ir",
+        "is_speculative": false,
+        "network_anonymization_key": "null",
+        "secure_dns_policy": 0
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_IPV6_REACHABILITY_CHECK",
+      "source": {
+        "id": 2,
+        "start_time": "362354548",
+        "type": 31
+      },
+      "phase": 0,
+      "params": {
+        "cached": false,
+        "ipv6_available": false
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_TASK_SEQUENCE_CREATED",
+      "source": {
+        "id": 2,
+        "start_time": "362354548",
+        "type": 31
+      },
+      "phase": 0,
+      "params": {
+        "tasks": [
+          4,
+          9
+        ]
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_CACHE_HIT",
+      "source": {
+        "id": 2,
+        "start_time": "362354548",
+        "type": 31
+      },
+      "phase": 0,
+      "params": {
+        "results": {
+          "aliases": [],
+          "canonical_names": [],
+          "endpoint_metadatas": [],
+          "expiration": "13440444163566949",
+          "host_ports": [],
+          "hostname_results": [],
+          "ip_endpoints": [
+            {
+              "endpoint_address": "185.166.104.7",
+              "endpoint_port": 0
+            },
+            {
+              "endpoint_address": "185.166.104.6",
+              "endpoint_port": 0
+            }
+          ],
+          "text_records": []
+        }
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_CACHE_HIT",
+      "source": {
+        "id": 2,
+        "start_time": "362354548",
+        "type": 31
+      },
+      "phase": 0,
+      "params": {
+        "results": {
+          "aliases": [],
+          "canonical_names": [],
+          "endpoint_metadatas": [],
+          "expiration": "13440444163566949",
+          "host_ports": [],
+          "hostname_results": [],
+          "ip_endpoints": [
+            {
+              "endpoint_address": "185.166.104.7",
+              "endpoint_port": 0
+            },
+            {
+              "endpoint_address": "185.166.104.6",
+              "endpoint_port": 0
+            }
+          ],
+          "text_records": []
+        }
+      }
+    },
+    {
+      "type": "HOST_RESOLVER_MANAGER_REQUEST",
+      "source": {
+        "id": 2,
+        "start_time": "362354548",
+        "type": 31
+      },
+      "phase": 2,
+      "params": {}
+    },
+    {
+      "type": "URL_REQUEST_DELEGATE_RESPONSE_STARTED",
+      "source": {
+        "id": 12,
+        "start_time": "362354636",
+        "type": 1
+      },
+      "phase": 2,
+      "params": {}
+    }
+  ]
+}

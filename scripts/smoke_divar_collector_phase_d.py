@@ -352,8 +352,10 @@ class RegionAggregationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     result = unittest.main(verbosity=2, exit=False).result
-    try:
-        TEMP.cleanup()
-    except OSError:
-        pass
+    DivarAdminTests.client.close()
+    if D._STORE is not None:
+        D._STORE.close()
+        D._STORE = None
+    sys.modules["core.db"].engine.dispose()
+    TEMP.cleanup()
     sys.exit(0 if result.wasSuccessful() else 1)

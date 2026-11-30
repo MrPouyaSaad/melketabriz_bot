@@ -1,0 +1,214 @@
+{
+  "widget_list": [
+    {
+      "widget_type": "SELECTOR_ROW",
+      "data": {
+        "@type": "type.googleapis.com/widgets.SelectorRowData",
+        "title": "ورود به حساب کاربری",
+        "image_url": "",
+        "action": {
+          "type": "START_DYNAMIC_LOGIN",
+          "payload": {
+            "@type": "type.googleapis.com/widgets.StartDynamicLoginPayload",
+            "open_form_page_payload": {
+              "grpc_servicer": "/authentication.Authentication/OpenInitiatePage",
+              "request_data": {
+                "@type": "type.googleapis.com/authentication.OpenInitiatePageRequest.RequestData"
+              },
+              "rest_request_path": "/v8/auth/open-initiate-page"
+            }
+          },
+          "page_pop_link": false
+        },
+        "has_divider": true,
+        "has_notification": false,
+        "icon": {
+          "image_url_dark": "https://s100.divarcdn.com/static/imgs/widget-icons/dark/success_primary/v1/exit_to_app.png",
+          "image_url_light": "https://s100.divarcdn.com/static/imgs/widget-icons/light/success_primary/v1/exit_to_app.png",
+          "icon_name": "EXIT_TO_APP",
+          "icon_color": "SUCCESS_PRIMARY"
+        },
+        "notification_text": "",
+        "description": "",
+        "has_arrow": false,
+        "small": true,
+        "last_notification_date": "0001-01-01T00:00:00Z",
+        "uid": "",
+        "fullwidth": false,
+        "truncate_title": true
+      },
+      "visibility_condition": [],
+      "uid": ""
+    },
+    {
+      "widget_type": "SELECTOR_ROW",
+      "data": {
+        "@type": "type.googleapis.com/widgets.SelectorRowData",
+        "title": "دیوار حرفه‌ای",
+        "image_url": "",
+        "action": {
+          "type": "OPEN_THE_WALL_PAGE",
+          "payload": {
+            "@type": "type.googleapis.com/widgets.OpenTheWallPagePayload",
+            "my_divar_pro": {}
+          },
+          "page_pop_link": false
+        },
+        "has_divider": true,
+        "has_notification": false,
+        "icon": {
+          "image_url_dark": "https://s100.divarcdn.com/static/imgs/widget-icons/dark/icon_secondary/v1/star_border.png",
+          "image_url_light": "https://s100.divarcdn.com/static/imgs/widget-icons/light/icon_secondary/v1/star_border.png",
+          "icon_name": "STAR_BORDER",
+          "icon_color": "ICON_SECONDARY"
+        },
+        "notification_text": "",
+        "description": "",
+        "has_arrow": false,
+        "small": true,
+        "last_notification_date": "0001-01-01T00:00:00Z",
+        "uid": "",
+        "fullwidth": false,
+        "truncate_title": false
+      },
+      "visibility_condition": [],
+      "uid": ""
+    },
+    {
+      "widget_type": "SELECTOR_ROW",
+      "data": {
+        "@type": "type.googleapis.com/widgets.SelectorRowData",
+        "title": "نشان‌ها",
+        "image_url": "",
+        "action": {
+          "type": "OPEN_THE_WALL_PAGE",
+          "payload": {
+            "@type": "type.googleapis.com/widgets.OpenTheWallPagePayload",
+            "my_divar_bookmarks": {}
+          },
+          "page_pop_link": false
+        },
+        "has_divider": true,
+        "has_notification": false,
+        "icon": {
+          "image_url_dark": "https://s100.divarcdn.com/static/imgs/widget-icons/dark/icon_secondary/v1/bookmark_border.png",
+          "image_url_light": "https://s100.divarcdn.com/static/imgs/widget-icons/light/icon_secondary/v1/bookmark_border.png",
+          "icon_name": "BOOKMARK_BORDER",
+          "icon_color": "ICON_SECONDARY"
+        },
+        "notification_text": "",
+        "description": "",
+        "has_arrow": false,
+        "small": true,
+        "last_notification_date": "0001-01-01T00:00:00Z",
+        "uid": "",
+        "fullwidth": false,
+        "truncate_title": false
+      },
+      "visibility_condition": [],
+      "uid": ""
+    },
+    {
+      "widget_type": "SELECTOR_ROW",
+      "data": {
+        "@type": "type.googleapis.com/widgets.SelectorRowData",
+        "title": "بازدیدهای اخیر",
+        "image_url": "",
+        "action": {
+          "type": "OPEN_THE_WALL_PAGE",
+          "payload": {
+            "@type": "type.googleapis.com/widgets.OpenTheWallPagePayload",
+            "my_divar_recent_seen": {}
+          },
+          "page_pop_link": false
+        },
+        "has_divider": true,
+        "has_notification": false,
+        "icon": {
+          "image_url_dark": "https://s100.divarcdn.com/static/imgs/widget-icons/dark/icon_secondary/v1/history.png",
+          "image_url_light": "https://s100.divarcdn.com/static/imgs/widget-icons/light/icon_secondary/v1/history.png",
+          "icon_name": "HISTORY",
+          "icon_color": "ICON_SECONDARY"
+        },
+        "notification_text": "",
+        "description": "",
+        "has_arrow": false,
+        "small": true,
+        "last_notification_date": "0001-01-01T00:00:00Z",
+        "uid": "",
+        "fullwidth": false,
+        "truncate_title": false
+      },
+      "visibility_condition": [],
+      "uid": ""
+    },
+    {
+      "widget_type": "SELECTOR_ROW",
+      "data": {
+        "@type": "type.googleapis.com/widgets.SelectorRowData",
+        "title": "مقابله با مزاحمت و کلاهبرداری",
+        "image_url": "",
+        "action": {
+          "type": "OPEN_THE_WALL_PAGE",
+          "payload": {
+            "@type": "type.googleapis.com/widgets.OpenTheWallPagePayload",
+            "my_divar_safety_trust": {}
+          },
+          "page_pop_link": false
+        },
+        "has_divider": true,
+        "has_notification": false,
+        "icon": {
+          "image_url_dark": "https://s100.divarcdn.com/static/imgs/widget-icons/dark/icon_secondary/v1/shield_check_circle.png",
+          "image_url_light": "https://s100.divarcdn.com/static/imgs/widget-icons/light/icon_secondary/v1/shield_check_circle.png",
+          "icon_name": "SHIELD_CHECK_CIRCLE",
+          "icon_color": "ICON_SECONDARY"
+        },
+        "notification_text": "",
+        "description": "",
+        "has_arrow": false,
+        "small": true,
+        "last_notification_date": "0001-01-01T00:00:00Z",
+        "uid": "",
+        "fullwidth": false,
+        "truncate_title": false
+      },
+      "visibility_condition": [],
+      "uid": ""
+    },
+    {
+      "widget_type": "SELECTOR_ROW",
+      "data": {
+        "@type": "type.googleapis.com/widgets.SelectorRowData",
+        "title": "تنظیمات",
+        "image_url": "",
+        "action": {
+          "type": "OPEN_THE_WALL_PAGE",
+          "payload": {
+            "@type": "type.googleapis.com/widgets.OpenTheWallPagePayload",
+            "my_divar_settings": {}
+          },
+          "page_pop_link": false
+        },
+        "has_divider": false,
+        "has_notification": false,
+        "icon": {
+          "image_url_dark": "https://s100.divarcdn.com/static/imgs/widget-icons/dark/icon_secondary/v1/settings.png",
+          "image_url_light": "https://s100.divarcdn.com/static/imgs/widget-icons/light/icon_secondary/v1/settings.png",
+          "icon_name": "SETTINGS",
+          "icon_color": "ICON_SECONDARY"
+        },
+        "notification_text": "",
+        "description": "",
+        "has_arrow": false,
+        "small": true,
+        "last_notification_date": "0001-01-01T00:00:00Z",
+        "uid": "",
+        "fullwidth": false,
+        "truncate_title": false
+      },
+      "visibility_condition": [],
+      "uid": ""
+    }
+  ]
+}

@@ -96,6 +96,17 @@ def normalize_digits_field(value):
     return to_ascii_digits(value)
 
 
+def card_fields(card):
+    """Normalize only values explicitly present on a public result card."""
+    amount, unit = normalize_price(card.price_text_raw)
+    return {"title_raw": card.title_raw, "price_text_raw": card.price_text_raw,
+            "price_amount": amount if unit != "unknown" and amount is not None and amount > 0 else None,
+            "price_unit": unit, "thumbnail_url": card.thumbnail_url, "badges": list(card.badges),
+            "description_lines": list(card.description_lines),
+            "validation_status": validation_status(has_id=bool(card.post_id),
+                has_title_or_price=bool(card.title_raw or card.price_text_raw))}
+
+
 def validation_status(*, has_id, has_title_or_price, suspect=False):
     if not has_id:
         return "invalid"

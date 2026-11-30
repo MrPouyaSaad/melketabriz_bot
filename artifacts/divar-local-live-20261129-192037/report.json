@@ -1,0 +1,96 @@
+{
+  "platform": "Windows-10-10.0.19045-SP0",
+  "python": "3.13.5",
+  "url": "https://divar.ir/s/tabriz/buy-apartment",
+  "database": "C:\\Users\\pouya\\Desktop\\melketabriz_bot\\melketabriz_bot\\artifacts\\divar-local-live-20261129-192037\\collector-test.sqlite3",
+  "production_access": false,
+  "limits": {
+    "pages": 1,
+    "posts": 5,
+    "attempts": 1,
+    "slots": 1,
+    "details": false,
+    "browser": false,
+    "proxy": null,
+    "redirects": false
+  },
+  "http_send_attempts": 1,
+  "http_responses": 1,
+  "http_status": 200,
+  "content_type": "text/html; charset=utf-8",
+  "html_bytes": 707383,
+  "cards_detected": 0,
+  "cards_parsed": 0,
+  "unique_ids": 0,
+  "digit_normalized_cards": 0,
+  "persisted_normalized_records": 0,
+  "records_persisted": 0,
+  "duplicates_in_html": 0,
+  "duplicate_records": 0,
+  "storage_calls": 0,
+  "storage_ms": 0.0,
+  "request_ms": 1897.458,
+  "success": false,
+  "job_id": "f24d008c68654895a8dbe121ce1ff180",
+  "content_length_header": null,
+  "blocked": false,
+  "block_code": "",
+  "challenge_marker": null,
+  "html_sha256": "839f058a846f80e1846c9c30368dd902aeda228cdd440e24931197f36af0e5e7",
+  "captcha_config_present": true,
+  "captcha_domain_present": true,
+  "recaptcha_script_present": false,
+  "skipped_cards": [],
+  "job_status": "failed",
+  "stop_reason": "PARSER_SCHEMA_CHANGED",
+  "task_status": "failed",
+  "attempts": 1,
+  "pages_recorded": 0,
+  "observations": 0,
+  "checkpoint": null,
+  "errors": [
+    {
+      "stage": "parse",
+      "code": "PARSER_SCHEMA_CHANGED",
+      "http_status": null,
+      "message": ""
+    }
+  ],
+  "samples": [],
+  "response_title": "خرید و فروش آپارتمان، پنت هاوس و برج در تبریز با بهترین قیمت | دیوار",
+  "diagnostic_fixture": "C:\\Users\\pouya\\Desktop\\melketabriz_bot\\melketabriz_bot\\artifacts\\divar-local-live-20261129-192037\\response-sanitized.html",
+  "outstanding_tasks": 0,
+  "slot_free": true,
+  "worker_final_status": "stopped",
+  "final_feature_flags": {
+    "enabled": 0,
+    "live_fetch": 0
+  },
+  "total_ms": 2388.02,
+  "offline_diagnosis": {
+    "source": "sanitized DOM from the sole live HTTP response; no additional network requests",
+    "post_card_nodes": 0,
+    "post_card_action_nodes": 0,
+    "detail_href_nodes": 0,
+    "explicit_empty_nodes": 0,
+    "all_anchor_count": 28,
+    "main_dom": "<main class=\"browse__main-db2d7\"><div class=\"kt-progressible-content kt-progressible-content kt-progressible-content--full-page component-place-holder\" data-testid=\"progressible-content-progress-enabled\"><div class=\"kt-progress-circular kt-progressible-content__progress kt-progress-circular--animated kt-progress-circular--xxl kt-progress-circular--center\" role=\"progressbar\"><svg xmlns=\"http://www.w3.org/2000/svg\" class=\"kt-progress-circular__content\" viewbox=\"0 0 16 16\"><g class=\"kt-progress-circular__rotate\"><path class=\"kt-progress-circular__static-particle\" d=\"M8,16a8,8,0,1,1,8-8A8,8,0,0,1,8,16ZM8,2a6,6,0,1,0,6,6A6,6,0,0,0,8,2Z\"></path><circle class=\"kt-progress-circular__moving-particle\" cx=\"8\" cy=\"8\" r=\"7\"></circle></g></svg></div></div></main>",
+    "conclusion": "HTTP 200 search shell/filter markup contains no listing cards or listing URLs. The current DOM result parser therefore cannot extract listings. No evidence of a CAPTCHA block or selector mismatch over actual listing nodes.",
+    "sqlite_verified_posts": 0,
+    "sqlite_verified_observations": 0,
+    "sqlite_worker": [
+      [
+        "stopped",
+        0
+      ]
+    ],
+    "sqlite_tasks": [
+      [
+        "failed",
+        1,
+        1
+      ]
+    ],
+    "sqlite_occupied_slots": 0
+  }
+}

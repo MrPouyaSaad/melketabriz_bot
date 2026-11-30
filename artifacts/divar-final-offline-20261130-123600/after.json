@@ -1,0 +1,19 @@
+{
+  "observed": 900,
+  "unique": 9,
+  "full_parsed": 9,
+  "normalized": 9,
+  "parser_normalizer_seconds": 1.277995100012049,
+  "sqlite_pipeline": {
+    "windows": 20,
+    "observed": 180,
+    "full_parsed": 9,
+    "normalized": 9,
+    "repository_full_calls": 9,
+    "repository_light_calls": 19,
+    "sql_statements": 176,
+    "records": 9,
+    "observations": 180,
+    "seconds": 2.690532599983271
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "platform": "Windows-10-10.0.19045-SP0",
+  "search_url": "https://divar.ir/s/tabriz/buy-apartment",
+  "sqlite": "C:\\Users\\pouya\\Desktop\\melketabriz_bot\\melketabriz_bot\\artifacts\\divar-renderer-live-20261129-194648\\collector-test.sqlite3",
+  "scope": {
+    "pages": 1,
+    "posts": 5,
+    "details": false,
+    "pagination": false,
+    "proxy": null,
+    "login": false,
+    "solver": false
+  },
+  "renderer_calls": 1,
+  "navigation_count": null,
+  "http_status": null,
+  "dom_cards": null,
+  "parsed_cards": null,
+  "unique_ids": null,
+  "records_persisted": 0,
+  "storage_ms": 0.0,
+  "success": false,
+  "job_id": "347cacfbe9ad4e78a8bad88d84653405",
+  "render_error": "browser_error",
+  "render_error_details": "Error: Page.goto: net::ERR_TIMED_OUT at https://divar.ir/s/tabriz/buy-apartment\nCall log:\n  - navigating to \"https://divar.ir/s/tabriz/buy-apartment\", waiting until \"domcontentloaded\"\n",
+  "worker_ms": 33888.597,
+  "job_status": "failed",
+  "stop_reason": "NETWORK_ERROR",
+  "pages_recorded": 0,
+  "checkpoint": null,
+  "observations_before_dedup": 0,
+  "errors": [
+    {
+      "stage": "fetch",
+      "code": "browser_error",
+      "http_status": null,
+      "message": ""
+    }
+  ],
+  "persisted": [],
+  "outstanding_tasks": 0,
+  "slot_free": true,
+  "worker_final_status": "stopped",
+  "final_process_flags": {
+    "enabled": 0,
+    "live_fetch": 0,
+    "browser": 0
+  },
+  "sqlite_direct_post_count": 0,
+  "sqlite_distinct_ids": 0,
+  "total_ms": 34107.417,
+  "instrumentation_defaults_before_failure": {
+    "navigation_count": 0,
+    "dom_cards": 0,
+    "parsed_cards": 0,
+    "unique_ids": 0
+  },
+  "navigation_attempts": 1,
+  "completed_navigations": 0,
+  "http_response_captured": false,
+  "document_http_status": null,
+  "content_type": null,
+  "parser_invoked": false,
+  "dedup_verification": "not run: no live records",
+  "browser_closed": true,
+  "browser_processes_remaining": 0,
+  "post_fix_error_classification": "browser_timeout",
+  "classification_note": "The live run recorded browser_error. Its Chromium net::ERR_TIMED_OUT cause is now classified as browser_timeout; the correction was tested offline, without a second navigation.",
+  "verified_sqlite": {
+    "posts": 0,
+    "observations": 0,
+    "tasks": [
+      [
+        "failed",
+        1,
+        1
+      ]
+    ],
+    "workers": [
+      [
+        "stopped",
+        0
+      ]
+    ],
+    "occupied_slots": 0
+  },
+  "offline_tests": {
+    "counts": {
+      "phase_a": 13,
+      "phase_b": 62,
+      "phase_c": 17,
+      "phase_d": 19,
+      "browser_renderer": 11
+    },
+    "total": 122,
+    "all_passed": true
+  },
+  "attached_response_073": {
+    "classification": "map style, not a listing response",
+    "top_keys": [
+      "version",
+      "name",
+      "metadata",
+      "center",
+      "zoom",
+      "bearing",
+      "pitch",
+      "sources",
+      "sprite",
+      "glyphs",
+      "layers",
+      "draft",
+      "owner",
+      "created",
+      "modified"
+    ]
+  }
+}

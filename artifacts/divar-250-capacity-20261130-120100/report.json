@@ -1,0 +1,1059 @@
+{
+  "platform": "Windows-10-10.0.19045-SP0",
+  "sqlite": "C:\\Users\\pouya\\Desktop\\melketabriz_bot\\melketabriz_bot\\artifacts\\divar-250-capacity-20261130-120100\\collector-test.sqlite3",
+  "search_url": "https://divar.ir/s/tabriz/buy-apartment",
+  "scope": {
+    "max_dom_batches": 81,
+    "max_scrolls": 80,
+    "max_posts": 250,
+    "max_seconds": 1200,
+    "work_seconds": 1190,
+    "cleanup_reserve_seconds": 10,
+    "jobs": 1,
+    "workers": 1,
+    "browsers": 1,
+    "detail_fetch": true,
+    "login": false,
+    "proxy": null,
+    "solver": false
+  },
+  "browser_launches": 1,
+  "navigations": 1,
+  "scrolls": 0,
+  "render_calls": 1,
+  "pages": [
+    {
+      "number": 1,
+      "url": "https://divar.ir/s/tabriz/buy-apartment",
+      "dom_cards": 9,
+      "parsed_cards": 9,
+      "unique_ids": 9,
+      "new_ids_discovered": 9,
+      "duplicate_ids": 0,
+      "records_inserted": 3,
+      "records_updated": 2,
+      "parse_skipped": [],
+      "fetch_ms": 12379.123,
+      "document_http_status": 200,
+      "http_status": 200,
+      "blocked": false,
+      "block_code": "",
+      "continuation": "SCROLL",
+      "scroll_geometry": {
+        "tag": "DIV",
+        "id": "",
+        "class": "content-dd848",
+        "scroll_top": 0,
+        "scroll_height": 5116,
+        "client_height": 836,
+        "can_scroll": true
+      },
+      "html_sha256": "8d042af255537e61068da11d7cccdf08f0cb225dcbcb1fb4cb08b2bb7125eafe",
+      "dom_samples": [
+        {
+          "href": "/v/%D8%A7%D8%B3%D8%AA%D8%A7%D9%86%D8%AF%D8%A7%D8%B1%DB%8C-%DB%B1%DB%B1%DB%B5-%D9%85%D8%AA%D8%B1-%D9%86%D9%88%D8%B3%D8%A7%D8%B2-%D9%81%D8%B1%D8%B4%D8%AA%D9%87-%D8%AC%D9%86%D9%88%D8%A8%DB%8C-%D8%B4%D9%85%D8%A7%D9%84%DB%8C-%DB%B2%D8%AE%D9%88%D8%A7%D8%A8/ga9P2BwI",
+          "title": "استانداری ۱۱۵ متر نوساز فرشته جنوبی شمالی ۲خواب"
+        },
+        {
+          "href": "/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B9%DB%B4%D9%85%D8%AA%D8%B1%DB%8C-%D8%AF%D8%A7%D8%B1%D8%A7%DB%8C%DB%8C%DB%B3%DA%A9%D9%88%DB%8C-%D8%A7%D8%B7%D9%84%D8%B3/gauwM6Qg",
+          "title": "آپارتمان ۹۴متری دارایی۳کوی اطلس"
+        },
+        {
+          "href": "/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%B5%D9%81%D8%B1-90%D9%85%D8%AA%D8%B1%DB%8C-%D9%84%D8%A7%D9%84%D9%87-%D8%B2%D8%A7%D8%B1/gawPnuKd",
+          "title": "آپارتمان صفر 90متری لاله زار"
+        },
+        {
+          "href": "/v/%D8%B2%DB%8C%D8%B1-%D9%82%DB%8C%D9%85%D8%AA-%D8%A8%D8%A7%D8%B2%D8%A7%D8%B1-%D8%B3%D9%88%D8%AF-%D8%A7%D8%B5%D9%84%DB%8C-%D8%A7%DB%8C%D9%86%D8%AC%D8%A7%D8%B3%D8%AA-%DB%B2%DB%B5%DB%B0-%D9%85%D8%AA%D8%B1-%D9%88%D9%84%DB%8C%D8%B9%D8%B5%D8%B1/waNMTj1B",
+          "title": "زیر قیمت بازار / سود اصلی اینجاست / ۲۵۰ متر/ولیعصر"
+        },
+        {
+          "href": "/v/%D9%81%D8%B1%D9%88%D8%B4-%D9%88%D8%A7%D8%AD%D8%AF%DB%B1%DB%B8%DB%B6%D9%85%D8%AA%D8%B1%DB%8C-%D8%AE%D8%A7%D9%88%D8%B1%D8%A7%D9%86/gamH-N_3",
+          "title": "فروش واحد۱۸۶متری خاوران"
+        },
+        {
+          "href": "/v/%D9%81%D8%B1%D9%88%D8%B4%DB%B1%DB%B2%DB%B0%D9%85%D8%AA%D8%B1%D9%85%D9%86%D8%B5%D9%88%D8%B1%D8%AE%DB%8C%D8%A7%D8%A8%D8%A7%D9%86-%D8%A7%D9%85%D8%A7%D9%85-%D9%BE%D8%A7%D8%B3%D8%AA%D9%88%D8%B1-%D8%B1%D8%B6%D8%A7-%D9%86%DA%98%D8%A7%D8%AF-%D8%A8%D8%A7%D8%BA%D8%B4%D9%85%D8%A7%D9%84/waNMTjQy",
+          "title": "فروش۱۲۰مترمنصورخیابان امام/پاستور/رضا نژاد/باغشمال"
+        },
+        {
+          "href": "/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%A7%D9%86%D8%AF%DB%8C%D8%B4%D9%87-62%D9%85%D8%AA%D8%B1-%D8%A7%D8%A6%D9%84-%D8%B3%D9%88%D9%86-%DA%A9%D8%AF94/waNMDgjV",
+          "title": "آپارتمان اندیشه 62متر ائل سون کد94"
+        },
+        {
+          "href": "/v/%D9%81%D8%B1%D9%88%D8%B4-%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D9%85%D8%B3%DA%A9%D9%88%D9%86%DB%8C-120%D9%85%D8%AA%D8%B1%DB%8C-%D9%BE%D8%A7%D8%B3%D8%AA%D9%88%D8%B1%D8%AC%D8%AF%DB%8C%D8%AF/waNMzffL",
+          "title": "فروش آپارتمان مسکونی 120متری.پاستورجدید"
+        },
+        {
+          "href": "/v/%D9%88%D8%A7%D8%AD%D8%AF-%D8%AF%D9%88-%D8%AE%D9%88%D8%A7%D8%A8-%D9%84%D9%88%DA%A9%D8%B3-%D8%AF%D8%B1-%D8%AD%D8%A7%D8%AC-%D9%81%D8%AE%D8%B1/ga8jCINc",
+          "title": "واحد دو خواب لوکس در حاج فخر"
+        }
+      ],
+      "renderer_ms": 12363,
+      "visible_data_indexes": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8"
+      ],
+      "source_post_ids": [
+        "ga8jCINc",
+        "ga9P2BwI",
+        "gamH-N_3",
+        "gauwM6Qg",
+        "gawPnuKd",
+        "waNMDgjV",
+        "waNMTj1B",
+        "waNMTjQy",
+        "waNMzffL"
+      ],
+      "duplicate_cards_within_dom": 0,
+      "titles_and_urls_match_browser": true
+    }
+  ],
+  "network": [
+    {
+      "response_id": 1,
+      "url": "https://divar.ir/s/tabriz/buy-apartment",
+      "method": "GET",
+      "status": 200,
+      "resource_type": "document",
+      "content_type": "text/html; charset=utf-8",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 733919,
+      "response_ms": 1418.288,
+      "received_at_ms": 7345.398,
+      "listing_ids_present": [
+        "ga8jCINc",
+        "ga9P2BwI",
+        "gamH-N_3",
+        "gauwM6Qg",
+        "gawPnuKd",
+        "waNMDgjV",
+        "waNMTj1B",
+        "waNMTjQy",
+        "waNMzffL"
+      ],
+      "listing_id_and_title_matches": [
+        "ga8jCINc",
+        "ga9P2BwI",
+        "gamH-N_3",
+        "gauwM6Qg",
+        "gawPnuKd",
+        "waNMDgjV",
+        "waNMzffL"
+      ]
+    },
+    {
+      "response_id": 2,
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 3,
+      "response_ms": 5463.786,
+      "received_at_ms": 13120.9,
+      "response_top_keys": [],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 3,
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 3,
+      "response_ms": 403.951,
+      "received_at_ms": 13128.343,
+      "response_top_keys": [],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 4,
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 3,
+      "response_ms": 272.768,
+      "received_at_ms": 13128.57,
+      "response_top_keys": [],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 5,
+      "url": "https://api.divar.ir/v1/client-exporter/send-report",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 3,
+      "response_ms": 398.94,
+      "received_at_ms": 13171.003,
+      "response_top_keys": [],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 6,
+      "url": "https://api.divar.ir/v8/my-divar/web/menu",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "xhr",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 6561,
+      "response_ms": 450.396,
+      "received_at_ms": 13546.353,
+      "response_top_keys": [
+        "widget_list"
+      ],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 7,
+      "url": "https://api.divar.ir/v8/search-bookmark/web/get-search-bar-empty-state",
+      "method": "POST",
+      "status": 200,
+      "resource_type": "xhr",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 23,
+      "response_ms": 452.56,
+      "received_at_ms": 13546.83,
+      "response_top_keys": [
+        "widget_list"
+      ],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 8,
+      "url": "https://map.divar.ir/back/style/prod/style-light-view-port-v1.0.0-abef6830-balad.json",
+      "method": "GET",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 95763,
+      "response_ms": 370.949,
+      "received_at_ms": 14223.964,
+      "response_top_keys": [
+        "version",
+        "name",
+        "metadata",
+        "center",
+        "zoom",
+        "bearing",
+        "pitch",
+        "sources",
+        "sprite",
+        "glyphs",
+        "layers",
+        "draft",
+        "owner",
+        "created",
+        "modified",
+        "visibility",
+        "id"
+      ],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    },
+    {
+      "response_id": 9,
+      "url": "https://map.divar.ir/back/style/prod/sprite/v1.0.0-abef6830/sprite.json",
+      "method": "GET",
+      "status": 200,
+      "resource_type": "fetch",
+      "content_type": "application/json",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 30167,
+      "response_ms": 200.425,
+      "received_at_ms": 14571.824,
+      "response_top_keys": [
+        "AliQapuPalace",
+        "AvicennaMausoleum",
+        "Azadi2",
+        "BaqchehJooqPalace",
+        "BazaarofArak",
+        "BeladShapoorCaravanserai",
+        "Blue-08",
+        "Book-fair-20",
+        "Casualties-01",
+        "Casualties-02",
+        "Casualties-03",
+        "Casualties-04",
+        "Casualties-05",
+        "Casualties-06",
+        "ChaleshtorCastle",
+        "ChehelsotounQazvin",
+        "DomeofSoltaniyeh",
+        "DowlatAbadGarden",
+        "ElGoli",
+        "FatimaMasumehShrine",
+        "FavoriteIcons-home",
+        "FavoriteIcons-other",
+        "FavoriteIcons-work",
+        "GonbadGhabous",
+        "GregorianChurch",
+        "Hafezieh",
+        "ImamRezashrine",
+        "JamehMosqueofSari",
+        "MofakhamMirrorHouse",
+        "MoshirDivaanMansion",
+        "NazaretHouseShahrestanak",
+        "Pin-destination",
+        "Pin-disable",
+        "Pin-origin",
+        "RAIN",
+        "RangoonihaMosque",
+        "SemnanArgGate",
+        "ShazdehGarden",
+        "SheikhZahedGilani",
+        "SoltaniMosqueofBorujerd",
+        "Tarh-box-03",
+        "Tarh-box-04",
+        "Tarh-box-05",
+        "TekyehBiglarbeygi",
+        "TissMosque",
+        "TombofIbnHosamKhosfi",
+        "TombofShaykhHaydar",
+        "TwodomesofKukherd",
+        "ValiCastle",
+        "active-marker-approx",
+        "active-marker-exact",
+        "active_marker_approx_v0.1.0",
+        "active_marker_exact_v0.1.0",
+        "airport-15",
+        "airport-15-closed",
+        "airport-15-dark",
+        "airport-15-preview",
+        "airport-preview",
+        "arrow",
+        "arrow-dark",
+        "arrow2",
+        "atm-15",
+        "atm-15-closed",
+        "atm-15-dark",
+        "atm-15-preview",
+        "bakery-15",
+        "bakery-15-closed",
+        "bakery-15-dark",
+        "bakery-15-preview",
+        "bank-15",
+        "bank-15-closed",
+        "bank-15-dark",
+        "bank-15-preview",
+        "bank-preview",
+        "blackheart",
+        "book-fair",
+        "box",
+        "building-15",
+        "building-15-closed",
+        "building-15-preview",
+        "building-preview",
+        "bus-15",
+        "bus-15-preview",
+        "bus-icon",
+        "bus-preview",
+        "cafe-15",
+        "cafe-15-closed",
+        "cafe-15-dark",
+        "cafe-15-preview",
+        "camera",
+        "caution",
+        "circle-01",
+        "circle-02",
+        "circle-03",
+        "circle-04",
+        "circle-05",
+        "circle-06",
+        "closed",
+        "cluster-dark",
+        "cluster-light",
+        "cluster-red-solid",
+        "cluster-red-transparent",
+        "cluster-red-transparent-dark",
+        "culture-15",
+        "culture-15-closed",
+        "culture-15-dark",
+        "culture-15-preview",
+        "culture-preview",
+        "dark-verified",
+        "dark-verified-seen",
+        "dark-verified-selected",
+        "default-3",
+        "dentist-15",
+        "dentist-15-closed",
+        "dentist-15-dark",
+        "dentist-15-preview",
+        "divar-map-discovery-approx-post-active-marker-dark",
+        "divar-map-discovery-approx-post-active-marker-light",
+        "divar-map-discovery-mini-pin-dark",
+        "divar-map-discovery-mini-pin-light",
+        "divar-map-discovery-post-active-marker-dark",
+        "divar-map-discovery-post-active-marker-light",
+        "doctor-15",
+        "doctor-15-closed",
+        "doctor-15-dark",
+        "doctor-15-preview",
+        "enter",
+        "entertainment-15",
+        "entertainment-15-closed",
+        "entertainment-15-dark",
+        "entertainment-15-preview",
+        "entertainment-preview",
+        "entrance",
+        "fast_food-15",
+        "fast_food-15-closed",
+        "fast_food-15-dark",
+        "fast_food-15-preview",
+        "fire-15",
+        "fire-15-closed",
+        "fire-15-preview",
+        "fire_station-15",
+        "fire_station-15-closed",
+        "fire_station-15-dark",
+        "fire_station-15-preview",
+        "florist-15",
+        "fuel-15",
+        "fuel-15-closed",
+        "fuel-15-dark",
+        "fuel-15-preview",
+        "fuel-preview",
+        "fuel_cng-15",
+        "fuel_cng-15-closed",
+        "fuel_cng-15-preview",
+        "grass-01",
+        "health-15",
+        "health-15-closed",
+        "health-15-dark",
+        "health-15-preview",
+        "health-preview",
+        "hospital-15",
+        "hospital-15-closed",
+        "hospital-15-dark",
+        "hospital-15-preview",
+        "light-verified",
+        "light-verified-seen",
+        "light-verified-selected",
+        "lodging-15",
+        "lodging-15-closed",
+        "lodging-15-dark",
+        "lodging-15-preview",
+        "lodging-preview",
+        "long-active-dark",
+        "long-active-light",
+        "long-dark",
+        "long-light",
+        "long-new-active-dark",
+        "long-new-active-light",
+        "long-new-dark",
+        "long-new-light",
+        "long-new-seen-dark",
+        "long-new-seen-light",
+        "long-seen-dark",
+        "long-seen-light",
+        "metro-15",
+        "metro-15-dark",
+        "metro-15-preview",
+        "metro-preview",
+        "metro_entrance-15",
+        "mini-dark",
+        "mini-light",
+        "mini-seen-dark",
+        "mini-seen-light",
+        "mosque-15",
+        "mosque-15-closed",
+        "mosque-15-dark",
+        "mosque-15-preview",
+        "mosque-preview",
+        "oneway-small-pink",
+        "other-15",
+        "other-15-closed",
+        "other-15-dark",
+        "other-15-preview",
+        "other-preview",
+        "park-15",
+        "park-15-closed",
+        "park-15-dark",
+        "park-15-preview",
+        "park-preview",
+        "parking-15",
+        "parking-15-closed",
+        "parking-15-dark",
+        "parking-15-preview",
+        "parking-preview",
+        "pattern-05",
+        "pattern-06",
+        "pattern-07",
+        "pattern-14",
+        "pharmacy-15",
+        "pharmacy-15-closed",
+        "pharmacy-15-dark",
+        "pharmacy-15-preview",
+        "point",
+        "point-2",
+        "point-3",
+        "police",
+        "pt-brt-01",
+        "pt-icons-05",
+        "pt-icons-06",
+        "pt-icons-07",
+        "pt-icons-08",
+        "pt-icons-10",
+        "pt-icons-11",
+        "pt-icons-12",
+        "pt-icons-13",
+        "random",
+        "restaurant-15",
+        "restaurant-15-closed",
+        "restaurant-15-dark",
+        "restaurant-15-preview",
+        "school-15",
+        "school-15-closed",
+        "school-15-dark",
+        "school-15-preview",
+        "seen_long_pin_approx_v0.1.0",
+        "seen_long_pin_exact_v0.1.0",
+        "seen_mini_pin_v0.1.0",
+        "shop-15",
+        "shop-15-closed",
+        "shop-15-dark",
+        "shop-15-preview",
+        "short-text-approx",
+        "short-text-exact",
+        "subway-icon",
+        "supermarket-15",
+        "supermarket-15-closed",
+        "supermarket-15-dark",
+        "supermarket-15-preview",
+        "taxi-icon",
+        "tourism-15",
+        "tourism-15-closed",
+        "tourism-15-dark",
+        "tourism-15-preview",
+        "tourism-camera",
+        "traffic_signal-day",
+        "traffic_signal-night",
+        "walk-icon",
+        "wc-15",
+        "wc-15-closed",
+        "wc-15-dark",
+        "wc-15-preview",
+        "z-pt-dash-13"
+      ],
+      "listing_ids_present": [],
+      "listing_id_and_title_matches": []
+    }
+  ],
+  "network_failures": [],
+  "success": false,
+  "job_id": "6da3df9299244964b0e455bba839ab82",
+  "timings_ms": {
+    "normalize": 0.5957999383099377,
+    "database_repository": 201.90780010307208,
+    "detail_fetch_including_rate_wait": 5739.29300007876,
+    "parse_cards": 25.352799973916262,
+    "parse_details": 50.54779996862635,
+    "checkpoint": 0,
+    "initial_result_render": 12379.123,
+    "scroll_and_result_render": 0,
+    "detail_transport_sum": 5279
+  },
+  "detail_requests": [
+    {
+      "url": "https://divar.ir/v/%D8%A7%D8%B3%D8%AA%D8%A7%D9%86%D8%AF%D8%A7%D8%B1%DB%8C-%DB%B1%DB%B1%DB%B5-%D9%85%D8%AA%D8%B1-%D9%86%D9%88%D8%B3%D8%A7%D8%B2-%D9%81%D8%B1%D8%B4%D8%AA%D9%87-%D8%AC%D9%86%D9%88%D8%A8%DB%8C-%D8%B4%D9%85%D8%A7%D9%84%DB%8C-%DB%B2%D8%AE%D9%88%D8%A7%D8%A8/ga9P2BwI",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "html_bytes": 295260,
+      "response_ms": 1844,
+      "blocked": false,
+      "block_code": "",
+      "total_ms": 2137.9273000056855,
+      "parsed_title_present": true,
+      "parsed_field_count": 5,
+      "parsed_description_present": true
+    },
+    {
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B9%DB%B4%D9%85%D8%AA%D8%B1%DB%8C-%D8%AF%D8%A7%D8%B1%D8%A7%DB%8C%DB%8C%DB%B3%DA%A9%D9%88%DB%8C-%D8%A7%D8%B7%D9%84%D8%B3/gauwM6Qg",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "html_bytes": 292003,
+      "response_ms": 2394,
+      "blocked": false,
+      "block_code": "",
+      "total_ms": 2536.1533000250347,
+      "parsed_title_present": true,
+      "parsed_field_count": 5,
+      "parsed_description_present": true
+    },
+    {
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%B5%D9%81%D8%B1-90%D9%85%D8%AA%D8%B1%DB%8C-%D9%84%D8%A7%D9%84%D9%87-%D8%B2%D8%A7%D8%B1/gawPnuKd",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "html_bytes": 28316,
+      "response_ms": 1041,
+      "blocked": false,
+      "block_code": "",
+      "total_ms": 1065.2124000480399,
+      "parsed_title_present": false,
+      "parsed_field_count": 0,
+      "parsed_description_present": false
+    }
+  ],
+  "details_with_content": 2,
+  "browser_requests_total": 77,
+  "browser_requests_first_party": 11,
+  "browser_version": "159.0.8154.6",
+  "initial_html_bytes": 733919,
+  "initial_html_cards": 0,
+  "resources": [
+    {
+      "time": 1796027334.8041956,
+      "available_ram_mb": 7139.95,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": null
+    },
+    {
+      "time": 1796027335.8130863,
+      "available_ram_mb": 7106.26,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 44.73
+    },
+    {
+      "time": 1796027336.9103138,
+      "available_ram_mb": 7021.23,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 60.07
+    },
+    {
+      "time": 1796027337.9121377,
+      "available_ram_mb": 7051.01,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 46.37
+    },
+    {
+      "time": 1796027338.9164808,
+      "available_ram_mb": 6990.0,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 44.73
+    },
+    {
+      "time": 1796027339.9371195,
+      "available_ram_mb": 6919.89,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 53.65
+    },
+    {
+      "time": 1796027340.9461596,
+      "available_ram_mb": 6857.62,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 50.38
+    },
+    {
+      "time": 1796027341.9649937,
+      "available_ram_mb": 6848.99,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 20.38
+    },
+    {
+      "time": 1796027342.9726365,
+      "available_ram_mb": 6839.46,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 28.46
+    },
+    {
+      "time": 1796027344.0009093,
+      "available_ram_mb": 6842.79,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 23.46
+    },
+    {
+      "time": 1796027345.0092664,
+      "available_ram_mb": 6809.16,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 21.92
+    },
+    {
+      "time": 1796027346.0461814,
+      "available_ram_mb": 6772.19,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 42.42
+    },
+    {
+      "time": 1796027347.0576174,
+      "available_ram_mb": 6671.39,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 62.12
+    },
+    {
+      "time": 1796027348.06942,
+      "available_ram_mb": 6635.06,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 40.96
+    },
+    {
+      "time": 1796027349.0768604,
+      "available_ram_mb": 6586.81,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 77.54
+    },
+    {
+      "time": 1796027350.0852237,
+      "available_ram_mb": 6551.51,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 91.54
+    },
+    {
+      "time": 1796027351.091787,
+      "available_ram_mb": 6522.18,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 89.06
+    },
+    {
+      "time": 1796027352.0981739,
+      "available_ram_mb": 6592.53,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 61.73
+    },
+    {
+      "time": 1796027353.1020038,
+      "available_ram_mb": 6565.16,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 38.67
+    },
+    {
+      "time": 1796027354.1070871,
+      "available_ram_mb": 6880.09,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 38.87
+    },
+    {
+      "time": 1796027355.010174,
+      "available_ram_mb": 7056.28,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 49.85
+    }
+  ],
+  "resource_summary": {
+    "before": {
+      "time": 1796027335.8130863,
+      "available_ram_mb": 7106.26,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 44.73
+    },
+    "after": {
+      "time": 1796027355.010174,
+      "available_ram_mb": 7056.28,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": 49.85
+    },
+    "min_available_ram_mb": 6522.18,
+    "peak_cpu_percent": 91.54,
+    "first_raw_sample": {
+      "time": 1796027334.8041956,
+      "available_ram_mb": 7139.95,
+      "total_ram_mb": 20257.68,
+      "cpu_percent": null
+    },
+    "last_one_second_cpu_percent": 38.87,
+    "final_cpu_note": "after.cpu_percent is the whole-run average; see last_one_second_cpu_percent for the last interval"
+  },
+  "outstanding_tasks": 0,
+  "job_status": "failed",
+  "stop_reason": "detail_error",
+  "job_count": 1,
+  "records_persisted": 3,
+  "unique_ids_persisted": 3,
+  "observations": 5,
+  "pages_recorded": 0,
+  "slot_free": true,
+  "worker_final_state": "stopped",
+  "checkpoint": null,
+  "errors": [
+    {
+      "stage": "detail",
+      "code": "detail_content_missing",
+      "http_status": null
+    }
+  ],
+  "persisted": [
+    {
+      "source_post_id": "ga9P2BwI",
+      "title": "استانداری ۱۱۵ متر نوساز فرشته جنوبی شمالی ۲خواب",
+      "price": "۲۲,۵۰۰,۰۰۰,۰۰۰ تومان",
+      "price_amount_normalized": "22500000000.0000",
+      "price_unit": "toman",
+      "card_data": null,
+      "detail_status": "available",
+      "url": "https://divar.ir/v/%D8%A7%D8%B3%D8%AA%D8%A7%D9%86%D8%AF%D8%A7%D8%B1%DB%8C-%DB%B1%DB%B1%DB%B5-%D9%85%D8%AA%D8%B1-%D9%86%D9%88%D8%B3%D8%A7%D8%B2-%D9%81%D8%B1%D8%B4%D8%AA%D9%87-%D8%AC%D9%86%D9%88%D8%A8%DB%8C-%D8%B4%D9%85%D8%A7%D9%84%DB%8C-%DB%B2%D8%AE%D9%88%D8%A7%D8%A8/ga9P2BwI",
+      "first_seen": "2026-11-30T08:29:07.601902",
+      "last_seen": "2026-11-30T08:29:09.890748"
+    },
+    {
+      "source_post_id": "gauwM6Qg",
+      "title": "آپارتمان ۹۴متری دارایی۳کوی اطلس",
+      "price": "۱۱,۵۰۰,۰۰۰,۰۰۰ تومان",
+      "price_amount_normalized": "11500000000.0000",
+      "price_unit": "toman",
+      "card_data": null,
+      "detail_status": "available",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%DB%B9%DB%B4%D9%85%D8%AA%D8%B1%DB%8C-%D8%AF%D8%A7%D8%B1%D8%A7%DB%8C%DB%8C%DB%B3%DA%A9%D9%88%DB%8C-%D8%A7%D8%B7%D9%84%D8%B3/gauwM6Qg",
+      "first_seen": "2026-11-30T08:29:09.936433",
+      "last_seen": "2026-11-30T08:29:12.606693"
+    },
+    {
+      "source_post_id": "gawPnuKd",
+      "title": "آپارتمان صفر 90متری لاله زار",
+      "price": "۱۲,۰۰۰,۰۰۰,۰۰۰ تومان",
+      "price_amount_normalized": "12000000000.0000",
+      "price_unit": "toman",
+      "card_data": {
+        "badges": [
+          "۸"
+        ],
+        "price_amount": "12000000000",
+        "price_text_raw": "۱۲,۰۰۰,۰۰۰,۰۰۰ تومان",
+        "price_unit": "toman",
+        "thumbnail_url": "https://s100.divarcdn.com/static/photo/neda/webp_thumbnail/ER7hbB-CmP1Jcpu0D_DzXw/6fb35607-f5eb-45e1-9e97-951d5afee8aa.webp",
+        "title_raw": "آپارتمان صفر 90متری لاله زار",
+        "validation_status": "usable"
+      },
+      "detail_status": "pending",
+      "url": "https://divar.ir/v/%D8%A2%D9%BE%D8%A7%D8%B1%D8%AA%D9%85%D8%A7%D9%86-%D8%B5%D9%81%D8%B1-90%D9%85%D8%AA%D8%B1%DB%8C-%D9%84%D8%A7%D9%84%D9%87-%D8%B2%D8%A7%D8%B1/gawPnuKd",
+      "first_seen": "2026-11-30T08:29:12.632418",
+      "last_seen": "2026-11-30T08:29:12.632418"
+    }
+  ],
+  "initial_html_contains_extracted_ids": [
+    "ga8jCINc",
+    "ga9P2BwI",
+    "gamH-N_3",
+    "gauwM6Qg",
+    "gawPnuKd",
+    "waNMDgjV",
+    "waNMTj1B",
+    "waNMTjQy",
+    "waNMzffL"
+  ],
+  "listing_sources": {
+    "ga9P2BwI": {
+      "in_initial_html": true,
+      "response_ids": [
+        1
+      ],
+      "id_and_title_response_ids": [
+        1
+      ]
+    },
+    "gauwM6Qg": {
+      "in_initial_html": true,
+      "response_ids": [
+        1
+      ],
+      "id_and_title_response_ids": [
+        1
+      ]
+    },
+    "gawPnuKd": {
+      "in_initial_html": true,
+      "response_ids": [
+        1
+      ],
+      "id_and_title_response_ids": [
+        1
+      ]
+    },
+    "waNMTj1B": {
+      "in_initial_html": true,
+      "response_ids": [
+        1
+      ],
+      "id_and_title_response_ids": []
+    },
+    "gamH-N_3": {
+      "in_initial_html": true,
+      "response_ids": [
+        1
+      ],
+      "id_and_title_response_ids": [
+        1
+      ]
+    },
+    "waNMTjQy": {
+      "in_initial_html": true,
+      "response_ids": [
+        1
+      ],
+      "id_and_title_response_ids": []
+    },
+    "waNMDgjV": {
+      "in_initial_html": true,
+      "response_ids": [
+        1
+      ],
+      "id_and_title_response_ids": [
+        1
+      ]
+    },
+    "waNMzffL": {
+      "in_initial_html": true,
+      "response_ids": [
+        1
+      ],
+      "id_and_title_response_ids": [
+        1
+      ]
+    },
+    "ga8jCINc": {
+      "in_initial_html": true,
+      "response_ids": [
+        1
+      ],
+      "id_and_title_response_ids": [
+        1
+      ]
+    }
+  },
+  "listing_data_requests": [
+    {
+      "response_id": 1,
+      "url": "https://divar.ir/s/tabriz/buy-apartment",
+      "method": "GET",
+      "status": 200,
+      "resource_type": "document",
+      "content_type": "text/html; charset=utf-8",
+      "dom_batch_when_finished": 1,
+      "response_bytes_decoded": 733919,
+      "response_ms": 1418.288,
+      "received_at_ms": 7345.398,
+      "listing_ids_present": [
+        "ga8jCINc",
+        "ga9P2BwI",
+        "gamH-N_3",
+        "gauwM6Qg",
+        "gawPnuKd",
+        "waNMDgjV",
+        "waNMTj1B",
+        "waNMTjQy",
+        "waNMzffL"
+      ],
+      "listing_id_and_title_matches": [
+        "ga8jCINc",
+        "ga9P2BwI",
+        "gamH-N_3",
+        "gauwM6Qg",
+        "gawPnuKd",
+        "waNMDgjV",
+        "waNMzffL"
+      ]
+    }
+  ],
+  "listing_data_request_count": 1,
+  "server_pagination_success": false,
+  "new_server_response_ids": [],
+  "continuation_actions": 0,
+  "total_ms": 22675.643,
+  "duplicate_checks": [],
+  "deduplication": {
+    "reobservations": 0,
+    "first_seen_preserved": true,
+    "last_seen_advanced": true,
+    "new_records": 0
+  },
+  "final_process_flags": {
+    "enabled": 0,
+    "live_fetch": 0,
+    "browser": 0
+  },
+  "sqlite_direct_count": 3,
+  "sqlite_distinct_ids": 3,
+  "within_1200_seconds": true,
+  "details_successful_http": 3,
+  "details_unique_requests": 3,
+  "extraction_success": false,
+  "overall_success": false,
+  "independent_sqlite_verification": {
+    "quick_check": "ok",
+    "records": 3,
+    "unique_ids": 3,
+    "details_available": 2,
+    "details_pending": 1,
+    "persisted_urls_match_dom": true,
+    "card_titles_match_dom": true
+  },
+  "test_results": {
+    "new_focused_tests": 5,
+    "passed": 5,
+    "log": "focused-tests.log",
+    "baseline_145_reexecuted": false,
+    "baseline_50_live_reexecuted": false
+  },
+  "preflight": {
+    "folder": "../divar-250-capacity-20261130-120000",
+    "local_wrapper_error": "unary '+' on patch context manager",
+    "navigations": 0,
+    "source_requests": 0,
+    "disposition": "isolated preflight job cancelled; no live attempt"
+  },
+  "measurement_notes": [
+    "Detail mode was enabled to measure the requested detail stage; baseline detail mode was OFF.",
+    "The measurement wrapper rejected a parsed detail with no title/fields/description before repository save.",
+    "The equivalent worker validation was added AFTER the live run and validated offline only.",
+    "The third HTTP 200 body was not retained. Its underlying source-side cause is undetermined; CSR, deleted ad or challenge cannot be asserted.",
+    "Browser requestfinished observer encountered TargetClosedError during cleanup at request.response(); network response capture may be incomplete.",
+    "Request-start counts are 77 browser requests (11 first-party), plus 3 HTTP detail requests. No HTTP adapter-send counter was installed; redirect hops are not separately counted.",
+    "RAM is system available RAM sampled every second, not isolated collector working set. The external process sampler started after exit and produced no samples.",
+    "No page checkpoint was committed before the detail failure. Three posts and five observations are durable; live resume was not attempted.",
+    "No HTTP-session, batch-write or concurrency optimization: the short failed run does not establish those as bottlenecks."
+  ],
+  "partial_run_records_per_second": 0.13230054821378162,
+  "target_250_achieved": false,
+  "time_for_250_seconds": null,
+  "ready_for_1000_5000": false,
+  "conditional_estimates": {
+    "measured_250_basis_available": false,
+    "card_seconds_per_post_from_existing_50_baseline": 0.8043324000000002,
+    "mean_seconds_from_only_two_successful_detail_requests_including_wait": 2.33704030001536,
+    "assumptions": [
+      "Linear unchanged throughput",
+      "One serial worker and browser",
+      "Every detail response contains usable fields",
+      "No source restrictions, failures or resume overhead",
+      "All cards are unique; no duplicate detail fetching",
+      "Card and detail times conservatively added; not measured at scale"
+    ],
+    "confidence": "very low; not a capacity commitment",
+    "seconds_by_target": {
+      "1000": {
+        "cards_only": 804.33,
+        "cards_plus_details": 3141.37
+      },
+      "5000": {
+        "cards_only": 4021.66,
+        "cards_plus_details": 15706.86
+      },
+      "30000": {
+        "cards_only": 24129.97,
+        "cards_plus_details": 94241.18
+      }
+    }
+  },
+  "sqlite_sha256": "a55e1cf332da0f8b7897da3b3b531b83d427c2b805d5b266f1b693a9ff00fd83"
+}

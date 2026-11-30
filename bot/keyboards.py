@@ -14,7 +14,7 @@ except ImportError:  # Older baleRobot versions simply omit this button.
 
 from .texts import TEXTS, txt
 from .money import to_fa
-from .areas import AREAS_GROUPS
+from .areas import AREA_GROUP_LABELS, AREAS_GROUPS
 
 from . import config_loader as CFG
 from .analytics import runtime_bot_id
@@ -211,12 +211,13 @@ def groups_selection_kb(state):
 
 
 def groups_reply_keyboard():
+    """Reply keyboard for the four one-tap area classes."""
     return rk([
-        [TEXTS.get("btn_area_confirm", "تأیید مناطق")],
-        [TEXTS.get("btn_area_all", "همه مناطق"),
-         TEXTS.get("btn_area_clear_selection", "پاک کردن انتخاب‌ها")],
-        [TEXTS.get("btn_area_back_previous", "برگشت به مرحله قبل"),
-         TEXTS["btn_menu"]],
+        [AREA_GROUP_LABELS[1]],
+        [AREA_GROUP_LABELS[2]],
+        [AREA_GROUP_LABELS[3]],
+        [AREA_GROUP_LABELS[4]],
+        [TEXTS.get("btn_area_back_previous", "برگشت به مرحله قبل"), TEXTS["btn_menu"]],
     ])
 
 

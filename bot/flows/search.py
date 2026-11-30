@@ -13,7 +13,7 @@ from ..texts import txt, TEXTS
 from ..money import parse_money, parse_int, to_fa, money_words, range_text
 from ..state import get_state, display_name, is_rental, remember_property
 from ..areas import (
-    AREAS_GROUPS, ALL_AREAS, area_name,
+    AREAS_GROUPS, AREA_GROUP_LABELS, ALL_AREAS, area_name,
     all_area_ids, area_ids_for_groups,
     build_groups_menu_text, build_areas_menu_text,
 )
@@ -183,14 +183,8 @@ async def _send_manual_prompt(chat_id, text, *, allow_any: bool):
 
 
 async def send_groups_menu(chat_id, state):
-    kb_rows = groups_selection_kb(state)
     await send_text(chat_id, build_groups_menu_text(state),
-                    reply_markup=kb(kb_rows) if kb_rows else None)
-    await send_text(
-        chat_id,
-        "از کیبورد پایین استفاده کن:",
-        reply_markup=groups_reply_keyboard(),
-    )
+                    reply_markup=groups_reply_keyboard())
 
 
 async def send_areas_menu(chat_id, state):
@@ -695,6 +689,10 @@ async def handle_area_pick(chat_id, state, text):
     legacy_confirm = {TEXTS.get("btn_groups_done", ""), TEXTS.get("btn_area_done", "")}
     legacy_clear = {TEXTS.get("btn_groups_clear", ""), TEXTS.get("btn_area_clear", "")}
     legacy_back = {TEXTS.get("btn_back", ""), TEXTS.get("btn_back_groups", ""), "⬅️ تغییر گروه‌ها"}
+    selected_group = next(
+        (gid for gid, label in AREA_GROUP_LABELS.items() if text == label),
+        None,
+    )
 
     # A stale message from the old two-stage wizard is brought back to the
     # current group screen while retaining the already entered filters.
@@ -706,6 +704,13 @@ async def handle_area_pick(chat_id, state, text):
         state.reset_forms()
         from .start import _menu_back
         await _menu_back(chat_id)
+        return
+    if selected_group is not None:
+        state.area_all_selected = False
+        state.area_groups_selected = [selected_group]
+        state.area_ids = area_ids_for_groups([selected_group])
+        state.area_step = "choose_groups"
+        await ask_summary(chat_id, state)
         return
     if text in legacy_skip or text == area_all:
         state.area_all_selected = True

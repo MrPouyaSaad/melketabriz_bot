@@ -1,9 +1,57 @@
 import re
+from decimal import Decimal, InvalidOperation
 
 _PERSIAN = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+_ASCII_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 def _p(n):
     return str(n).translate(_PERSIAN)
+
+
+def _money_value(value):
+    """Return a positive, finite exact amount, or None for invalid source data."""
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).translate(_ASCII_DIGITS).strip()
+    text = text.replace("٬", ",").replace("،", ",").replace("٫", ".")
+    text = re.sub(r"[\s,]", "", text)
+    if not re.fullmatch(r"\d+(?:\.\d+)?", text):
+        return None
+    try:
+        amount = Decimal(text)
+    except InvalidOperation:
+        return None
+    return amount if amount.is_finite() and amount > 0 else None
+
+
+def _format_money(value):
+    amount = _money_value(value)
+    if amount is None:
+        return None
+    whole, dot, fraction = format(amount, "f").partition(".")
+    whole = re.sub(r"\B(?=(\d{3})+(?!\d))", "٬", whole)
+    fraction = fraction.rstrip("0") if dot else ""
+    rendered = whole + (f"٫{fraction}" if fraction else "")
+    return f"{_p(rendered)} تومان"
+
+
+def property_price_status(prop):
+    """Describe which valid source prices can be shown, without deriving values."""
+    prop = prop if isinstance(prop, dict) else {}
+    is_rental = prop.get("is_rental") is True or any(
+        term in str(prop.get("trade_type") or "") for term in ("اجاره", "رهن")
+    )
+    if is_rental:
+        return {
+            "type": "rent",
+            "deposit": _money_value(prop.get("deposit")) is not None,
+            "rent": _money_value(prop.get("rent")) is not None,
+        }
+    return {
+        "type": "sale",
+        "price": _money_value(prop.get("price")) is not None,
+        "price_per_meter": _money_value(prop.get("price_per_meter")) is not None,
+    }
 
 def _parse_share(share):
     result = {}
@@ -83,6 +131,30 @@ def format_property_caption(prop, share_template=None, contact_name="مهندس 
     lines.append("")
     lines.append("┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈")
     lines.append("")
+
+    price_status = property_price_status(prop)
+    price_lines = []
+    if price_status["type"] == "rent":
+        deposit = _format_money(prop.get("deposit"))
+        rent = _format_money(prop.get("rent"))
+        if deposit:
+            price_lines.append(f"💰 ودیعه: {deposit}")
+        if rent:
+            price_lines.append(f"📊 اجاره: {rent}")
+    else:
+        price = _format_money(prop.get("price"))
+        price_per_meter = _format_money(prop.get("price_per_meter"))
+        if price:
+            price_lines.append(f"💰 قیمت: {price}")
+        if price_per_meter:
+            price_lines.append(f"📊 هر متر: {price_per_meter}")
+    for index, price_line in enumerate(price_lines):
+        if index:
+            lines.append("")
+        lines.append(price_line)
+    if price_lines:
+        lines.append("")
+
     lines.append("🌟 مشخصات ملک:")
     lines.append("")
 

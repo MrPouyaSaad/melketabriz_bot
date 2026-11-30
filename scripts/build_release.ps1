@@ -33,8 +33,11 @@ function Test-ExcludedFile {
     param([System.IO.FileInfo]$File, [string]$RelativePath)
     $segments = $RelativePath -split '[\\/]'
     foreach ($segment in $segments) {
-        if ($excludedDirectories -contains $segment) { return $true }
+    if ($excludedDirectories -contains $segment -or
+        $segment -match '(?i)^backup(?:[-_].*)?$') {
+        return $true
     }
+}
     if ($excludedFiles -contains $File.Name) { return $true }
     if ($File.Name -like "*.log" -or $File.Name -like "*.bak" -or $File.Name -match '(?i)\.(db|sqlite|sqlite3)(\..*)?$') { return $true }
     if ($File.Name -like "advisor24-*.zip" -or $File.Name -like "advisor24-*.zip.sha256") { return $true }

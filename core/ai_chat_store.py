@@ -1,0 +1,124 @@
+"""Dedicated SQLite store: no dependency on platform tables or migrations."""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import sqlite3
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+TTL = 86400
+
+
+class ChatConflict(Exception):
+    pass
+
+
+class ChatLimit(Exception):
+    pass
+
+
+class ChatStore:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id TEXT PRIMARY KEY, expires REAL NOT NULL, messages TEXT NOT NULL,
+                    active TEXT, lease REAL NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS quotas (
+                    id TEXT PRIMARY KEY, start REAL NOT NULL, count INTEGER NOT NULL);
+            """)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=5)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def digest(value):
+        return hashlib.sha256(value.encode()).hexdigest()
+
+    def quota(self, key, maximum, period):
+        now = time.time()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM quotas WHERE start < ?", (now - 86400,))
+            row = db.execute("SELECT start,count FROM quotas WHERE id=?", (key,)).fetchone()
+            start, count = row if row and now - row[0] < period else (now, 0)
+            if count >= maximum:
+                raise ChatLimit()
+            db.execute("INSERT OR REPLACE INTO quotas VALUES (?,?,?)", (key, start, count + 1))
+
+    def create(self):
+        token = secrets.token_urlsafe(32)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
+            if db.execute("SELECT count(*) FROM sessions").fetchone()[0] >= 10000:
+                raise ChatLimit()
+            db.execute("INSERT INTO sessions(id,expires,messages) VALUES (?,?,?)",
+                       (self.digest(token), time.time() + TTL, "[]"))
+        return token
+
+    def read(self, token):
+        with self.connect() as db:
+            row = db.execute("SELECT messages,active,lease FROM sessions WHERE id=? AND expires>?",
+                             (self.digest(token), time.time())).fetchone()
+        if row is None:
+            return None
+        messages = json.loads(row[0])
+        active = bool(row[1] and row[2] > time.time())
+        if not active:
+            for message in messages:
+                if message.get("status") == "generating":
+                    message["status"] = "interrupted"
+        return {"messages": messages, "active": active}
+
+    def begin(self, token, text, retry):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT messages,active,lease FROM sessions WHERE id=? AND expires>?",
+                             (self.digest(token), time.time())).fetchone()
+            if not row or row[1] and row[2] > time.time():
+                raise ChatConflict()
+            messages = json.loads(row[0])
+            if retry:
+                index = next((i for i, m in enumerate(messages) if m["id"] == retry and m["role"] == "assistant"), -1)
+                if index < 1:
+                    raise ChatConflict()
+                messages = messages[:index]
+            else:
+                messages.append({"id": secrets.token_hex(12), "role": "user", "content": text})
+            answer = {"id": secrets.token_hex(12), "role": "assistant", "content": "", "status": "generating"}
+            messages.append(answer)
+            messages = messages[-40:]
+            db.execute("UPDATE sessions SET messages=?,active=?,lease=? WHERE id=?",
+                       (json.dumps(messages), answer["id"], time.time() + 100, self.digest(token)))
+        history, size = [], 0
+        for message in reversed(messages[:-1]):
+            size += len(message["content"])
+            if size > 24000:
+                break
+            if message["content"]:
+                history.insert(0, {"role": message["role"], "content": message["content"]})
+        while history and history[0]["role"] != "user":
+            history.pop(0)
+        return messages, history, answer
+
+    def save(self, token, messages, answer, final=False):
+        with self.connect() as db:
+            db.execute("UPDATE sessions SET messages=?,active=?,lease=? WHERE id=? AND active=?",
+                       (json.dumps(messages), None if final else answer["id"], 0 if final else time.time() + 100,
+                        self.digest(token), answer["id"]))
+
+    def delete(self, token):
+        with self.connect() as db:
+            db.execute("DELETE FROM sessions WHERE id=?", (self.digest(token),))

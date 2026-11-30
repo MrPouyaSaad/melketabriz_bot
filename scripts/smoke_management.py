@@ -331,7 +331,7 @@ class Tests(unittest.TestCase):
         from bot.flows import management as flow
         with patch.object(flow,'send_text',new_callable=AsyncMock) as send, patch.object(flow,'get_client',return_value=None):
             asyncio.run(handler.handle_update(self.bale_message(flow.ENTRY)))
-            self.assertIn('🛠 مدیریت بات',send.call_args.args[1])
+            self.assertIn('🛠 مدیریت و ابزارها',send.call_args.args[1])
             labels={item.text for row in send.call_args.kwargs['reply_markup'].inline_keyboard for item in row}
             for name in ['👥 ادمین‌ها','📢 کانال‌ها و گروه‌ها','📅 ارسال زمان‌دار','🔗 لینک‌ساز','📊 آمار بات','📋 درخواست‌ها','⚙️ تنظیمات بات']:
                 self.assertIn(name,labels)
@@ -339,7 +339,7 @@ class Tests(unittest.TestCase):
                 asyncio.run(handler.handle_update(self.bale_callback(token,update_id=len(send.call_args_list)+100)))
                 self.assertTrue(send.call_args.args[1])
                 asyncio.run(handler.handle_update(self.bale_message('مديريت بات',update_id=len(send.call_args_list)+200)))
-                self.assertIn('🛠 مدیریت بات',send.call_args.args[1])
+                self.assertIn('🛠 مدیریت و ابزارها',send.call_args.args[1])
     def test_38_admin_customer_and_other_bot_real_dispatch(self):
         from bot import handler
         from bot.flows import management as flow
@@ -386,7 +386,7 @@ class Tests(unittest.TestCase):
             asyncio.run(handler.handle_update(self.bale_callback(back)))
             back=self.button(send,'⬅️ بازگشت')
             asyncio.run(handler.handle_update(self.bale_callback(back)))
-            self.assertIn('🛠 مدیریت بات',send.call_args.args[1])
+            self.assertIn('🛠 مدیریت و ابزارها',send.call_args.args[1])
             cancel=self.button(send,'لغو عملیات و بازگشت به مشتری')
             asyncio.run(handler.handle_update(self.bale_callback(cancel)))
             self.assertIn('گفتگوی مشتری قبلی حفظ شده',send.call_args.args[1])

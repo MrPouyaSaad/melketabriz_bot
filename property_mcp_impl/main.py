@@ -24,6 +24,25 @@ def _load_links():
 def _save_links(d):
     LINK_STATE.write_text(json.dumps(d, indent=2))
 
+def _publisher_preview(code):
+    # This endpoint only fetches source data and formats a caption; it has no
+    # Telegram write path. If the deployed Publisher lacks it, fail closed.
+    cmd = f"curl -fsS --max-time 45 'http://127.0.0.1:8090/preview/{code}'"
+    out = subprocess.run(
+        ["ssh", "-i", SSH_KEY, "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=10",
+         f"root@{FOREIGN_HOST}", cmd],
+        capture_output=True, text=True, timeout=60
+    )
+    if out.returncode != 0:
+        return {"ok": False, "error": out.stderr.strip() or "publisher preview unavailable"}
+    try:
+        result = json.loads(out.stdout)
+    except Exception:
+        return {"ok": False, "error": "publisher preview returned invalid JSON"}
+    if result.get("dry_run") is not True or str(result.get("code")) != code:
+        return {"ok": False, "error": "publisher preview validation failed"}
+    return result
+
 def _call(path, method="GET", data=None):
     url = f"{PROPERTY_API}{path}"
     req = urllib.request.Request(url, method=method)
@@ -93,12 +112,10 @@ def publish_property_to_telegram(code: str, dry_run: bool = False) -> dict:
             return {"dry_run": True, "code": code, "status": "already_published", "telegram_post_url": links[code]["telegram_post_url"], "message_ids": links[code].get("message_ids", [])}
         return {"ok": False, "error": "already published", "telegram_post_url": links[code]["telegram_post_url"], "message_ids": links[code].get("message_ids", [])}
     if dry_run:
-        try:
-            r = urllib.request.urlopen(f"https://advisor24.ir/property-publish/payload/{code}", timeout=30)
-            data = json.loads(r.read())
-            return {"dry_run": True, "code": code, "status": "not_published", "image_count": len(data.get("images", [])), "caption_len": len(data.get("share_template") or "")}
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
+        result = _publisher_preview(code)
+        if result.get("dry_run"):
+            result["status"] = "not_published"
+        return result
     cmd = f"curl -s -X POST http://127.0.0.1:8090/publish -H 'Content-Type: application/json' -d '{{\"code\":\"{code}\"}}'"
     try:
         out = subprocess.run(

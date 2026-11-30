@@ -17,7 +17,9 @@ def payload(code: str):
     if not code.isdigit() or not (3 <= len(code) <= 32):
         raise HTTPException(400, "invalid code")
     from bot.api_client import fetch_property_by_code
-    prop = fetch_property_by_code(code)
+    # Price captions must use the current published source record, not a cached
+    # code lookup that may still contain an old price.
+    prop = fetch_property_by_code(code, force_refresh=True)
     if not prop or prop.get("source_unavailable"):
         raise HTTPException(502, "property unavailable")
     # share template

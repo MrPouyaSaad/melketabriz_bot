@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#ffffff">
+  <title>مشاور هوشمند املاک تبریز | Advisor24 AI</title>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=1">
+  <script defer src="/static/js/ai-chat.js?v=1"></script>
+</head>
+<body>
+  <a class="skip" href="#prompt">رفتن به نوشتن پیام</a>
+  <div class="app">
+    <header class="header">
+      <div class="identity"><span class="brand-mark" aria-hidden="true">۲۴</span><div><strong dir="ltr">Advisor24 <span class="ai-label">AI</span></strong><span class="availability"><i></i> مشاور املاک تبریز</span></div></div>
+      <button id="new-chat" class="new-chat" title="شروع گفت‌وگوی جدید"><span aria-hidden="true">＋</span><span>گفت‌وگوی جدید</span></button>
+    </header>
+    <main id="scroll-area" tabindex="0" aria-label="گفت‌وگو">
+      <section id="welcome" class="welcome">
+        <div class="welcome-mark" aria-hidden="true">⌂</div>
+        <p class="eyebrow">یک گفت‌وگو، یک انتخاب آگاهانه‌تر</p>
+        <h1>مشاور هوشمند<br><span>املاک تبریز</span></h1>
+        <p class="intro">برای خرید، فروش یا انتخاب منطقه مناسب در تبریز، از من بپرسید.</p>
+        <div class="suggestions">
+          <button data-prompt="با بودجه ۱۰ میلیارد در تبریز کجا می‌توانم خانه بخرم؟"><span class="suggestion-icon" aria-hidden="true">⌂</span><strong>خانه‌ای متناسب با بودجه‌ام</strong><span>با ۱۰ میلیارد در تبریز کجا خانه بخرم؟</span><span class="arrow" aria-hidden="true">↖</span></button>
+          <button data-prompt="تفاوت رشدیه و ولیعصر چیست؟"><span class="suggestion-icon" aria-hidden="true">⌖</span><strong>مقایسه محله‌ها</strong><span>تفاوت رشدیه و ولیعصر چیست؟</span><span class="arrow" aria-hidden="true">↖</span></button>
+          <button data-prompt="برای فروش آپارتمانم چطور قیمت‌گذاری کنم؟"><span class="suggestion-icon" aria-hidden="true">◇</span><strong>قیمت‌گذاری برای فروش</strong><span>آپارتمانم را چطور قیمت‌گذاری کنم؟</span><span class="arrow" aria-hidden="true">↖</span></button>
+          <button data-prompt="چه نکاتی را قبل از خرید ملک بررسی کنم؟"><span class="suggestion-icon" aria-hidden="true">☷</span><strong>خرید با خیال آسوده‌تر</strong><span>قبل از خرید ملک چه چیزهایی را بررسی کنم؟</span><span class="arrow" aria-hidden="true">↖</span></button>
+        </div>
+        <p class="welcome-note">بدون نیاز به ثبت‌نام · ویژه خرید، فروش و اجاره در تبریز</p>
+      </section>
+      <section id="messages" class="messages" aria-label="پیام‌های گفت‌وگو"></section>
+    </main>
+    <div class="composer-area">
+      <button id="to-bottom" class="to-bottom" hidden title="رفتن به آخرین پیام" aria-label="رفتن به آخرین پیام">↓</button>
+      <div id="notice" class="notice" role="status" aria-live="polite"></div>
+      <form id="composer" class="composer">
+        <label class="sr-only" for="prompt">پیام شما به مشاور۲۴</label>
+        <textarea id="prompt" placeholder="درباره خانه بعدی‌تان بپرسید…" rows="1" maxlength="4000" enterkeyhint="send" disabled></textarea>
+        <div class="composer-bottom"><span id="hint">Enter برای ارسال · Shift + Enter برای خط جدید</span><button id="stop" type="button" hidden title="توقف پاسخ">■ توقف</button><button id="send" type="submit" title="ارسال پیام" aria-label="ارسال پیام" disabled>↑</button></div>
+      </form>
+      <p class="disclaimer">مشاور۲۴ ممکن است اشتباه کند؛ اطلاعات مهم معامله را بررسی کنید. <span>گفت‌وگو تا ۲۴ ساعت در این مرورگر قابل دسترسی است.</span></p>
+    </div>
+    <span id="announcement" class="sr-only" role="status" aria-live="polite"></span>
+  </div>
+  <dialog id="reset-dialog"><h2>گفت‌وگوی جدید؟</h2><p>پیام‌های این گفت‌وگو پاک می‌شوند.</p><div><button id="cancel-reset">ادامه گفت‌وگو</button><button id="confirm-reset">شروع گفت‌وگوی جدید</button></div></dialog>
+</body>
+</html>

@@ -46,8 +46,10 @@ from core.security import decrypt_token, encrypt_token, hash_password, issue_csr
 from core.settings import ADMIN_LOGIN_PATH, APP_BASE_URL, AUTO_SCHEMA, CSRF_COOKIE, LOCAL_MINIAPP_MOCKS, MINIAPP_BASE_URL, SESSION_COOKIE, SESSION_TTL_SECONDS, REMEMBER_SESSION_TTL_SECONDS
 from core.tenant_dimensions import normalize_tenant_dimensions
 from bot.areas import AREAS_GROUPS
+from apps.web.ai_chat_routes import router as ai_chat_router
 
 app = FastAPI(title="Advisor24 platform")
+app.include_router(ai_chat_router)
 _panel_host = urlsplit(APP_BASE_URL).hostname or "127.0.0.1"
 _trusted_hosts = [host.strip() for host in os.getenv("PANEL_TRUSTED_HOSTS", _panel_host).split(",") if host.strip()]
 _miniapp_host = urlsplit(MINIAPP_BASE_URL).hostname

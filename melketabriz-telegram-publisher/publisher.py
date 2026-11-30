@@ -1,6 +1,6 @@
 import os, json, time, io, re, threading, httpx
 from pathlib import Path
-from caption import format_property_caption
+from caption import format_property_caption, property_price_status
 from typing import List, Dict, Optional
 from PIL import Image
 
@@ -62,6 +62,24 @@ def fetch_payload(code):
     r.raise_for_status()
     return r.json()
 
+
+def preview(code):
+    """Build the same validated caption used for publishing without Telegram I/O."""
+    code = _validate_code(code)
+    payload = fetch_payload(code)
+    prop = payload.get("property", {})
+    share = payload.get("share_template")
+    caption = _validate_caption(format_property_caption(
+        prop, share_template=share, contact_name="مهندس احمدی", contact_phone="09143148717"))
+    return {
+        "dry_run": True,
+        "code": code,
+        "image_count": len(payload.get("images", [])),
+        "caption_len": len(caption),
+        "caption": caption,
+        "price_status": property_price_status(prop),
+    }
+
 def download_images(code, urls):
     d = CACHE_DIR / code
     d.mkdir(parents=True, exist_ok=True)
@@ -90,8 +108,9 @@ def _to_jpeg_bytes(data):
     img.save(buf, format="JPEG", quality=90)
     return buf.getvalue()
 
-def publish(code, caption_override=None):
+def publish(code, caption_override=None, dry_run=None):
     code = _validate_code(code)
+    effective_dry_run = DRY_RUN or bool(dry_run)
 
     with _state_lock:
         state = _load_state()
@@ -99,12 +118,12 @@ def publish(code, caption_override=None):
         if state.get("daily_date") != today:
             state["daily_count"] = 0
             state["daily_date"] = today
-        if state["daily_count"] >= DAILY_LIMIT:
+        if state["daily_count"] >= DAILY_LIMIT and not effective_dry_run:
             raise RuntimeError("daily limit reached")
         if code in state.get("published", []):
             raise RuntimeError("already published")
 
-    if not PUBLISH_ENABLED:
+    if not PUBLISH_ENABLED and not effective_dry_run:
         raise RuntimeError("publishing disabled")
 
     payload = fetch_payload(code)
@@ -118,9 +137,9 @@ def publish(code, caption_override=None):
         caption = format_property_caption(prop, share_template=share, contact_name="مهندس احمدی", contact_phone="09143148717")
         caption = _validate_caption(caption)
 
-    if DRY_RUN:
+    if effective_dry_run:
         files = download_images(code, urls)
-        return {"dry_run": True, "code": code, "image_count": len(files), "caption_len": len(caption), "caption": caption, "share_template": share}
+        return {"dry_run": True, "code": code, "image_count": len(files), "caption_len": len(caption), "caption": caption, "price_status": property_price_status(prop), "share_template": share}
 
     files = download_images(code, urls)
 

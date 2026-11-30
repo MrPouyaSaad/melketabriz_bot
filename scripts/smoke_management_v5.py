@@ -38,7 +38,7 @@ class ManagementV5Tests(unittest.TestCase):
         from bot.keyboards import main_reply
         set_current_user("101")
         labels = [button.text for row in main_reply().keyboard for button in row]
-        self.assertIn("🛠 مدیریت بات", labels)
+        self.assertIn("🛠 مدیریت و ابزارها", labels)
         self.assertNotIn("📊 آمار بات", labels)
         self.assertNotIn("⚙️ تنظیمات من", labels)
 

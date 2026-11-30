@@ -58,8 +58,11 @@ class BudgetAreaGroupsTest(unittest.TestCase):
 
         keyboard = groups_reply_keyboard()
         rows = [[button.text for button in row] for row in keyboard.keyboard]
-        self.assertEqual(rows[:4], [[AREA_GROUP_LABELS[group_id]] for group_id in EXPECTED_COUNTS])
-        self.assertEqual(rows[4], ["برگشت به مرحله قبل", "🏠 منوی اصلی"])
+        self.assertEqual(rows[:2], [
+            [AREA_GROUP_LABELS[1], AREA_GROUP_LABELS[2]],
+            [AREA_GROUP_LABELS[3], AREA_GROUP_LABELS[4]],
+        ])
+        self.assertEqual(rows[2], ["برگشت به مرحله قبل", "🏠 منوی اصلی"])
 
     def test_each_button_populates_ids_and_goes_to_summary(self):
         async def run():

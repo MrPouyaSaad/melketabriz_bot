@@ -267,7 +267,7 @@ class FlowTests(unittest.TestCase):
             if label == "apply-migrations":
                 self.assertIn("file_backup", events)
                 events.append("migration")
-        def start(_cfg):
+        def start(_cfg, **_kwargs):
             events.append("start")
             if fail_health and events.count("start") == 1:
                 raise release.ReleaseError("bot crash")
@@ -284,11 +284,13 @@ class FlowTests(unittest.TestCase):
              patch.object(release, "backup", side_effect=backup), patch.object(release, "backup_storage", side_effect=storage), \
              patch.object(release, "run_command", side_effect=command), patch.object(release, "install_units", side_effect=lambda *_a: events.append("install")), \
              patch.object(release, "restore_units", side_effect=lambda *_a: events.append("restore_units")), \
+             patch.object(release, "runtime_snapshot", return_value={"web.service": True}), \
+             patch.object(release, "restore_runtime", side_effect=lambda *_a: start(self.cfg)), \
              patch.object(release, "start_and_verify", side_effect=start):
             if fail_health:
                 with self.assertRaises(release.ReleaseError) as caught:
                     release._deploy_locked(args, self.cfg)
-                self.assertIn("prior release restored and health verified" if not migrated else "automatic rollback blocked", str(caught.exception))
+                self.assertIn("prior release restored and health verified" if not migrated else "rollback:", str(caught.exception))
             else:
                 release._deploy_locked(args, self.cfg)
         return events
@@ -361,7 +363,7 @@ class FlowTests(unittest.TestCase):
              patch.object(release, "assert_legacy_units_stopped"), \
              patch.object(release, "stop_units", side_effect=lambda _cfg: events.append("stop")), \
              patch.object(release, "restore_units", side_effect=lambda *_a: events.append("restore")), \
-             patch.object(release, "start_and_verify", side_effect=lambda _cfg: events.append("health")):
+             patch.object(release, "start_and_verify", side_effect=lambda _cfg, **_kw: events.append("health")):
             release._rollback_locked(args, self.cfg)
         self.assertEqual(events, ["stop", "restore", "health"])
         self.assertEqual((self.root / "current").resolve(), self.old)

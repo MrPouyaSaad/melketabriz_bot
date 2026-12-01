@@ -9,12 +9,17 @@ param(
     [string]$MigrationApprovalFingerprint,
     [switch]$Follow,
     [ValidateRange(2, 60)][int]$PollSeconds = 5,
-    [string]$ConfigFile = (Join-Path $PSScriptRoot 'publish.config.psd1')
+    [string]$ConfigFile = "",
+    [ValidateSet("FULL_RELEASE", "FEATURE_RELEASE")][string]$Scope = "FULL_RELEASE",
+    [string]$FeatureModule = ""
 )
 
 $ErrorActionPreference = 'Stop'
 $script:FailureCode = 1
 $Root = (Resolve-Path -LiteralPath (Split-Path -Parent $PSScriptRoot)).Path
+if ([string]::IsNullOrWhiteSpace($ConfigFile)) {
+    $ConfigFile = Join-Path $PSScriptRoot 'publish.config.psd1'
+}
 Set-Location -LiteralPath $Root
 
 function Invoke-Step {
@@ -71,8 +76,11 @@ function Read-OperatorInput([string]$Prompt) {
     }
 }
 
-function Get-RemoteEvidencePlan([string]$Remote, [int]$Port, [string]$Tool, [string]$Config) {
+function Get-RemoteEvidencePlan([string]$Remote, [int]$Port, [string]$Tool, [string]$Config, [string]$Scope = "FULL_RELEASE", [string]$FeatureModule = "") {
     $command = 'python3 ' + (BashQuote $Tool) + ' evidence-plan --config ' + (BashQuote $Config)
+    if ($Scope -eq "FEATURE_RELEASE") {
+        $command += ' --release-scope ' + $Scope + ' --feature-module ' + (BashQuote $FeatureModule)
+    }
     $result = Invoke-SshCapture $Port $Remote $command
     $output = @($result.StdOut)
     $code = $result.ExitCode
@@ -183,6 +191,7 @@ try {
     if ($MigrationApprovalReference -and $MigrationApprovalReference -notmatch '^[A-Za-z0-9._:/-]{1,120}$') { throw 'Invalid migration approval reference' }
     if ($MigrationApprovalFingerprint -and $MigrationApprovalFingerprint -notmatch '^[0-9a-f]{64}$') { throw 'Invalid migration approval fingerprint' }
     if ($MigrationApprovalReference -and ($CheckOnly -or $JobId)) { throw 'Migration approval cannot be combined with -CheckOnly or -JobId' }
+    if ($Scope -eq "FEATURE_RELEASE" -and [string]::IsNullOrWhiteSpace($FeatureModule)) { throw 'FEATURE_RELEASE scope requires -FeatureModule' }
     $pythonSetting = [string]$Config['Python']
     if ([string]::IsNullOrWhiteSpace($pythonSetting)) { $pythonSetting = '.venv/Scripts/python.exe' }
     $Python = Join-Path $Root $pythonSetting
@@ -248,7 +257,7 @@ try {
         $remoteTool = Require-ConfigValue $Config 'RemoteToolPath'
         $remoteConfig = Require-ConfigValue $Config 'RemoteConfig'
         $remote = "$remoteUser@$remoteHost"
-        $evidenceReport = Get-RemoteEvidencePlan $remote $remotePort $remoteTool $remoteConfig
+        $evidenceReport = Get-RemoteEvidencePlan $remote $remotePort $remoteTool $remoteConfig $Scope $FeatureModule
         $blockers = Show-EvidenceBlockers $evidenceReport
         if (@($blockers.Automatic).Count -gt 0) {
             throw 'read-only Evidence gate has automatic blockers; no package was built or uploaded'
@@ -309,6 +318,18 @@ try {
     if ($commands.Count -eq 0) {
         $commands = @(,([string[]]@('scripts/deployment_preflight.py', '--self-test')))
     }
+    if ($Scope -eq 'FEATURE_RELEASE') {
+        $commands = @(
+            @('scripts/test_feature_release.py'),
+            @('scripts/smoke_release_pipeline.py'),
+            @('scripts/smoke_release_controls.py'),
+            @('scripts/smoke_release_flow.py'),
+            @('scripts/deployment_preflight.py', '--self-test'),
+            @('-m', 'unittest', 'scripts.test_ai_chat'),
+            @('scripts/test_ai_chat_ui.py')
+        )
+        if ($SkipTests) { throw 'Feature releases require all focused tests; SkipTests is not allowed' }
+    }
     if ($SkipTests) {
         Write-Host 'Configured test commands were not rerun by explicit operator request.'
     } else {
@@ -320,7 +341,11 @@ try {
 
     if (-not $ArchivePath) {
         $builder = Join-Path $PSScriptRoot 'build_release.ps1'
-        Invoke-Step -File 'powershell.exe' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $builder, '-ProjectRoot', $Root, '-OutputPath', $archive, '-Version', $version) -Name 'release package'
+        $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $builder, '-ProjectRoot', $Root, '-OutputPath', $archive, '-Version', $version, '-Scope', $Scope)
+        if ($Scope -eq "FEATURE_RELEASE") {
+            $buildArgs += '-FeatureModule', $FeatureModule
+        }
+        Invoke-Step -File 'powershell.exe' -Arguments $buildArgs -Name 'release package'
     } else {
         Write-Host "Using previously built release bundle: $archiveName"
     }
@@ -329,7 +354,11 @@ try {
     $bundle = [System.IO.Compression.ZipFile]::OpenRead($archive)
     try {
         $entries = @($bundle.Entries | ForEach-Object FullName)
-        foreach ($required in @('release-manifest.json', 'deploy/release.py', 'deploy/migrate.py', 'scripts/deployment_preflight.py')) {
+        $requiredFiles = @('release-manifest.json', 'deploy/release.py', 'scripts/deployment_preflight.py')
+        if ($Scope -eq "FULL_RELEASE") {
+            $requiredFiles += 'deploy/migrate.py'
+        }
+        foreach ($required in $requiredFiles) {
             if ($required -notin $entries) { throw "Release package is missing: $required" }
         }
         foreach ($entry in $entries) {
@@ -341,6 +370,9 @@ try {
     finally { $bundle.Dispose() }
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash *$archiveName" | Set-Content -LiteralPath $checksum -Encoding ASCII
+    $validateArgs = @('-B', 'deploy/release.py', 'validate', '--archive', $archive, '--sha256', $checksum, '--release-scope', $Scope)
+    if ($Scope -eq 'FEATURE_RELEASE') { $validateArgs += @('--feature-module', $FeatureModule) }
+    Invoke-Step -File $Python -Arguments $validateArgs -Name 'local archive allowlist and dependency validation'
 
     $size = (Get-Item -LiteralPath $archive).Length
     $packageSummary = 'بسته آماده شد: {0} ({1} bytes)' -f $archive, $size
@@ -373,7 +405,7 @@ try {
     $toolHash = (Get-FileHash -LiteralPath $localTool -Algorithm SHA256).Hash.ToLowerInvariant()
     $temporaryTool = "$remoteTool.new-$version"
     Invoke-Step -File 'scp.exe' -Arguments @('-P', $remotePort, '--', $localTool, "$remote`:$temporaryTool") -Name 'temporary release tool upload'
-    $activateTool = 'set -e; printf ' + (BashQuote ($toolHash + '  ' + $temporaryTool + "`n")) + ' | sha256sum -c - && python3 ' + (BashQuote $temporaryTool) + ' --help >/dev/null && chmod 750 ' + (BashQuote $temporaryTool) + ' && mv -T ' + (BashQuote $temporaryTool) + ' ' + (BashQuote $remoteTool)
+    $activateTool = 'set -e; printf ' + (BashQuote ($toolHash + '  ' + $temporaryTool + "`n")) + ' | sha256sum -c - && python3 ' + (BashQuote $temporaryTool) + ' --help >/dev/null && chmod 750 ' + (BashQuote $temporaryTool) + '; if test -f ' + (BashQuote $remoteTool) + '; then cp -p ' + (BashQuote $remoteTool) + ' ' + (BashQuote ($remoteTool + '.before-' + $version)) + '; fi; mv -T ' + (BashQuote $temporaryTool) + ' ' + (BashQuote $remoteTool)
     Invoke-Step -File 'ssh.exe' -Arguments @('-p', $remotePort, $remote, $activateTool) -Name 'atomic release tool activation'
 
     if ($humanAttestationChecks.Count -gt 0) {
@@ -388,6 +420,9 @@ try {
     }
 
     $validateCommand = 'python3 ' + (BashQuote $remoteTool) + ' validate --archive ' + (BashQuote $remoteArchive) + ' --sha256 ' + (BashQuote $remoteChecksum)
+    if ($Scope -eq "FEATURE_RELEASE") {
+        $validateCommand += ' --release-scope ' + $Scope + ' --feature-module ' + (BashQuote $FeatureModule)
+    }
     Invoke-Step -File 'ssh.exe' -Arguments @('-p', $remotePort, $remote, $validateCommand) -Name 'remote package validation'
 
     # Plan against the real production ledger before registering or starting a
@@ -395,6 +430,9 @@ try {
     # fresh decision; the exact names, checksums and schema delta are shown in
     # this same invocation, so no second command is needed.
     $planCommand = 'python3 ' + (BashQuote $remoteTool) + ' plan-release --archive ' + (BashQuote $remoteArchive) + ' --sha256 ' + (BashQuote $remoteChecksum) + ' --config ' + (BashQuote $remoteConfig)
+    if ($Scope -eq "FEATURE_RELEASE") {
+        $planCommand += ' --release-scope ' + $Scope + ' --feature-module ' + (BashQuote $FeatureModule)
+    }
     $planOutput = & ssh.exe -p $remotePort $remote $planCommand
     if ([int]$LASTEXITCODE -ne 0) { throw 'remote pre-stop migration/schema plan failed' }
     try {
@@ -447,6 +485,9 @@ try {
     Write-Host "برای پیگیری همین انتشار: .\scripts\publish.ps1 -JobId $jobId -Follow"
 
     $remoteArgs = 'deploy-job --job-id ' + (BashQuote $jobId) + ' --archive ' + (BashQuote $remoteArchive) + ' --sha256 ' + (BashQuote $remoteChecksum) + ' --config ' + (BashQuote $remoteConfig)
+    if ($Scope -eq "FEATURE_RELEASE") {
+        $remoteArgs += ' --release-scope ' + $Scope + ' --feature-module ' + (BashQuote $FeatureModule)
+    }
     if ($pendingMigrations.Count -gt 0) {
         $remoteArgs += ' --apply-migrations --migration-approval ' + (BashQuote $migrationApproval)
     }

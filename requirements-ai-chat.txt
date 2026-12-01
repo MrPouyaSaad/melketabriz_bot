@@ -1,0 +1,2 @@
+# Additive runtime dependency for the public chat adapter.
+httpx>=0.27.0,<1.0

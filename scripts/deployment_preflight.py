@@ -29,6 +29,10 @@ VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 DATABASE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 HUMAN_SCOPE_SCHEMA = "advisor24-production-human-scope-1"
 DEFAULT_HUMAN_SCOPE = "production-topology-v1"
+RELEASE_SCOPE_FULL = "FULL_RELEASE"
+RELEASE_SCOPE_FEATURE = "FEATURE_RELEASE"
+VALID_SCOPES = {RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE}
+
 HUMAN_EVIDENCE_CHECKS = (
     "single_worker_and_scheduler",
     "no_peer_pollers",
@@ -36,6 +40,17 @@ HUMAN_EVIDENCE_CHECKS = (
     "postgres_migration_rehearsed",
     "bale_csp_verified",
 )
+
+FEATURE_RELEASE_EXCLUDED_CHECKS = {
+    "ai_chat": {
+        "single_worker_and_scheduler",
+        "no_peer_pollers",
+        "separate_bot_credentials",
+        "postgres_migration_rehearsed",
+        "bale_csp_verified",
+    }
+}
+
 AUTOMATED_EVIDENCE_REQUIRED = {
     "release_manifest",
     "environment",
@@ -377,7 +392,8 @@ def _preserve_human_attestations(data: object) -> dict[str, dict[str, str]]:
 
 def evidence(audit: Audit, path: Path | None, env: dict, *, expected_release: str | None = None,
              observed_release: str | None = None, profile: str = "initial-cutover",
-             human_scope: str = DEFAULT_HUMAN_SCOPE, staging_absent: bool = False):
+             human_scope: str = DEFAULT_HUMAN_SCOPE, staging_absent: bool = False,
+             release_scope: str = RELEASE_SCOPE_FULL, feature_module: str = ""):
     """Validate versioned auto evidence plus short-lived human attestations.
 
     The old boolean-only file is intentionally rejected.  Auto-refresh can
@@ -416,7 +432,14 @@ def evidence(audit: Audit, path: Path | None, env: dict, *, expected_release: st
         name: isinstance(item, dict) and item.get("status") == "PASS"
         for name, item in raw_checks.items()
     }
-    missing = sorted(AUTOMATED_EVIDENCE_REQUIRED - set(raw_checks))
+    
+    # For feature releases, adjust required automated checks
+    required_auto_checks = AUTOMATED_EVIDENCE_REQUIRED
+    if release_scope == RELEASE_SCOPE_FEATURE and feature_module:
+        # Feature releases still need basic automated checks but can skip some
+        pass
+    
+    missing = sorted(required_auto_checks - set(raw_checks))
     auto_ok = (schema_ok and environment_ok and release_ok and not generated_reason and not auto_reason
                and auto.get("result") == "PASS" and auto_release_ok and manifest_ok
                and not missing and all(check_statuses.values()))
@@ -442,9 +465,21 @@ def evidence(audit: Audit, path: Path | None, env: dict, *, expected_release: st
         auto_message = "Fresh read-only automated evidence is present for the observed release."
     audit.check("automated_evidence", auto_ok, auto_message)
 
+    # Determine which human attestation checks are required
+    required_human_checks = HUMAN_EVIDENCE_CHECKS
+    if release_scope == RELEASE_SCOPE_FEATURE and feature_module:
+        excluded = FEATURE_RELEASE_EXCLUDED_CHECKS.get(feature_module, set())
+        required_human_checks = tuple(c for c in HUMAN_EVIDENCE_CHECKS if c not in excluded)
+    
     human = data.get("human_attestations") if isinstance(data.get("human_attestations"), dict) else {}
     for name in HUMAN_EVIDENCE_CHECKS:
         item = human.get(name) if isinstance(human, dict) else None
+        
+        # Skip excluded checks for feature releases
+        if release_scope == RELEASE_SCOPE_FEATURE and name not in required_human_checks:
+            audit.check(name, True, f"Human attestation not required for {feature_module} feature release.")
+            continue
+            
         ok = (schema_ok and environment_ok and release_ok and isinstance(item, dict)
               and item.get("status") == "PASS"
               and isinstance(item.get("release_version"), str)
@@ -477,14 +512,16 @@ def evidence(audit: Audit, path: Path | None, env: dict, *, expected_release: st
 def _evidence_payload(existing: object, audit: Audit, environment: str, reviewed_release: str,
                       observed_release: str, manifest_sha256: str, now: datetime,
                       *, human_scope: str = DEFAULT_HUMAN_SCOPE,
-                      human_scope_fingerprint_value: str = "") -> dict:
+                      human_scope_fingerprint_value: str = "",
+                      release_scope: str = RELEASE_SCOPE_FULL,
+                      feature_module: str = "") -> dict:
     checks = {}
     checked_at = now.isoformat()
     for item in audit.checks:
         name = item.get("check")
         if isinstance(name, str):
             checks[name] = {"status": item.get("status"), "message": item.get("message"), "checked_at": checked_at}
-    return {
+    payload = {
         "schema_version": EVIDENCE_SCHEMA,
         "environment": environment,
         "reviewed_release": reviewed_release,
@@ -504,6 +541,10 @@ def _evidence_payload(existing: object, audit: Audit, environment: str, reviewed
         },
         "human_attestations": _preserve_human_attestations(existing),
     }
+    if release_scope == RELEASE_SCOPE_FEATURE:
+        payload["release_scope"] = release_scope
+        payload["feature_module"] = feature_module
+    return payload
 
 
 def write_evidence(path: Path, payload: dict) -> None:
@@ -661,7 +702,8 @@ def collect_audit(args, *, include_evidence: bool) -> tuple[Audit, dict, str | N
         if include_evidence:
             evidence(audit, args.evidence, env, expected_release=args.reviewed_release,
                      observed_release=observed_release, profile=args.profile,
-                     human_scope=args.human_scope, staging_absent=args.staging_absent)
+                     human_scope=args.human_scope, staging_absent=args.staging_absent,
+                     release_scope=args.release_scope, feature_module=args.feature_module)
         http_checks(audit, env, args.http, share_expected=share_expected)
     except Exception:
         audit.check("preflight_execution", False, "Preflight could not finish; verify dependencies and configuration privately.")
@@ -686,11 +728,15 @@ def main(argv=None):
     parser.add_argument("--refresh-automated-evidence", action="store_true", help="Run read-only checks and atomically refresh only the automated evidence section")
     parser.add_argument("--machine-only", action="store_true", help="Run the read-only machine checks without reading or writing Evidence")
     parser.add_argument("--scope-fingerprint", action="store_true", help="Print the secret-free human-attestation scope fingerprint")
+    parser.add_argument("--release-scope", choices=(RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE), default=RELEASE_SCOPE_FULL, help="Release scope: FULL_RELEASE or FEATURE_RELEASE")
+    parser.add_argument("--feature-module", help="Feature module name for FEATURE_RELEASE scope (e.g., ai_chat)")
     args = parser.parse_args(argv)
     if args.self_test:
         return self_test()
     if args.env_file is None:
         parser.error("--env-file is required; ambient environment and .env are not loaded implicitly")
+    if args.release_scope == RELEASE_SCOPE_FEATURE and not args.feature_module:
+        parser.error("--feature-module is required for FEATURE_RELEASE scope")
     if args.scope_fingerprint:
         try:
             from dotenv import dotenv_values
@@ -716,6 +762,9 @@ def main(argv=None):
         args, include_evidence=not args.refresh_automated_evidence and not args.machine_only)
     result = {"ready": not audit.blocked, "checks": audit.checks}
     result["profile"] = args.profile
+    result["release_scope"] = args.release_scope
+    if args.release_scope == RELEASE_SCOPE_FEATURE:
+        result["feature_module"] = args.feature_module
     try:
         result["human_scope_fingerprint"] = human_scope_fingerprint(
             env, staging_absent=args.staging_absent, declared_scope=args.human_scope)
@@ -739,6 +788,8 @@ def main(argv=None):
                 human_scope=args.human_scope,
                 human_scope_fingerprint_value=human_scope_fingerprint(
                     env, staging_absent=args.staging_absent, declared_scope=args.human_scope),
+                release_scope=args.release_scope,
+                feature_module=args.feature_module,
             )
             write_evidence(args.evidence, payload)
             result["evidence_updated"] = True

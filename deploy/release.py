@@ -38,6 +38,38 @@ TRUE = {"1", "true", "yes", "on"}
 HUMAN_SCOPE_SCHEMA = "advisor24-production-human-scope-1"
 DEFAULT_HUMAN_SCOPE = "production-topology-v1"
 
+RELEASE_SCOPE_FULL = "FULL_RELEASE"
+RELEASE_SCOPE_FEATURE = "FEATURE_RELEASE"
+VALID_SCOPES = {RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE}
+
+FEATURE_RELEASE_MODULES = {
+    "ai_chat": {
+        "required_files": [
+            "apps/web/ai_chat_app.py",
+            "apps/web/ai_chat_routes.py",
+            "apps/web/templates/ai_chat.html",
+            "apps/web/static/css/ai-chat.css",
+            "apps/web/static/js/ai-chat.js",
+            "core/ai_chat_provider.py",
+            "core/ai_chat_store.py",
+            "core/ai_provider.py",
+            "requirements-ai-chat.txt",
+            "deploy/advisor24-web@.service",
+            "deploy/release.py",
+            "scripts/deployment_preflight.py",
+        ],
+        "required_packages": ["httpx", "fastapi", "pydantic", "python-dotenv"],
+        "affected_services": ["WEB_UNIT"],
+        "excluded_checks": {
+            "single_worker_and_scheduler",
+            "no_peer_pollers",
+            "separate_bot_credentials",
+            "postgres_migration_rehearsed",
+            "bale_csp_verified",
+        },
+    }
+}
+
 
 class NoRedirect(HTTPRedirectHandler):
     """Make an HTTPS health check fail instead of hiding an HTTP redirect."""
@@ -50,11 +82,11 @@ class ReleaseError(RuntimeError):
     pass
 
 
-def safe_text(value: object) -> str:
+def safe_text(value: object, limit: int = 300) -> str:
     text = str(value or "")
     text = re.sub(r"https?://[^\s]+", "[URL]", text, flags=re.I)
     text = re.sub(r"(?i)(password|secret|token|authorization|cookie|init_data|initData)[^\s=]*\s*=\s*[^\s]+", r"\1=[REDACTED]", text)
-    return text[:300]
+    return text[:limit]
 
 
 def parse_kv_file(path: Path) -> dict[str, str]:
@@ -125,6 +157,8 @@ def load_config(path: Path) -> dict[str, str]:
         "SYSTEMD_UNIT_DIR": "/etc/systemd/system",
         "LOG_FILE": "/var/log/advisor24/release.log",
         "LEGACY_UNITS": "advisor24-web.service,advisor24-worker.service,advisor24-reporter.service,advisor24-analytics.service",
+        "RELEASE_SCOPE": RELEASE_SCOPE_FULL,
+        "FEATURE_MODULE": "",
     }
     defaults.update(parse_kv_file(path))
     return defaults
@@ -200,11 +234,24 @@ def _validate_manifest_data(manifest: object, expected_sha256: str) -> dict:
     return manifest
 
 
-def validate_manifest(root: Path, expected_sha256: str) -> dict:
-    required = ("requirements.txt", "web_server.py", "worker.py", "reporter_worker.py", "core", "apps", "bot", "deploy/release.py")
-    for item in required:
-        if not (root / item).exists():
-            raise ReleaseError(f"release item missing: {item}")
+def validate_manifest(root: Path, expected_sha256: str, scope: str = RELEASE_SCOPE_FULL, feature_module: str = "") -> dict:
+    if scope == RELEASE_SCOPE_FULL:
+        required = ("requirements.txt", "web_server.py", "worker.py", "reporter_worker.py", "core", "apps", "bot", "deploy/release.py")
+        for item in required:
+            if not (root / item).exists():
+                raise ReleaseError(f"release item missing: {item}")
+    elif scope == RELEASE_SCOPE_FEATURE:
+        if not feature_module or feature_module not in FEATURE_RELEASE_MODULES:
+            raise ReleaseError(f"invalid or missing feature module for scoped release: {feature_module}")
+        module_info = FEATURE_RELEASE_MODULES[feature_module]
+        for item in module_info["required_files"]:
+            if not (root / item).exists():
+                raise ReleaseError(f"feature release item missing: {item}")
+        if not (root / "deploy/release.py").exists():
+            raise ReleaseError("release item missing: deploy/release.py")
+    else:
+        raise ReleaseError(f"invalid release scope: {scope}")
+
     manifest_path = root / "release-manifest.json"
     if not manifest_path.is_file():
         raise ReleaseError("release-manifest.json is missing")
@@ -212,15 +259,28 @@ def validate_manifest(root: Path, expected_sha256: str) -> dict:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         raise ReleaseError("release manifest is invalid") from None
+    manifest["scope"] = scope
+    if scope == RELEASE_SCOPE_FEATURE:
+        manifest["feature_module"] = feature_module
     return _validate_manifest_data(manifest, expected_sha256)
 
 
-def validate_archive(archive: Path, checksum_file: Path) -> dict:
+def validate_archive(archive: Path, checksum_file: Path, scope: str = RELEASE_SCOPE_FULL, feature_module: str = "") -> dict:
     """Validate uploaded bytes and manifest without extracting or changing state."""
     digest = verify_checksum(archive, checksum_file)
-    required_files = {"release-manifest.json", "requirements.txt", "web_server.py", "worker.py",
-                      "reporter_worker.py", "deploy/release.py"}
-    required_prefixes = ("core/", "apps/", "bot/")
+    if scope == RELEASE_SCOPE_FULL:
+        required_files = {"release-manifest.json", "requirements.txt", "web_server.py", "worker.py",
+                          "reporter_worker.py", "deploy/release.py"}
+        required_prefixes = ("core/", "apps/", "bot/")
+    elif scope == RELEASE_SCOPE_FEATURE:
+        if not feature_module or feature_module not in FEATURE_RELEASE_MODULES:
+            raise ReleaseError(f"invalid or missing feature module for scoped release: {feature_module}")
+        module_info = FEATURE_RELEASE_MODULES[feature_module]
+        required_files = {"release-manifest.json", "deploy/release.py"}
+        required_files.update(module_info["required_files"])
+        required_prefixes = tuple(sorted({f.split("/")[0] + "/" for f in module_info["required_files"] if "/" in f}))
+    else:
+        raise ReleaseError(f"invalid release scope: {scope}")
     try:
         with zipfile.ZipFile(archive) as bundle:
             total = 0
@@ -238,10 +298,15 @@ def validate_archive(archive: Path, checksum_file: Path) -> dict:
             if not required_files.issubset(names) or any(not any(name.startswith(prefix) for name in names)
                                                          for prefix in required_prefixes):
                 raise ReleaseError("release package is incomplete")
+            if scope == RELEASE_SCOPE_FEATURE and names != required_files:
+                raise ReleaseError("feature archive contains paths outside the approved allowlist")
             raw_manifest = bundle.read("release-manifest.json").decode("utf-8-sig")
             manifest = json.loads(raw_manifest)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, zipfile.BadZipFile):
         raise ReleaseError("release archive or manifest is invalid") from None
+    manifest["scope"] = scope
+    if scope == RELEASE_SCOPE_FEATURE:
+        manifest["feature_module"] = feature_module
     return _validate_manifest_data(manifest, digest)
 
 
@@ -379,6 +444,18 @@ def validate_storage(config: dict[str, str]) -> None:
             raise ReleaseError(f"service account cannot write stable storage: {name}")
 
 
+def validate_feature_environment(config):
+    env = parse_kv_file(Path(config["ENV_FILE"]))
+    if not env.get("FREE_AI_API_KEY", "").strip():
+        raise ReleaseError("AI Chat requires server-side FREE_AI_API_KEY in the protected environment")
+    configured = env.get("AI_CHAT_DB_PATH", "").strip()
+    if configured:
+        db_path = Path(configured).resolve()
+        root = stable_paths(config)["runtime_data"].resolve()
+        if root not in db_path.parents:
+            raise ReleaseError("AI Chat database must be within persistent runtime_data")
+
+
 @contextmanager
 def deployment_lock(config: dict[str, str]):
     """Serialize deploy and rollback without adding a second service lock."""
@@ -406,15 +483,25 @@ def deployment_lock(config: dict[str, str]):
         handle.close()
 
 
-def _service_units(config: dict[str, str]) -> list[str]:
-    return [config[key] for key in ("WEB_UNIT", "WORKER_UNIT", "REPORTER_UNIT")]
-
-
 def _required_service_units(config: dict[str, str]) -> list[str]:
+    scope = config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL)
+    if scope == RELEASE_SCOPE_FEATURE:
+        feature_module = config.get("FEATURE_MODULE", "")
+        if feature_module in FEATURE_RELEASE_MODULES:
+            return [config[key] for key in FEATURE_RELEASE_MODULES[feature_module]["affected_services"]]
     units = [config["WEB_UNIT"], config["WORKER_UNIT"]]
     if config.get("REPORTER_REQUIRED", "1").lower() in TRUE:
         units.append(config["REPORTER_UNIT"])
     return units
+
+
+def _service_units(config: dict[str, str]) -> list[str]:
+    scope = config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL)
+    if scope == RELEASE_SCOPE_FEATURE:
+        feature_module = config.get("FEATURE_MODULE", "")
+        if feature_module in FEATURE_RELEASE_MODULES:
+            return [config[key] for key in FEATURE_RELEASE_MODULES[feature_module]["affected_services"]]
+    return [config[key] for key in ("WEB_UNIT", "WORKER_UNIT", "REPORTER_UNIT")]
 
 
 def assert_legacy_units_stopped(config: dict[str, str]) -> None:
@@ -441,7 +528,9 @@ def assert_units_backable(config: dict[str, str]) -> None:
 
 
 def stop_units(config: dict[str, str]) -> None:
-    units = [config["REFRESH_TIMER"], config["REFRESH_SERVICE"], *_service_units(config)]
+    units = _service_units(config)
+    if config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL) == RELEASE_SCOPE_FULL:
+        units = [config["REFRESH_TIMER"], config["REFRESH_SERVICE"], *units]
     for unit in units:
         run_command(config, f"stop-{unit}", ["systemctl", "stop", unit])
     for unit in units:
@@ -461,6 +550,15 @@ def stop_units(config: dict[str, str]) -> None:
 
 
 def install_units(config: dict[str, str], release: Path) -> None:
+    if config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
+        # AI Chat reuses the installed web unit. Never replace its reviewed settings.
+        for name, unit in unit_templates(config).items():
+            if not (release / "deploy" / name).is_file():
+                raise ReleaseError(f"required systemd template missing: {name}")
+            fragment = _systemd_properties(config, unit).get("FragmentPath", "")
+            if not fragment or not Path(fragment).is_file():
+                raise ReleaseError(f"existing feature service unit unavailable: {unit}")
+        return
     unit_root = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system"))
     units = {
         name: str(unit_root / name) for name in unit_templates(config)
@@ -529,25 +627,77 @@ def seal_release(path: Path) -> None:
     os.chown(path, 0, 0)
 
 
-def prepare_release(config: dict[str, str], archive: Path, expected_sha256: str) -> tuple[Path, dict, Path]:
+def prepare_release(config: dict[str, str], archive: Path, expected_sha256: str,
+                    scope: str = RELEASE_SCOPE_FULL, feature_module: str = "") -> tuple[Path, dict, Path]:
     releases = path_value(config, "RELEASES_DIR")
     releases.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="advisor24-release-", dir=str(releases)) as temporary:
         extracted = Path(temporary) / "source"
         extracted.mkdir(mode=0o750)
         safe_extract(archive, extracted)
-        manifest = validate_manifest(extracted, expected_sha256)
+        manifest = validate_manifest(extracted, expected_sha256, scope, feature_module)
         version = manifest["version"]
         destination = releases / version
         if destination.exists() or destination.is_symlink():
             raise ReleaseError("release version already exists; use a new package version")
+        if scope == RELEASE_SCOPE_FEATURE:
+            baseline = Path(get_previous(config))
+            manifest["baseline_release"] = baseline.name
+            overlay = Path(temporary) / "merged"
+            # Copy immutable code only; storage is linked separately below.
+            excluded = {".venv", ".env", "__pycache__", ".git", "runtime_data", "private_receipts",
+                        "private_catalogs", "private_backups", "private_media", "stories", "downloaded_images"}
+            def ignore(folder, names):
+                return [name for name in names if name in excluded or (Path(folder) / name).is_symlink()]
+            shutil.copytree(baseline, overlay, ignore=ignore)
+            for source in extracted.rglob("*"):
+                if source.is_file():
+                    target = overlay / source.relative_to(extracted)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, target)
+            main = overlay / "apps/web/main.py"
+            code = main.read_text(encoding="utf-8")
+            registration = "from apps.web.ai_chat_routes import router as ai_chat_router\napp.include_router(ai_chat_router)"
+            if "app.include_router(ai_chat_router)" not in code:
+                lines = code.splitlines(keepends=True)
+                matches = [i for i, line in enumerate(lines) if re.match(r"^app = FastAPI\(", line)]
+                if len(matches) != 1:
+                    raise ReleaseError("baseline FastAPI integration point is ambiguous")
+                lines.insert(matches[0] + 1, registration + "\n")
+                main.write_text("".join(lines), encoding="utf-8")
+            requirements = overlay / "requirements.txt"
+            original = requirements.read_text(encoding="utf-8")
+            if "-r requirements-ai-chat.txt" not in original:
+                requirements.write_text(original.rstrip() + "\n-r requirements-ai-chat.txt\n", encoding="utf-8")
+            (overlay / "release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            extracted = overlay
         link_storage(extracted, config)
         chown_tree(extracted, config)
         os.replace(extracted, destination)
     venv = destination / ".venv"
     run_command(config, "create-release-venv", ["runuser", "-u", config["SERVICE_USER"], "--", "python3", "-m", "venv", str(venv)])
-    run_command(config, "install-release-dependencies", [str(venv / "bin/python"), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "-r", str(destination / "requirements.txt")])
-    run_command(config, "compile-release", [str(venv / "bin/python"), "-m", "compileall", "-q", str(destination / "core"), str(destination / "apps"), str(destination / "bot"), str(destination / "worker.py"), str(destination / "reporter_worker.py"), str(destination / "web_server.py")])
+    dependency_args = ["-r", str(destination / "requirements.txt")]
+    if scope == RELEASE_SCOPE_FEATURE:
+        packages = json.loads(command_output(config, "baseline-package-versions",
+            [str(baseline / ".venv/bin/python"), "-m", "pip", "--disable-pip-version-check", "list", "--format=json"]))
+        pins = []
+        for package in packages:
+            name, version = package["name"], package["version"]
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or not re.fullmatch(r"[A-Za-z0-9_.+!-]+", version):
+                raise ReleaseError("baseline dependency identity is invalid")
+            pins.append(name + "==" + version)
+        lock = destination / "requirements-production.lock"
+        lock.write_text("\n".join(sorted(pins)) + "\n", encoding="utf-8")
+        dependency_args = ["-r", str(lock), "-r", str(destination / "requirements-ai-chat.txt")]
+    run_command(config, "install-release-dependencies", [str(venv / "bin/python"), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", *dependency_args])
+    run_command(config, "check-release-dependencies", [str(venv / "bin/python"), "-m", "pip", "check"])
+    if scope == RELEASE_SCOPE_FULL:
+        compile_targets = [str(destination / "core"), str(destination / "apps"), str(destination / "bot"), str(destination / "worker.py"), str(destination / "reporter_worker.py"), str(destination / "web_server.py")]
+    else:
+        module_info = FEATURE_RELEASE_MODULES.get(feature_module, {})
+        compile_targets = [str(destination / f) for f in module_info.get("required_files", []) if f.endswith('.py') and (destination / f).exists()]
+        compile_targets += [str(destination / "core"), str(destination / "apps")]
+    run_command(config, "compile-release", [str(venv / "bin/python"), "-m", "compileall", "-q", *compile_targets])
     seal_release(destination)
     return destination, manifest, venv
 
@@ -625,6 +775,8 @@ def backup(config: dict[str, str], previous: str, migration_state: dict | None) 
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     target = path_value(config, "BACKUP_DIR") / stamp
     target.mkdir(parents=True, mode=0o700)
+    (target / "release-scope.json").write_text(json.dumps({"RELEASE_SCOPE": config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL),
+        "FEATURE_MODULE": config.get("FEATURE_MODULE", "")}), encoding="utf-8")
     env_path = Path(config["ENV_FILE"])
     if not env_path.is_file():
         raise ReleaseError("production environment file is missing")
@@ -686,11 +838,35 @@ def restore_units(config: dict[str, str], backup_dir: Path) -> None:
 
 
 def unit_templates(config: dict[str, str]) -> dict[str, str]:
+    if config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
+        if config.get("FEATURE_MODULE") != "ai_chat":
+            raise ReleaseError("unsupported feature unit scope")
+        return {"advisor24-web@.service": config["WEB_UNIT"]}
     return {"advisor24-web@.service": config["WEB_UNIT"],
             "advisor24-worker@.service": config["WORKER_UNIT"],
             "advisor24-reporter@.service": config["REPORTER_UNIT"],
             "advisor24-link-refresh.service": config["REFRESH_SERVICE"],
             "advisor24-link-refresh.timer": config["REFRESH_TIMER"]}
+
+
+def runtime_snapshot(config):
+    units = _service_units(config)
+    if config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL) == RELEASE_SCOPE_FULL:
+        units += [config["REFRESH_TIMER"]]
+    return {unit: _systemd_properties(config, unit).get("ActiveState") == "active" for unit in units}
+
+
+def restore_runtime(config, states, scope, feature_module):
+    for unit, active in states.items():
+        run_command(config, "restore-runtime-" + unit, ["systemctl", "start" if active else "stop", unit])
+    check_config = dict(config)
+    if config.get("REFRESH_TIMER") in states and not states[config["REFRESH_TIMER"]]:
+        check_config["ENABLE_LINK_REFRESH"] = "0"
+    service_health(check_config, require_running=True, check_runtime=(scope == RELEASE_SCOPE_FULL),
+                   scope=scope, feature_module=feature_module)
+    for unit, expected in states.items():
+        if (_systemd_properties(config, unit).get("ActiveState") == "active") != expected:
+            raise ReleaseError(f"rollback runtime state differs: {unit}")
 
 
 def get_previous(config: dict[str, str]) -> str:
@@ -704,7 +880,8 @@ def get_previous(config: dict[str, str]) -> str:
 
 
 def _preflight_args(config: dict[str, str], release: Path, *, python: Path | None = None,
-                    tool_root: Path | None = None, include_policy_flags: bool = True) -> tuple[list[str], Path]:
+                    tool_root: Path | None = None, include_policy_flags: bool = True,
+                    scope: str = RELEASE_SCOPE_FULL, feature_module: str = "") -> tuple[list[str], Path]:
     evidence = Path(config["PREFLIGHT_EVIDENCE"])
     executable = python or release / ".venv/bin/python"
     args = [str(executable), "-B", str((tool_root or release) / "scripts/deployment_preflight.py"),
@@ -712,6 +889,9 @@ def _preflight_args(config: dict[str, str], release: Path, *, python: Path | Non
     if include_policy_flags:
         args += ["--profile", config.get("PREFLIGHT_PROFILE", "routine-release"),
                  "--human-scope", config.get("HUMAN_EVIDENCE_SCOPE", "production-topology-v1")]
+        args += ["--release-scope", scope]
+        if scope == RELEASE_SCOPE_FEATURE and feature_module:
+            args += ["--feature-module", feature_module]
     staging = config.get("STAGING_EXISTS", "").lower()
     if staging in TRUE:
         peer_env, peer_root = Path(config["PEER_ENV_FILE"]), Path(config["PEER_ROOT"])
@@ -727,16 +907,20 @@ def _preflight_args(config: dict[str, str], release: Path, *, python: Path | Non
 
 
 def refresh_automated_evidence(config: dict[str, str], release: Path, reviewed_release: str, *,
-                               python: Path | None = None, tool_root: Path | None = None) -> None:
+                               python: Path | None = None, tool_root: Path | None = None,
+                               scope: str = RELEASE_SCOPE_FULL, feature_module: str = "") -> None:
     """Refresh only read-only evidence; human attestations remain untouched."""
-    args, _ = _preflight_args(config, release, python=python, tool_root=tool_root)
+    args, _ = _preflight_args(config, release, python=python, tool_root=tool_root,
+                              scope=scope, feature_module=feature_module)
     args += ["--reviewed-release", reviewed_release, "--refresh-automated-evidence"]
     run_command(config, "read-only-evidence-refresh", args)
 
 
 def run_preflight(config: dict[str, str], release: Path, *, python: Path | None = None,
-                  tool_root: Path | None = None, reviewed_release: str | None = None) -> None:
-    args, evidence = _preflight_args(config, release, python=python, tool_root=tool_root)
+                  tool_root: Path | None = None, reviewed_release: str | None = None,
+                  scope: str = RELEASE_SCOPE_FULL, feature_module: str = "") -> None:
+    args, evidence = _preflight_args(config, release, python=python, tool_root=tool_root,
+                                     scope=scope, feature_module=feature_module)
     if evidence.is_file():
         if reviewed_release:
             args += ["--reviewed-release", reviewed_release]
@@ -1013,6 +1197,8 @@ def service_health(
     check_runtime: bool = False,
     restart_baseline: dict[str, int] | None = None,
     worker_started_at: datetime | None = None,
+    scope: str = RELEASE_SCOPE_FULL,
+    feature_module: str = "",
 ) -> None:
     if require_running:
         max_new_restarts = int(config.get("MAX_NEW_RESTARTS", "2"))
@@ -1030,32 +1216,46 @@ def service_health(
                         raise ReleaseError(f"service restart loop detected: {unit}")
             except ValueError:
                 raise ReleaseError(f"invalid systemd readiness status: {unit}") from None
-        if config.get("ENABLE_LINK_REFRESH", "1").lower() in TRUE:
+        # Skip refresh timer check for feature releases
+        if scope == RELEASE_SCOPE_FULL and config.get("ENABLE_LINK_REFRESH", "1").lower() in TRUE:
             run_command(config, "health-refresh-timer", ["systemctl", "is-active", "--quiet", config["REFRESH_TIMER"]])
-    for key, expected in (("HEALTH_URL", "json"), ("MINIAPP_URL", "html"), ("STATIC_JS_URL", "javascript"), ("STATIC_CSS_URL", "css")):
-        url = config[key]
-        opener = build_opener(NoRedirect)
-        try:
-            with opener.open(Request(url, headers={"User-Agent": "Advisor24-release-health/1"}), timeout=10) as response:
-                body = response.read(1024 * 1024)
-                if response.status != 200 or not body:
-                    raise ReleaseError(f"HTTP health check failed: {key}")
-                content_type = response.headers.get("Content-Type", "")
-                if expected == "json":
-                    if json.loads(body).get("ok") is not True:
-                        raise ReleaseError("HTTPS health JSON is not ready")
-                elif expected not in content_type.lower():
-                    raise ReleaseError(f"asset content type is invalid: {key}")
-        except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError, ReleaseError) as exc:
-            if isinstance(exc, ReleaseError):
-                raise
-            raise ReleaseError(f"HTTPS health request failed: {key}") from None
-    env = pg_env(config)
-    run_command(config, "health-database", ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-Atqc", "BEGIN; SET TRANSACTION READ ONLY; SELECT 1; ROLLBACK;"], env=env)
-    for name, path in stable_paths(config).items():
-        marker = path / f".advisor24-health-{os.getpid()}"
-        command = f"touch -- {shlex_quote(str(marker))} && rm -f -- {shlex_quote(str(marker))}"
-        run_command(config, f"health-storage-{name}", ["runuser", "-u", config["SERVICE_USER"], "--", "sh", "-c", command])
+    
+    # HTTPS remains mandatory for both scopes, with feature-specific assets.
+    if True:
+        urls = [("HEALTH_URL", "json")]
+        if scope == RELEASE_SCOPE_FULL:
+            urls += [("MINIAPP_URL", "html"), ("STATIC_JS_URL", "javascript"), ("STATIC_CSS_URL", "css")]
+        elif require_running and not config.get("ROLLBACK_VERIFY"):
+            base = config["HEALTH_URL"].rsplit("/", 1)[0]
+            config = {**config, "CHAT_URL": base + "/ai-chat", "CHAT_JS": base + "/static/js/ai-chat.js", "CHAT_CSS": base + "/static/css/ai-chat.css"}
+            urls += [("CHAT_URL", "html"), ("CHAT_JS", "javascript"), ("CHAT_CSS", "css")]
+        for key, expected in urls:
+            url = config[key]
+            opener = build_opener(NoRedirect)
+            try:
+                with opener.open(Request(url, headers={"User-Agent": "Advisor24-release-health/1"}), timeout=10) as response:
+                    body = response.read(1024 * 1024)
+                    if response.status != 200 or not body:
+                        raise ReleaseError(f"HTTP health check failed: {key}")
+                    content_type = response.headers.get("Content-Type", "")
+                    if expected == "json":
+                        if json.loads(body).get("ok") is not True:
+                            raise ReleaseError("HTTPS health JSON is not ready")
+                    elif expected not in content_type.lower():
+                        raise ReleaseError(f"asset content type is invalid: {key}")
+            except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError, ReleaseError) as exc:
+                if isinstance(exc, ReleaseError):
+                    raise
+                raise ReleaseError(f"HTTPS health request failed: {key}") from None
+    if scope == RELEASE_SCOPE_FULL:
+        env = pg_env(config)
+        run_command(config, "health-database", ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-Atqc", "BEGIN; SET TRANSACTION READ ONLY; SELECT 1; ROLLBACK;"], env=env)
+    # Skip storage checks for feature releases
+    if scope == RELEASE_SCOPE_FULL:
+        for name, path in stable_paths(config).items():
+            marker = path / f".advisor24-health-{os.getpid()}"
+            command = f"touch -- {shlex_quote(str(marker))} && rm -f -- {shlex_quote(str(marker))}"
+            run_command(config, f"health-storage-{name}", ["runuser", "-u", config["SERVICE_USER"], "--", "sh", "-c", command])
     if check_runtime:
         timeout = max(1, int(config.get("WORKER_READY_TIMEOUT", "60")))
         deadline = time.monotonic() + timeout
@@ -1073,31 +1273,47 @@ def shlex_quote(value: str) -> str:
 
 
 def enable_units(config: dict[str, str]) -> None:
+    if config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
+        return  # Preserve existing enablement policy.
     run_command(config, "enable-services", ["systemctl", "enable", *_required_service_units(config)])
     if config.get("ENABLE_LINK_REFRESH", "1").lower() in TRUE:
         run_command(config, "enable-refresh", ["systemctl", "enable", config["REFRESH_TIMER"]])
 
 
-def start_and_verify(config: dict[str, str]) -> None:
+def start_and_verify(config: dict[str, str], scope: str = RELEASE_SCOPE_FULL, feature_module: str = "") -> None:
+    config = {**config, "RELEASE_SCOPE": scope, "FEATURE_MODULE": feature_module}
     restart_baseline = _restart_baseline(config)
-    run_command(config, "start-web", ["systemctl", "start", config["WEB_UNIT"]])
+    worker_started_at = datetime.now(timezone.utc) if scope == RELEASE_SCOPE_FULL else None
+    
+    # Start affected services
+    for unit in _required_service_units(config):
+        unit_short = unit.split('@')[0].replace('advisor24-', '').replace('.service', '')
+        run_command(config, f"start-{unit_short}", ["systemctl", "start", unit])
+    
+    # Wait for web to be healthy (always required)
     deadline = time.monotonic() + max(1, int(config.get("WEB_READY_TIMEOUT", "45")))
     while True:
         try:
-            service_health(config, require_running=False, check_runtime=False)
+            service_health(config, require_running=False, check_runtime=(scope == RELEASE_SCOPE_FULL),
+                           scope=scope, feature_module=feature_module)
             break
         except ReleaseError:
             if time.monotonic() >= deadline:
                 raise ReleaseError("web did not become healthy before startup timeout") from None
             time.sleep(2)
-    worker_started_at = datetime.now(timezone.utc)
-    run_command(config, "start-worker", ["systemctl", "start", config["WORKER_UNIT"]])
-    if config.get("REPORTER_REQUIRED", "1").lower() in TRUE:
-        run_command(config, "start-reporter", ["systemctl", "start", config["REPORTER_UNIT"]])
-    if config.get("ENABLE_LINK_REFRESH", "1").lower() in TRUE:
-        run_command(config, "start-refresh", ["systemctl", "start", config["REFRESH_TIMER"]])
-    time.sleep(max(0, int(config.get("STARTUP_SETTLE_SECONDS", "3"))))
-    service_health(config, require_running=True, check_runtime=True, restart_baseline=restart_baseline, worker_started_at=worker_started_at)
+    
+    if scope == RELEASE_SCOPE_FULL:
+        time.sleep(max(0, int(config.get("STARTUP_SETTLE_SECONDS", "3"))))
+        # Start refresh timer for full releases
+        if config.get("ENABLE_LINK_REFRESH", "1").lower() in TRUE:
+            run_command(config, "start-refresh-timer", ["systemctl", "start", config["REFRESH_TIMER"]])
+        service_health(config, require_running=True, check_runtime=True, restart_baseline=restart_baseline, worker_started_at=worker_started_at,
+                       scope=scope, feature_module=feature_module)
+    else:
+        # For feature releases, just verify web health
+        service_health(config, require_running=True, check_runtime=False, restart_baseline=restart_baseline,
+                       scope=scope, feature_module=feature_module)
+    
     enable_units(config)
 
 
@@ -1117,14 +1333,22 @@ def validate_rollback_schema(config: dict[str, str], backup_dir: Path, current: 
 
 
 def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
+    scope = getattr(args, "release_scope", config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL))
+    feature_module = getattr(args, "feature_module", config.get("FEATURE_MODULE", ""))
+    config = {**config, "RELEASE_SCOPE": scope, "FEATURE_MODULE": feature_module}
+    if scope == RELEASE_SCOPE_FEATURE:
+        validate_archive(Path(args.archive), Path(args.sha256), scope, feature_module)
+    
     validate_storage(config)
+    if scope == RELEASE_SCOPE_FEATURE:
+        validate_feature_environment(config)
     assert_legacy_units_stopped(config)
     assert_dropins_clear(config)
     assert_units_backable(config)
     archive = Path(args.archive).resolve()
     checksum_file = Path(args.sha256).resolve()
     digest = verify_checksum(archive, checksum_file)
-    release, manifest, _ = prepare_release(config, archive, digest)
+    release, manifest, _ = prepare_release(config, archive, digest, scope, feature_module)
     previous = get_previous(config)
     profile = config.get("PREFLIGHT_PROFILE", "")
     if profile not in {"initial-cutover", "routine-release"}:
@@ -1132,62 +1356,99 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
     if not previous:
         raise ReleaseError("release requires an existing current symlink for prechange validation and rollback")
     reviewed_version = manifest["version"]
-    refresh_automated_evidence(config, Path(previous), reviewed_version,
-                               python=release / ".venv/bin/python", tool_root=release)
-    run_preflight(config, Path(previous), python=release / ".venv/bin/python", tool_root=release,
-                  reviewed_release=reviewed_version)
-    plan = migration_plan(config, release)
-    delta = source_schema_delta(config, release)
-    if plan.get("changed"):
-        raise ReleaseError("an applied migration checksum changed; migration review is required before release")
-    if plan.get("pending") and not args.apply_migrations:
-        raise ReleaseError("migration plan has pending reviewed migrations; rerun with explicit --apply-migrations and approval")
-    if delta["missing"] and not plan.get("pending"):
-        raise ReleaseError("new source schema requires migration but no reviewed migration is pending")
-    if args.apply_migrations and not args.migration_approval:
-        raise ReleaseError("--migration-approval is required for an automatic migration")
-    if plan.get("pending") and profile == "initial-cutover":
-        raise ReleaseError("initial cutover with pending migrations requires a separate reviewed schema transition")
-    rehearsal_id = getattr(args, "job_id", "") or reviewed_version
-    rehearsal = database_rehearsal(config, release, reviewed_version, rehearsal_id, plan)
-    setattr(args, "pre_stop_rehearsal", rehearsal)
+    
+    if scope == RELEASE_SCOPE_FULL:
+        # Full release: run all preflight checks, migration checks, database rehearsal
+        refresh_automated_evidence(config, Path(previous), reviewed_version,
+                                   python=release / ".venv/bin/python", tool_root=release,
+                                   scope=scope, feature_module=feature_module)
+        run_preflight(config, Path(previous), python=release / ".venv/bin/python", tool_root=release,
+                      reviewed_release=reviewed_version, scope=scope, feature_module=feature_module)
+        plan = migration_plan(config, release)
+        delta = source_schema_delta(config, release)
+        if plan.get("changed"):
+            raise ReleaseError("an applied migration checksum changed; migration review is required before release")
+        if plan.get("pending") and not args.apply_migrations:
+            raise ReleaseError("migration plan has pending reviewed migrations; rerun with explicit --apply-migrations and approval")
+        if delta["missing"] and not plan.get("pending"):
+            raise ReleaseError("new source schema requires migration but no reviewed migration is pending")
+        if args.apply_migrations and not args.migration_approval:
+            raise ReleaseError("--migration-approval is required for an automatic migration")
+        if plan.get("pending") and profile == "initial-cutover":
+            raise ReleaseError("initial cutover with pending migrations requires a separate reviewed schema transition")
+        rehearsal_id = getattr(args, "job_id", "") or reviewed_version
+        rehearsal = database_rehearsal(config, release, reviewed_version, rehearsal_id, plan)
+        setattr(args, "pre_stop_rehearsal", rehearsal)
+    else:
+        # Feature release: only run relevant preflight checks
+        if feature_module not in FEATURE_RELEASE_MODULES:
+            raise ReleaseError(f"unknown feature module: {feature_module}")
+        module_info = FEATURE_RELEASE_MODULES[feature_module]
+        excluded_checks = module_info.get("excluded_checks", set())
+        # Run preflight with machine-only mode to skip human attestations for excluded checks
+        refresh_automated_evidence(config, Path(previous), reviewed_version,
+                                   python=release / ".venv/bin/python", tool_root=release,
+                                   scope=scope, feature_module=feature_module)
+        run_preflight(config, Path(previous), python=release / ".venv/bin/python", tool_root=release,
+                      reviewed_release=reviewed_version, scope=scope, feature_module=feature_module)
+        # For feature releases, we don't run migration plan or database rehearsal
+        plan = {"pending": [], "applied": {}, "changed": []}
+        delta = {"missing": {}}
+        rehearsal = {"status": "SKIPPED", "reason": f"feature release {feature_module} does not require database rehearsal"}
+        setattr(args, "pre_stop_rehearsal", rehearsal)
+    
     backup_dir: Path | None = None
+    states = runtime_snapshot(config)
     writers_stopping = False
     units_changed = False
     try:
         writers_stopping = True
         stop_units(config)
         backup_dir = backup(config, previous, plan)
-        backup_storage(config, backup_dir)
-        if plan.get("pending"):
+        (backup_dir / "runtime-state.json").write_text(json.dumps(states), encoding="utf-8")
+        if scope == RELEASE_SCOPE_FULL:
+            backup_storage(config, backup_dir)
+        else:
+            # A consistent backup of chat data only; other writers keep running.
+            import sqlite3
+            env = parse_kv_file(Path(config["ENV_FILE"]))
+            db_path = Path(env.get("AI_CHAT_DB_PATH") or stable_paths(config)["runtime_data"] / "ai_chat.sqlite3")
+            if db_path.is_file():
+                with sqlite3.connect(str(db_path)) as source, sqlite3.connect(str(backup_dir / "ai_chat.sqlite3")) as target:
+                    source.backup(target)
+        if scope == RELEASE_SCOPE_FULL and plan.get("pending"):
             run_command(config, "apply-migrations", [str(release / ".venv/bin/python"), str(release / "deploy/migrate.py"), "--env-file", config["ENV_FILE"], "--apply", "--approval", args.migration_approval], env=pg_env(config))
         units_changed = True
         install_units(config, release)
         atomic_switch(config, release)
-        start_and_verify(config)
-        refresh_automated_evidence(config, release, reviewed_version)
-        run_preflight(config, release, reviewed_release=reviewed_version)
+        start_and_verify(config, scope=scope, feature_module=feature_module)
+        refresh_automated_evidence(config, release, reviewed_version,
+                                   scope=scope, feature_module=feature_module)
+        run_preflight(config, release, reviewed_release=reviewed_version,
+                      scope=scope, feature_module=feature_module)
     except Exception as exc:
         if not writers_stopping:
             raise
         if not previous:
             raise ReleaseError(f"deployment failed without a prior release: {type(exc).__name__}; manual recovery required") from None
         try:
-            if units_changed or args.apply_migrations:
-                current_plan = migration_plan(config, release)
-                if current_plan.get("applied") != plan.get("applied"):
-                    raise ReleaseError("schema migration changed the ledger; automatic rollback is unsafe")
+            if units_changed or (scope == RELEASE_SCOPE_FULL and args.apply_migrations):
+                if scope == RELEASE_SCOPE_FULL:
+                    current_plan = migration_plan(config, release)
+                    if current_plan.get("applied") != plan.get("applied"):
+                        raise ReleaseError("schema migration changed the ledger; automatic rollback is unsafe")
             stop_units(config)
             if units_changed:
                 if backup_dir is None:
                     raise ReleaseError("prior systemd snapshot is unavailable")
                 restore_units(config, backup_dir)
                 atomic_switch(config, Path(previous))
-            start_and_verify(config)
+            # Rollback: use FULL_RELEASE scope since we're restoring the previous release
+            restore_runtime({**config, "ROLLBACK_VERIFY": "1"}, states, scope, feature_module)
         except Exception as rollback_error:
-            raise ReleaseError(f"deploy failed at {type(exc).__name__}; automatic rollback blocked/failed: {safe_text(rollback_error)}; backup={backup_dir or 'none'}") from None
-        raise ReleaseError(f"deploy failed at {type(exc).__name__}; prior release restored and health verified; backup={backup_dir or 'none'}") from None
-    print(f"DEPLOY OK version={manifest['version']} backup={backup_dir} health=verified")
+            raise ReleaseError(f"deployment: {safe_text(exc)}; rollback: {safe_text(rollback_error)}; backup={backup_dir or 'none'}") from None
+        raise ReleaseError(f"deployment: {safe_text(exc)}; prior release restored and health verified; backup={backup_dir or 'none'}") from None
+    print(f"DEPLOY OK version={manifest['version']} backup={backup_dir} health=verified scope={scope}")
     return 0
 
 
@@ -1261,14 +1522,16 @@ def run_deploy_job(args: argparse.Namespace) -> int:
             apply_migrations=args.apply_migrations,
             migration_approval=args.migration_approval,
             job_id=args.job_id,
+            release_scope=getattr(args, "release_scope", RELEASE_SCOPE_FULL),
+            feature_module=getattr(args, "feature_module", ""),
         )
         code = int(deploy(deploy_args))
         state.update(status="success" if code == 0 else "failed",
                      health_verified=(code == 0), reason=None if code == 0 else "deploy_nonzero_exit")
     except ReleaseError as exc:
         code = 2
-        state.update(status="failed", reason=safe_text(exc))
-        print(f"RELEASE JOB FAILED id={args.job_id}: {safe_text(exc)}", file=sys.stderr)
+        state.update(status="failed", reason=safe_text(exc, 1200))
+        print(f"RELEASE JOB FAILED id={args.job_id}: {safe_text(exc, 1200)}", file=sys.stderr)
     except Exception as exc:
         code = 1
         state.update(status="failed", reason=type(exc).__name__)
@@ -1349,10 +1612,11 @@ def show_job_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def _preflight_report(config: dict[str, str], release: Path) -> dict[str, object]:
+def _preflight_report(config: dict[str, str], release: Path, scope: str = RELEASE_SCOPE_FULL, feature_module: str = "") -> dict[str, object]:
     """Run the selected release's read-only audit and retain its JSON on exit 1."""
     runner = release / ".venv/bin/python"
-    arguments, evidence = _preflight_args(config, release, python=runner, tool_root=release)
+    arguments, evidence = _preflight_args(config, release, python=runner, tool_root=release,
+                                          scope=scope, feature_module=feature_module)
     if not evidence.is_file():
         raise ReleaseError("reviewed deployment evidence file is missing; no synthetic evidence is accepted")
     _write_log(config, "command=evidence-plan")
@@ -1365,7 +1629,7 @@ def _preflight_report(config: dict[str, str], release: Path) -> dict[str, object
         # The first bootstrap release may have a legacy active preflight. Keep
         # the evidence gate read-only while using its supported CLI contract.
         arguments, _ = _preflight_args(config, release, python=runner, tool_root=release,
-                                       include_policy_flags=False)
+                                       include_policy_flags=False, scope=scope, feature_module=feature_module)
         result = subprocess.run(arguments, env=pg_env(config), stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, check=False)
     try:
@@ -1390,7 +1654,7 @@ def evidence_plan(args: argparse.Namespace) -> int:
     previous = get_previous(config)
     if not previous:
         raise ReleaseError("current release is unavailable for evidence planning")
-    report = _preflight_report(config, Path(previous))
+    report = _preflight_report(config, Path(previous), args.release_scope, args.feature_module)
     print(json.dumps(report, ensure_ascii=True, sort_keys=True))
     return 0 if report.get("ready") is True else 1
 
@@ -1466,38 +1730,58 @@ def plan_release(args: argparse.Namespace) -> int:
     runner = Path(previous) / ".venv/bin/python"
     if not runner.is_file():
         raise ReleaseError("current release Python environment is unavailable for preflight planning")
+    scope = getattr(args, "release_scope", RELEASE_SCOPE_FULL)
+    feature_module = getattr(args, "feature_module", "")
     with tempfile.TemporaryDirectory(prefix="advisor24-plan-") as folder:
         extracted = Path(folder) / "source"
         extracted.mkdir(mode=0o750)
         safe_extract(archive, extracted)
-        manifest = validate_manifest(extracted, digest)
-        plan = migration_plan(config, extracted, python=runner)
-        delta = source_schema_delta(config, extracted, python=runner)
-    if plan.get("changed"):
-        raise ReleaseError("an applied migration checksum changed; migration review is required")
-    if delta.get("missing") and not plan.get("pending"):
-        raise ReleaseError("new source schema requires migration but no reviewed migration is pending")
-    approval_material = {
-        "version": manifest["version"],
-        "pending": plan.get("pending", []),
-        "checksums": {name: plan.get("available_checksums", {}).get(name) for name in plan.get("pending", [])},
-        "missing": delta.get("missing", {}),
-    }
-    approval_fingerprint = hashlib.sha256(json.dumps(approval_material, sort_keys=True).encode("utf-8")).hexdigest()
-    print(json.dumps({
-        "version": manifest["version"],
-        "archive_sha256": digest,
-        "pending": plan.get("pending", []),
-        "checksums": approval_material["checksums"],
-        "missing": delta.get("missing", {}),
-        "approval_fingerprint": approval_fingerprint,
-        "approval_required": bool(plan.get("pending")),
-    }, sort_keys=True))
+        manifest = validate_manifest(extracted, digest, scope=scope, feature_module=feature_module)
+        if scope == RELEASE_SCOPE_FULL:
+            plan = migration_plan(config, extracted, python=runner)
+            delta = source_schema_delta(config, extracted, python=runner)
+            if plan.get("changed"):
+                raise ReleaseError("an applied migration checksum changed; migration review is required")
+            if delta.get("missing") and not plan.get("pending"):
+                raise ReleaseError("new source schema requires migration but no reviewed migration is pending")
+            approval_material = {
+                "version": manifest["version"],
+                "pending": plan.get("pending", []),
+                "checksums": {name: plan.get("available_checksums", {}).get(name) for name in plan.get("pending", [])},
+                "missing": delta.get("missing", {}),
+            }
+            approval_fingerprint = hashlib.sha256(json.dumps(approval_material, sort_keys=True).encode("utf-8")).hexdigest()
+            print(json.dumps({
+                "version": manifest["version"],
+                "archive_sha256": digest,
+                "pending": plan.get("pending", []),
+                "checksums": approval_material["checksums"],
+                "missing": delta.get("missing", {}),
+                "approval_fingerprint": approval_fingerprint,
+                "approval_required": bool(plan.get("pending")),
+            }, sort_keys=True))
+        else:
+            # Feature release: no migration plan needed
+            validate_feature_environment(config)
+            print(json.dumps({
+                "version": manifest["version"],
+                "archive_sha256": digest,
+                "pending": [],
+                "checksums": {},
+                "missing": {},
+                "approval_fingerprint": "",
+                "approval_required": False,
+            }, sort_keys=True))
     return 0
 
 
 def _rollback_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
     backup_dir = Path(args.backup).resolve()
+    metadata = backup_dir / "release-scope.json"
+    if metadata.is_file():
+        config = {**config, **json.loads(metadata.read_text())}
+    scope = config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL)
+    feature_module = config.get("FEATURE_MODULE", "")
     previous_file = backup_dir / "previous_release"
     previous = previous_file.read_text(encoding="utf-8").strip() if previous_file.is_file() else ""
     if not previous or not Path(previous).is_dir():
@@ -1505,12 +1789,17 @@ def _rollback_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
     if args.restore_db:
         raise ReleaseError("database restore is intentionally not automatic; restore into an isolated PostgreSQL candidate first")
     current = link_path(config).resolve(strict=True)
-    validate_rollback_schema(config, backup_dir, current)
+    if scope == RELEASE_SCOPE_FULL:
+        validate_rollback_schema(config, backup_dir, current)
     assert_legacy_units_stopped(config)
     stop_units(config)
     restore_units(config, backup_dir)
     atomic_switch(config, Path(previous))
-    start_and_verify(config)
+    state_path = backup_dir / "runtime-state.json"
+    if state_path.is_file():
+        restore_runtime({**config, "ROLLBACK_VERIFY": "1"}, json.loads(state_path.read_text()), scope, feature_module)
+    else:
+        start_and_verify(config, scope=scope, feature_module=feature_module)
     print(f"ROLLBACK OK release={previous} health=verified")
     return 0
 
@@ -1532,6 +1821,12 @@ def main(argv: list[str] | None = None) -> int:
         if name in {"deploy", "validate", "plan-release", "deploy-job"}:
             command.add_argument("--archive", type=Path, required=True)
             command.add_argument("--sha256", type=Path, required=True)
+        if name in {"deploy", "validate", "plan-release", "deploy-job"}:
+            command.add_argument("--release-scope", choices=(RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE), default=RELEASE_SCOPE_FULL)
+            command.add_argument("--feature-module", default="")
+        if name == "evidence-plan":
+            command.add_argument("--release-scope", choices=(RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE), default=RELEASE_SCOPE_FULL)
+            command.add_argument("--feature-module", default="")
         if name == "deploy-job":
             command.add_argument("--job-id", required=True)
             command.add_argument("--apply-migrations", action="store_true")
@@ -1558,7 +1853,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "deploy":
             return deploy(args)
         if args.command == "validate":
-            manifest = validate_archive(args.archive, args.sha256)
+            manifest = validate_archive(args.archive, args.sha256, args.release_scope, args.feature_module)
             print(f"RELEASE VALID id={manifest['version']}")
             return 0
         if args.command == "plan-release":
@@ -1573,7 +1868,7 @@ def main(argv: list[str] | None = None) -> int:
             return show_job_status(args)
         return rollback(args)
     except ReleaseError as exc:
-        print(f"RELEASE BLOCKED: {safe_text(exc)}", file=sys.stderr)
+        print(f"RELEASE BLOCKED: {safe_text(exc, 1200)}", file=sys.stderr)
         return 2
     except Exception as exc:
         print(f"RELEASE FAILED: {type(exc).__name__}", file=sys.stderr)

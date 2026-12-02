@@ -1,0 +1,6 @@
+{
+  "credential_available": true,
+  "model": "mistralai/mistral-nemo",
+  "endpoint": "https://ai.chabokan.net/v1/models",
+  "error_type": "ConnectError"
+}

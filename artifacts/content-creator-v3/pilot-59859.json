@@ -1,0 +1,130 @@
+{
+  "model": "mistralai/mistral-nemo",
+  "runtime_tokens": 643,
+  "runtime_sha256": "d9913b8f9efb5c0c218c3f9d17a50cd789f6e682f2be4dc572c9a5662ce9cea8",
+  "fixture_sha256": "91ea0e6a96884adb5827296c56f388fc45a12443e7088b4dfca4f00109c43db6",
+  "currency_basis": "USD per project owner declaration; provider currency not assumed",
+  "rows": [
+    {
+      "code": "59859",
+      "source": "https://melketabriz.com/p/59859",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "b989c3661d48850e88d08e5fbc9c806b2979e5f873193a364ddf896540e5a0e3",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "استانداری",
+        "متراژ": "۱۵۳.۴۱ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۳",
+        "کل طبقات": "۷ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۴۰۰",
+        "موقعیت": "جنوبی-غربی (۲ نبش)",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، مستردار، نصبیات"
+      },
+      "advantages": "اتاق مستر",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: استانداری\nمتراژ: ۱۵۳.۴۱ مترمربع\nطبقه: ۲\nتعداد اتاق: ۳\nکل طبقات: ۷ طبقه\nسال ساخت: ۱۴۰۰\nنوع سند: شش دانگ\nقیمت: ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، مستردار، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "استانداری",
+          "متراژ": "۱۵۳.۴۱ مترمربع",
+          "قیمت": "۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۲",
+          "تعداد طبقات ساختمان": "۷ طبقه",
+          "تعداد اتاق": "۳",
+          "سال ساخت": "۱۴۰۰",
+          "نوع سند": "شش دانگ",
+          "امکانات صریح": "آسانسور، پارکینگ، مستردار، نصبیات"
+        },
+        "B": [
+          "اتاق مستر"
+        ],
+        "C_allowed": {
+          "parking": "جای توقف خودرو؛ نه اختصاصی، مسقف، امنیت یا تضمین دسترسی",
+          "elevator": "جابجایی بین طبقات؛ نه اختصاصی، مدرن یا دسترسی بی‌پله",
+          "master": "سرویس متصل به اتاق مستر؛ نه تمام اتاق‌ها یا جکوزی"
+        }
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"elevator\",\"text\":\"آسانسور برای جابجایی بین طبقات\"}],\"cta\":\"برای دریافت جزئیات و هماهنگی بازدید تماس بگیرید.\"}"
+      ],
+      "output": "",
+      "result": {
+        "runtime_version": "3.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "c7ccb4db2df949799380fdb9588aeb8a",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 643,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 96,
+        "history_tokens": 48,
+        "duration_ms": 10860,
+        "ok": false,
+        "error_code": "network_error",
+        "http_status": null,
+        "attempts": [
+          {
+            "runtime_version": "3.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "3fb0f7e918f04088a7961e63ae956dc1",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 643,
+            "property_input_tokens": 199,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 845,
+              "completion_tokens": 49,
+              "total_tokens": 894,
+              "cost": 2.14485e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 48,
+            "duration_ms": 28063,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "uncertain_claim"
+            ]
+          },
+          {
+            "runtime_version": "3.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "c7ccb4db2df949799380fdb9588aeb8a",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 643,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 96,
+            "history_tokens": 48,
+            "duration_ms": 10860,
+            "ok": false,
+            "error_code": "network_error"
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 845,
+          "completion_tokens": 49,
+          "total_tokens": 894,
+          "cost": 2.14485e-05,
+          "cached_input_tokens": 0
+        },
+        "latency_ms": 38941
+      },
+      "editorial_score": null,
+      "human_review": null
+    }
+  ]
+}

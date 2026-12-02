@@ -1,0 +1,180 @@
+{
+  "live_content_test": "QUALITY_REJECTED",
+  "inbound": "synthetic_authenticated_fixtures",
+  "outbound": "real_bale_test_bot",
+  "model": "mistralai/mistral-nemo",
+  "ai": "real_chabokan",
+  "messages": 3,
+  "training_loaded": true,
+  "keyboard_only_edits": 3,
+  "text_edits": 8,
+  "retry": "not_needed",
+  "correction": "QUALITY_REJECTED",
+  "history": "PASS",
+  "requests": [
+    {
+      "runtime_version": "4.0",
+      "is_repair": false,
+      "provider": "chabokan",
+      "model": "mistralai/mistral-nemo",
+      "correlation_id": "61194dd409fe4db8b5a3999ca733b9a8",
+      "tokenizer": "mistral-common:NeMo-v3-Tekken",
+      "system_prompt_tokens": 669,
+      "property_input_tokens": 162,
+      "repair_input_tokens": 0,
+      "history_tokens": 0,
+      "http_status": 200,
+      "usage": {
+        "prompt_tokens": 834,
+        "completion_tokens": 111,
+        "total_tokens": 945,
+        "cost": 2.10978e-05,
+        "cached_input_tokens": 672
+      },
+      "response_model": "mistralai/mistral-nemo",
+      "local_output_tokens": 110,
+      "duration_ms": 6345,
+      "ok": true,
+      "copy": {
+        "benefits": [
+          {
+            "id": "reception_large_uniform",
+            "text": "پذیرایی بزرگ و یکدست، دست شما را برای انتخاب چیدمان مبلمان باز می‌گذارد."
+          },
+          {
+            "id": "terrace_large_arrangeable",
+            "text": "تراس بزرگ و قابل چیدمان، فرصت چیدن فضایی برای نشستن در هوای آزاد را به شما می‌دهد."
+          }
+        ],
+        "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+      },
+      "attempts": [
+        {
+          "runtime_version": "4.0",
+          "is_repair": false,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "61194dd409fe4db8b5a3999ca733b9a8",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 669,
+          "property_input_tokens": 162,
+          "repair_input_tokens": 0,
+          "history_tokens": 0,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 834,
+            "completion_tokens": 111,
+            "total_tokens": 945,
+            "cost": 2.10978e-05,
+            "cached_input_tokens": 672
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 110,
+          "duration_ms": 6345,
+          "ok": true
+        }
+      ],
+      "retry_count": 0,
+      "usage_totals": {
+        "prompt_tokens": 834,
+        "completion_tokens": 111,
+        "total_tokens": 945,
+        "cost": 2.10978e-05,
+        "cached_input_tokens": 672
+      },
+      "latency_ms": 6357
+    },
+    {
+      "runtime_version": "4.0",
+      "is_repair": true,
+      "provider": "chabokan",
+      "model": "mistralai/mistral-nemo",
+      "correlation_id": "024790c4076947de8831dbbbe46da411",
+      "tokenizer": "mistral-common:NeMo-v3-Tekken",
+      "system_prompt_tokens": 669,
+      "property_input_tokens": 0,
+      "repair_input_tokens": 118,
+      "history_tokens": 142,
+      "http_status": 200,
+      "usage": {
+        "prompt_tokens": 935,
+        "completion_tokens": 143,
+        "total_tokens": 1078,
+        "cost": 2.64657e-05,
+        "cached_input_tokens": 0
+      },
+      "response_model": "mistralai/mistral-nemo",
+      "local_output_tokens": 142,
+      "duration_ms": 7902,
+      "ok": false,
+      "error_code": "changed_facts",
+      "attempts": [
+        {
+          "runtime_version": "4.0",
+          "is_repair": false,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "fc20fd4da9d7473cb8305bf4202a78f3",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 669,
+          "property_input_tokens": 300,
+          "repair_input_tokens": 0,
+          "history_tokens": 0,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 972,
+            "completion_tokens": 143,
+            "total_tokens": 1115,
+            "cost": 4.51575e-05,
+            "cached_input_tokens": 960
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 142,
+          "duration_ms": 8930,
+          "ok": false,
+          "error_code": "changed_facts",
+          "quality_issue_kinds": [
+            "copy_schema"
+          ]
+        },
+        {
+          "runtime_version": "4.0",
+          "is_repair": true,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "024790c4076947de8831dbbbe46da411",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 669,
+          "property_input_tokens": 0,
+          "repair_input_tokens": 118,
+          "history_tokens": 142,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 935,
+            "completion_tokens": 143,
+            "total_tokens": 1078,
+            "cost": 2.64657e-05,
+            "cached_input_tokens": 0
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 142,
+          "duration_ms": 7902,
+          "ok": false,
+          "error_code": "changed_facts",
+          "quality_issue_kinds": [
+            "copy_schema"
+          ]
+        }
+      ],
+      "retry_count": 1,
+      "usage_totals": {
+        "prompt_tokens": 1907,
+        "completion_tokens": 286,
+        "total_tokens": 2193,
+        "cost": 7.16232e-05,
+        "cached_input_tokens": 960
+      },
+      "latency_ms": 16837
+    }
+  ]
+}

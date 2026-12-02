@@ -1,0 +1,228 @@
+{
+  "live_content_test": "PASS",
+  "inbound": "synthetic_authenticated_fixtures",
+  "outbound": "real_bale_test_bot",
+  "model": "mistralai/mistral-nemo",
+  "ai": "real_chabokan",
+  "messages": 3,
+  "training_loaded": true,
+  "keyboard_only_edits": 3,
+  "text_edits": 10,
+  "retry": "not_needed",
+  "correction": "PASS",
+  "history": "PASS",
+  "requests": [
+    {
+      "runtime_version": "3.0",
+      "is_repair": false,
+      "provider": "chabokan",
+      "model": "mistralai/mistral-nemo",
+      "correlation_id": "197bb58ba4cc4bb08256541cb6e54bd7",
+      "tokenizer": "mistral-common:NeMo-v3-Tekken",
+      "system_prompt_tokens": 663,
+      "property_input_tokens": 144,
+      "repair_input_tokens": 0,
+      "history_tokens": 0,
+      "http_status": 200,
+      "usage": {
+        "prompt_tokens": 810,
+        "completion_tokens": 92,
+        "total_tokens": 902,
+        "cost": 2.19461e-05,
+        "cached_input_tokens": 0
+      },
+      "response_model": "mistralai/mistral-nemo",
+      "local_output_tokens": 91,
+      "duration_ms": 8973,
+      "ok": true,
+      "copy": {
+        "benefits": [
+          {
+            "id": "reception_large_uniform",
+            "text": "پذیرایی بزرگ و یکدست، امکان چیدمان مبلمان را فراهم می‌کند."
+          },
+          {
+            "id": "terrace_large_arrangeable",
+            "text": "تراس بزرگ، فضایی برای چیدمان در فضای بیرونی است."
+          }
+        ],
+        "cta": "برای دریافت جزئیات و هماهنگی بازدید تماس بگیرید."
+      },
+      "attempts": [
+        {
+          "runtime_version": "3.0",
+          "is_repair": false,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "197bb58ba4cc4bb08256541cb6e54bd7",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 663,
+          "property_input_tokens": 144,
+          "repair_input_tokens": 0,
+          "history_tokens": 0,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 810,
+            "completion_tokens": 92,
+            "total_tokens": 902,
+            "cost": 2.19461e-05,
+            "cached_input_tokens": 0
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 91,
+          "duration_ms": 8973,
+          "ok": true
+        }
+      ],
+      "retry_count": 0,
+      "usage_totals": {
+        "prompt_tokens": 810,
+        "completion_tokens": 92,
+        "total_tokens": 902,
+        "cost": 2.19461e-05,
+        "cached_input_tokens": 0
+      },
+      "latency_ms": 8989
+    },
+    {
+      "runtime_version": "3.0",
+      "is_repair": false,
+      "provider": "chabokan",
+      "model": "mistralai/mistral-nemo",
+      "correlation_id": "16d6b3dc93a14aacafb4a6f3d56d72a9",
+      "tokenizer": "mistral-common:NeMo-v3-Tekken",
+      "system_prompt_tokens": 663,
+      "property_input_tokens": 263,
+      "repair_input_tokens": 0,
+      "history_tokens": 0,
+      "http_status": 200,
+      "usage": {
+        "prompt_tokens": 929,
+        "completion_tokens": 59,
+        "total_tokens": 988,
+        "cost": 2.06066e-05,
+        "cached_input_tokens": 800
+      },
+      "response_model": "mistralai/mistral-nemo",
+      "local_output_tokens": 58,
+      "duration_ms": 2905,
+      "ok": true,
+      "copy": {
+        "benefits": [
+          {
+            "id": "terrace_large_arrangeable",
+            "text": "تراس بزرگ، فضایی برای چیدمان در فضای بیرونی است."
+          }
+        ],
+        "cta": "برای دریافت جزئیات و هماهنگی بازدید تماس بگیرید."
+      },
+      "attempts": [
+        {
+          "runtime_version": "3.0",
+          "is_repair": false,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "16d6b3dc93a14aacafb4a6f3d56d72a9",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 663,
+          "property_input_tokens": 263,
+          "repair_input_tokens": 0,
+          "history_tokens": 0,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 929,
+            "completion_tokens": 59,
+            "total_tokens": 988,
+            "cost": 2.06066e-05,
+            "cached_input_tokens": 800
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 58,
+          "duration_ms": 2905,
+          "ok": true
+        }
+      ],
+      "retry_count": 0,
+      "usage_totals": {
+        "prompt_tokens": 929,
+        "completion_tokens": 59,
+        "total_tokens": 988,
+        "cost": 2.06066e-05,
+        "cached_input_tokens": 800
+      },
+      "latency_ms": 2907
+    },
+    {
+      "runtime_version": "3.0",
+      "is_repair": false,
+      "provider": "chabokan",
+      "model": "mistralai/mistral-nemo",
+      "correlation_id": "5401fe72e760429ca847446ca1a1281b",
+      "tokenizer": "mistral-common:NeMo-v3-Tekken",
+      "system_prompt_tokens": 663,
+      "property_input_tokens": 144,
+      "repair_input_tokens": 0,
+      "history_tokens": 0,
+      "http_status": 200,
+      "usage": {
+        "prompt_tokens": 810,
+        "completion_tokens": 92,
+        "total_tokens": 902,
+        "cost": 2e-05,
+        "cached_input_tokens": 800
+      },
+      "response_model": "mistralai/mistral-nemo",
+      "local_output_tokens": 91,
+      "duration_ms": 2834,
+      "ok": true,
+      "copy": {
+        "benefits": [
+          {
+            "id": "reception_large_uniform",
+            "text": "پذیرایی بزرگ و یکدست، امکان چیدمان مبلمان را فراهم می‌کند."
+          },
+          {
+            "id": "terrace_large_arrangeable",
+            "text": "تراس بزرگ، فضایی برای چیدمان در فضای بیرونی است."
+          }
+        ],
+        "cta": "برای دریافت جزئیات و هماهنگی بازدید تماس بگیرید."
+      },
+      "attempts": [
+        {
+          "runtime_version": "3.0",
+          "is_repair": false,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "5401fe72e760429ca847446ca1a1281b",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 663,
+          "property_input_tokens": 144,
+          "repair_input_tokens": 0,
+          "history_tokens": 0,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 810,
+            "completion_tokens": 92,
+            "total_tokens": 902,
+            "cost": 2e-05,
+            "cached_input_tokens": 800
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 91,
+          "duration_ms": 2834,
+          "ok": true
+        }
+      ],
+      "retry_count": 0,
+      "usage_totals": {
+        "prompt_tokens": 810,
+        "completion_tokens": 92,
+        "total_tokens": 902,
+        "cost": 2e-05,
+        "cached_input_tokens": 800
+      },
+      "latency_ms": 2836
+    }
+  ]
+}

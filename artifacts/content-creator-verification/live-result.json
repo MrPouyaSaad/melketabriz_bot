@@ -1,0 +1,206 @@
+{
+  "live_content_test": "QUALITY_REJECTED",
+  "inbound": "synthetic_authenticated_fixtures",
+  "outbound": "real_bale_test_bot",
+  "model": "mistralai/mistral-nemo",
+  "ai": "real_chabokan",
+  "messages": 2,
+  "training_loaded": true,
+  "keyboard_only_edits": 3,
+  "text_edits": 8,
+  "retry": "PASS",
+  "correction": "blocked_by_provider",
+  "history": "PASS",
+  "requests": [
+    {
+      "runtime_version": "2.1",
+      "is_repair": true,
+      "provider": "chabokan",
+      "model": "mistralai/mistral-nemo",
+      "correlation_id": "0bc8bf737e634f8cb7576e44863c2664",
+      "tokenizer": "mistral-common:NeMo-v3-Tekken",
+      "system_prompt_tokens": 730,
+      "property_input_tokens": 0,
+      "repair_input_tokens": 114,
+      "history_tokens": 136,
+      "http_status": 200,
+      "usage": {
+        "prompt_tokens": 986,
+        "completion_tokens": 143,
+        "total_tokens": 1129,
+        "cost": 4.57245e-05,
+        "cached_input_tokens": 0
+      },
+      "response_model": "mistralai/mistral-nemo",
+      "local_output_tokens": 142,
+      "duration_ms": 4449,
+      "ok": false,
+      "error_code": "changed_facts",
+      "attempts": [
+        {
+          "runtime_version": "2.1",
+          "is_repair": false,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "dca6f484b78e4b2994a8e903f7560288",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 730,
+          "property_input_tokens": 71,
+          "repair_input_tokens": 0,
+          "history_tokens": 0,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 804,
+            "completion_tokens": 144,
+            "total_tokens": 948,
+            "cost": 3.8394e-05,
+            "cached_input_tokens": 0
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 143,
+          "duration_ms": 5817,
+          "ok": false,
+          "error_code": "changed_facts",
+          "quality_issue_kinds": [
+            "field_value",
+            "unconfirmed_claim"
+          ]
+        },
+        {
+          "runtime_version": "2.1",
+          "is_repair": true,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "0bc8bf737e634f8cb7576e44863c2664",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 730,
+          "property_input_tokens": 0,
+          "repair_input_tokens": 114,
+          "history_tokens": 136,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 986,
+            "completion_tokens": 143,
+            "total_tokens": 1129,
+            "cost": 4.57245e-05,
+            "cached_input_tokens": 0
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 142,
+          "duration_ms": 4449,
+          "ok": false,
+          "error_code": "changed_facts",
+          "quality_issue_kinds": [
+            "field_value",
+            "unconfirmed_claim"
+          ]
+        }
+      ],
+      "retry_count": 1,
+      "usage_totals": {
+        "prompt_tokens": 1790,
+        "completion_tokens": 287,
+        "total_tokens": 2077,
+        "cost": 8.41185e-05,
+        "cached_input_tokens": 0
+      },
+      "latency_ms": 10274
+    },
+    {
+      "runtime_version": "2.1",
+      "is_repair": true,
+      "provider": "chabokan",
+      "model": "mistralai/mistral-nemo",
+      "correlation_id": "10392bbb83654b87aeb09d3fd0e0988b",
+      "tokenizer": "mistral-common:NeMo-v3-Tekken",
+      "system_prompt_tokens": 730,
+      "property_input_tokens": 0,
+      "repair_input_tokens": 141,
+      "history_tokens": 136,
+      "http_status": 200,
+      "usage": {
+        "prompt_tokens": 1010,
+        "completion_tokens": 144,
+        "total_tokens": 1154,
+        "cost": 4.6737e-05,
+        "cached_input_tokens": 0
+      },
+      "response_model": "mistralai/mistral-nemo",
+      "local_output_tokens": 143,
+      "duration_ms": 7093,
+      "ok": false,
+      "error_code": "changed_facts",
+      "attempts": [
+        {
+          "runtime_version": "2.1",
+          "is_repair": false,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "fc877e168fa14629bd9b0a340267df1a",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 730,
+          "property_input_tokens": 71,
+          "repair_input_tokens": 0,
+          "history_tokens": 0,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 804,
+            "completion_tokens": 144,
+            "total_tokens": 948,
+            "cost": 3.8394e-05,
+            "cached_input_tokens": 800
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 143,
+          "duration_ms": 4429,
+          "ok": false,
+          "error_code": "changed_facts",
+          "quality_issue_kinds": [
+            "field_value",
+            "unconfirmed_claim",
+            "unconfirmed_claim"
+          ]
+        },
+        {
+          "runtime_version": "2.1",
+          "is_repair": true,
+          "provider": "chabokan",
+          "model": "mistralai/mistral-nemo",
+          "correlation_id": "10392bbb83654b87aeb09d3fd0e0988b",
+          "tokenizer": "mistral-common:NeMo-v3-Tekken",
+          "system_prompt_tokens": 730,
+          "property_input_tokens": 0,
+          "repair_input_tokens": 141,
+          "history_tokens": 136,
+          "http_status": 200,
+          "usage": {
+            "prompt_tokens": 1010,
+            "completion_tokens": 144,
+            "total_tokens": 1154,
+            "cost": 4.6737e-05,
+            "cached_input_tokens": 0
+          },
+          "response_model": "mistralai/mistral-nemo",
+          "local_output_tokens": 143,
+          "duration_ms": 7093,
+          "ok": false,
+          "error_code": "changed_facts",
+          "quality_issue_kinds": [
+            "field_value",
+            "unconfirmed_claim",
+            "unconfirmed_claim"
+          ]
+        }
+      ],
+      "retry_count": 1,
+      "usage_totals": {
+        "prompt_tokens": 1814,
+        "completion_tokens": 288,
+        "total_tokens": 2102,
+        "cost": 8.513100000000001e-05,
+        "cached_input_tokens": 800
+      },
+      "latency_ms": 11525
+    }
+  ]
+}

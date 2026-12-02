@@ -1,0 +1,1303 @@
+{
+  "model": "mistralai/mistral-nemo",
+  "runtime_tokens": 702,
+  "implementation_sha256": "8a1edbe31d26f6b936e95517f8a872240ccf816cd1fb9581788c621fc3b788f0",
+  "runtime_sha256": "f4be5512acf77cc6fc0c10b5c7318e3a6407be215b31263d7221afe0396b90c7",
+  "fixture_sha256": "91ea0e6a96884adb5827296c56f388fc45a12443e7088b4dfca4f00109c43db6",
+  "currency_basis": "USD per project owner declaration; provider currency not assumed",
+  "rows": [
+    {
+      "code": "59499",
+      "source": "https://melketabriz.com/p/59499",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "bee2c99e062ebfe60156cff073d3922ba409e021015c099327606c91b168ee75",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آخر عباسی",
+        "متراژ": "۷۵ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۱۰ طبقه",
+        "تعداد واحد در طبقه": "۴ واحد",
+        "سال ساخت": "۱۳۹۰",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "مجتمع",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آخر عباسی\nمتراژ: ۷۵ مترمربع\nطبقه: ۱\nتعداد اتاق: ۲\nکل طبقات: ۱۰ طبقه\nسال ساخت: ۱۳۹۰\nنوع ساخت: مجتمع\nنوع سند: شش دانگ\nقیمت: ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "آخر عباسی",
+          "متراژ": "۷۵ مترمربع",
+          "قیمت": "۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۱",
+          "تعداد طبقات ساختمان": "۱۰ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۰",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "مجتمع",
+          "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided data, here's the JSON object following your guidelines:\n\n```json\n{\n  \"benefits\": [\n    {\n      \"id\": \"elevator\",\n      \"text\": \"آسانسور 10 طبقه این ساختمان، برایتان دسترسی آسان به آپارتمان در هر طبقه را فراهم می‌کند.\"\n    },\n    {\n      \"id\": \"renovation\",\n      \"text\": \"بازسازی این آپارتمان، برایتان تجربه زندگی در یک مکان مدرن و آماده را فراهم می‌کند.\"\n    },\n    {\n      \"id\": \"security\",\n      \"text\": \"نگهبانی در این مجتمع، امنیت و آرامش شما را در حین زندگی در این منطقه تضمین می‌کند.\"\n    }\n  ],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```",
+        "Based on the provided data, here's the JSON object following your guidelines:\n\n```json\n{\n  \"benefits\": [\n    {\n      \"id\": \"elevator\",\n      \"text\": \"آسانسور 10 طبقه این ساختمان، برایتان دسترسی آسان به آپارتمان در هر طبقه را فراهم می‌کند.\"\n    },\n    {\n      \"id\": \"renovation\",\n      \"text\": \"بازسازی این آپارتمان، برایتان تجربه زندگی در یک مکان مدرن و آماده را فراهم می‌کند.\"\n    },\n    {\n      \"id\": \"security\",\n      \"text\": \"نگهبانی در این مجتمع، امنیت و آرامش شما را در حین زندگی در این منطقه تضمین می‌کند.\"\n    }\n  ],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```"
+      ],
+      "output": "",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "ea38781796f8432682795247093ffa77",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 118,
+        "history_tokens": 183,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 1009,
+          "completion_tokens": 184,
+          "total_tokens": 1193,
+          "cost": 4.83165e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 183,
+        "duration_ms": 4691,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "770bd9f121394c0199564e555fbaee97",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 141,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 846,
+              "completion_tokens": 184,
+              "total_tokens": 1030,
+              "cost": 4.1715e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 183,
+            "duration_ms": 8463,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          },
+          {
+            "runtime_version": "4.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "ea38781796f8432682795247093ffa77",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 118,
+            "history_tokens": 183,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 1009,
+              "completion_tokens": 184,
+              "total_tokens": 1193,
+              "cost": 4.83165e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 183,
+            "duration_ms": 4691,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1855,
+          "completion_tokens": 368,
+          "total_tokens": 2223,
+          "cost": 9.00315e-05,
+          "cached_input_tokens": 0
+        },
+        "latency_ms": 13161
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "58836",
+      "source": "https://melketabriz.com/p/58836",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "d70253aad6e422d2a115168fc81e60a6a67283a8429083281cb99ad4548b1e11",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آخونی",
+        "متراژ": "۸۰ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۳ طبقه",
+        "تعداد واحد در طبقه": "۳ واحد",
+        "سال ساخت": "۱۳۹۶",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آخونی\nمتراژ: ۸۰ مترمربع\nطبقه: ۱\nتعداد اتاق: ۲\nکل طبقات: ۳ طبقه\nسال ساخت: ۱۳۹۶\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "آخونی",
+          "متراژ": "۸۰ مترمربع",
+          "قیمت": "۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۱",
+          "تعداد طبقات ساختمان": "۳ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۶",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided data, here's the JSON object following your guidelines:\n\n```json\n{\n  \"benefits\": [\n    {\n      \"id\": \"modern_construction\",\n      \"text\": \"این آپارتمان در سال ۱۳۹۶ ساخته شده و با نوع ساخت «شخصی ساز»، مدرن و با کیفیت است.\"\n    },\n    {\n      \"id\": \"elevator_convenience\",\n      \"text\": \"آسانسور در این ساختمان وجود دارد که برای دسترسی به آپارتمان، مناسب است.\"\n    },\n    {\n      \"id\": \"private_terrace\",\n      \"text\": \"آپارتمان دارای یک تراس خصوصی است که می‌تواند برای آرامش و تفریح استفاده شود.\"\n    }\n  ],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```",
+        "Based on the provided data, here's the JSON object following your guidelines:\n\n```json\n{\n  \"benefits\": [\n    {\n      \"id\": \"modern_construction\",\n      \"text\": \"این آپارتمان در سال ۱۳۹۶ ساخته شده و با نوع ساخت «شخصی ساز»، مدرن و با کیفیت است.\"\n    },\n    {\n      \"id\": \"private_terrace\",\n      \"text\": \"آپارتمان دارای یک تراس خصوصی است که می‌تواند برای آرامش و تفریح استفاده شود.\"\n    }\n  ],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```"
+      ],
+      "output": "",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "28dea2bbeb554fa0bb6b3f92a0d31f0c",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 118,
+        "history_tokens": 185,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 1011,
+          "completion_tokens": 146,
+          "total_tokens": 1157,
+          "cost": 4.68585e-05,
+          "cached_input_tokens": 32
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 145,
+        "duration_ms": 6240,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "cb53372450374fa2a3ff31c20b955a50",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 130,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 835,
+              "completion_tokens": 187,
+              "total_tokens": 1022,
+              "cost": 4.1391e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 185,
+            "duration_ms": 7275,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          },
+          {
+            "runtime_version": "4.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "28dea2bbeb554fa0bb6b3f92a0d31f0c",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 118,
+            "history_tokens": 185,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 1011,
+              "completion_tokens": 146,
+              "total_tokens": 1157,
+              "cost": 4.68585e-05,
+              "cached_input_tokens": 32
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 145,
+            "duration_ms": 6240,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1846,
+          "completion_tokens": 333,
+          "total_tokens": 2179,
+          "cost": 8.82495e-05,
+          "cached_input_tokens": 32
+        },
+        "latency_ms": 13521
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "61098",
+      "source": "https://melketabriz.com/p/61098",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "7b75491301129a15a338f724419d1a996d2b7bd1e4473e85050d69cc0d9ed334",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آذربایجان",
+        "متراژ": "۷۸.۵ مترمربع",
+        "طبقه": "۵",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۴ واحد",
+        "سال ساخت": "۱۳۹۱",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "مجتمع",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آذربایجان\nمتراژ: ۷۸.۵ مترمربع\nطبقه: ۵\nتعداد اتاق: ۲\nکل طبقات: ۵ طبقه\nسال ساخت: ۱۳۹۱\nنوع ساخت: مجتمع\nنوع سند: شش دانگ\nقیمت: ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، انباری",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "آذربایجان",
+          "متراژ": "۷۸.۵ مترمربع",
+          "قیمت": "۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۵",
+          "تعداد طبقات ساختمان": "۵ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۱",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "مجتمع",
+          "امکانات صریح": "آسانسور، پارکینگ، انباری"
+        },
+        "B": [],
+        "C_allowed": {
+          "elevator": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+        }
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"elevator\",\"text\":\"در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در آذربایجان\n\nاین واحد ۷۸.۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۵ ساختمانی با ۵ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۱؛ نوع سند: شش دانگ؛ نوع ساخت: مجتمع؛ امکانات: آسانسور، پارکینگ، انباری\n\nقیمت: ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "067f59f6cbaf465eb6a8a08bbb9f9f46",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 159,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 864,
+          "completion_tokens": 65,
+          "total_tokens": 929,
+          "cost": 3.76245e-05,
+          "cached_input_tokens": 720
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 64,
+        "duration_ms": 3997,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در آذربایجان\n\nاین واحد ۷۸.۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۵ ساختمانی با ۵ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۱؛ نوع سند: شش دانگ؛ نوع ساخت: مجتمع؛ امکانات: آسانسور، پارکینگ، انباری\n\nقیمت: ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [
+            {
+              "id": "elevator",
+              "text": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+            }
+          ],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "067f59f6cbaf465eb6a8a08bbb9f9f46",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 159,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 864,
+              "completion_tokens": 65,
+              "total_tokens": 929,
+              "cost": 3.76245e-05,
+              "cached_input_tokens": 720
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 64,
+            "duration_ms": 3997,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 864,
+          "completion_tokens": 65,
+          "total_tokens": 929,
+          "cost": 3.76245e-05,
+          "cached_input_tokens": 720
+        },
+        "latency_ms": 4001
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "59859",
+      "source": "https://melketabriz.com/p/59859",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "b989c3661d48850e88d08e5fbc9c806b2979e5f873193a364ddf896540e5a0e3",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "استانداری",
+        "متراژ": "۱۵۳.۴۱ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۳",
+        "کل طبقات": "۷ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۴۰۰",
+        "موقعیت": "جنوبی-غربی (۲ نبش)",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، مستردار، نصبیات"
+      },
+      "advantages": "اتاق مستر",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: استانداری\nمتراژ: ۱۵۳.۴۱ مترمربع\nطبقه: ۲\nتعداد اتاق: ۳\nکل طبقات: ۷ طبقه\nسال ساخت: ۱۴۰۰\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، مستردار، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "استانداری",
+          "متراژ": "۱۵۳.۴۱ مترمربع",
+          "قیمت": "۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۲",
+          "تعداد طبقات ساختمان": "۷ طبقه",
+          "تعداد اتاق": "۳",
+          "سال ساخت": "۱۴۰۰",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، مستردار، نصبیات"
+        },
+        "B": [
+          "اتاق مستر"
+        ],
+        "C_allowed": {
+          "master": "اگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد."
+        }
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"master\",\"text\":\"اگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در استانداری؛ اتاق مستر\n\nاین واحد ۱۵۳.۴۱ مترمربع مساحت و ۳ اتاق دارد. واحد در طبقهٔ ۲ ساختمانی با ۷ طبقه قرار دارد.\n\nاگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد.\n\nسال ساخت: ۱۴۰۰؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، مستردار، نصبیات\n\nقیمت: ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "d516744f1bc247fda86f7513e1bb9e33",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 170,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 875,
+          "completion_tokens": 63,
+          "total_tokens": 938,
+          "cost": 2.25874e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 62,
+        "duration_ms": 3772,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در استانداری؛ اتاق مستر\n\nاین واحد ۱۵۳.۴۱ مترمربع مساحت و ۳ اتاق دارد. واحد در طبقهٔ ۲ ساختمانی با ۷ طبقه قرار دارد.\n\nاگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد.\n\nسال ساخت: ۱۴۰۰؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، مستردار، نصبیات\n\nقیمت: ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [
+            {
+              "id": "master",
+              "text": "اگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد."
+            }
+          ],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "d516744f1bc247fda86f7513e1bb9e33",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 170,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 875,
+              "completion_tokens": 63,
+              "total_tokens": 938,
+              "cost": 2.25874e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 62,
+            "duration_ms": 3772,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 875,
+          "completion_tokens": 63,
+          "total_tokens": 938,
+          "cost": 2.25874e-05,
+          "cached_input_tokens": 0
+        },
+        "latency_ms": 3776
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "60068",
+      "source": "https://melketabriz.com/p/60068",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "8be9fd174f4179e8faedf081a06a2aeda621d3d79378ad8dc1b9d28246c4c882",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "بارنج",
+        "متراژ": "۷۱ مترمربع",
+        "طبقه": "۴",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۸ طبقه",
+        "تعداد واحد در طبقه": "۳ واحد",
+        "سال ساخت": "۱۳۹۳",
+        "موقعیت": "شرقی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: بارنج\nمتراژ: ۷۱ مترمربع\nطبقه: ۴\nتعداد اتاق: ۲\nکل طبقات: ۸ طبقه\nسال ساخت: ۱۳۹۳\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "بارنج",
+          "متراژ": "۷۱ مترمربع",
+          "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۴",
+          "تعداد طبقات ساختمان": "۸ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۳",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ"
+        },
+        "B": [],
+        "C_allowed": {
+          "elevator": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+        }
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"elevator\",\"text\":\"در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در بارنج\n\nاین واحد ۷۱ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۴ ساختمانی با ۸ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۳؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ\n\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "7e7c6ef59a204c55aca86393727a4984",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 154,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 859,
+          "completion_tokens": 65,
+          "total_tokens": 924,
+          "cost": 2e-05,
+          "cached_input_tokens": 720
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 64,
+        "duration_ms": 5505,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در بارنج\n\nاین واحد ۷۱ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۴ ساختمانی با ۸ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۳؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ\n\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [
+            {
+              "id": "elevator",
+              "text": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+            }
+          ],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "7e7c6ef59a204c55aca86393727a4984",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 154,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 859,
+              "completion_tokens": 65,
+              "total_tokens": 924,
+              "cost": 2e-05,
+              "cached_input_tokens": 720
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 64,
+            "duration_ms": 5505,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 859,
+          "completion_tokens": 65,
+          "total_tokens": 924,
+          "cost": 2e-05,
+          "cached_input_tokens": 720
+        },
+        "latency_ms": 5508
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "60896",
+      "source": "https://melketabriz.com/p/60896",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "dd81c94241168bd494ce71ca04ed0c112d06a1f8eefc2b0ce2ec2fadb22d1919",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "شمس تبریزی (دوه چی)",
+        "متراژ": "۸۴ مترمربع",
+        "طبقه": "۴",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۴ طبقه",
+        "تعداد واحد در طبقه": "۳ واحد",
+        "سال ساخت": "۱۳۹۲",
+        "موقعیت": "شمالی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: شمس تبریزی (دوه چی)\nمتراژ: ۸۴ مترمربع\nطبقه: ۴\nتعداد اتاق: ۲\nکل طبقات: ۴ طبقه\nسال ساخت: ۱۳۹۲\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، انباری، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "شمس تبریزی (دوه چی)",
+          "متراژ": "۸۴ مترمربع",
+          "قیمت": "۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۴",
+          "تعداد طبقات ساختمان": "۴ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۲",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات"
+        },
+        "B": [],
+        "C_allowed": {
+          "elevator": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+        }
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"elevator\",\"text\":\"در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در شمس تبریزی (دوه چی)\n\nاین واحد ۸۴ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۴ ساختمانی با ۴ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۲؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، انباری، نصبیات\n\nقیمت: ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "634011c969b544608b3a8380e204392b",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 169,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 874,
+          "completion_tokens": 65,
+          "total_tokens": 939,
+          "cost": 3.80295e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 64,
+        "duration_ms": 3892,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در شمس تبریزی (دوه چی)\n\nاین واحد ۸۴ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۴ ساختمانی با ۴ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۲؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، انباری، نصبیات\n\nقیمت: ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [
+            {
+              "id": "elevator",
+              "text": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+            }
+          ],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "634011c969b544608b3a8380e204392b",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 169,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 874,
+              "completion_tokens": 65,
+              "total_tokens": 939,
+              "cost": 3.80295e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 64,
+            "duration_ms": 3892,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 874,
+          "completion_tokens": 65,
+          "total_tokens": 939,
+          "cost": 3.80295e-05,
+          "cached_input_tokens": 0
+        },
+        "latency_ms": 3895
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "61285",
+      "source": "https://melketabriz.com/p/61285",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "0464c4027c4bf63e519181de6beffb8c16a0e9012dbc563856fe1a8bc27fdef1",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "عباسی",
+        "متراژ": "۹۱ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۲ واحد",
+        "سال ساخت": "۱۳۹۷",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: عباسی\nمتراژ: ۹۱ مترمربع\nطبقه: ۲\nتعداد اتاق: ۲\nکل طبقات: ۵ طبقه\nسال ساخت: ۱۳۹۷\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "عباسی",
+          "متراژ": "۹۱ مترمربع",
+          "قیمت": "۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۲",
+          "تعداد طبقات ساختمان": "۵ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۷",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"1\",\"text\":\"اتاق خواب اصلی این آپارتمان برای کسانی که ارزش خصوصی را در اولویت قرار می‌دهند، یک فضای آرام و خصوصی را فراهم می‌کند.\"},{\"id\":\"2\",\"text\":\"اتاق ورودی یکسان و بزرگ این آپارتمان آزادی را برای آرایش موبایل فراهم می‌کند.\"},{\"id\":\"3\",\"text\":\"موقعیت این آپارتمان در منطقه عباسی، دسترسی آسان به خدمات و امکانات را فراهم می‌کند.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}",
+        "{\"benefits\":[{\"id\":\"1\",\"text\":\"اتاق خواب اصلی این آپارتمان برای کسانی که ارزش خصوصی را در اولویت قرار می‌دهند، یک فضای آرام و خصوصی را فراهم می‌کند.\"},{\"id\":\"2\",\"text\":\"اتاق ورودی یکسان و بزرگ این آپارتمان آزادی را برای آرایش موبایل فراهم می‌کند.\"},{\"id\":\"3\",\"text\":\"موقعیت این آپارتمان در منطقه عباسی، دسترسی آسان به خدمات و امکانات را فراهم می‌کند.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "27420e09ae264c0ca771301b46bbbd9e",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 184,
+        "history_tokens": 135,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 1027,
+          "completion_tokens": 136,
+          "total_tokens": 1163,
+          "cost": 2.84212e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 135,
+        "duration_ms": 4779,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "0e0b493951594515aaf296208f83e4a2",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 129,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 834,
+              "completion_tokens": 136,
+              "total_tokens": 970,
+              "cost": 2.15485e-05,
+              "cached_input_tokens": 720
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 135,
+            "duration_ms": 14413,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "unselected_benefit",
+              "unselected_benefit",
+              "unselected_benefit"
+            ]
+          },
+          {
+            "runtime_version": "4.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "27420e09ae264c0ca771301b46bbbd9e",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 184,
+            "history_tokens": 135,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 1027,
+              "completion_tokens": 136,
+              "total_tokens": 1163,
+              "cost": 2.84212e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 135,
+            "duration_ms": 4779,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "unselected_benefit",
+              "unselected_benefit",
+              "unselected_benefit"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1861,
+          "completion_tokens": 272,
+          "total_tokens": 2133,
+          "cost": 4.9969700000000004e-05,
+          "cached_input_tokens": 720
+        },
+        "latency_ms": 19198
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "61209",
+      "source": "https://melketabriz.com/p/61209",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "bd289d6fc07d917f5cfe547ded00f8309e4a066d283c10f90783d0a9e2a7daca",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "قره آقاج",
+        "متراژ": "۸۸ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۴ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۳۹۴",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: قره آقاج\nمتراژ: ۸۸ مترمربع\nطبقه: ۱\nتعداد اتاق: ۲\nکل طبقات: ۴ طبقه\nسال ساخت: ۱۳۹۴\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "قره آقاج",
+          "متراژ": "۸۸ مترمربع",
+          "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۱",
+          "تعداد طبقات ساختمان": "۴ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۴",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided data, here's the JSON object following your guidelines:\n\n```json\n{\n  \"benefits\": [\n    {\n      \"id\": \"elevator_access\",\n      \"text\": \"آسانی در دسترسی به آپارتمان با وجود آسانسور در طبقه اول را تجربه کنید.\"\n    },\n    {\n      \"id\": \"private_bedroom\",\n      \"text\": \"اتاق خواب بزرگ با درب‌های جداگانه برای حفظ حریم خصوصی و آرامش در منزل.\"\n    },\n    {\n      \"id\": \"arrangeable_space\",\n      \"text\": \"اتاق ورودی بزرگ و یکسان برای آزادی در آراستن موبایل‌ها و دکوراسیون.\"\n    }\n  ],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```",
+        "Based on the provided data, here's the JSON object following your guidelines:\n\n```json\n{\n  \"benefits\": [\n    {\n      \"id\": \"private_bedroom\",\n      \"text\": \"اتاق خواب بزرگ با درب‌های جداگانه برای حفظ حریم خصوصی و آرامش در منزل.\"\n    },\n    {\n      \"id\": \"arrangeable_space\",\n      \"text\": \"اتاق ورودی بزرگ و یکسان برای آزادی در آراستن موبایل‌ها و دکوراسیون.\"\n    },\n    {\n      \"id\": \"elevator_access\",\n      \"text\": \"آسانی در دسترسی به آپارتمان با وجود آسانسور در طبقه اول را تجربه کنید.\"\n    }\n  ],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```"
+      ],
+      "output": "",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "912fd2d0064144c4a06a789a1b7fe218",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 118,
+        "history_tokens": 179,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 1005,
+          "completion_tokens": 180,
+          "total_tokens": 1185,
+          "cost": 4.79925e-05,
+          "cached_input_tokens": 32
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 179,
+        "duration_ms": 6669,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "2634cea364b142abb86956c9ba2d283f",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 132,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 837,
+              "completion_tokens": 180,
+              "total_tokens": 1017,
+              "cost": 4.11885e-05,
+              "cached_input_tokens": 720
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 179,
+            "duration_ms": 4528,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          },
+          {
+            "runtime_version": "4.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "912fd2d0064144c4a06a789a1b7fe218",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 118,
+            "history_tokens": 179,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 1005,
+              "completion_tokens": 180,
+              "total_tokens": 1185,
+              "cost": 4.79925e-05,
+              "cached_input_tokens": 32
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 179,
+            "duration_ms": 6669,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1842,
+          "completion_tokens": 360,
+          "total_tokens": 2202,
+          "cost": 8.9181e-05,
+          "cached_input_tokens": 752
+        },
+        "latency_ms": 11203
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "58001",
+      "source": "https://melketabriz.com/p/58001",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "361bbeadfc21e1d1acdd2c7fd59ab451e14e31a8b191b2c90e2bb2da8fd411ae",
+      "fields": {
+        "نوع معامله و ملک": "فروش مغازه تجاری-خدماتی",
+        "منطقه": "مارالان",
+        "متراژ": "۷۵ مترمربع",
+        "سال ساخت": "۱۴۰۰",
+        "نوع سند": "شش دانگ",
+        "امکانات صریح": ""
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش مغازه تجاری-خدماتی\nمنطقه: مارالان\nمتراژ: ۷۵ مترمربع\nسال ساخت: ۱۴۰۰\nنوع سند: شش دانگ\nامکانات صریح: ",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش مغازه تجاری-خدماتی",
+          "منطقه": "مارالان",
+          "متراژ": "۷۵ مترمربع",
+          "سال ساخت": "۱۴۰۰",
+          "نوع سند": "شش دانگ"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided information, here's the JSON object C:\n\n```json\n{\n  \"benefits\": [],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```\n\nSince there are no confirmed advantages (B is empty), the benefits list is empty. The CTA remains unchanged, inviting potential buyers to contact for more details and to arrange a viewing.",
+        "Based on the provided information, here's the JSON object C:\n\n```json\n{\n  \"benefits\": [\n    {\n      \"id\": \"terrace_arrangement\",\n      \"text\": \"اتاق‌های بزرگ و یک حیاط همگانی برای آرایش مبل و فضای استراحت مناسب می‌باشند.\"\n    }\n  ],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```\n\nThe confirmed advantage is that the property has large rooms and a common terrace, which can be arranged for furniture and relaxation. The CTA remains unchanged, inviting potential buyers to contact for more details and to arrange a viewing."
+      ],
+      "output": "",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "7ec4d99bfefc4c0faabb6ffb6db5bedc",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 118,
+        "history_tokens": 87,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 913,
+          "completion_tokens": 140,
+          "total_tokens": 1053,
+          "cost": 2.58542e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 139,
+        "duration_ms": 5243,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "c4c92a1a582a4efb9cd613326278f491",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 64,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 769,
+              "completion_tokens": 88,
+              "total_tokens": 857,
+              "cost": 3.47085e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 87,
+            "duration_ms": 3775,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          },
+          {
+            "runtime_version": "4.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "7ec4d99bfefc4c0faabb6ffb6db5bedc",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 118,
+            "history_tokens": 87,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 913,
+              "completion_tokens": 140,
+              "total_tokens": 1053,
+              "cost": 2.58542e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 139,
+            "duration_ms": 5243,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1682,
+          "completion_tokens": 228,
+          "total_tokens": 1910,
+          "cost": 6.05627e-05,
+          "cached_input_tokens": 0
+        },
+        "latency_ms": 9023
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "58629",
+      "source": "https://melketabriz.com/p/58629",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "a1597d3dc76c4c83a98b4195696448f734b55de50ca7a230ced7b340d4bedc02",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "ولیعصر",
+        "متراژ": "۱۳۵ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۳۸۹",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: ولیعصر\nمتراژ: ۱۳۵ مترمربع\nطبقه: ۲\nتعداد اتاق: ۲\nکل طبقات: ۵ طبقه\nسال ساخت: ۱۳۸۹\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "ولیعصر",
+          "متراژ": "۱۳۵ مترمربع",
+          "طبقه واحد": "۲",
+          "تعداد طبقات ساختمان": "۵ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۸۹",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided data, here's the JSON object:\n\n```json\n{\n  \"benefits\": [],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```",
+        "Based on the provided data, here's the JSON object:\n\n```json\n{\n  \"benefits\": [\n    {\n      \"id\": \"terrace\",\n      \"text\": \"اتاقی بزرگ و یکسان برای آراستن موبایل‌ها و آراستن موبایل‌ها.\"\n    },\n    {\n      \"id\": \"elevator\",\n      \"text\": \"آسانسور برای دسترسی آسان به طبقات بالاتر.\"\n    },\n    {\n      \"id\": \"parking\",\n      \"text\": \"پارکینگ برای پارک کردن خودرویتان در محل.\"\n    }\n  ],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```"
+      ],
+      "output": "",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "f01001f092fc41cc854e69fd49561eff",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 702,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 118,
+        "history_tokens": 49,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 875,
+          "completion_tokens": 151,
+          "total_tokens": 1026,
+          "cost": 4.1553e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 150,
+        "duration_ms": 5166,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "6373eb327065426893e673cbf1db9cc3",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 120,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 825,
+              "completion_tokens": 50,
+              "total_tokens": 875,
+              "cost": 3.54375e-05,
+              "cached_input_tokens": 192
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 49,
+            "duration_ms": 3795,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          },
+          {
+            "runtime_version": "4.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "f01001f092fc41cc854e69fd49561eff",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 702,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 118,
+            "history_tokens": 49,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 875,
+              "completion_tokens": 151,
+              "total_tokens": 1026,
+              "cost": 4.1553e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 150,
+            "duration_ms": 5166,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "copy_schema"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1700,
+          "completion_tokens": 201,
+          "total_tokens": 1901,
+          "cost": 7.69905e-05,
+          "cached_input_tokens": 192
+        },
+        "latency_ms": 8967
+      },
+      "editorial_score": null,
+      "human_review": null
+    }
+  ]
+}

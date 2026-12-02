@@ -1,0 +1,163 @@
+{
+  "sample": "آپارتمان ۱۵۰ متری در ولیعصر، ۲ خواب، طبقه ۵ از ۷، ساخت ۱۴۰۰، قیمت ۲۴ میلیارد تومان. پذیرایی بزرگ و یکدست، تراس بزرگ و قابل چیدمان، همه اتاق‌ها مستر هستند. آشپزخانه جزیره‌ای دارد. پارکینگ ندارد.",
+  "analysis": {
+    "ok": true,
+    "raw": "نوع معامله و ملک: آپارتمان\nمنطقه: ولیعصر\nمتراژ: ۱۵۰\nتعداد اتاق: ۲\nطبقه واحد: ۵\nتعداد طبقات ساختمان: ۷\nسال ساخت: ۱۴۰۰\nقیمت: ۲۴ میلیارد تومان\nتوضیحات تکمیلی: پذیرایی بزرگ و یکدست؛ تراس بزرگ و قابل چیدمان؛ آشپزخانه جزیره‌ای دارد؛ پارکینگ ندارد",
+    "selected": {
+      "all_bedrooms_master": true
+    },
+    "summary": "نوع معامله و ملک: آپارتمان\nمنطقه: ولیعصر\nمتراژ: ۱۵۰ مترمربع\nقیمت: ۲۴ میلیارد تومان\nطبقه واحد: ۵\nتعداد طبقات ساختمان: ۷\nتعداد اتاق: ۲\nسال ساخت: ۱۴۰۰\nامکانات صریح: پارکینگ ندارد، تراس\nتوضیحات تکمیلی: پذیرایی بزرگ و یکدست؛ تراس بزرگ و قابل چیدمان؛ آشپزخانه جزیره‌ای دارد؛ پارکینگ ندارد",
+    "metadata": {
+      "runtime_version": "4.1-analysis",
+      "is_repair": true,
+      "provider": "chabokan",
+      "model": "mistralai/mistral-nemo",
+      "correlation_id": "73903650e1994af396c0f4fb46bc032e",
+      "tokenizer": "mistral-common:NeMo-v3-Tekken",
+      "system_prompt_tokens": 605,
+      "property_input_tokens": 0,
+      "repair_input_tokens": 445,
+      "history_tokens": 323,
+      "http_status": 200,
+      "usage": {
+        "prompt_tokens": 1379,
+        "completion_tokens": 152,
+        "total_tokens": 1531,
+        "cost": 3.72202e-05,
+        "cached_input_tokens": 0
+      },
+      "response_model": "mistralai/mistral-nemo",
+      "local_output_tokens": 151,
+      "duration_ms": 7827
+    },
+    "attempts": [
+      {
+        "runtime_version": "4.1-analysis",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "a9cca3d6748d482ca5a54cd7bc3b2b6c",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 605,
+        "property_input_tokens": 391,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 999,
+          "completion_tokens": 324,
+          "total_tokens": 1323,
+          "cost": 5.35815e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 323,
+        "duration_ms": 11700,
+        "ok": false,
+        "error_code": "invalid_property"
+      },
+      {
+        "runtime_version": "4.1-analysis",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "73903650e1994af396c0f4fb46bc032e",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 605,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 445,
+        "history_tokens": 323,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 1379,
+          "completion_tokens": 152,
+          "total_tokens": 1531,
+          "cost": 3.72202e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 151,
+        "duration_ms": 7827,
+        "ok": true
+      }
+    ]
+  },
+  "generation": {
+    "runtime_version": "4.1",
+    "is_repair": false,
+    "provider": "chabokan",
+    "model": "mistralai/mistral-nemo",
+    "correlation_id": "1966abf42b0e42b087e859928f75c657",
+    "tokenizer": "mistral-common:NeMo-v3-Tekken",
+    "system_prompt_tokens": 660,
+    "property_input_tokens": 216,
+    "repair_input_tokens": 0,
+    "history_tokens": 0,
+    "http_status": 200,
+    "usage": {
+      "prompt_tokens": 879,
+      "completion_tokens": 77,
+      "total_tokens": 956,
+      "cost": 3.8718e-05,
+      "cached_input_tokens": 0
+    },
+    "response_model": "mistralai/mistral-nemo",
+    "local_output_tokens": 76,
+    "duration_ms": 4138,
+    "ok": true,
+    "text": "آپارتمان ۱۵۰ مترمربع در ولیعصر؛ تمام اتاق‌خواب‌ها مستر\n\nاین واحد ۱۵۰ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۵ ساختمانی با ۷ طبقه قرار دارد.\n\nپذیرایی بزرگ و یکدست است. تراس بزرگ و قابل چیدمان است.\n\nسال ساخت: ۱۴۰۰؛ توضیحات تکمیلی: پذیرایی بزرگ و یکدست؛ تراس بزرگ و قابل چیدمان؛ آشپزخانه جزیره‌ای دارد؛ پارکینگ ندارد؛ امکانات: پارکینگ ندارد، تراس\n\nقیمت: ۲۴ میلیارد تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+    "copy": {
+      "benefits": [
+        {
+          "id": "reception_large_uniform",
+          "text": "پذیرایی بزرگ و یکدست است."
+        },
+        {
+          "id": "terrace_large_arrangeable",
+          "text": "تراس بزرگ و قابل چیدمان است."
+        }
+      ],
+      "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+    },
+    "attempts": [
+      {
+        "runtime_version": "4.1",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "1966abf42b0e42b087e859928f75c657",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 660,
+        "property_input_tokens": 216,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 879,
+          "completion_tokens": 77,
+          "total_tokens": 956,
+          "cost": 3.8718e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 76,
+        "duration_ms": 4138,
+        "ok": true
+      }
+    ],
+    "retry_count": 0,
+    "usage_totals": {
+      "prompt_tokens": 879,
+      "completion_tokens": 77,
+      "total_tokens": 956,
+      "cost": 3.8718e-05,
+      "cached_input_tokens": 0
+    },
+    "latency_ms": 4145
+  },
+  "candidates": [
+    "{\"facts\":{\"نوع معامله و ملک\":\"آپارتمان\",\"منطقه\":\"ولیعصر\",\"متراژ\":\"۱۵۰\",\"طبقه واحد\":\"۵\",\"تعداد طبقات ساختمان\":\"۷\",\"تعداد اتاق\":\"۲\",\"سال ساخت\":\"۱۴۰۰\",\"قیمت\":\"۲۴ میلیارد تومان\"},\"features\":[{\"id\":\"\",\"text\":\"پذیرایی بزرگ و یکدست\"},{\"id\":\"\",\"text\":\"تراس بزرگ و قابل چیدمان\"},{\"id\":\"\",\"text\":\"آشپزخانه جزیره‌ای دارد\"},{\"id\":\"\",\"text\":\"پارکینگ ندارد\"}]}\n\nExplanation:\n- The input describes an apartment with the following details:\n  - Type of transaction and property: \"آپارتمان\"\n  - Location: \"ولیعصر\"\n  - Area: \"۱۵۰\" square meters\n  - Floor number: \"۵\" out of \"۷\"\n  - Number of rooms: \"۲\"\n  - Year of construction: \"۱۴۰۰\"\n  - Price: \"۲۴ میلیارد تومان\"\n- The input also mentions several features, but none of them have a known advantage id that matches exactly. Therefore, they are included in the \"features\" list with an empty id.\n- The input does not provide information for the following fields: \"محله\", \"قیمت متری\", \"ودیعه\", \"اجاره\", \"سن بنا\", \"نوع سند\", \"نوع ساخت\", \"امکانات صریح\", \"توضیحات تکمیلی\".",
+    "{\"facts\":{\"نوع معامله و ملک\":\"آپارتمان\",\"منطقه\":\"ولیعصر\",\"متراژ\":\"۱۵۰\",\"تعداد اتاق\":\"۲\",\"طبقه واحد\":\"۵\",\"تعداد طبقات ساختمان\":\"۷\",\"سال ساخت\":\"۱۴۰۰\",\"قیمت\":\"۲۴ میلیارد تومان\"},\"features\":[{\"id\":\"\",\"text\":\"پذیرایی بزرگ و یکدست\"},{\"id\":\"\",\"text\":\"تراس بزرگ و قابل چیدمان\"},{\"id\":\"\",\"text\":\"آشپزخانه جزیره‌ای دارد\"},{\"id\":\"all_bedrooms_master\",\"text\":\"همه اتاق‌ها مستر هستند\"},{\"id\":\"\",\"text\":\"پارکینگ ندارد\"}]}",
+    "{\"benefits\":[{\"id\":\"reception_large_uniform\",\"text\":\"پذیرایی بزرگ و یکدست است.\"},{\"id\":\"terrace_large_arrangeable\",\"text\":\"تراس بزرگ و قابل چیدمان است.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+  ]
+}

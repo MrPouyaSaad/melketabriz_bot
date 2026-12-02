@@ -1,0 +1,10 @@
+{
+  "version": "2.1",
+  "source": "content_creator_training.md",
+  "source_sha256": "e023bc3044542c7a01b3a6b793285b6692bee3e9acaab4a615d8dcae8121a092",
+  "runtime_sha256": "9d08b41c0b707e7d66fb1d5b11dfccf9dc291bb96f5be43da279a2119dd86077",
+  "tokenizer": "mistral-common:NeMo-v3-Tekken",
+  "runtime_tokens": 730,
+  "full_training_tokens": 6196,
+  "extraction": "content-runtime:v2 markers"
+}

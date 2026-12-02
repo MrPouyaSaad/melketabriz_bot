@@ -1,0 +1,120 @@
+{
+  "model": "mistralai/mistral-nemo",
+  "runtime_tokens": 669,
+  "implementation_sha256": "c60561827dee718f8f0520cb24856273641e9b5f897a0303b8d8f0212572a3c2",
+  "runtime_sha256": "bae94b9ab3e7c1637947732be89bc936234955889daa3c6c52e9d50007917b4e",
+  "fixture_sha256": "91ea0e6a96884adb5827296c56f388fc45a12443e7088b4dfca4f00109c43db6",
+  "currency_basis": "USD per project owner declaration; provider currency not assumed",
+  "rows": [
+    {
+      "code": "59499",
+      "source": "https://melketabriz.com/p/59499",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "bee2c99e062ebfe60156cff073d3922ba409e021015c099327606c91b168ee75",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آخر عباسی",
+        "متراژ": "۷۵ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۱۰ طبقه",
+        "تعداد واحد در طبقه": "۴ واحد",
+        "سال ساخت": "۱۳۹۰",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "مجتمع",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آخر عباسی\nمتراژ: ۷۵ مترمربع\nطبقه: ۱\nتعداد اتاق: ۲\nکل طبقات: ۱۰ طبقه\nسال ساخت: ۱۳۹۰\nنوع ساخت: مجتمع\nنوع سند: شش دانگ\nقیمت: ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "آخر عباسی",
+          "متراژ": "۷۵ مترمربع",
+          "قیمت": "۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۱",
+          "تعداد طبقات ساختمان": "۱۰ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۰",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "مجتمع",
+          "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided information, here's the JSON object:\n\n```json\n{\n  \"benefits\": [],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```"
+      ],
+      "output": "فروش آپارتمان مسکونی در آخر عباسی؛ بازسازی شده\n\nاین واحد ۷۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۱۰ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۰؛ نوع سند: شش دانگ؛ نوع ساخت: مجتمع؛ امکانات: آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی\n\nقیمت: ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "4ed1bcb45f154950afb0402daf622918",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 141,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 813,
+          "completion_tokens": 50,
+          "total_tokens": 863,
+          "cost": 3.49515e-05,
+          "cached_input_tokens": 288
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 49,
+        "duration_ms": 6051,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در آخر عباسی؛ بازسازی شده\n\nاین واحد ۷۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۱۰ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۰؛ نوع سند: شش دانگ؛ نوع ساخت: مجتمع؛ امکانات: آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی\n\nقیمت: ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "4ed1bcb45f154950afb0402daf622918",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 141,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 813,
+              "completion_tokens": 50,
+              "total_tokens": 863,
+              "cost": 3.49515e-05,
+              "cached_input_tokens": 288
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 49,
+            "duration_ms": 6051,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 813,
+          "completion_tokens": 50,
+          "total_tokens": 863,
+          "cost": 3.49515e-05,
+          "cached_input_tokens": 288
+        },
+        "latency_ms": 6057
+      },
+      "editorial_score": null,
+      "human_review": null
+    }
+  ]
+}

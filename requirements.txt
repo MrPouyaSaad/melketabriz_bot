@@ -3,7 +3,9 @@ baleRobot==0.1.1
 
 # ==================== HTTP ====================
 requests>=2.31.0
+httpx>=0.28.1
 httpx>=0.27.0,<1.0
+-r requirements-content-creator.txt
 
 # ==================== محیط ====================
 python-dotenv>=1.0.0

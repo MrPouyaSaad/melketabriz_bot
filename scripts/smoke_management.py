@@ -16,6 +16,8 @@ TEMP=tempfile.TemporaryDirectory(prefix='advisor-management-')
 os.environ.update(DATABASE_URL='sqlite:///'+(Path(TEMP.name)/'test.sqlite').as_posix(),TOKEN_ENCRYPTION_KEY=Fernet.generate_key().decode(),APP_SECRET_KEY='management-test',BOT_DATA_DIR=TEMP.name,BOT_CONFIG_PATH=str(Path(TEMP.name)/'config.json'),BOT_RUNTIME_ID='managed_a',APP_BASE_URL='http://testserver')
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from core.db import engine,init_db,session_scope,Base
+if engine.dialect.name != 'sqlite' or Path(engine.url.database or '').resolve() != (Path(TEMP.name)/'test.sqlite').resolve():
+    raise RuntimeError('Management smoke tests require their own temporary database; run this module in a separate process')
 from core.models import (Owner,Tenant,BaleOwnerIdentity,BaleBotIdentity,BotAdministrator,ManagementChallenge,
     PublishingDestination,PublishingDestinationProof,PublishingJob,PublishingDelivery,Subscription,TenantFeature,AdminAudit,BotSearchLink,utcnow)
 from core import management_access as A,management as M,management_service as S,destinations as D,publishing as P

@@ -1,0 +1,132 @@
+{
+  "model": "mistralai/mistral-nemo",
+  "runtime_tokens": 730,
+  "runtime_sha256": "9d08b41c0b707e7d66fb1d5b11dfccf9dc291bb96f5be43da279a2119dd86077",
+  "quality_code_sha256": "6e0b4360dbfa7c3f94765e0b86011f6b80c1f2be053d51f0faf75f6bb2facafb",
+  "full_training_tokens": 6196,
+  "source": "genuine_saved_share_snapshots; current source timed out; not current market availability",
+  "scoring": "editorial review pending; no separate evaluator API request",
+  "rows": [
+    {
+      "code": "61098",
+      "source": "https://melketabriz.com/p/61098",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "7b75491301129a15a338f724419d1a996d2b7bd1e4473e85050d69cc0d9ed334",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آذربایجان",
+        "متراژ": "۷۸.۵ مترمربع",
+        "طبقه": "۵",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۴ واحد",
+        "سال ساخت": "۱۳۹۱",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "مجتمع",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آذربایجان\nمتراژ: ۷۸.۵ مترمربع\nتعداد اتاق: ۲\nطبقه: ۵\nسال ساخت: ۱۳۹۱\nقیمت: ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، انباری",
+      "raw_outputs": [
+        "**تیتر:** آپارتمان ۷۸.۵ متری در آذربایجان با امکانات کامل\n\n**متن:** این آپارتمان ۷۸.۵ متری در منطقه آذربایجان، با دو اتاق و در طبقه پنجم، در سال ۱۳۹۱ ساخته شده‌است. با امکانات کامل همچون پارکینگ، انباری و آسانسور، این آپارتمان برای زندگی مدرن و مرفه مناسب است. با قیمت ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان، این ملک با سند شش دانگ برای خریداری آماده است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید.",
+        "**تیتر:** آپارتمان ۷۸.۵ متری در آذربایجان با دو اتاق و پارکینگ\n\n**متن:** این آپارتمان ۷۸.۵ متری در منطقه آذربایجان، با دو اتاق و در طبقه پنجم، در سال ۱۳۹۱ ساخته شده‌است. با داشتن پارکینگ، این ملک برای زندگی مرفه و راحتی در شهر مناسب است. با قیمت ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان با سند شش دانگ برای خریداری آماده است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید."
+      ],
+      "output": "آپارتمان ۷۸.۵ متری در آذربایجان با دو اتاق و پارکینگ\nاین آپارتمان ۷۸.۵ متری در منطقه آذربایجان، با دو اتاق و در طبقه پنجم، در سال ۱۳۹۱ ساخته شده‌است. با داشتن پارکینگ، این ملک برای زندگی مرفه و راحتی در شهر مناسب است. با قیمت ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان با سند شش دانگ برای خریداری آماده است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.1",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "76a5b52f430342acb3d16f04a54b3fa6",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 730,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 111,
+        "history_tokens": 140,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 987,
+          "completion_tokens": 143,
+          "total_tokens": 1130,
+          "cost": 2.76928e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 142,
+        "duration_ms": 4562,
+        "ok": true,
+        "text": "آپارتمان ۷۸.۵ متری در آذربایجان با دو اتاق و پارکینگ\nاین آپارتمان ۷۸.۵ متری در منطقه آذربایجان، با دو اتاق و در طبقه پنجم، در سال ۱۳۹۱ ساخته شده‌است. با داشتن پارکینگ، این ملک برای زندگی مرفه و راحتی در شهر مناسب است. با قیمت ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان با سند شش دانگ برای خریداری آماده است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید.",
+        "attempts": [
+          {
+            "runtime_version": "2.1",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "36485176e306417c886ff373572bde05",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 730,
+            "property_input_tokens": 105,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 838,
+              "completion_tokens": 148,
+              "total_tokens": 986,
+              "cost": 2.43306e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 147,
+            "duration_ms": 9469,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "unconfirmed_claim",
+              "unconfirmed_claim"
+            ]
+          },
+          {
+            "runtime_version": "2.1",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "76a5b52f430342acb3d16f04a54b3fa6",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 730,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 111,
+            "history_tokens": 140,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 987,
+              "completion_tokens": 143,
+              "total_tokens": 1130,
+              "cost": 2.76928e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 142,
+            "duration_ms": 4562,
+            "ok": true
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1825,
+          "completion_tokens": 291,
+          "total_tokens": 2116,
+          "cost": 5.20234e-05,
+          "cached_input_tokens": 0
+        },
+        "latency_ms": 14038
+      },
+      "factual_gate_pass": true,
+      "issues": [],
+      "quality_score": null,
+      "score_components": null
+    }
+  ]
+}

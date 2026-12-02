@@ -22,12 +22,10 @@ from ..keyboards import kb, main_reply
 
 ENTRY='🛠 مدیریت و ابزارها'
 MENU_TITLE='🛠 مدیریت و ابزارها'
-CONTENT_RAW_PROMPT='مشخصات ملک رو برام بفرست. لازم نیست متن آماده داشته باشی؛ هر اطلاعاتی از ملک داری، حتی نامرتب و ناقص، ارسال کن. من کمکت می‌کنم مزیت‌هاشو پیدا کنیم و محتوای تبلیغاتی بسازیم.'
-CONTENT_ADVANTAGES_TITLE='مزیت‌های این ملک را انتخاب کنید. می‌توانید چند گزینه را انتخاب کنید.'
-CONTENT_OTHER_PROMPT='مزیت دیگه‌ای هم داره که توی فهرست نبود؟ اختیاریه.'
 BACK_LABEL='⬅️ بازگشت'
 _inputs={}
 _content_sessions={}
+_content_callbacks={}
 _screen_messages={}
 _selected_target = ContextVar('management_selected_target', default=None)
 MODULES=[('admins','👥 ادمین‌ها','admins.view'),('destinations','📢 کانال‌ها و گروه‌ها','destinations.view'),
@@ -441,6 +439,8 @@ async def perform(chat,actor,operation,data):
     _check_selected(actor)
     if operation=='content' or operation.startswith('content.'):
         await _content_dispatch(chat,actor,operation,data);return
+    from .content import leave as leave_content
+    leave_content(chat,actor)
     if operation in {'platform.list','platform.search','platform.select'}:
         with session_scope() as db:
             platform_admin.require_platform_admin(db,actor)
@@ -709,184 +709,9 @@ def _content_key(chat,actor):
     return (source_bot_id(),actor.bale_id,str(chat))
 
 
-def _content_new_session():
-    return {'step':'raw','raw':'','selected':{},'other':'','result':None,
-            'busy':False,'active_message_id':None}
-
-
-async def _render_raw(chat,actor):
-    await screen(chat,actor,CONTENT_RAW_PROMPT,
-                 [('↩️ بازگشت به مدیریت و ابزارها','content.back.menu',{})],cancel=False,back=False)
-
-
-async def _render_advantages(chat,actor,sess):
-    from core.content_creator import ADVANTAGES
-    selected=sess.get('selected') or {}
-    selected_ids=set(selected.keys()) if isinstance(selected,dict) else set(selected)
-    buttons=[]
-    for advantage_id,label in ADVANTAGES:
-        mark='☑️' if advantage_id in selected_ids else '◻️'
-        buttons.append((f'{mark} {label}','content.advantage',{'id':advantage_id}))
-    # The explicit wide marker keeps confirmation on its own bottom row even
-    # if the number of advantages changes to an odd number in the future.
-    buttons.append(('✅ تأیید انتخاب‌ها','content.confirm',{},True))
-    buttons.append(('↩️ بازگشت به اطلاعات ملک','content.back.raw',{}))
-    await screen(chat,actor,CONTENT_ADVANTAGES_TITLE,buttons,cancel=False,back=False,pair=True)
-
-
-async def _render_options(chat,actor,sess,gid):
-    """Compatibility renderer for callbacks issued by an older screen.
-
-    New sessions never expose this route; keeping it prevents a stale callback
-    from crashing an in-flight session during a rolling restart.
-    """
-    from core.content_creator import ARCHITECTURE_GROUPS
-    title,items=ARCHITECTURE_GROUPS[gid-1]
-    chosen=sess['selected'].get(gid,set())
-    buttons=[]
-    for idx,label in enumerate(items):
-        mark='☑️' if idx in chosen else '◻️'
-        buttons.append((f'{mark} {label}','content.opt',{'gid':gid,'idx':idx}))
-    buttons.append(('✅ تأیید انتخاب‌ها','content.confirm',{}))
-    buttons.append(('↩️ بازگشت به گروه‌ها','content.back.groups',{}))
-    await screen(chat,actor,title,buttons,cancel=False,back=False,pair=True)
-
-
-async def _render_other(chat,actor,sess):
-    buttons=[('✍️ ثبت مزیت اختصاصی','content.other.write',{}),
-             ('↩️ رد کردن','content.other.skip',{}),
-             ('↩️ بازگشت به انتخاب مزیت‌ها','content.back.advantages',{})]
-    await screen(chat,actor,CONTENT_OTHER_PROMPT,buttons,cancel=False,back=False,pair=True)
-
-
-async def _render_review(chat,actor,sess):
-    from core.content_creator import advantages_text
-    body=advantages_text(sess['selected'],sess.get('other','')) or 'هیچ مزیتی انتخاب نشده است.'
-    buttons=[('✨ تولید محتوای نهایی','content.generate',{}),
-             ('✏️ ویرایش اطلاعات','content.edit',{}),
-             ('↩️ بازگشت به مدیریت و ابزارها','content.back.menu',{})]
-    await screen(chat,actor,'اطلاعات برای تولید محتوا آماده است\n\n'+body,buttons,cancel=False,back=False,pair=True)
-
-
 async def _content_dispatch(chat,actor,operation,data):
-    if not can_manage(actor.bale_id): raise access.AccessDenied('دسترسی محتواساز تأیید نشد')
-    key=_content_key(chat,actor)
-    sess=_content_sessions.setdefault(key,_content_new_session())
-    if operation=='content':
-        sess.update(step='raw',result=None,busy=False)
-        _inputs.pop(key,None); input_step(chat,actor,'content.raw',{})
-        await _render_raw(chat,actor); return
-    if operation=='content.back.menu':
-        _content_sessions.pop(key,None); _inputs.pop(key,None)
-        await show(chat,actor,'menu'); return
-    # Stale callbacks from the pre-flat UI are accepted only as a compatibility
-    # path.  No current screen renders group buttons.
-    if operation=='content.group':
-        gid=int(data.get('gid',0))
-        if gid not in {1,2,3,4}: raise ValueError('گروه نامعتبر است')
-        sess['current_group']=gid; sess['step']='options'
-        await _render_options(chat,actor,sess,gid); return
-    if operation=='content.opt':
-        gid=int(data.get('gid',0)); idx=int(data.get('idx',-1))
-        from core.content_creator import ARCHITECTURE_GROUPS
-        if gid not in {1,2,3,4}: raise ValueError('گروه نامعتبر است')
-        items=ARCHITECTURE_GROUPS[gid-1][1]
-        if not 0<=idx<len(items): raise ValueError('گزینه نامعتبر است')
-        chosen=sess['selected'].setdefault(gid,set())
-        if idx in chosen: chosen.remove(idx)
-        else: chosen.add(idx)
-        sess['current_group']=gid; sess['step']='options'
-        await _render_options(chat,actor,sess,gid); return
-    if operation=='content.back.groups':
-        sess['step']='advantages'; _inputs.pop(key,None)
-        await _render_advantages(chat,actor,sess); return
-    if operation=='content.advantage':
-        from core.content_creator import ADVANTAGE_LABELS
-        advantage_id=str(data.get('id',''))
-        if advantage_id not in ADVANTAGE_LABELS:
-            raise ValueError('مزیت نامعتبر است')
-        selected=sess.setdefault('selected',{})
-        if not isinstance(selected,dict):
-            selected={item:True for item in selected}; sess['selected']=selected
-        if advantage_id in selected: selected.pop(advantage_id,None)
-        else: selected[advantage_id]=True
-        sess['step']='advantages'
-        await _render_advantages(chat,actor,sess); return
-    if operation=='content.back.raw':
-        sess['step']='raw'; _inputs.pop(key,None); input_step(chat,actor,'content.raw',{})
-        await _render_raw(chat,actor); return
-    if operation=='content.back.advantages':
-        sess['step']='advantages'; _inputs.pop(key,None)
-        await _render_advantages(chat,actor,sess); return
-    if operation=='content.confirm':
-        sess['step']='other'; _inputs.pop(key,None); input_step(chat,actor,'content.other',{})
-        await _render_other(chat,actor,sess); return
-    if operation=='content.other.write':
-        sess['step']='other'; _inputs.pop(key,None); input_step(chat,actor,'content.other',{})
-        await screen(chat,actor,'مزیت اختصاصی را بنویسید؛ برای بازگشت، دکمه زیر را بزنید.',
-                     [('↩️ بازگشت به انتخاب مزیت‌ها','content.back.advantages',{})],
-                     cancel=False,back=False)
-        return
-    if operation=='content.other.skip':
-        sess['other']=''; sess['step']='review'; _inputs.pop(key,None)
-        await _render_review(chat,actor,sess); return
-    if operation=='content.edit':
-        sess.update(step='raw',current_group=None,result=None)
-        _inputs.pop(key,None); input_step(chat,actor,'content.raw',{})
-        await _render_raw(chat,actor); return
-    if operation in {'content.generate','content.regenerate'}:
-        await _content_generate(chat,actor,sess); return
-    if operation=='content.done':
-        _content_sessions.pop(key,None); _inputs.pop(key,None)
-        await send_text(chat,'✅ تأیید و پایان؛ محتوای شما آماده است.')
-        await show(chat,actor,'menu'); return
-    raise ValueError('عملیات محتواساز نامعتبر است')
-
-
-async def _content_generate(chat,actor,sess):
-    if sess.get('busy'):
-        _lifecycle_log('management.content.duplicate_generation', level='WARNING')
-        return
-    if not can_manage(actor.bale_id): raise access.AccessDenied('دسترسی محتواساز تأیید نشد')
-    from core import content_creator
-    sess['busy']=True
-    try:
-        # This is the active management message, so loading, error and success
-        # all replace one message whenever Bale permits editing it.
-        await screen(chat,actor,'در حال تحلیل ویژگی‌های ملک و تولید محتوای شما هستم...',
-                     [],cancel=False,back=False)
-        advantages=content_creator.advantages_text(sess.get('selected',{}),sess.get('other',''))
-        result=await content_creator.generate(sess.get('raw',''),advantages=advantages)
-    except Exception:
-        logging.getLogger(__name__).exception('content flow generation failed')
-        result={'ok':False,'error_code':'unexpected'}
-    finally:
-        sess['busy']=False
-    if not result.get('ok'):
-        _lifecycle_log('management.content.failed', level='WARNING',
-                       error_type=str(result.get('error_code') or 'unexpected'),
-                       technical_detail='latency_ms=' + str(result.get('latency_ms','unknown')))
-        await screen(chat,actor,'متأسفانه در تولید محتوا مشکلی پیش آمد. اطلاعات شما محفوظ است. لطفاً دوباره تلاش کنید.',
-                     [('🔄 تلاش مجدد','content.generate',{}),('✏️ ویرایش اطلاعات','content.edit',{}),
-                      ('↩️ بازگشت به مدیریت و ابزارها','content.back.menu',{})],cancel=False,back=False,pair=True)
-        return
-    sess['result']=str(result.get('text') or '').strip(); sess['step']='result'
-    _lifecycle_log('management.content.succeeded',
-                   technical_detail='latency_ms=' + str(result.get('latency_ms','unknown')))
-    buttons=[('🔄 ساخت نسخه دیگر','content.regenerate',{}),('✏️ ویرایش اطلاعات','content.edit',{}),
-             ('✅ تأیید و پایان','content.done',{}),('↩️ بازگشت به مدیریت و ابزارها','content.back.menu',{})]
-    final_text=sess['result'] + '\n\n✅ محتوای نهایی آماده شد.'
-    if len(final_text) <= 3500:
-        await screen(chat,actor,final_text,buttons,cancel=False,back=False,pair=True)
-        return
-    # Bale cannot fit an arbitrarily long model response into one message. The
-    # active loading message becomes the first chunk, and controls are kept in
-    # one final editable management message.
-    chunks=content_creator.split_message(sess['result'],limit=3200)
-    if chunks:
-        await screen(chat,actor,chunks[0],[],cancel=False,back=False)
-        for chunk in chunks[1:]: await send_text(chat,chunk)
-    await screen(chat,actor,'✅ محتوای نهایی آماده شد.',buttons,cancel=False,back=False,pair=True)
+    from .content import dispatch
+    await dispatch(chat,actor,operation,data)
 
 
 async def handle(update):
@@ -909,6 +734,12 @@ async def _handle(update):
         if (not call.message or getattr(call.message.chat,'type','')!='private'
                 or str(call.message.chat.id)!=actor.bale_id): return True
         chat=call.message.chat.id
+        callback_key=(source_bot_id(),actor.bale_id,str(call.id))
+        now=time.monotonic()
+        for expired_key,expires in list(_content_callbacks.items()):
+            if expires<now: _content_callbacks.pop(expired_key,None)
+        if callback_key in _content_callbacks:
+            return True
         # Recover the active bot message id from the callback itself.  This is
         # important after a process restart, when the in-memory screen index is
         # empty but Bale still gives us the message that owns the button.
@@ -927,9 +758,18 @@ async def _handle(update):
                 value=access.consume(db,tenant,'callback',actor.key,call.data[3:])
             if value.get('source_bot_id',source_bot_id()) != source_bot_id():
                 raise access.AccessDenied('بات مبدأ معتبر نیست')
+            if value['operation']=='content' or value['operation'].startswith('content.'):
+                if len(_content_callbacks)>=2048:
+                    _content_callbacks.pop(next(iter(_content_callbacks)))
+                _content_callbacks[callback_key]=now+600
             target = value.get('bot_id',source_bot_id())
             if target != source_bot_id() or value.get('platform_context'):
                 _select_target(actor,target)
+            # Signed Content Creator buttons carry their origin even when the
+            # session has ended/restarted. Never let a return-to-menu callback
+            # turn an old content response into an editable management screen.
+            if '_session' in value.get('data',{}):
+                _screen_messages.pop((source_bot_id(),actor.bale_id,str(chat)),None)
             await perform(chat,actor,value['operation'],value['data'])
         except (ValueError,KeyError,TypeError) as exc:
             await send_text(chat,'عملیات انجام نشد: '+str(exc)+'\nبرای شروع دوباره /manage را بفرستید.')
@@ -967,10 +807,14 @@ async def _handle(update):
     # never bypass RBAC: authorized senders land in the corresponding module,
     # while everyone else receives the same fail-closed response.
     if text in {'📊 آمار بات','آمار بات'}:
+        from .content import leave as leave_content
+        leave_content(chat,actor)
         try: await show(chat,actor,'analytics')
         except Exception as exc: await _management_error(chat,exc)
         return True
     if text in {'⚙️ تنظیمات من','تنظیمات من'}:
+        from .content import leave as leave_content
+        leave_content(chat,actor)
         try: await show(chat,actor,'settings')
         except Exception as exc: await _management_error(chat,exc)
         return True
@@ -985,6 +829,8 @@ async def _handle(update):
         return True
     key=(source_bot_id(),actor.bale_id,str(chat))
     if command=='/manage' or is_management_entry(text):
+        from .content import leave as leave_content
+        leave_content(chat,actor)
         try:
             _lifecycle_log('management.entry.received')
             _inputs.pop(key,None)
@@ -1002,10 +848,22 @@ async def _handle(update):
         except Exception as exc: await _management_error(chat,exc)
         return True
     draft=_inputs.get(key)
-    if not draft: return False
-    if text in {'/cancel','لغو عملیات','بازگشت','🏠 منوی اصلی','/start'}:
+    from .content import session as content_session
+    active_content=content_session(chat,actor)
+    if active_content and getattr(msg,'message_id',None) in active_content['user_message_ids']:
+        return True
+    if text in {'/cancel','لغو عملیات','بازگشت','🏠 منوی اصلی','/start'} and (draft or active_content):
         _inputs.pop(key,None)
+        from .content import key as content_key
+        content_state = _content_sessions.pop(content_key(chat,actor),None)
+        if content_state:
+            _screen_messages.pop(key,None)
         await send_text(chat,'عملیات مدیریتی لغو شد.',reply_markup=main_reply());return True
+    if not draft and active_content and active_content['step'] in {'advantages','result','error'}:
+        from .content import handle_text
+        await handle_text(chat,actor,'content.additional',text,user_message_id=getattr(msg,'message_id',None))
+        return True
+    if not draft: return False
     _inputs.pop(key,None)
     try:
         if draft[0]<time.monotonic(): raise ValueError('مهلت فرم تمام شده است؛ /manage را بفرستید')
@@ -1020,16 +878,9 @@ async def _handle(update):
             await show_platform(chat,actor,search=text)
             return True
         service.snapshot(bot_id(),actor) # revoke takes effect even during text input
-        if step=='content.raw':
-            if not can_manage(actor.bale_id): raise access.AccessDenied('دسترسی محتواساز تأیید نشد')
-            sess=_content_sessions.setdefault(_content_key(chat,actor),_content_new_session())
-            sess['raw']=text; sess['step']='advantages'
-            await _render_advantages(chat,actor,sess)
-        elif step=='content.other':
-            if not can_manage(actor.bale_id): raise access.AccessDenied('دسترسی محتواساز تأیید نشد')
-            sess=_content_sessions.setdefault(_content_key(chat,actor),_content_new_session())
-            sess['other']=text; sess['step']='review'
-            await _render_review(chat,actor,sess)
+        if step.startswith('content.'):
+            from .content import handle_text
+            await handle_text(chat,actor,step,text,user_message_id=getattr(msg,'message_id',None))
         elif step=='admin.id': await grant_screen(chat,actor,{'bale_user_id':text,'grants':[]})
         elif step=='destination.identifier':
             await send_text(chat,'در حال بررسی اطلاعات مقصد…')

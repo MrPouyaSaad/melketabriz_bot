@@ -1,0 +1,1376 @@
+{
+  "model": "mistralai/mistral-nemo",
+  "runtime_tokens": 617,
+  "full_training_tokens": 5768,
+  "source": "genuine_saved_share_snapshots; current source timed out; not current market availability",
+  "scoring": "human review pending; no evaluator API request",
+  "rows": [
+    {
+      "code": "59499",
+      "source": "https://melketabriz.com/p/59499",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "bee2c99e062ebfe60156cff073d3922ba409e021015c099327606c91b168ee75",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آخر عباسی",
+        "متراژ": "۷۵ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۱۰ طبقه",
+        "تعداد واحد در طبقه": "۴ واحد",
+        "سال ساخت": "۱۳۹۰",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "مجتمع",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آخر عباسی\nمتراژ: ۷۵ مترمربع\nتعداد اتاق: ۲\nطبقه: ۱\nسال ساخت: ۱۳۹۰\nقیمت: ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی",
+      "raw_outputs": [
+        "**تیتر:** آپارتمان ۷۵ متری در آخر عباسی با امکانات عالی\n\n**توضیحات:** این آپارتمان ۷۵ متری واقع در منطقه آخر عباسی، با دو اتاق و یک طبقه، در سال ۱۳۹۰ ساخته شده است. این ملک با قیمت ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان، دارای سند شش دانگ است. یکی از بزرگ‌ترین مزیت‌های این آپارتمان، وجود آسانسور و پارکینگ است که استفاده از آن بسیار آسان می‌کند. همچنین، این ملک دارای انباری، نصبیات، بازسازی شده و نگهبانی است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+        "**آپارتمان ۷۵ متری در آخر عباسی با امکانات عالی**\n\nآپارتمان ۷۵ متری در منطقه آخر عباسی، با دو اتاق و یک طبقه، در سال ۱۳۹۰ ساخته شده است. این ملک با سند شش دانگ و آسانسور، پارکینگ، انباری و نصبیات، بسیار مناسب برای زندگی در شهر است. همچنین، این آپارتمان بازسازی شده و با نگهبانی، امنیت را نیز در نظر گرفته است. با ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان، این ملک با قیمت مناسب و مزایای فراوان، برای خرید مناسب است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید."
+      ],
+      "output": "**آپارتمان ۷۵ متری در آخر عباسی با امکانات عالی**\n\nآپارتمان ۷۵ متری در منطقه آخر عباسی، با دو اتاق و یک طبقه، در سال ۱۳۹۰ ساخته شده است. این ملک با سند شش دانگ و آسانسور، پارکینگ، انباری و نصبیات، بسیار مناسب برای زندگی در شهر است. همچنین، این آپارتمان بازسازی شده و با نگهبانی، امنیت را نیز در نظر گرفته است. با ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان، این ملک با قیمت مناسب و مزایای فراوان، برای خرید مناسب است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "8550c9e89c9b40af8e151f7d6eea1ec8",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 43,
+        "history_tokens": 160,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 826,
+          "completion_tokens": 163,
+          "total_tokens": 989,
+          "cost": 4.00545e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 162,
+        "duration_ms": 8177,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "a0d30cea204d4740b5575805f0badcf2",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 117,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 737,
+              "completion_tokens": 163,
+              "total_tokens": 900,
+              "cost": 3.645e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 162,
+            "duration_ms": 8830,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "field_value"
+            ]
+          },
+          {
+            "runtime_version": "2.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "8550c9e89c9b40af8e151f7d6eea1ec8",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 43,
+            "history_tokens": 160,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 826,
+              "completion_tokens": 163,
+              "total_tokens": 989,
+              "cost": 4.00545e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 162,
+            "duration_ms": 8177,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "field_value",
+              "price_unit",
+              "field_value"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1563,
+          "completion_tokens": 326,
+          "total_tokens": 1889,
+          "cost": 7.65045e-05
+        },
+        "latency_ms": 17010
+      },
+      "factual_gate_pass": false,
+      "issues": [
+        {
+          "kind": "field_value",
+          "field": "قیمت",
+          "expected": "7٬700٬000٬000 تومان"
+        },
+        {
+          "kind": "price_unit",
+          "field": "قیمت",
+          "expected": "7٬700٬000٬000 تومان"
+        },
+        {
+          "kind": "field_value",
+          "field": "طبقه",
+          "expected": "1"
+        }
+      ],
+      "quality_score": null,
+      "score_components": null
+    },
+    {
+      "code": "58836",
+      "source": "https://melketabriz.com/p/58836",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "d70253aad6e422d2a115168fc81e60a6a67283a8429083281cb99ad4548b1e11",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آخونی",
+        "متراژ": "۸۰ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۳ طبقه",
+        "تعداد واحد در طبقه": "۳ واحد",
+        "سال ساخت": "۱۳۹۶",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آخونی\nمتراژ: ۸۰ مترمربع\nتعداد اتاق: ۲\nطبقه: ۱\nسال ساخت: ۱۳۹۶\nقیمت: ۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، نصبیات",
+      "raw_outputs": [
+        "**آپارتمان ۸۰ متری در آخونی با دو اتاق و پارکینگ**\n\nدر منطقه آخونی، آپارتمانی ۸۰ متری با دو اتاق در طبقه اول قرار دارد که در سال ۱۳۹۶ ساخته شده است. این ملک با قیمت ۹ میلیارد تومان، دارای شش دانگ سند است. یکی از بزرگ‌ترین مزیت‌های این آپارتمان، وجود پارکینگ است که برای مالکان خودرو، بسیار مفید خواهد بود. همچنین، این آپارتمان دارای آسانسور است که استفاده از آن، آسان‌تر می‌کند. این ملک در یک منطقه tranquility و peaceful قرار دارد و برای خانواده‌های کوچک، بسیار مناسب است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+        "**آپارتمان ۸۰ متری در آخونی با دو اتاق و پارکینگ**\n\nدر منطقه آخونی، آپارتمانی ۸۰ متری در طبقه اول قرار دارد که در سال ۱۳۹۶ ساخته شده است. این ملک با شش دانگ سند و قیمت ۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان، دارای دو اتاق و پارکینگ است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید."
+      ],
+      "output": "**آپارتمان ۸۰ متری در آخونی با دو اتاق و پارکینگ**\n\nدر منطقه آخونی، آپارتمانی ۸۰ متری در طبقه اول قرار دارد که در سال ۱۳۹۶ ساخته شده است. این ملک با شش دانگ سند و قیمت ۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان، دارای دو اتاق و پارکینگ است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "e2366da7381444f9b45b919b46d25374",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 102,
+        "history_tokens": 164,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 889,
+          "completion_tokens": 108,
+          "total_tokens": 997,
+          "cost": 2.43029e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 107,
+        "duration_ms": 3050,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "9786da29e94f4d81a63ff7c47537f379",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 104,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 724,
+              "completion_tokens": 166,
+              "total_tokens": 890,
+              "cost": 3.6045e-05,
+              "cached_input_tokens": 720
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 165,
+            "duration_ms": 5538,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "field_value"
+            ]
+          },
+          {
+            "runtime_version": "2.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "e2366da7381444f9b45b919b46d25374",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 102,
+            "history_tokens": 164,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 889,
+              "completion_tokens": 108,
+              "total_tokens": 997,
+              "cost": 2.43029e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 107,
+            "duration_ms": 3050,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "field_value"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1613,
+          "completion_tokens": 274,
+          "total_tokens": 1887,
+          "cost": 6.03479e-05
+        },
+        "latency_ms": 8588
+      },
+      "factual_gate_pass": false,
+      "issues": [
+        {
+          "kind": "field_value",
+          "field": "نوع سند",
+          "expected": "شش دانگ"
+        }
+      ],
+      "quality_score": null,
+      "score_components": null
+    },
+    {
+      "code": "61098",
+      "source": "https://melketabriz.com/p/61098",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "7b75491301129a15a338f724419d1a996d2b7bd1e4473e85050d69cc0d9ed334",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آذربایجان",
+        "متراژ": "۷۸.۵ مترمربع",
+        "طبقه": "۵",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۴ واحد",
+        "سال ساخت": "۱۳۹۱",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "مجتمع",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آذربایجان\nمتراژ: ۷۸.۵ مترمربع\nتعداد اتاق: ۲\nطبقه: ۵\nسال ساخت: ۱۳۹۱\nقیمت: ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، انباری",
+      "raw_outputs": [
+        "**عنوان:** آپارتمان ۷۸.۵ متری در آذربایجان با امکانات کامل\n\n**متن:** در قلب آذربایجان، آپارتمان ۵ طبقه‌ای با مساحت ۷۸.۵ متر مربع به فروش می‌رسد. این آپارتمان در سال ۱۳۹۱ ساخته شده و دارای ۲ اتاق و یک پارکینگ، انباری و آسانسور است. با قیمت ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان با سند شش دانگ، یک گزینه عالی برای زندگی در این منطقه محبوب است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفا با ما تماس بگیرید.",
+        "**آپارتمان ۷۸.۵ متری در آذربایجان با امکانات کامل**\n\nدر قلب آذربایجان، آپارتمانی ۵ طبقه با مساحت ۷۸.۵ متر مربع به فروش می‌رسد. این آپارتمان در سال ۱۳۹۱ ساخته شده و دارای ۲ اتاق، پارکینگ، انباری و آسانسور است. با قیمت ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان یک گزینه عالی برای زندگی در این منطقه محبوب است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفا با ما تماس بگیرید."
+      ],
+      "output": "**آپارتمان ۷۸.۵ متری در آذربایجان با امکانات کامل**\n\nدر قلب آذربایجان، آپارتمانی ۵ طبقه با مساحت ۷۸.۵ متر مربع به فروش می‌رسد. این آپارتمان در سال ۱۳۹۱ ساخته شده و دارای ۲ اتاق، پارکینگ، انباری و آسانسور است. با قیمت ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان یک گزینه عالی برای زندگی در این منطقه محبوب است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفا با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "3254949eb99b46f4be4a5145ec1c6a0d",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 91,
+        "history_tokens": 146,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 860,
+          "completion_tokens": 137,
+          "total_tokens": 997,
+          "cost": 4.03785e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 136,
+        "duration_ms": 4032,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "c13e792e06c54b3da6bca717196e47ea",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 105,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 725,
+              "completion_tokens": 149,
+              "total_tokens": 874,
+              "cost": 2.16948e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 148,
+            "duration_ms": 4203,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "unconfirmed_claim",
+              "unconfirmed_claim"
+            ]
+          },
+          {
+            "runtime_version": "2.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "3254949eb99b46f4be4a5145ec1c6a0d",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 91,
+            "history_tokens": 146,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 860,
+              "completion_tokens": 137,
+              "total_tokens": 997,
+              "cost": 4.03785e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 136,
+            "duration_ms": 4032,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "field_value",
+              "unconfirmed_claim",
+              "unconfirmed_claim"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1585,
+          "completion_tokens": 286,
+          "total_tokens": 1871,
+          "cost": 6.20733e-05
+        },
+        "latency_ms": 8236
+      },
+      "factual_gate_pass": false,
+      "issues": [
+        {
+          "kind": "numbers",
+          "missing": [
+            "6"
+          ],
+          "unexpected": []
+        },
+        {
+          "kind": "field_value",
+          "field": "طبقه",
+          "expected": "5"
+        },
+        {
+          "kind": "field_value",
+          "field": "نوع سند",
+          "expected": "شش دانگ"
+        },
+        {
+          "kind": "unconfirmed_claim",
+          "remove": "گزینه عالی"
+        },
+        {
+          "kind": "unconfirmed_claim",
+          "remove": "منطقه محبوب"
+        }
+      ],
+      "quality_score": null,
+      "score_components": null
+    },
+    {
+      "code": "59859",
+      "source": "https://melketabriz.com/p/59859",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "b989c3661d48850e88d08e5fbc9c806b2979e5f873193a364ddf896540e5a0e3",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "استانداری",
+        "متراژ": "۱۵۳.۴۱ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۳",
+        "کل طبقات": "۷ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۴۰۰",
+        "موقعیت": "جنوبی-غربی (۲ نبش)",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، مستردار، نصبیات"
+      },
+      "advantages": "اتاق مستر",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: استانداری\nمتراژ: ۱۵۳.۴۱ مترمربع\nتعداد اتاق: ۳\nطبقه: ۲\nسال ساخت: ۱۴۰۰\nقیمت: ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، مستردار، نصبیات",
+      "raw_outputs": [
+        "**تیتر:** آپارتمان ۳ اتاقی با اتاق مستر در استان\n\n**متن:** این آپارتمان ۱۵۳٫۴۱ مترمربع در استان با سه اتاق و یک اتاق مستر، به‌جایگاه عالی در سال ۱۴۰۰ ساخته شده‌است. این آپارتمان با آسانسور، پارکینگ، مستردار و نصبیات، امکانات عالی را برای زندگی مدرن فراهم می‌کند. با قیمت ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان به‌ویژه برای کسانی که می‌خواهند در یک مکان مرکزی زندگی کنند، جذاب است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید.",
+        "**آپارتمان ۳ اتاقی در استان با اتاق مستر**\n\nدر این آپارتمان ۱۵۳٫۴۱ مترمربع در استان، سه اتاق و یک اتاق مستر وجود دارد. این آپارتمان در سال ۱۴۰۰ ساخته شده و در طبقه دوم قرار دارد. این آپارتمان با آسانسور، پارکینگ، مستردار و نصبیات، امکانات عالی را برای زندگی مدرن فراهم می‌کند. این آپارتمان با نوع سند شش دانگ، در منطقه استانی قرار دارد. با قیمت ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان به‌ویژه برای کسانی که می‌خواهند در یک مکان مرکزی زندگی کنند، جذاب است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید."
+      ],
+      "output": "**آپارتمان ۳ اتاقی در استان با اتاق مستر**\n\nدر این آپارتمان ۱۵۳٫۴۱ مترمربع در استان، سه اتاق و یک اتاق مستر وجود دارد. این آپارتمان در سال ۱۴۰۰ ساخته شده و در طبقه دوم قرار دارد. این آپارتمان با آسانسور، پارکینگ، مستردار و نصبیات، امکانات عالی را برای زندگی مدرن فراهم می‌کند. این آپارتمان با نوع سند شش دانگ، در منطقه استانی قرار دارد. با قیمت ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان به‌ویژه برای کسانی که می‌خواهند در یک مکان مرکزی زندگی کنند، جذاب است. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "126ad70a4b6c4b84af4e796b619647ed",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 99,
+        "history_tokens": 168,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 890,
+          "completion_tokens": 189,
+          "total_tokens": 1079,
+          "cost": 4.36995e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 188,
+        "duration_ms": 4706,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "2ca8d51d91d949169f7acb882fa4bc94",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 124,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 744,
+              "completion_tokens": 171,
+              "total_tokens": 915,
+              "cost": 2.10806e-05,
+              "cached_input_tokens": 640
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 170,
+            "duration_ms": 18219,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "required_location",
+              "field_value"
+            ]
+          },
+          {
+            "runtime_version": "2.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "126ad70a4b6c4b84af4e796b619647ed",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 99,
+            "history_tokens": 168,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 890,
+              "completion_tokens": 189,
+              "total_tokens": 1079,
+              "cost": 4.36995e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 188,
+            "duration_ms": 4706,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "required_location"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1634,
+          "completion_tokens": 360,
+          "total_tokens": 1994,
+          "cost": 6.47801e-05
+        },
+        "latency_ms": 22925
+      },
+      "factual_gate_pass": false,
+      "issues": [
+        {
+          "kind": "numbers",
+          "missing": [],
+          "unexpected": [
+            "1"
+          ]
+        },
+        {
+          "kind": "required_location",
+          "field": "منطقه",
+          "expected": "استانداری"
+        }
+      ],
+      "quality_score": null,
+      "score_components": null
+    },
+    {
+      "code": "60068",
+      "source": "https://melketabriz.com/p/60068",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "8be9fd174f4179e8faedf081a06a2aeda621d3d79378ad8dc1b9d28246c4c882",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "بارنج",
+        "متراژ": "۷۱ مترمربع",
+        "طبقه": "۴",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۸ طبقه",
+        "تعداد واحد در طبقه": "۳ واحد",
+        "سال ساخت": "۱۳۹۳",
+        "موقعیت": "شرقی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: بارنج\nمتراژ: ۷۱ مترمربع\nتعداد اتاق: ۲\nطبقه: ۴\nسال ساخت: ۱۳۹۳\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ",
+      "raw_outputs": [
+        "**آپارتمان ۷۱ متری در بارنج**\n\nدر چهارمین طبقه یک ساختمان مدرن در منطقه بارنج، این آپارتمان ۷۱ مترمربعی با دو اتاق و سال ساخت ۱۳۹۳، آماده برای فروش است. این ملک با پارکینگ و آسانسور، برای کسانی که به راحتی و بدون دردسر در خانه خود حرکت می‌کنند، بسیار مناسب است. با قیمت ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان با سند شش دانگ، یک انتخاب عالی برای کسانی است که در یک منطقه مرکزی و با امکانات رفاهی زندگی می‌کنند. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+        "**آپارتمان ۷۱ متری در بارنج**\n\nدر چهارمین طبقه یک ساختمان مدرن در منطقه بارنج، این آپارتمان ۷۱ مترمربعی با دو اتاق و سال ساخت ۱۳۹۳، آماده برای فروش است. این ملک با پارکینگ و آسانسور، برای کسانی که به راحتی در خانه خود حرکت می‌کنند، بسیار مناسب است. با سند شش دانگ و قیمت ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان یک انتخاب عالی برای کسانی است که در منطقه بارنج زندگی می‌کنند. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید."
+      ],
+      "output": "**آپارتمان ۷۱ متری در بارنج**\n\nدر چهارمین طبقه یک ساختمان مدرن در منطقه بارنج، این آپارتمان ۷۱ مترمربعی با دو اتاق و سال ساخت ۱۳۹۳، آماده برای فروش است. این ملک با پارکینگ و آسانسور، برای کسانی که به راحتی در خانه خود حرکت می‌کنند، بسیار مناسب است. با سند شش دانگ و قیمت ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان یک انتخاب عالی برای کسانی است که در منطقه بارنج زندگی می‌کنند. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "d2aefb02718a46e798af938ecdd36156",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 93,
+        "history_tokens": 161,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 874,
+          "completion_tokens": 151,
+          "total_tokens": 1025,
+          "cost": 4.03326e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 150,
+        "duration_ms": 7091,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "fe2ad011fc8443c1837f7b2d17aaffcf",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 101,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 721,
+              "completion_tokens": 163,
+              "total_tokens": 884,
+              "cost": 3.5802e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 162,
+            "duration_ms": 4065,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "unconfirmed_claim",
+              "unconfirmed_claim"
+            ]
+          },
+          {
+            "runtime_version": "2.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "d2aefb02718a46e798af938ecdd36156",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 93,
+            "history_tokens": 161,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 874,
+              "completion_tokens": 151,
+              "total_tokens": 1025,
+              "cost": 4.03326e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 150,
+            "duration_ms": 7091,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "unconfirmed_claim"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1595,
+          "completion_tokens": 314,
+          "total_tokens": 1909,
+          "cost": 7.61346e-05
+        },
+        "latency_ms": 11157
+      },
+      "factual_gate_pass": false,
+      "issues": [
+        {
+          "kind": "numbers",
+          "missing": [
+            "4"
+          ],
+          "unexpected": [
+            "1"
+          ]
+        },
+        {
+          "kind": "field_value",
+          "field": "طبقه",
+          "expected": "4"
+        },
+        {
+          "kind": "unconfirmed_claim",
+          "remove": "انتخاب عالی"
+        }
+      ],
+      "quality_score": null,
+      "score_components": null
+    },
+    {
+      "code": "60896",
+      "source": "https://melketabriz.com/p/60896",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "dd81c94241168bd494ce71ca04ed0c112d06a1f8eefc2b0ce2ec2fadb22d1919",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "شمس تبریزی (دوه چی)",
+        "متراژ": "۸۴ مترمربع",
+        "طبقه": "۴",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۴ طبقه",
+        "تعداد واحد در طبقه": "۳ واحد",
+        "سال ساخت": "۱۳۹۲",
+        "موقعیت": "شمالی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: شمس تبریزی (دوه چی)\nمتراژ: ۸۴ مترمربع\nتعداد اتاق: ۲\nطبقه: ۴\nسال ساخت: ۱۳۹۲\nقیمت: ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، انباری، نصبیات",
+      "raw_outputs": [
+        "**شمس تبریزی (دوه چی) - آپارتمان ۸۴ متری با دو اتاق و آسانسور**\n\nدر چهارمین طبقه یک ساختمان مدرن در منطقه شمس تبریزی (دوه چی)، این آپارتمان ۸۴ متری با دو اتاق برایتان آماده است. این آپارتمان در سال ۱۳۹۲ ساخته شده و دارای آسانسور، پارکینگ و انباری است. با شش دانگ سند، این آپارتمان در قیمت ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان به فروش می‌رسد. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+        "**آپارتمان ۸۴ متری در شمس تبریزی (دوه چی)**\n\nدر چهارمین طبقه یک ساختمان مدرن در منطقه شمس تبریزی (دوه چی)، این آپارتمان ۸۴ متری با دو اتاق برایتان آماده است. این آپارتمان در سال ۱۳۹۲ ساخته شده و دارای آسانسور، پارکینگ و انباری است. با شش دانگ سند، این آپارتمان در قیمت ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان به فروش می‌رسد. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید."
+      ],
+      "output": "**آپارتمان ۸۴ متری در شمس تبریزی (دوه چی)**\n\nدر چهارمین طبقه یک ساختمان مدرن در منطقه شمس تبریزی (دوه چی)، این آپارتمان ۸۴ متری با دو اتاق برایتان آماده است. این آپارتمان در سال ۱۳۹۲ ساخته شده و دارای آسانسور، پارکینگ و انباری است. با شش دانگ سند، این آپارتمان در قیمت ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان به فروش می‌رسد. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "cf4a9330d7b84cef8bf8d851430b2dcf",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 79,
+        "history_tokens": 146,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 848,
+          "completion_tokens": 139,
+          "total_tokens": 987,
+          "cost": 3.99735e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 138,
+        "duration_ms": 3816,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "467d02e71b784e5a83560e9c201133d0",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 115,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 735,
+              "completion_tokens": 148,
+              "total_tokens": 883,
+              "cost": 2e-05,
+              "cached_input_tokens": 640
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 147,
+            "duration_ms": 5505,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "field_value"
+            ]
+          },
+          {
+            "runtime_version": "2.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "cf4a9330d7b84cef8bf8d851430b2dcf",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 79,
+            "history_tokens": 146,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 848,
+              "completion_tokens": 139,
+              "total_tokens": 987,
+              "cost": 3.99735e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 138,
+            "duration_ms": 3816,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "field_value"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1583,
+          "completion_tokens": 287,
+          "total_tokens": 1870,
+          "cost": 5.99735e-05
+        },
+        "latency_ms": 9321
+      },
+      "factual_gate_pass": false,
+      "issues": [
+        {
+          "kind": "numbers",
+          "missing": [
+            "4"
+          ],
+          "unexpected": [
+            "1"
+          ]
+        },
+        {
+          "kind": "field_value",
+          "field": "طبقه",
+          "expected": "4"
+        },
+        {
+          "kind": "field_value",
+          "field": "نوع سند",
+          "expected": "شش دانگ"
+        }
+      ],
+      "quality_score": null,
+      "score_components": null
+    },
+    {
+      "code": "61285",
+      "source": "https://melketabriz.com/p/61285",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "0464c4027c4bf63e519181de6beffb8c16a0e9012dbc563856fe1a8bc27fdef1",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "عباسی",
+        "متراژ": "۹۱ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۲ واحد",
+        "سال ساخت": "۱۳۹۷",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: عباسی\nمتراژ: ۹۱ مترمربع\nتعداد اتاق: ۲\nطبقه: ۲\nسال ساخت: ۱۳۹۷\nقیمت: ۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، نصبیات",
+      "raw_outputs": [
+        "**آپارتمان ۹۱ متری در منطقه عباسی با ۲ اتاق و ۲ طبقه**\n\nآپارتمان ۹۱ متری در منطقه عباسی با ۲ اتاق و ۲ طبقه، سال ساخت ۱۳۹۷، و با قیمت ۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان به فروش می‌رسد. این آپارتمان دارای آسانسور و پارکینگ است و همچنین نصبیات را در اختیار شما قرار می‌دهد. برای کسب اطلاعات بیشتر یا بازدید از این آپارتمان، با ما تماس بگیرید.",
+        "**آپارتمان ۹۱ متری در منطقه عباسی با ۲ اتاق و ۲ طبقه**\n\nآپارتمان ۹۱ متری در منطقه عباسی با ۲ اتاق و ۲ طبقه، سال ساخت ۱۳۹۷، و با قیمت ۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان به فروش می‌رسد. این آپارتمان دارای آسانسور و پارکینگ است و همچنین نصبیات را در اختیار شما قرار می‌دهد. برای کسب اطلاعات بیشتر یا بازدید از این آپارتمان، با ما تماس بگیرید."
+      ],
+      "output": "**آپارتمان ۹۱ متری در منطقه عباسی با ۲ اتاق و ۲ طبقه**\n\nآپارتمان ۹۱ متری در منطقه عباسی با ۲ اتاق و ۲ طبقه، سال ساخت ۱۳۹۷، و با قیمت ۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان به فروش می‌رسد. این آپارتمان دارای آسانسور و پارکینگ است و همچنین نصبیات را در اختیار شما قرار می‌دهد. برای کسب اطلاعات بیشتر یا بازدید از این آپارتمان، با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "58299600a1e34574953a5dc4c489b3a4",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 77,
+        "history_tokens": 124,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 824,
+          "completion_tokens": 126,
+          "total_tokens": 950,
+          "cost": 3.8475e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 125,
+        "duration_ms": 11998,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "a0e99666cd31453c9b3b68fbd95dcf0f",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 104,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 724,
+              "completion_tokens": 126,
+              "total_tokens": 850,
+              "cost": 3.4425e-05,
+              "cached_input_tokens": 720
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 125,
+            "duration_ms": 3223,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "field_value"
+            ]
+          },
+          {
+            "runtime_version": "2.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "58299600a1e34574953a5dc4c489b3a4",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 77,
+            "history_tokens": 124,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 824,
+              "completion_tokens": 126,
+              "total_tokens": 950,
+              "cost": 3.8475e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 125,
+            "duration_ms": 11998,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "numbers",
+              "field_value",
+              "field_value"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1548,
+          "completion_tokens": 252,
+          "total_tokens": 1800,
+          "cost": 7.290000000000001e-05
+        },
+        "latency_ms": 15222
+      },
+      "factual_gate_pass": false,
+      "issues": [
+        {
+          "kind": "numbers",
+          "missing": [
+            "6"
+          ],
+          "unexpected": []
+        },
+        {
+          "kind": "field_value",
+          "field": "طبقه",
+          "expected": "2"
+        },
+        {
+          "kind": "field_value",
+          "field": "نوع سند",
+          "expected": "شش دانگ"
+        }
+      ],
+      "quality_score": null,
+      "score_components": null
+    },
+    {
+      "code": "61209",
+      "source": "https://melketabriz.com/p/61209",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "bd289d6fc07d917f5cfe547ded00f8309e4a066d283c10f90783d0a9e2a7daca",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "قره آقاج",
+        "متراژ": "۸۸ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۴ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۳۹۴",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: قره آقاج\nمتراژ: ۸۸ مترمربع\nتعداد اتاق: ۲\nطبقه: ۱\nسال ساخت: ۱۳۹۴\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، نصبیات",
+      "raw_outputs": [
+        "**آپارتمان ۸۸ متری در قره آقاج**\n\nآپارتمان ۸۸ متری در منطقه قره آقاج، با دو اتاق و یک سال ساخت ۱۳۹۴، به‌صورت شش دانگ در دسترس است. این ملک با آسانسور و پارکینگ، همچنین نصبیات، امکانات خوبی را برای زندگی در قلب شهر به‌وفردان خود ارائه می‌کند. با قیمت ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان یک انتخاب عالی برای کسانی است که در یک منطقه مرکزی و با امکانات خوب زندگی می‌کنند. برای کسب اطلاعات بیشتر و برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید.",
+        "**آپارتمان ۸۸ متری در قره آقاج**\n\nآپارتمان ۸۸ متری در منطقه قره آقاج، با دو اتاق و یک سال ساخت ۱۳۹۴، به‌صورت شش دانگ در دسترس است. این ملک با آسانسور، پارکینگ و نصبیات، امکانات خوبی را برای زندگی در این منطقه به‌وفردان خود ارائه می‌کند. با قیمت ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان یک انتخاب عالی برای کسانی است که در یک منطقه مرکزی و با امکانات خوب زندگی می‌کنند. برای کسب اطلاعات بیشتر و برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید."
+      ],
+      "output": "**آپارتمان ۸۸ متری در قره آقاج**\n\nآپارتمان ۸۸ متری در منطقه قره آقاج، با دو اتاق و یک سال ساخت ۱۳۹۴، به‌صورت شش دانگ در دسترس است. این ملک با آسانسور، پارکینگ و نصبیات، امکانات خوبی را برای زندگی در این منطقه به‌وفردان خود ارائه می‌کند. با قیمت ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان، این آپارتمان یک انتخاب عالی برای کسانی است که در یک منطقه مرکزی و با امکانات خوب زندگی می‌کنند. برای کسب اطلاعات بیشتر و برنامه‌ریزی برای بازدید، لطفاً با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "638f9df092744b309432dce993932ba2",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 107,
+        "history_tokens": 160,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 890,
+          "completion_tokens": 161,
+          "total_tokens": 1051,
+          "cost": 4.25655e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 160,
+        "duration_ms": 5681,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "97095a5ebe9542859acaa4870e155b06",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 107,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 727,
+              "completion_tokens": 162,
+              "total_tokens": 889,
+              "cost": 3.60045e-05,
+              "cached_input_tokens": 720
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 161,
+            "duration_ms": 5770,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "field_value",
+              "field_value",
+              "unconfirmed_claim",
+              "unconfirmed_claim",
+              "unconfirmed_claim"
+            ]
+          },
+          {
+            "runtime_version": "2.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "638f9df092744b309432dce993932ba2",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 107,
+            "history_tokens": 160,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 890,
+              "completion_tokens": 161,
+              "total_tokens": 1051,
+              "cost": 4.25655e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 160,
+            "duration_ms": 5681,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "field_value",
+              "field_value",
+              "unconfirmed_claim",
+              "unconfirmed_claim"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1617,
+          "completion_tokens": 323,
+          "total_tokens": 1940,
+          "cost": 7.857e-05
+        },
+        "latency_ms": 11452
+      },
+      "factual_gate_pass": false,
+      "issues": [
+        {
+          "kind": "field_value",
+          "field": "طبقه",
+          "expected": "1"
+        },
+        {
+          "kind": "field_value",
+          "field": "نوع سند",
+          "expected": "شش دانگ"
+        },
+        {
+          "kind": "unconfirmed_claim",
+          "remove": "انتخاب عالی"
+        },
+        {
+          "kind": "unconfirmed_claim",
+          "remove": "منطقه مرکزی"
+        }
+      ],
+      "quality_score": null,
+      "score_components": null
+    },
+    {
+      "code": "58001",
+      "source": "https://melketabriz.com/p/58001",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "361bbeadfc21e1d1acdd2c7fd59ab451e14e31a8b191b2c90e2bb2da8fd411ae",
+      "fields": {
+        "نوع معامله و ملک": "فروش مغازه تجاری-خدماتی",
+        "منطقه": "مارالان",
+        "متراژ": "۷۵ مترمربع",
+        "سال ساخت": "۱۴۰۰",
+        "نوع سند": "شش دانگ",
+        "امکانات صریح": ""
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش مغازه تجاری-خدماتی\nمنطقه: مارالان\nمتراژ: ۷۵ مترمربع\nسال ساخت: ۱۴۰۰\nنوع سند: شش دانگ",
+      "raw_outputs": [
+        "**تیتر:** مغازه تجاری-خدماتی ۷۵ متری در مارالان\n\n**متن:** در منطقه مارالان، مغازه ۷۵ متری با سال ساخت ۱۴۰۰ برای فروش قرار دارد. این مغازه با سند شش دانگ، مکان عالی برای کسب‌وکارهای تجاری و خدماتی را فراهم می‌کند. با ۷۵ متر مربع فضای داخلی، این مغازه می‌تواند برای انواع کسب‌وکارهای مختلف مناسب باشد. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید."
+      ],
+      "output": "تیتر: مغازه تجاری-خدماتی ۷۵ متری در مارالان\n\nمتن: در منطقه مارالان، مغازه ۷۵ متری با سال ساخت ۱۴۰۰ برای فروش قرار دارد. این مغازه با سند شش دانگ، مکان عالی برای کسب‌وکارهای تجاری و خدماتی را فراهم می‌کند. با ۷۵ متر مربع فضای داخلی، این مغازه می‌تواند برای انواع کسب‌وکارهای مختلف مناسب باشد. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "98051e2ddbbc430cbad1a3f96aa97b62",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 53,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 673,
+          "completion_tokens": 122,
+          "total_tokens": 795,
+          "cost": 2e-05,
+          "cached_input_tokens": 624
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 121,
+        "duration_ms": 5887,
+        "ok": true,
+        "text": "تیتر: مغازه تجاری-خدماتی ۷۵ متری در مارالان\n\nمتن: در منطقه مارالان، مغازه ۷۵ متری با سال ساخت ۱۴۰۰ برای فروش قرار دارد. این مغازه با سند شش دانگ، مکان عالی برای کسب‌وکارهای تجاری و خدماتی را فراهم می‌کند. با ۷۵ متر مربع فضای داخلی، این مغازه می‌تواند برای انواع کسب‌وکارهای مختلف مناسب باشد. برای کسب اطلاعات بیشتر یا برنامه‌ریزی برای بازدید، با ما تماس بگیرید.",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "98051e2ddbbc430cbad1a3f96aa97b62",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 53,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 673,
+              "completion_tokens": 122,
+              "total_tokens": 795,
+              "cost": 2e-05,
+              "cached_input_tokens": 624
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 121,
+            "duration_ms": 5887,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 673,
+          "completion_tokens": 122,
+          "total_tokens": 795,
+          "cost": 2e-05
+        },
+        "latency_ms": 5887
+      },
+      "factual_gate_pass": true,
+      "issues": [],
+      "quality_score": null,
+      "score_components": null
+    },
+    {
+      "code": "58629",
+      "source": "https://melketabriz.com/p/58629",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "a1597d3dc76c4c83a98b4195696448f734b55de50ca7a230ced7b340d4bedc02",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "ولیعصر",
+        "متراژ": "۱۳۵ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۳۸۹",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: ولیعصر\nمتراژ: ۱۳۵ مترمربع\nتعداد اتاق: ۲\nطبقه: ۲\nسال ساخت: ۱۳۸۹\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)",
+      "raw_outputs": [
+        "**آپارتمان ۱۳۵ متری با ۲ اتاق در ولیعصر**\n\nآپارتمان ۱۳۵ متری با ۲ اتاق در منطقه ولیعصر، در طبقه دوم قرار دارد. این آپارتمان در سال ۱۳۸۹ ساخته شده و دارای شش دانگ سند است. یکی از بزرگ‌ترین مزیت‌های این آپارتمان، داشتن آسانسور است که دسترسی به آپارتمان را آسان می‌کند. همچنین، پارکینگ و نماهای زیبای این آپارتمان، از دیگر مزیت‌های این ملک هستند. این آپارتمان همچنین دارای یک چشم‌انداز (ویو) زیباست که می‌تواند باعث ایجاد یک محیط آرام و دلربا شود. برای کسب اطلاعات بیشتر یا برای تماشای این آپارتمان، می‌توانید تماس بگیرید.",
+        "**آپارتمان ۱۳۵ متری در ولیعصر**\n\nآپارتمان ۱۳۵ متری با دو اتاق در منطقه ولیعصر، در طبقه دوم قرار دارد. این ملک در سال ۱۳۸۹ ساخته شده و دارای شش دانگ سند است. یکی از بزرگ‌ترین مزیت‌های این آپارتمان، داشتن آسانسور است که دسترسی به آپارتمان را آسان می‌کند. همچنین، پارکینگ و نماهای زیبای این آپارتمان، از دیگر مزیت‌های این ملک هستند. این آپارتمان همچنین دارای یک چشم‌انداز (ویو) زیباست که می‌تواند باعث ایجاد یک محیط آرام و دلربا شود. برای کسب اطلاعات بیشتر یا برای تماشای این آپارتمان، می‌توانید تماس بگیرید."
+      ],
+      "output": "**آپارتمان ۱۳۵ متری در ولیعصر**\n\nآپارتمان ۱۳۵ متری با دو اتاق در منطقه ولیعصر، در طبقه دوم قرار دارد. این ملک در سال ۱۳۸۹ ساخته شده و دارای شش دانگ سند است. یکی از بزرگ‌ترین مزیت‌های این آپارتمان، داشتن آسانسور است که دسترسی به آپارتمان را آسان می‌کند. همچنین، پارکینگ و نماهای زیبای این آپارتمان، از دیگر مزیت‌های این ملک هستند. این آپارتمان همچنین دارای یک چشم‌انداز (ویو) زیباست که می‌تواند باعث ایجاد یک محیط آرام و دلربا شود. برای کسب اطلاعات بیشتر یا برای تماشای این آپارتمان، می‌توانید تماس بگیرید.",
+      "result": {
+        "runtime_version": "2.0",
+        "is_repair": true,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "6b750e0a69f1470e9d688c8d5bf4e11d",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 617,
+        "property_input_tokens": 0,
+        "repair_input_tokens": 46,
+        "history_tokens": 177,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 846,
+          "completion_tokens": 171,
+          "total_tokens": 1017,
+          "cost": 2.52273e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 170,
+        "duration_ms": 4317,
+        "ok": false,
+        "error_code": "changed_facts",
+        "attempts": [
+          {
+            "runtime_version": "2.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "1bb0b670d8074e3d9a89d78868e040c4",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 94,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 714,
+              "completion_tokens": 179,
+              "total_tokens": 893,
+              "cost": 3.61665e-05,
+              "cached_input_tokens": 640
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 178,
+            "duration_ms": 4771,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "field_value"
+            ]
+          },
+          {
+            "runtime_version": "2.0",
+            "is_repair": true,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "6b750e0a69f1470e9d688c8d5bf4e11d",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 617,
+            "property_input_tokens": 0,
+            "repair_input_tokens": 46,
+            "history_tokens": 177,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 846,
+              "completion_tokens": 171,
+              "total_tokens": 1017,
+              "cost": 2.52273e-05,
+              "cached_input_tokens": 0
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 170,
+            "duration_ms": 4317,
+            "ok": false,
+            "error_code": "changed_facts",
+            "quality_issue_kinds": [
+              "field_value"
+            ]
+          }
+        ],
+        "retry_count": 1,
+        "usage_totals": {
+          "prompt_tokens": 1560,
+          "completion_tokens": 350,
+          "total_tokens": 1910,
+          "cost": 6.13938e-05
+        },
+        "latency_ms": 9089
+      },
+      "factual_gate_pass": false,
+      "issues": [
+        {
+          "kind": "field_value",
+          "field": "نوع سند",
+          "expected": "شش دانگ"
+        }
+      ],
+      "quality_score": null,
+      "score_components": null
+    }
+  ]
+}

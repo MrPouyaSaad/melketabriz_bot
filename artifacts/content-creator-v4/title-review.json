@@ -1,0 +1,77 @@
+{
+  "scope": "Content Creator only, offline test fixtures",
+  "human_review_completed": 3,
+  "human_review_status": "V4 approved by project owner with requested headline corrections",
+  "offline_samples_passed": 3,
+  "actual_provider_requests": 0,
+  "additional_api_cost_usd": 0,
+  "runtime_tokens_before": 669,
+  "runtime_tokens_after": 672,
+  "full_training_tokens": 5067,
+  "prior_api_benchmark_preserved_sha256": "bcf1c41313aa6a761d79ec9f3db13a3036edeff8c86428e5ab1e428e20bd9bde",
+  "tests": {
+    "total": 119,
+    "passed": 118,
+    "failed": 0,
+    "skipped": 1,
+    "command": ".venv/Scripts/python.exe -B -m unittest scripts.test_content_creator_v4 scripts.test_content_creator_v3 scripts.smoke_content_creator"
+  },
+  "scores": "No new scores assigned; historical Codex mean 87.1 remains an earlier editorial estimate, not a human numerical score.",
+  "cost_note": "No new API charge. Historical provider cost currency remains undeclared; prior USD estimates were not recalculated.",
+  "deployment_performed": false,
+  "rows": [
+    {
+      "code": "59499",
+      "human_review": {
+        "reviewer": "project owner, reported in chat",
+        "status": "V4 approved with headline correction",
+        "comment": "V4 بهتر است؛ اما متراژ باید در تیتر حفظ شود.",
+        "numeric_score": null
+      },
+      "before_title": "فروش آپارتمان مسکونی در آخر عباسی؛ بازسازی شده",
+      "after_title": "فروش آپارتمان مسکونی ۷۵ مترمربع در آخر عباسی؛ بازسازی شده",
+      "output": "فروش آپارتمان مسکونی ۷۵ مترمربع در آخر عباسی؛ بازسازی شده\n\nاین واحد ۷۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۱۰ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۰؛ نوع سند: شش دانگ؛ نوع ساخت: مجتمع؛ امکانات: آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی\n\nقیمت: ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "facts_preserved": true,
+      "body_unchanged": true,
+      "offline_validation": "PASS"
+    },
+    {
+      "code": "58836",
+      "human_review": {
+        "reviewer": "project owner, reported in chat",
+        "status": "V4 approved with headline correction",
+        "comment": "V4 بهتر است؛ تیتر باید شامل متراژ باشد.",
+        "numeric_score": null
+      },
+      "before_title": "فروش آپارتمان مسکونی در آخونی",
+      "after_title": "فروش آپارتمان مسکونی ۸۰ مترمربع در آخونی",
+      "output": "فروش آپارتمان مسکونی ۸۰ مترمربع در آخونی\n\nاین واحد ۸۰ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۳ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۶؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، نصبیات\n\nقیمت: ۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "facts_preserved": true,
+      "body_unchanged": true,
+      "offline_validation": "PASS"
+    },
+    {
+      "code": "59859",
+      "human_review": {
+        "reviewer": "project owner, reported in chat",
+        "status": "V4 approved with headline correction",
+        "comment": "V4 بهتر است؛ تیتر باید متراژ و مزیت اتاق مستر را برجسته کند.",
+        "numeric_score": null
+      },
+      "before_title": "فروش آپارتمان مسکونی در استانداری؛ اتاق مستر",
+      "after_title": "فروش آپارتمان مسکونی ۱۵۳.۴۱ مترمربع در استانداری؛ اتاق مستر",
+      "output": "فروش آپارتمان مسکونی ۱۵۳.۴۱ مترمربع در استانداری؛ اتاق مستر\n\nاین واحد ۱۵۳.۴۱ مترمربع مساحت و ۳ اتاق دارد. واحد در طبقهٔ ۲ ساختمانی با ۷ طبقه قرار دارد.\n\nاگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد.\n\nسال ساخت: ۱۴۰۰؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، مستردار، نصبیات\n\nقیمت: ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "facts_preserved": true,
+      "body_unchanged": true,
+      "offline_validation": "PASS"
+    }
+  ],
+  "changed_files": [
+    "core/content_style.py",
+    "docs/content_creator_training.md",
+    "docs/content_creator_runtime_v4.txt",
+    "docs/content_creator_runtime_v4.json",
+    "scripts/test_content_creator_v4.py",
+    "scripts/verify_content_creator_v4_titles.py"
+  ]
+}

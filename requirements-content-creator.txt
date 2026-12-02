@@ -1,0 +1,2 @@
+# Official NeMo Tekken token accounting, isolated from general AI Chat settings.
+mistral-common==1.13.1

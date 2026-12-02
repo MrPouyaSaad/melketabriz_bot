@@ -1,0 +1,10 @@
+{
+  "command": ".venv/Scripts/python.exe -B -m unittest scripts.smoke_content_creator scripts.test_content_creator_v3 scripts.test_content_creator_v4 scripts.test_ai_chat scripts.test_ai_chat_ui",
+  "total": 156,
+  "passed": 155,
+  "failed": 0,
+  "skipped": 1,
+  "skip_reason": "Optional live API unit test disabled; real benchmark and real bot integration executed separately.",
+  "duration_seconds": 83.537,
+  "new_v4_tests": 12
+}

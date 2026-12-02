@@ -1,0 +1,1125 @@
+{
+  "model": "mistralai/mistral-nemo",
+  "runtime_tokens": 669,
+  "implementation_sha256": "70f6319aaf91a8b30f804f6771cf112bd46cffa1808430b6040c1931b12573af",
+  "runtime_sha256": "bae94b9ab3e7c1637947732be89bc936234955889daa3c6c52e9d50007917b4e",
+  "fixture_sha256": "91ea0e6a96884adb5827296c56f388fc45a12443e7088b4dfca4f00109c43db6",
+  "currency_basis": "USD per project owner declaration; provider currency not assumed",
+  "rows": [
+    {
+      "code": "59499",
+      "source": "https://melketabriz.com/p/59499",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "bee2c99e062ebfe60156cff073d3922ba409e021015c099327606c91b168ee75",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آخر عباسی",
+        "متراژ": "۷۵ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۱۰ طبقه",
+        "تعداد واحد در طبقه": "۴ واحد",
+        "سال ساخت": "۱۳۹۰",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "مجتمع",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آخر عباسی\nمتراژ: ۷۵ مترمربع\nطبقه: ۱\nتعداد اتاق: ۲\nکل طبقات: ۱۰ طبقه\nسال ساخت: ۱۳۹۰\nنوع ساخت: مجتمع\nنوع سند: شش دانگ\nقیمت: ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "آخر عباسی",
+          "متراژ": "۷۵ مترمربع",
+          "قیمت": "۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۱",
+          "تعداد طبقات ساختمان": "۱۰ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۰",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "مجتمع",
+          "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided information, here's the JSON object following your guidelines:\n\n```json\n{\n  \"benefits\": [],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```"
+      ],
+      "output": "فروش آپارتمان مسکونی در آخر عباسی؛ بازسازی شده\n\nاین واحد ۷۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۱۰ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۰؛ نوع سند: شش دانگ؛ نوع ساخت: مجتمع؛ امکانات: آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی\n\nقیمت: ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "3154d845fba94600bda8ea78c09f2d2b",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 141,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 813,
+          "completion_tokens": 53,
+          "total_tokens": 866,
+          "cost": 3.5073e-05,
+          "cached_input_tokens": 800
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 52,
+        "duration_ms": 7113,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در آخر عباسی؛ بازسازی شده\n\nاین واحد ۷۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۱۰ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۰؛ نوع سند: شش دانگ؛ نوع ساخت: مجتمع؛ امکانات: آسانسور، پارکینگ، انباری، نصبیات، بازسازی شده، نگهبانی\n\nقیمت: ۷٬۷۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "3154d845fba94600bda8ea78c09f2d2b",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 141,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 813,
+              "completion_tokens": 53,
+              "total_tokens": 866,
+              "cost": 3.5073e-05,
+              "cached_input_tokens": 800
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 52,
+            "duration_ms": 7113,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 813,
+          "completion_tokens": 53,
+          "total_tokens": 866,
+          "cost": 3.5073e-05,
+          "cached_input_tokens": 800
+        },
+        "latency_ms": 7122
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "58836",
+      "source": "https://melketabriz.com/p/58836",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "d70253aad6e422d2a115168fc81e60a6a67283a8429083281cb99ad4548b1e11",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آخونی",
+        "متراژ": "۸۰ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۳ طبقه",
+        "تعداد واحد در طبقه": "۳ واحد",
+        "سال ساخت": "۱۳۹۶",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آخونی\nمتراژ: ۸۰ مترمربع\nطبقه: ۱\nتعداد اتاق: ۲\nکل طبقات: ۳ طبقه\nسال ساخت: ۱۳۹۶\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "آخونی",
+          "متراژ": "۸۰ مترمربع",
+          "قیمت": "۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۱",
+          "تعداد طبقات ساختمان": "۳ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۶",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "{\"benefits\":[],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در آخونی\n\nاین واحد ۸۰ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۳ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۶؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، نصبیات\n\nقیمت: ۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "72e2567bff904a51ab513a2b1005bfd8",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 130,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 802,
+          "completion_tokens": 30,
+          "total_tokens": 832,
+          "cost": 2e-05,
+          "cached_input_tokens": 672
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 29,
+        "duration_ms": 3589,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در آخونی\n\nاین واحد ۸۰ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۳ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۶؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، نصبیات\n\nقیمت: ۹٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "72e2567bff904a51ab513a2b1005bfd8",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 130,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 802,
+              "completion_tokens": 30,
+              "total_tokens": 832,
+              "cost": 2e-05,
+              "cached_input_tokens": 672
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 29,
+            "duration_ms": 3589,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 802,
+          "completion_tokens": 30,
+          "total_tokens": 832,
+          "cost": 2e-05,
+          "cached_input_tokens": 672
+        },
+        "latency_ms": 3594
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "61098",
+      "source": "https://melketabriz.com/p/61098",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "7b75491301129a15a338f724419d1a996d2b7bd1e4473e85050d69cc0d9ed334",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "آذربایجان",
+        "متراژ": "۷۸.۵ مترمربع",
+        "طبقه": "۵",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۴ واحد",
+        "سال ساخت": "۱۳۹۱",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "مجتمع",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: آذربایجان\nمتراژ: ۷۸.۵ مترمربع\nطبقه: ۵\nتعداد اتاق: ۲\nکل طبقات: ۵ طبقه\nسال ساخت: ۱۳۹۱\nنوع ساخت: مجتمع\nنوع سند: شش دانگ\nقیمت: ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، انباری",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "آذربایجان",
+          "متراژ": "۷۸.۵ مترمربع",
+          "قیمت": "۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۵",
+          "تعداد طبقات ساختمان": "۵ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۱",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "مجتمع",
+          "امکانات صریح": "آسانسور، پارکینگ، انباری"
+        },
+        "B": [],
+        "C_allowed": {
+          "elevator": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+        }
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"elevator\",\"text\":\"در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در آذربایجان\n\nاین واحد ۷۸.۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۵ ساختمانی با ۵ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۱؛ نوع سند: شش دانگ؛ نوع ساخت: مجتمع؛ امکانات: آسانسور، پارکینگ، انباری\n\nقیمت: ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "1d43249c75a0475cbfb2cf71822e6b63",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 159,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 831,
+          "completion_tokens": 65,
+          "total_tokens": 896,
+          "cost": 2e-05,
+          "cached_input_tokens": 688
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 64,
+        "duration_ms": 5488,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در آذربایجان\n\nاین واحد ۷۸.۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۵ ساختمانی با ۵ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۱؛ نوع سند: شش دانگ؛ نوع ساخت: مجتمع؛ امکانات: آسانسور، پارکینگ، انباری\n\nقیمت: ۷٬۸۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [
+            {
+              "id": "elevator",
+              "text": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+            }
+          ],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "1d43249c75a0475cbfb2cf71822e6b63",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 159,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 831,
+              "completion_tokens": 65,
+              "total_tokens": 896,
+              "cost": 2e-05,
+              "cached_input_tokens": 688
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 64,
+            "duration_ms": 5488,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 831,
+          "completion_tokens": 65,
+          "total_tokens": 896,
+          "cost": 2e-05,
+          "cached_input_tokens": 688
+        },
+        "latency_ms": 5492
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "59859",
+      "source": "https://melketabriz.com/p/59859",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "b989c3661d48850e88d08e5fbc9c806b2979e5f873193a364ddf896540e5a0e3",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "استانداری",
+        "متراژ": "۱۵۳.۴۱ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۳",
+        "کل طبقات": "۷ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۴۰۰",
+        "موقعیت": "جنوبی-غربی (۲ نبش)",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، مستردار، نصبیات"
+      },
+      "advantages": "اتاق مستر",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: استانداری\nمتراژ: ۱۵۳.۴۱ مترمربع\nطبقه: ۲\nتعداد اتاق: ۳\nکل طبقات: ۷ طبقه\nسال ساخت: ۱۴۰۰\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، مستردار، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "استانداری",
+          "متراژ": "۱۵۳.۴۱ مترمربع",
+          "قیمت": "۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۲",
+          "تعداد طبقات ساختمان": "۷ طبقه",
+          "تعداد اتاق": "۳",
+          "سال ساخت": "۱۴۰۰",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، مستردار، نصبیات"
+        },
+        "B": [
+          "اتاق مستر"
+        ],
+        "C_allowed": {
+          "master": "اگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد."
+        }
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"master\",\"text\":\"اگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در استانداری؛ اتاق مستر\n\nاین واحد ۱۵۳.۴۱ مترمربع مساحت و ۳ اتاق دارد. واحد در طبقهٔ ۲ ساختمانی با ۷ طبقه قرار دارد.\n\nاگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد.\n\nسال ساخت: ۱۴۰۰؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، مستردار، نصبیات\n\nقیمت: ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "8918ddef9ffe43bca029a94f0a87f1c7",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 170,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 842,
+          "completion_tokens": 63,
+          "total_tokens": 905,
+          "cost": 2e-05,
+          "cached_input_tokens": 688
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 62,
+        "duration_ms": 4791,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در استانداری؛ اتاق مستر\n\nاین واحد ۱۵۳.۴۱ مترمربع مساحت و ۳ اتاق دارد. واحد در طبقهٔ ۲ ساختمانی با ۷ طبقه قرار دارد.\n\nاگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد.\n\nسال ساخت: ۱۴۰۰؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، مستردار، نصبیات\n\nقیمت: ۳۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [
+            {
+              "id": "master",
+              "text": "اگر حریم شخصی برایتان اولویت دارد، اتاق مستر می‌تواند از دلایل توجه به این واحد باشد."
+            }
+          ],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "8918ddef9ffe43bca029a94f0a87f1c7",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 170,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 842,
+              "completion_tokens": 63,
+              "total_tokens": 905,
+              "cost": 2e-05,
+              "cached_input_tokens": 688
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 62,
+            "duration_ms": 4791,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 842,
+          "completion_tokens": 63,
+          "total_tokens": 905,
+          "cost": 2e-05,
+          "cached_input_tokens": 688
+        },
+        "latency_ms": 4794
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "60068",
+      "source": "https://melketabriz.com/p/60068",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "8be9fd174f4179e8faedf081a06a2aeda621d3d79378ad8dc1b9d28246c4c882",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "بارنج",
+        "متراژ": "۷۱ مترمربع",
+        "طبقه": "۴",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۸ طبقه",
+        "تعداد واحد در طبقه": "۳ واحد",
+        "سال ساخت": "۱۳۹۳",
+        "موقعیت": "شرقی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: بارنج\nمتراژ: ۷۱ مترمربع\nطبقه: ۴\nتعداد اتاق: ۲\nکل طبقات: ۸ طبقه\nسال ساخت: ۱۳۹۳\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "بارنج",
+          "متراژ": "۷۱ مترمربع",
+          "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۴",
+          "تعداد طبقات ساختمان": "۸ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۳",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ"
+        },
+        "B": [],
+        "C_allowed": {
+          "elevator": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+        }
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"elevator\",\"text\":\"در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در بارنج\n\nاین واحد ۷۱ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۴ ساختمانی با ۸ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۳؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ\n\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "15068a7a0a5f4a0cad8f5498d7252862",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 154,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 826,
+          "completion_tokens": 65,
+          "total_tokens": 891,
+          "cost": 3.60855e-05,
+          "cached_input_tokens": 192
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 64,
+        "duration_ms": 4110,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در بارنج\n\nاین واحد ۷۱ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۴ ساختمانی با ۸ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۳؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ\n\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [
+            {
+              "id": "elevator",
+              "text": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+            }
+          ],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "15068a7a0a5f4a0cad8f5498d7252862",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 154,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 826,
+              "completion_tokens": 65,
+              "total_tokens": 891,
+              "cost": 3.60855e-05,
+              "cached_input_tokens": 192
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 64,
+            "duration_ms": 4110,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 826,
+          "completion_tokens": 65,
+          "total_tokens": 891,
+          "cost": 3.60855e-05,
+          "cached_input_tokens": 192
+        },
+        "latency_ms": 4113
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "60896",
+      "source": "https://melketabriz.com/p/60896",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "dd81c94241168bd494ce71ca04ed0c112d06a1f8eefc2b0ce2ec2fadb22d1919",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "شمس تبریزی (دوه چی)",
+        "متراژ": "۸۴ مترمربع",
+        "طبقه": "۴",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۴ طبقه",
+        "تعداد واحد در طبقه": "۳ واحد",
+        "سال ساخت": "۱۳۹۲",
+        "موقعیت": "شمالی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: شمس تبریزی (دوه چی)\nمتراژ: ۸۴ مترمربع\nطبقه: ۴\nتعداد اتاق: ۲\nکل طبقات: ۴ طبقه\nسال ساخت: ۱۳۹۲\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، انباری، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "شمس تبریزی (دوه چی)",
+          "متراژ": "۸۴ مترمربع",
+          "قیمت": "۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۴",
+          "تعداد طبقات ساختمان": "۴ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۲",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، انباری، نصبیات"
+        },
+        "B": [],
+        "C_allowed": {
+          "elevator": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+        }
+      },
+      "raw_outputs": [
+        "{\"benefits\":[{\"id\":\"elevator\",\"text\":\"در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\"}],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در شمس تبریزی (دوه چی)\n\nاین واحد ۸۴ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۴ ساختمانی با ۴ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۲؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، انباری، نصبیات\n\nقیمت: ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "191480f72d27408aa2fa5561b8599e19",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 169,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 841,
+          "completion_tokens": 65,
+          "total_tokens": 906,
+          "cost": 3.6693e-05,
+          "cached_input_tokens": 192
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 64,
+        "duration_ms": 4235,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در شمس تبریزی (دوه چی)\n\nاین واحد ۸۴ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۴ ساختمانی با ۴ طبقه قرار دارد.\n\nدر این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند.\n\nسال ساخت: ۱۳۹۲؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، انباری، نصبیات\n\nقیمت: ۹٬۵۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [
+            {
+              "id": "elevator",
+              "text": "در این طبقه، وجود آسانسور می‌تواند رفت‌وآمد روزانه را کم‌دردسرتر کند."
+            }
+          ],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "191480f72d27408aa2fa5561b8599e19",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 169,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 841,
+              "completion_tokens": 65,
+              "total_tokens": 906,
+              "cost": 3.6693e-05,
+              "cached_input_tokens": 192
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 64,
+            "duration_ms": 4235,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 841,
+          "completion_tokens": 65,
+          "total_tokens": 906,
+          "cost": 3.6693e-05,
+          "cached_input_tokens": 192
+        },
+        "latency_ms": 4239
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "61285",
+      "source": "https://melketabriz.com/p/61285",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "0464c4027c4bf63e519181de6beffb8c16a0e9012dbc563856fe1a8bc27fdef1",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "عباسی",
+        "متراژ": "۹۱ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۲ واحد",
+        "سال ساخت": "۱۳۹۷",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: عباسی\nمتراژ: ۹۱ مترمربع\nطبقه: ۲\nتعداد اتاق: ۲\nکل طبقات: ۵ طبقه\nسال ساخت: ۱۳۹۷\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "عباسی",
+          "متراژ": "۹۱ مترمربع",
+          "قیمت": "۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۲",
+          "تعداد طبقات ساختمان": "۵ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۷",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided data, here's the JSON object:\n\n```json\n{\n  \"benefits\": [],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```"
+      ],
+      "output": "فروش آپارتمان مسکونی در عباسی\n\nاین واحد ۹۱ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۲ ساختمانی با ۵ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۷؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، نصبیات\n\nقیمت: ۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "b5821c7b707f407cb0c4b8943e436d4b",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 129,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 801,
+          "completion_tokens": 50,
+          "total_tokens": 851,
+          "cost": 3.44655e-05,
+          "cached_input_tokens": 688
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 49,
+        "duration_ms": 2567,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در عباسی\n\nاین واحد ۹۱ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۲ ساختمانی با ۵ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۷؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، نصبیات\n\nقیمت: ۸٬۹۵۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "b5821c7b707f407cb0c4b8943e436d4b",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 129,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 801,
+              "completion_tokens": 50,
+              "total_tokens": 851,
+              "cost": 3.44655e-05,
+              "cached_input_tokens": 688
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 49,
+            "duration_ms": 2567,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 801,
+          "completion_tokens": 50,
+          "total_tokens": 851,
+          "cost": 3.44655e-05,
+          "cached_input_tokens": 688
+        },
+        "latency_ms": 2571
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "61209",
+      "source": "https://melketabriz.com/p/61209",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "bd289d6fc07d917f5cfe547ded00f8309e4a066d283c10f90783d0a9e2a7daca",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "قره آقاج",
+        "متراژ": "۸۸ مترمربع",
+        "طبقه": "۱",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۴ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۳۹۴",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: قره آقاج\nمتراژ: ۸۸ مترمربع\nطبقه: ۱\nتعداد اتاق: ۲\nکل طبقات: ۴ طبقه\nسال ساخت: ۱۳۹۴\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\nامکانات صریح: آسانسور، پارکینگ، نصبیات",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "قره آقاج",
+          "متراژ": "۸۸ مترمربع",
+          "قیمت": "۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان",
+          "طبقه واحد": "۱",
+          "تعداد طبقات ساختمان": "۴ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۹۴",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، نصبیات"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "{\"benefits\":[],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+      ],
+      "output": "فروش آپارتمان مسکونی در قره آقاج\n\nاین واحد ۸۸ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۴ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۴؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، نصبیات\n\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "ecdfcd66f8224f51890365baa86b66c9",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 132,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 804,
+          "completion_tokens": 30,
+          "total_tokens": 834,
+          "cost": 2e-05,
+          "cached_input_tokens": 688
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 29,
+        "duration_ms": 2474,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در قره آقاج\n\nاین واحد ۸۸ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۱ ساختمانی با ۴ طبقه قرار دارد.\n\nسال ساخت: ۱۳۹۴؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، نصبیات\n\nقیمت: ۱۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "ecdfcd66f8224f51890365baa86b66c9",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 132,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 804,
+              "completion_tokens": 30,
+              "total_tokens": 834,
+              "cost": 2e-05,
+              "cached_input_tokens": 688
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 29,
+            "duration_ms": 2474,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 804,
+          "completion_tokens": 30,
+          "total_tokens": 834,
+          "cost": 2e-05,
+          "cached_input_tokens": 688
+        },
+        "latency_ms": 2477
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "58001",
+      "source": "https://melketabriz.com/p/58001",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "361bbeadfc21e1d1acdd2c7fd59ab451e14e31a8b191b2c90e2bb2da8fd411ae",
+      "fields": {
+        "نوع معامله و ملک": "فروش مغازه تجاری-خدماتی",
+        "منطقه": "مارالان",
+        "متراژ": "۷۵ مترمربع",
+        "سال ساخت": "۱۴۰۰",
+        "نوع سند": "شش دانگ",
+        "امکانات صریح": ""
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش مغازه تجاری-خدماتی\nمنطقه: مارالان\nمتراژ: ۷۵ مترمربع\nسال ساخت: ۱۴۰۰\nنوع سند: شش دانگ\nامکانات صریح: ",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش مغازه تجاری-خدماتی",
+          "منطقه": "مارالان",
+          "متراژ": "۷۵ مترمربع",
+          "سال ساخت": "۱۴۰۰",
+          "نوع سند": "شش دانگ"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided data, here's the JSON object:\n\n```json\n{\n  \"benefits\": [],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```"
+      ],
+      "output": "فروش مغازه تجاری-خدماتی در مارالان\n\nاین ملک ۷۵ مترمربع مساحت دارد.\n\nسال ساخت: ۱۴۰۰؛ نوع سند: شش دانگ\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "399c5564f41142b2ab42d1837ea95ead",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 64,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 736,
+          "completion_tokens": 50,
+          "total_tokens": 786,
+          "cost": 3.1833e-05,
+          "cached_input_tokens": 288
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 49,
+        "duration_ms": 2826,
+        "ok": true,
+        "text": "فروش مغازه تجاری-خدماتی در مارالان\n\nاین ملک ۷۵ مترمربع مساحت دارد.\n\nسال ساخت: ۱۴۰۰؛ نوع سند: شش دانگ\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "399c5564f41142b2ab42d1837ea95ead",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 64,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 736,
+              "completion_tokens": 50,
+              "total_tokens": 786,
+              "cost": 3.1833e-05,
+              "cached_input_tokens": 288
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 49,
+            "duration_ms": 2826,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 736,
+          "completion_tokens": 50,
+          "total_tokens": 786,
+          "cost": 3.1833e-05,
+          "cached_input_tokens": 288
+        },
+        "latency_ms": 2829
+      },
+      "editorial_score": null,
+      "human_review": null
+    },
+    {
+      "code": "58629",
+      "source": "https://melketabriz.com/p/58629",
+      "provenance": "existing_saved_share_snapshot_not_current_availability",
+      "source_sha256": "a1597d3dc76c4c83a98b4195696448f734b55de50ca7a230ced7b340d4bedc02",
+      "fields": {
+        "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+        "منطقه": "ولیعصر",
+        "متراژ": "۱۳۵ مترمربع",
+        "طبقه": "۲",
+        "تعداد اتاق": "۲",
+        "کل طبقات": "۵ طبقه",
+        "تعداد واحد در طبقه": "۱ واحد",
+        "سال ساخت": "۱۳۸۹",
+        "موقعیت": "جنوبی",
+        "نوع ساخت": "شخصی ساز",
+        "نوع سند": "شش دانگ",
+        "امکانات صریح": "آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)"
+      },
+      "advantages": "",
+      "input": "نوع معامله و ملک: فروش آپارتمان مسکونی\nمنطقه: ولیعصر\nمتراژ: ۱۳۵ مترمربع\nطبقه: ۲\nتعداد اتاق: ۲\nکل طبقات: ۵ طبقه\nسال ساخت: ۱۳۸۹\nنوع ساخت: شخصی ساز\nنوع سند: شش دانگ\nامکانات صریح: آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)",
+      "groups": {
+        "A": {
+          "نوع معامله و ملک": "فروش آپارتمان مسکونی",
+          "منطقه": "ولیعصر",
+          "متراژ": "۱۳۵ مترمربع",
+          "طبقه واحد": "۲",
+          "تعداد طبقات ساختمان": "۵ طبقه",
+          "تعداد اتاق": "۲",
+          "سال ساخت": "۱۳۸۹",
+          "نوع سند": "شش دانگ",
+          "نوع ساخت": "شخصی ساز",
+          "امکانات صریح": "آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)"
+        },
+        "B": [],
+        "C_allowed": {}
+      },
+      "raw_outputs": [
+        "Based on the provided information, here's the JSON object:\n\n```json\n{\n  \"benefits\": [],\n  \"cta\": \"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"\n}\n```"
+      ],
+      "output": "فروش آپارتمان مسکونی در ولیعصر\n\nاین واحد ۱۳۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۲ ساختمانی با ۵ طبقه قرار دارد.\n\nسال ساخت: ۱۳۸۹؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+      "result": {
+        "runtime_version": "4.0",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "112dded28c544ba2a5ae843d630862ec",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 669,
+        "property_input_tokens": 120,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 792,
+          "completion_tokens": 50,
+          "total_tokens": 842,
+          "cost": 3.4101e-05,
+          "cached_input_tokens": 784
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 49,
+        "duration_ms": 2366,
+        "ok": true,
+        "text": "فروش آپارتمان مسکونی در ولیعصر\n\nاین واحد ۱۳۵ مترمربع مساحت و ۲ اتاق دارد. واحد در طبقهٔ ۲ ساختمانی با ۵ طبقه قرار دارد.\n\nسال ساخت: ۱۳۸۹؛ نوع سند: شش دانگ؛ نوع ساخت: شخصی ساز؛ امکانات: آسانسور، پارکینگ، نصبیات، چشم انداز(ویو)\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+        "copy": {
+          "benefits": [],
+          "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+        },
+        "attempts": [
+          {
+            "runtime_version": "4.0",
+            "is_repair": false,
+            "provider": "chabokan",
+            "model": "mistralai/mistral-nemo",
+            "correlation_id": "112dded28c544ba2a5ae843d630862ec",
+            "tokenizer": "mistral-common:NeMo-v3-Tekken",
+            "system_prompt_tokens": 669,
+            "property_input_tokens": 120,
+            "repair_input_tokens": 0,
+            "history_tokens": 0,
+            "http_status": 200,
+            "usage": {
+              "prompt_tokens": 792,
+              "completion_tokens": 50,
+              "total_tokens": 842,
+              "cost": 3.4101e-05,
+              "cached_input_tokens": 784
+            },
+            "response_model": "mistralai/mistral-nemo",
+            "local_output_tokens": 49,
+            "duration_ms": 2366,
+            "ok": true
+          }
+        ],
+        "retry_count": 0,
+        "usage_totals": {
+          "prompt_tokens": 792,
+          "completion_tokens": 50,
+          "total_tokens": 842,
+          "cost": 3.4101e-05,
+          "cached_input_tokens": 784
+        },
+        "latency_ms": 2370
+      },
+      "editorial_score": null,
+      "human_review": null
+    }
+  ]
+}

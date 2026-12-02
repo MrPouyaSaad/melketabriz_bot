@@ -1,0 +1,126 @@
+{
+  "sample": "آپارتمان دوخوابه، تراس دارد و پارکینگ ندارد.",
+  "analysis": {
+    "ok": true,
+    "raw": "نوع معامله و ملک: آپارتمان دوخوابه\nتوضیحات تکمیلی: تراس دارد و پارکینگ ندارد.",
+    "selected": {},
+    "summary": "نوع معامله و ملک: آپارتمان دوخوابه\nتعداد اتاق: دو\nتوضیحات تکمیلی: تراس دارد و پارکینگ ندارد.",
+    "metadata": {
+      "runtime_version": "4.1-analysis",
+      "is_repair": false,
+      "provider": "chabokan",
+      "model": "mistralai/mistral-nemo",
+      "correlation_id": "eb3c7c8fd1194d38b6fe04213d52f8fd",
+      "tokenizer": "mistral-common:NeMo-v3-Tekken",
+      "system_prompt_tokens": 643,
+      "property_input_tokens": 325,
+      "repair_input_tokens": 0,
+      "history_tokens": 0,
+      "http_status": 200,
+      "usage": {
+        "prompt_tokens": 971,
+        "completion_tokens": 121,
+        "total_tokens": 1092,
+        "cost": 4.4226e-05,
+        "cached_input_tokens": 960
+      },
+      "response_model": "mistralai/mistral-nemo",
+      "local_output_tokens": 120,
+      "duration_ms": 8034
+    },
+    "attempts": [
+      {
+        "runtime_version": "4.1-analysis",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "eb3c7c8fd1194d38b6fe04213d52f8fd",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 643,
+        "property_input_tokens": 325,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 971,
+          "completion_tokens": 121,
+          "total_tokens": 1092,
+          "cost": 4.4226e-05,
+          "cached_input_tokens": 960
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 120,
+        "duration_ms": 8034,
+        "ok": true
+      }
+    ]
+  },
+  "generation": {
+    "runtime_version": "4.1",
+    "is_repair": false,
+    "provider": "chabokan",
+    "model": "mistralai/mistral-nemo",
+    "correlation_id": "974ab876f2a644abbf6357a7766051e1",
+    "tokenizer": "mistral-common:NeMo-v3-Tekken",
+    "system_prompt_tokens": 692,
+    "property_input_tokens": 53,
+    "repair_input_tokens": 0,
+    "history_tokens": 0,
+    "http_status": 200,
+    "usage": {
+      "prompt_tokens": 748,
+      "completion_tokens": 30,
+      "total_tokens": 778,
+      "cost": 3.04992e-05,
+      "cached_input_tokens": 0
+    },
+    "response_model": "mistralai/mistral-nemo",
+    "local_output_tokens": 29,
+    "duration_ms": 3630,
+    "ok": true,
+    "text": "آپارتمان دوخوابه\n\nاین واحد دو اتاق دارد.\n\nتوضیحات تکمیلی: تراس دارد و پارکینگ ندارد.\n\nبرای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.",
+    "copy": {
+      "benefits": [],
+      "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+    },
+    "attempts": [
+      {
+        "runtime_version": "4.1",
+        "is_repair": false,
+        "provider": "chabokan",
+        "model": "mistralai/mistral-nemo",
+        "correlation_id": "974ab876f2a644abbf6357a7766051e1",
+        "tokenizer": "mistral-common:NeMo-v3-Tekken",
+        "system_prompt_tokens": 692,
+        "property_input_tokens": 53,
+        "repair_input_tokens": 0,
+        "history_tokens": 0,
+        "http_status": 200,
+        "usage": {
+          "prompt_tokens": 748,
+          "completion_tokens": 30,
+          "total_tokens": 778,
+          "cost": 3.04992e-05,
+          "cached_input_tokens": 0
+        },
+        "response_model": "mistralai/mistral-nemo",
+        "local_output_tokens": 29,
+        "duration_ms": 3630,
+        "ok": true
+      }
+    ],
+    "retry_count": 0,
+    "usage_totals": {
+      "prompt_tokens": 748,
+      "completion_tokens": 30,
+      "total_tokens": 778,
+      "cost": 3.04992e-05,
+      "cached_input_tokens": 0
+    },
+    "latency_ms": 3634
+  },
+  "candidates": [
+    "{\"facts\":{\"نوع معامله و ملک\":\"آپارتمان دوخوابه\",\"منطقه\":\"\",\"محله\":\"\",\"متراژ\":\"\",\"قیمت\":\"\",\"قیمت متری\":\"\",\"ودیعه\":\"\",\"اجاره\":\"\",\"طبقه واحد\":\"\",\"تعداد طبقات ساختمان\":\"\",\"تعداد اتاق\":\"\",\"سال ساخت\":\"\",\"سن بنا\":\"\",\"نوع سند\":\"\",\"نوع ساخت\":\"\",\"امکانات صریح\":\"\",\"توضیحات تکمیلی\":\"\"},\"features\":[{\"id\":\"\",\"text\":\"تراس دارد و پارکینگ ندارد.\"}]}",
+    "{\"benefits\":[],\"cta\":\"برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید.\"}"
+  ]
+}

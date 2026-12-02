@@ -1,0 +1,15 @@
+Based on the provided data, here's the updated JSON object with concise, natural, useful, and honest Persian text:
+
+```json
+{
+  "benefits": [
+    {
+      "id": "terrace_large_arrangeable",
+      "text": "تراس بزرگ و قابل چیدمان، فرصت چیدن فضایی برای نشستن در هوای آزاد را به شما می‌دهد."
+    }
+  ],
+  "cta": "برای بررسی جزئیات و هماهنگی بازدید، تماس بگیرید."
+}
+```
+
+I've removed the unnecessary sentence and shortened the text as per the correction instructions. The property's advantages and the call to action remain unchanged.

@@ -1,0 +1,542 @@
+"""AI Chat CRM operations. Workspace and verified proofs are server inputs, never model output."""
+from contextlib import contextmanager
+import hashlib
+import hmac
+import json
+import re
+import sqlite3
+import time
+from uuid import uuid4
+
+from cryptography.fernet import Fernet
+
+PURPOSES = {"advisor_share": "advisor", "phone_contact": "phone", "viewing": "viewing"}
+REQUIREMENTS = {"transaction", "property_type", "area_ids", "budget_min", "budget_max", "area_min", "area_max"}
+ACTIVITIES = {"follow_up", "viewing_completed", "viewing_cancelled"}
+BUDGET_MICROS = 2_000_000
+
+
+class CRMError(Exception):
+    def __init__(self, code, **details):
+        self.detail = {"code": code, **details}
+        super().__init__(code)
+
+
+def available(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_services'").fetchone() is not None
+
+
+def session_reference(db, session_id, visitor_digest, workspace):
+    """Called inside the chat store transaction; never returns a credential."""
+    row = db.execute("SELECT id FROM chat_conversations WHERE session_id=?", (session_id,)).fetchone()
+    if row:
+        return row[0]
+    visitor = db.execute("SELECT id FROM chat_visitors WHERE credential_digest=?", (visitor_digest,)).fetchone()
+    visitor_id = visitor[0] if visitor else uuid4().hex
+    if not visitor:
+        db.execute("INSERT INTO chat_visitors VALUES (?,?,?)", (visitor_id, visitor_digest, time.time()))
+    conversation_id = uuid4().hex
+    db.execute(
+        "INSERT INTO chat_conversations(id,visitor_id,session_id,workspace,created_at) VALUES (?,?,?,?,?)",
+        (conversation_id, visitor_id, session_id, workspace, time.time()),
+    )
+    return conversation_id
+
+
+class ChatCRM:
+    def __init__(self, store):
+        self.store = store
+
+    @contextmanager
+    def transaction(self, *, write=True):
+        with self.store.connect() as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            if not available(db):
+                raise CRMError("migration_required")
+            yield db
+
+    @staticmethod
+    def _activity(db, workspace, actor, action, *, lead=None, customer=None, **details):
+        db.execute("""
+            INSERT INTO chat_activities(workspace,lead_id,customer_id,actor,action,details,created_at)
+            VALUES (?,?,?,?,?,?,?)
+        """, (workspace, lead, customer, actor, action, json.dumps(details), time.time()))
+
+    def _conversation(self, db, token, workspace):
+        row = db.execute("""
+            SELECT c.* FROM chat_conversations c JOIN sessions s ON s.id=c.session_id
+            JOIN chat_services owner ON owner.id=c.workspace
+            WHERE s.id=? AND s.expires>? AND owner.id=? AND owner.enabled=1 AND owner.link_enabled=1
+        """, (self.store.digest(token), time.time(), workspace)).fetchone()
+        if not row:
+            raise CRMError("conversation_unavailable")
+        return row
+
+    def link_verified_identity(self, workspace, token, kind, verified_subject, *, encryption_key, index_key):
+        """Trusted callback only, after external verification binds the subject to this session."""
+        if not workspace or len(index_key) < 32 or kind not in {"mobile", "bale"}:
+            raise CRMError("invalid_identity")
+        if not re.fullmatch(r"09[0-9]{9}" if kind == "mobile" else r"[0-9]{1,32}", verified_subject):
+            raise CRMError("invalid_identity")
+        identity_key = hmac.new(index_key, json.dumps([workspace, kind, verified_subject]).encode(),
+                                hashlib.sha256).hexdigest()
+        ciphertext = Fernet(encryption_key).encrypt(verified_subject.encode()).decode() if kind == "mobile" else None
+        with self.transaction() as db:
+            conversation = self._conversation(db, token, workspace)
+            if conversation["workspace"] not in (None, workspace):
+                raise CRMError("identity_conflict")
+            prior = db.execute("""
+                SELECT customer_id FROM chat_identities WHERE workspace=? AND identity_kind=? AND identity_key=?
+            """, (workspace, kind, identity_key)).fetchone()
+            customer = prior["customer_id"] if prior else conversation["customer_id"] or uuid4().hex
+            if conversation["customer_id"] not in (None, customer):
+                raise CRMError("identity_conflict")
+            if not prior:
+                if conversation["customer_id"]:
+                    if db.execute("""
+                        SELECT 1 FROM chat_identities WHERE workspace=? AND customer_id=? AND identity_kind=?
+                    """, (workspace, customer, kind)).fetchone():
+                        raise CRMError("identity_conflict")
+                else:
+                    db.execute("INSERT INTO chat_customers VALUES (?,?,?)", (customer, workspace, time.time()))
+                db.execute("INSERT INTO chat_identities VALUES (?,?,?,?,?,?)",
+                           (workspace, customer, kind, identity_key, ciphertext, time.time()))
+                self._activity(db, workspace, "verified_channel", "identity_verified", customer=customer, kind=kind)
+            if not conversation["customer_id"]:
+                db.execute("UPDATE chat_conversations SET customer_id=? WHERE id=?",
+                           (customer, conversation["id"]))
+                self._activity(db, workspace, "verified_channel", "customer_linked", customer=customer,
+                               conversation=conversation["id"])
+            return {"customer_id": customer, "conversation_id": conversation["id"]}
+
+    def consent(self, workspace, token, purpose, notice_version, *, grant):
+        """Called for an explicit customer action, not inferred from transcript text."""
+        if purpose not in PURPOSES or not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", notice_version):
+            raise CRMError("invalid_consent")
+        with self.transaction() as db:
+            conversation = self._conversation(db, token, workspace)
+            customer = conversation["customer_id"]
+            if conversation["workspace"] != workspace or not customer:
+                raise CRMError("identity_required")
+            changed = db.execute("""
+                UPDATE chat_consents SET withdrawn_at=? WHERE workspace=? AND customer_id=?
+                AND purpose=? AND withdrawn_at IS NULL AND (notice_version<>? OR ?=0)
+            """, (time.time(), workspace, customer, purpose, notice_version, grant)).rowcount
+            if grant:
+                inserted = db.execute("""
+                    INSERT INTO chat_consents VALUES (?,?,?,?,?,?,?,NULL)
+                    ON CONFLICT DO NOTHING
+                """, (workspace, customer, purpose, PURPOSES[purpose], notice_version,
+                      conversation["id"], time.time())).rowcount
+                changed = changed or inserted
+            if changed:
+                self._activity(db, workspace, "customer", "consent_granted" if grant else "consent_withdrawn",
+                               customer=customer, purpose=purpose, conversation=conversation["id"])
+
+    @staticmethod
+    def _has_consent(db, workspace, customer, purpose):
+        return db.execute("""
+            SELECT 1 FROM chat_consents WHERE workspace=? AND customer_id=? AND purpose=?
+            AND withdrawn_at IS NULL
+        """, (workspace, customer, purpose)).fetchone() is not None
+
+    @staticmethod
+    def _requirements(requirements):
+        if not isinstance(requirements, dict) or not requirements.keys() <= REQUIREMENTS:
+            raise CRMError("invalid_requirements")
+        if requirements.get("transaction") not in ("buy", "rent", "sell"):
+            raise CRMError("invalid_requirements")
+        for key, value in requirements.items():
+            if key.startswith(("area_", "budget_")) and key != "area_ids":
+                if type(value) is not int or not 0 <= value <= 10**18:
+                    raise CRMError("invalid_requirements")
+        for field in ("area", "budget"):
+            if requirements.get(field + "_min", 0) > requirements.get(field + "_max", 10**18):
+                raise CRMError("invalid_requirements")
+        if "property_type" in requirements and requirements["property_type"] not in ("apartment", "house", "shop", "land", "office", "other"):
+            raise CRMError("invalid_requirements")
+        areas = requirements.get("area_ids", [])
+        if not isinstance(areas, list) or len(areas) > 25 or any(
+            not isinstance(item, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", item) for item in areas
+        ):
+            raise CRMError("invalid_requirements")
+        return json.dumps(requirements, sort_keys=True, separators=(",", ":"))
+
+    def create_or_update_lead(self, workspace, token, request_id, requirements):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", request_id):
+            raise CRMError("invalid_request_id")
+        payload = self._requirements(requirements)
+        fingerprint = self.store.digest(payload)
+        with self.transaction() as db:
+            if not self._has_report_outbox(db):
+                raise CRMError("report_migration_required")
+            conversation = self._conversation(db, token, workspace)
+            customer, ref = conversation["customer_id"], conversation["id"]
+            if conversation["workspace"] != workspace or not customer:
+                raise CRMError("identity_required")
+            prior = db.execute("""
+                SELECT conversation_id,fingerprint,lead_id FROM chat_intake_requests
+                WHERE workspace=? AND request_id=?
+            """, (workspace, request_id)).fetchone()
+            if prior:
+                if (prior["conversation_id"], prior["fingerprint"]) != (ref, fingerprint):
+                    raise CRMError("idempotency_conflict")
+                return prior["lead_id"]
+            if not self._has_consent(db, workspace, customer, "advisor_share"):
+                raise CRMError("consent_required")
+            lead = db.execute("""
+                SELECT id,conversation_id FROM chat_leads WHERE workspace=? AND customer_id=? AND closed_at IS NULL
+            """, (workspace, customer)).fetchone()
+            lead_id = lead["id"] if lead else uuid4().hex
+            if not lead:
+                stage = db.execute("""
+                    SELECT id FROM chat_stages WHERE workspace=? AND terminal=0 ORDER BY position,id LIMIT 1
+                """, (workspace,)).fetchone()
+                if not stage:
+                    raise CRMError("stage_configuration_required")
+                db.execute("""
+                    INSERT INTO chat_leads(id,workspace,customer_id,conversation_id,stage,created_at)
+                    VALUES (?,?,?,?,?,?)
+                """, (lead_id, workspace, customer, ref, stage["id"], time.time()))
+            db.execute("INSERT INTO chat_intake_requests VALUES (?,?,?,?,?)",
+                       (workspace, request_id, ref, fingerprint, lead_id))
+            db.execute("INSERT INTO chat_requirements VALUES (?,?,?,?,?)",
+                       (workspace, lead_id, ref, payload, time.time()))
+            self._activity(db, workspace, "customer", "requirements_updated" if lead else "lead_created",
+                           lead=lead_id, customer=customer, conversation=ref)
+            now = time.time()
+            db.execute("""
+                INSERT OR IGNORE INTO chat_report_outbox
+                (id,workspace,lead_id,customer_id,conversation_id,next_attempt_at,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,?,?)
+            """, (uuid4().hex, workspace, lead_id, customer, lead["conversation_id"] if lead else ref,
+                  now, now, now))
+            return lead_id
+
+    @staticmethod
+    def _has_report_outbox(db):
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_report_outbox'").fetchone() is not None
+
+    def claim_report(self, *, now=None):
+        """Atomically lease a due report. Only the exact lease may complete it."""
+        now = time.time() if now is None else now
+        with self.transaction() as db:
+            if not self._has_report_outbox(db):
+                raise CRMError("report_migration_required")
+            row = db.execute("""
+                SELECT o.* FROM chat_report_outbox o JOIN chat_services s ON s.id=o.workspace
+                WHERE ((o.status IN ('pending','failed') AND o.next_attempt_at<=?)
+                   OR (o.status='processing' AND o.updated_at<=?)) AND o.attempts<5
+                  AND s.enabled=1
+                ORDER BY o.next_attempt_at,o.created_at LIMIT 1
+            """, (now, now - 600)).fetchone()
+            if not row:
+                return None
+            lease = uuid4().hex
+            db.execute("""
+                UPDATE chat_report_outbox SET status='processing',lease_id=?,attempts=attempts+1,
+                    last_error=NULL,updated_at=? WHERE id=?
+            """, (lease, now, row["id"]))
+            return {**dict(row), "lease_id": lease, "attempts": row["attempts"] + 1}
+
+    def report_payload(self, workspace, lead_id, *, encryption_key=None):
+        """Return minimum report facts; reveal phone only with both live consents."""
+        with self.transaction(write=False) as db:
+            service = self._service(db, workspace)
+            if not service["enabled"]:
+                raise CRMError("service_disabled")
+            lead = self._lead(db, workspace, lead_id)
+            requirements = db.execute("""
+                SELECT payload FROM chat_requirements WHERE workspace=? AND lead_id=?
+                ORDER BY rowid DESC LIMIT 1
+            """, (workspace, lead_id)).fetchone()
+            if not requirements or not self._has_consent(db, workspace, lead["customer_id"], "advisor_share"):
+                raise CRMError("consent_required")
+            phone = None
+            if encryption_key and self._has_consent(db, workspace, lead["customer_id"], "phone_contact"):
+                identity = db.execute("""
+                    SELECT contact_ciphertext FROM chat_identities
+                    WHERE workspace=? AND customer_id=? AND identity_kind='mobile'
+                """, (workspace, lead["customer_id"])).fetchone()
+                if identity and identity[0]:
+                    phone = Fernet(encryption_key).decrypt(identity[0].encode()).decode()
+            return {
+                "service_id": workspace, "owner_advisor_id": service["owner_id"], "owner_id": service["owner_id"],
+                "assistant_id": service["assistant_id"], "assistant_bot_id": service["assistant_bot_id"],
+                "bale_bot_id": service["bale_bot_id"], "customer_id": lead["customer_id"],
+                "conversation_id": lead["conversation_id"], "lead_id": lead_id,
+                "requirements": json.loads(requirements[0]), "phone": phone,
+            }
+
+    def finish_report(self, report_id, lease_id, *, sent, error=None, now=None):
+        now = time.time() if now is None else now
+        with self.transaction() as db:
+            row = db.execute("""
+                SELECT * FROM chat_report_outbox WHERE id=? AND lease_id=? AND status='processing'
+            """, (report_id, lease_id)).fetchone()
+            if not row:
+                raise CRMError("report_lease_lost")
+            status = "sent" if sent else "failed"
+            delay = 0 if sent else min(3600, 30 * 2 ** min(row["attempts"] - 1, 6))
+            db.execute("""
+                UPDATE chat_report_outbox SET status=?,lease_id=NULL,last_error=?,next_attempt_at=?,
+                    updated_at=?,sent_at=? WHERE id=?
+            """, (status, None if sent else (error or "reporter_unavailable")[:100],
+                  now + delay, now, now if sent else None, report_id))
+            self._activity(db, row["workspace"], "reporter.worker", "report_sent" if sent else "report_failed",
+                           lead=row["lead_id"], customer=row["customer_id"], attempts=row["attempts"],
+                           error=None if sent else (error or "reporter_unavailable")[:100])
+
+    def configure_stage(self, workspace, actor, stage, label, position, terminal):
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", stage) or not 1 <= len(label.strip()) <= 64:
+            raise CRMError("invalid_stage")
+        if not 0 <= position <= 1000:
+            raise CRMError("invalid_stage")
+        with self.transaction() as db:
+            self._service(db, workspace)
+            if db.execute("""
+                SELECT 1 FROM chat_leads WHERE workspace=? AND stage=? AND (closed_at IS NOT NULL)<>?
+            """, (workspace, stage, terminal)).fetchone():
+                raise CRMError("stage_in_use")
+            db.execute("""
+                INSERT INTO chat_stages(workspace,id,label,position,terminal) VALUES (?,?,?,?,?)
+                ON CONFLICT(workspace,id) DO UPDATE SET label=excluded.label,position=excluded.position,
+                    terminal=excluded.terminal
+            """, (workspace, stage, label.strip(), position, terminal))
+            self._activity(db, workspace, actor, "stage_configured", stage=stage)
+
+    def _lead(self, db, workspace, lead_id):
+        self._service(db, workspace)
+        lead = db.execute("SELECT * FROM chat_leads WHERE workspace=? AND id=?", (workspace, lead_id)).fetchone()
+        if not lead:
+            raise CRMError("lead_not_found")
+        return lead
+
+    def move_lead(self, workspace, actor, lead_id, stage, reason):
+        with self.transaction() as db:
+            lead = self._lead(db, workspace, lead_id)
+            target = db.execute("SELECT terminal FROM chat_stages WHERE workspace=? AND id=?", (workspace, stage)).fetchone()
+            if not target or lead["closed_at"] is not None or reason not in (
+                {"lost", "finalized"} if target["terminal"] else {"progress"}
+            ):
+                raise CRMError("invalid_transition")
+            if lead["stage"] != stage:
+                db.execute("UPDATE chat_leads SET stage=?,closed_at=? WHERE workspace=? AND id=?",
+                           (stage, time.time() if target["terminal"] else None, workspace, lead_id))
+                self._activity(db, workspace, actor, "stage_changed", lead=lead_id,
+                               previous_stage=lead["stage"], stage=stage, reason=reason)
+
+    def record_activity(self, workspace, actor, lead_id, action):
+        if action not in ACTIVITIES:
+            raise CRMError("invalid_activity")
+        with self.transaction() as db:
+            if self._lead(db, workspace, lead_id)["closed_at"]:
+                raise CRMError("invalid_transition")
+            self._activity(db, workspace, actor, action, lead=lead_id)
+
+    def reveal_phone(self, workspace, actor, lead_id, *, encryption_key):
+        with self.transaction() as db:
+            lead = self._lead(db, workspace, lead_id)
+            customer = lead["customer_id"]
+            phone = db.execute("""
+                SELECT contact_ciphertext FROM chat_identities WHERE workspace=? AND customer_id=? AND identity_kind='mobile'
+            """, (workspace, customer)).fetchone()
+            if not phone or not phone[0] or lead["closed_at"]:
+                raise CRMError("contact_unavailable")
+            if not all(self._has_consent(db, workspace, customer, purpose)
+                       for purpose in ("advisor_share", "phone_contact")):
+                raise CRMError("consent_required")
+            contact = Fernet(encryption_key).decrypt(phone[0].encode()).decode()
+            self._activity(db, workspace, actor, "contact_revealed", lead=lead_id)
+            return contact
+
+    def report_reference(self, workspace, lead_id):
+        """Data-only Reporter handoff. Caller must authorize the service through the live directory."""
+        with self.transaction(write=False) as db:
+            service = self._service(db, workspace)
+            lead = self._lead(db, workspace, lead_id)
+            return {"service_id": service["id"], "owner_advisor_id": service["owner_id"],
+                    "assistant_id": service["assistant_id"], "assistant_bot_id": service["assistant_bot_id"],
+                    "bale_bot_id": service["bale_bot_id"],
+                    "customer_id": lead["customer_id"], "conversation_id": lead["conversation_id"],
+                    "lead_id": lead["id"]}
+
+    def report_delivery(self, workspace, lead_id):
+        with self.transaction(write=False) as db:
+            self._lead(db, workspace, lead_id)
+            if not self._has_report_outbox(db):
+                return None
+            row = db.execute("""
+                SELECT status,attempts,last_error,next_attempt_at,sent_at
+                FROM chat_report_outbox WHERE workspace=? AND lead_id=?
+            """, (workspace, lead_id)).fetchone()
+            return dict(row) if row else None
+
+    def snapshot(self, workspace, *, page=1):
+        with self.transaction(write=False) as db:
+            self._service(db, workspace)
+            offset = (page - 1) * 100
+            report_fields = ("o.status AS report_status,o.attempts AS report_attempts,"
+                             "o.last_error AS report_error,o.next_attempt_at AS report_next_attempt_at") if self._has_report_outbox(db) else (
+                             "NULL AS report_status,NULL AS report_attempts,NULL AS report_error,"
+                             "NULL AS report_next_attempt_at")
+            report_join = ("LEFT JOIN chat_report_outbox o ON o.workspace=l.workspace AND o.lead_id=l.id"
+                           if self._has_report_outbox(db) else "")
+            leads = [dict(row) for row in db.execute(f"""
+                SELECT l.id,l.stage,l.closed_at,l.customer_id,l.conversation_id,
+                     {report_fields},
+                     (SELECT r.payload FROM chat_requirements r WHERE r.workspace=l.workspace AND r.lead_id=l.id
+                      ORDER BY r.rowid DESC LIMIT 1) AS requirements
+                FROM chat_leads l {report_join} WHERE l.workspace=?
+                ORDER BY l.created_at DESC,l.id DESC LIMIT 101 OFFSET ?
+            """, (workspace, offset))]
+            customers = [dict(row) for row in db.execute("""
+                SELECT c.id, (SELECT group_concat(i.identity_kind, ', ') FROM chat_identities i
+                    WHERE i.workspace=c.workspace AND i.customer_id=c.id) AS identities,
+                    (SELECT count(*) FROM chat_conversations v
+                     WHERE v.workspace=c.workspace AND v.customer_id=c.id) AS conversations,
+                    (SELECT group_concat(s.purpose, ', ') FROM chat_consents s
+                     WHERE s.workspace=c.workspace AND s.customer_id=c.id
+                     AND s.withdrawn_at IS NULL) AS consents
+                FROM chat_customers c WHERE c.workspace=?
+                ORDER BY c.created_at DESC,c.id DESC LIMIT 101 OFFSET ?
+            """, (workspace, offset))]
+            activities = [dict(row) for row in db.execute("""
+                SELECT * FROM chat_activities WHERE workspace=? ORDER BY id DESC LIMIT 101 OFFSET ?
+            """, (workspace, offset))]
+            return {
+                "leads": leads[:100], "customers": customers[:100], "activities": activities[:100],
+                "has_more": any(len(rows) > 100 for rows in (leads, customers, activities)),
+                "stages": [dict(row) for row in db.execute(
+                    "SELECT id,label,position,terminal FROM chat_stages WHERE workspace=? ORDER BY position,id", (workspace,))],
+            }
+
+    def reserve_usage(self, workspace, token, attempt_id, billing_month, model, upper_bound):
+        """Reserve a verified worst-case bound before any future paid transport."""
+        if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", billing_month) or not 0 < upper_bound <= BUDGET_MICROS:
+            raise CRMError("invalid_reservation")
+        with self.transaction() as db:
+            conversation = self._conversation(db, token, workspace)
+            if conversation["workspace"] != workspace:
+                raise CRMError("conversation_unavailable")
+            # An existing attempt is never permission to dispatch a second call.
+            if db.execute("SELECT 1 FROM chat_usage WHERE id=?", (attempt_id,)).fetchone():
+                raise CRMError("attempt_exists")
+            used = db.execute("""
+                SELECT COALESCE(sum(COALESCE(reconciled_usd_micros,
+                        max(reserved_usd_micros,COALESCE(reported_usd_micros,0)))),0)
+                FROM chat_usage WHERE billing_month=? AND chargeable=1
+            """, (billing_month,)).fetchone()[0]
+            if used + upper_bound > BUDGET_MICROS:
+                raise CRMError("budget_exhausted")
+            db.execute("""
+                INSERT INTO chat_usage(id,workspace,conversation_id,billing_month,model,reserved_usd_micros)
+                VALUES (?,?,?,?,?,?)
+            """, (attempt_id, workspace, conversation["id"], billing_month, model, upper_bound))
+
+    def record_usage(self, workspace, attempt_id, *, input_tokens=None, output_tokens=None,
+                     cached_tokens=None, provider_request_id=None, estimated=None, reported=None,
+                     reconciled=None, never_dispatched=False):
+        """Trusted billing evidence only. Missing or estimated usage does not release a hold."""
+        amounts = (input_tokens, output_tokens, cached_tokens, estimated, reported, reconciled)
+        if any(value is not None and (type(value) is not int or not 0 <= value <= 10**12) for value in amounts):
+            raise CRMError("invalid_usage")
+        with self.transaction() as db:
+            self._service(db, workspace)
+            row = db.execute("SELECT * FROM chat_usage WHERE workspace=? AND id=?", (workspace, attempt_id)).fetchone()
+            if not row:
+                raise CRMError("attempt_not_found")
+            if never_dispatched:
+                if any(value is not None for value in (*amounts, provider_request_id,
+                        row["input_tokens"], row["output_tokens"], row["cached_tokens"],
+                        row["provider_request_id"], row["estimated_usd_micros"],
+                        row["reported_usd_micros"], row["reconciled_usd_micros"])):
+                    raise CRMError("usage_conflict")
+                db.execute("UPDATE chat_usage SET chargeable=0 WHERE id=?", (attempt_id,))
+                return
+            if not row["chargeable"]:
+                raise CRMError("usage_conflict")
+            db.execute("""
+                UPDATE chat_usage SET input_tokens=COALESCE(?,input_tokens),
+                    output_tokens=COALESCE(?,output_tokens),cached_tokens=COALESCE(?,cached_tokens),
+                    provider_request_id=COALESCE(?,provider_request_id),
+                    estimated_usd_micros=COALESCE(?,estimated_usd_micros),
+                    reported_usd_micros=CASE WHEN ? IS NULL THEN reported_usd_micros
+                        ELSE max(?,COALESCE(reported_usd_micros,0)) END,
+                    reconciled_usd_micros=COALESCE(?,reconciled_usd_micros) WHERE id=?
+            """, (input_tokens, output_tokens, cached_tokens, provider_request_id,
+                  estimated, reported, reported, reconciled, attempt_id))
+
+    @staticmethod
+    def _service(db, workspace):
+        row = db.execute("SELECT * FROM chat_services WHERE id=?", (workspace,)).fetchone()
+        if not row:
+            raise CRMError("service_not_found")
+        return row
+
+    def service_for_assistant(self, assistant_id):
+        with self.transaction(write=False) as db:
+            row = db.execute("SELECT * FROM chat_services WHERE assistant_id=?", (assistant_id,)).fetchone()
+            return dict(row) if row else None
+
+    def service_catalog(self):
+        with self.transaction(write=False) as db:
+            return [dict(row) for row in db.execute("""
+                SELECT id,assistant_bot_id,bale_bot_id,owner_id,enabled,link_enabled
+                FROM chat_services ORDER BY assistant_bot_id
+            """)]
+
+    def public_service(self, public_key):
+        with self.transaction(write=False) as db:
+            row = db.execute("""
+                SELECT * FROM chat_services WHERE public_key=? AND enabled=1 AND link_enabled=1
+            """, (public_key,)).fetchone()
+            return dict(row) if row else None
+
+    def configure_service(self, assistant_id, assistant_bot_id, bale_bot_id, owner_id, actor, *, enabled, link_enabled):
+        """Only an authorized management handler may supply the verified directory tuple."""
+        with self.transaction() as db:
+            row = db.execute("SELECT * FROM chat_services WHERE assistant_id=?", (assistant_id,)).fetchone()
+            if row and (row["owner_id"], row["assistant_bot_id"], row["bale_bot_id"]) != (
+                owner_id, assistant_bot_id, bale_bot_id
+            ):
+                raise CRMError("ownership_changed")
+            if not row:
+                if db.execute("SELECT 1 FROM chat_services WHERE owner_id=?", (owner_id,)).fetchone():
+                    raise CRMError("owner_already_has_service")
+                workspace = uuid4().hex
+                db.execute("INSERT INTO chat_services VALUES (?,?,?,?,?,?,?,?,?)",
+                           (workspace, assistant_id, assistant_bot_id, bale_bot_id, owner_id, uuid4().hex,
+                            enabled, link_enabled, time.time()))
+                db.execute("INSERT INTO chat_stages(workspace,id,label,position,terminal) VALUES (?,?,?,?,?)",
+                           (workspace, "new", "جدید", 0, 0))
+            else:
+                workspace = row["id"]
+                db.execute("UPDATE chat_services SET enabled=?,link_enabled=? WHERE id=?",
+                           (enabled, link_enabled, workspace))
+            self._activity(db, workspace, actor, "service_configured", enabled=enabled, link_enabled=link_enabled)
+            return dict(self._service(db, workspace))
+
+    def usage_summary(self, workspace):
+        with self.transaction(write=False) as db:
+            self._service(db, workspace)
+            return [dict(row) for row in db.execute("""
+                SELECT billing_month, count(*) AS attempts, sum(input_tokens) AS input_tokens,
+                       sum(output_tokens) AS output_tokens, sum(cached_tokens) AS cached_tokens,
+                       sum(estimated_usd_micros) AS estimated, sum(reported_usd_micros) AS reported,
+                       sum(reconciled_usd_micros) AS reconciled,
+                       sum(CASE WHEN chargeable=1 AND reconciled_usd_micros IS NULL
+                           THEN max(reserved_usd_micros,COALESCE(reported_usd_micros,0)) ELSE 0 END) AS held
+                FROM chat_usage WHERE workspace=? GROUP BY billing_month ORDER BY billing_month DESC LIMIT 12
+            """, (workspace,))]
+
+    def service_stats(self, workspace):
+        with self.transaction(write=False) as db:
+            self._service(db, workspace)
+            return dict(db.execute("""
+                SELECT
+                    (SELECT count(*) FROM chat_conversations WHERE workspace=?) AS conversations,
+                    (SELECT count(*) FROM chat_customers WHERE workspace=?) AS customers,
+                    (SELECT count(*) FROM chat_leads WHERE workspace=?) AS leads
+            """, (workspace, workspace, workspace)).fetchone())

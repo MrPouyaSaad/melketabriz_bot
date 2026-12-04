@@ -22,6 +22,7 @@ from .security import decrypt_token
 ACTIVE_ADVISOR_STATUSES = {"active", "connection_verified", "running"}
 VERIFIED_OWNER_METHODS = {"superadmin_mapping", "admin_mapping"}
 REPORTER_EVENT_CATEGORIES = {
+    "ai_chat.lead": "ai_chat_lead",
     "visit.request": "visit_request",
     "consultation.request": "consultation_request",
 }
@@ -205,7 +206,8 @@ def capture_reporter_start(*, bale_user_id: object, bale_chat_id: object,
 async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
                          idempotency_key: str | None = None,
                          _idempotency_key_scoped: bool = False,
-                         _allow_admin_test: bool = False) -> bool:
+                         _allow_admin_test: bool = False,
+                         expected_owner_id: int | None = None) -> bool:
     """Send one administrative report only to the verified owner of one tenant.
 
     This function never reads a tenant token. It uses only the singleton reporter
@@ -226,6 +228,7 @@ async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
         if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
                 or not reporter.token_ciphertext or not tenant or tenant.bot_type != "advisor"
                 or tenant.status not in ACTIVE_ADVISOR_STATUSES
+                or (expected_owner_id is not None and tenant.owner_id != expected_owner_id)
                 or not platform_owner or not platform_owner.is_active or platform_owner.role != "owner"):
             record_log(level="WARNING", category="reporter.delivery", bot_id="__reporter__", message="report delivery skipped: reporter or verified owner unavailable")
             return False
@@ -464,10 +467,17 @@ async def _deliver_recipient(*, recipient_id: int, event_type: str, text: str,
 async def deliver_report(*, tenant_id: int, event_type: str, text: str,
                          idempotency_key: str | None = None,
                          _idempotency_key_scoped: bool = False,
-                         _allow_admin_test: bool = False) -> bool:
+                         _allow_admin_test: bool = False,
+                         expected_owner_id: int | None = None) -> bool:
     """Deliver to the legacy owner and every verified recipient independently."""
     if event_type not in REPORTER_EVENT_CATEGORIES and not (_allow_admin_test and event_type == "reporter.test"):
         return False
+    if event_type == "ai_chat.lead":
+        return await _deliver_owner_report(
+            tenant_id=tenant_id, event_type=event_type, text=text,
+            idempotency_key=idempotency_key, _idempotency_key_scoped=_idempotency_key_scoped,
+            expected_owner_id=expected_owner_id,
+        )
     owner_ok = await _deliver_owner_report(
         tenant_id=tenant_id, event_type=event_type, text=text,
         idempotency_key=idempotency_key, _idempotency_key_scoped=_idempotency_key_scoped,
@@ -547,7 +557,8 @@ async def retry_failed_reports(limit: int = 20, *, bot_ids: set[str] | None = No
             select(ReporterDeliveryLog)
             .where(ReporterDeliveryLog.status == "failed", ReporterDeliveryLog.attempts < 5,
                    ReporterDeliveryLog.payload_text != "",
-                   ReporterDeliveryLog.event_type.in_(tuple(REPORTER_EVENT_CATEGORIES)))
+                   ReporterDeliveryLog.event_type.in_(tuple(
+                       event for event in REPORTER_EVENT_CATEGORIES if event != "ai_chat.lead")))
             .where(ReporterDeliveryLog.created_at >= registered_at if registered_at else True)
             .where(ReporterDeliveryLog.tenant_id.in_(select(Tenant.id).where(Tenant.bot_id.in_(bot_ids))) if bot_ids is not None else True)
             .order_by(ReporterDeliveryLog.created_at)

@@ -113,7 +113,7 @@
     if (follow) bottom();
   }
   async function api(path, options = {}) {
-    const response = await fetch('/ai-chat/' + path, {...options, headers, cache: 'no-store', credentials: 'same-origin'});
+    const response = await fetch(location.pathname.replace(/\/$/, '') + '/' + path, {...options, headers, cache: 'no-store', credentials: 'same-origin'});
     if (!response.ok) {let text = 'ارتباط برقرار نشد؛ دوباره تلاش کنید.'; try {const data = await response.json(); if (typeof data.detail === 'string') text = data.detail;} catch {} throw new Error(text);}
     return response;
   }

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>مدیریت گفت‌وگوی هوشمند</h1>
+{% if not bot_id %}
+<section class="panel"><h2>فضاهای کاری</h2>
+<ul>{% for key, name in workspaces %}<li><a href="/panel/ai-chat/{{ key|urlencode }}">{{ name }}</a></li>
+{% else %}<li>فضای کاری در دسترس نیست.</li>{% endfor %}</ul></section>
+{% if services %}
+<section class="panel"><h2>سرویس‌های ثبت‌شده</h2><ul>
+{% for item in services %}<li>{{ item.assistant_bot_id }} · {{ item.id }} · مالک {{ item.owner_id }} · سرویس {{ 'فعال' if item.enabled else 'غیرفعال' }} · پیوند {{ 'فعال' if item.link_enabled else 'غیرفعال' }}</li>{% endfor %}
+</ul></section>
+{% endif %}
+{% else %}
+<p><a href="/panel/ai-chat">همهٔ فضاهای کاری</a></p>
+<section class="panel"><h2>سرویس و پیوند عمومی</h2>
+{% if service %}
+<p>{{ service.assistant_bot_id }} · {{ service.id }}</p>
+<p>{{ stats.conversations }} گفت‌وگو · {{ stats.customers }} مشتری · {{ stats.leads }} سرنخ</p>
+<p><a href="/ai-chat/s/{{ service.public_key }}">پیوند گفت‌وگو</a> · {% if service.enabled and service.link_enabled %}فعال{% else %}غیرفعال{% endif %}</p>
+{% endif %}
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label><input name="enabled" type="checkbox" value="true" {% if service and service.enabled %}checked{% endif %}> سرویس فعال</label>
+<label><input name="link_enabled" type="checkbox" value="true" {% if service and service.link_enabled %}checked{% endif %}> پیوند عمومی فعال</label>
+<button name="action" value="service">ذخیرهٔ سرویس</button></form></section>
+{% if service %}
+<section class="panel"><h2>مراحل</h2>
+<ul>{% for stage in stages %}<li>{{ stage.label }} ({{ stage.id }}) · ترتیب {{ stage.position }}{% if stage.terminal %} · پایانی{% endif %}</li>{% endfor %}</ul>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>شناسهٔ مرحله <input name="stage" required pattern="[a-z][a-z0-9_-]{0,31}"></label>
+<label>عنوان <input name="label" maxlength="64" required></label>
+<label>ترتیب <input name="position" type="number" min="0" max="1000" value="0"></label>
+<label><input name="terminal" type="checkbox" value="true"> مرحلهٔ پایانی</label>
+<button name="action" value="stage">ذخیرهٔ مرحله</button></form></section>
+<section class="panel"><h2>سرنخ‌ها</h2>
+{% for lead in leads %}
+<article>
+<p>{{ lead.id }} · {{ lead.stage }} · <a href="/panel/ai-chat/{{ bot_id|urlencode }}/reports/{{ lead.id }}">شناسه‌های گزارش</a></p>
+<p>گزارشگر: {{ lead.report_status or 'ثبت‌نشده' }} · تلاش‌ها: {{ lead.report_attempts or 0 }}{% if lead.report_error %} · خطا: {{ lead.report_error }}{% endif %}</p>
+<p dir="ltr">{{ lead.requirements }}</p>
+{% if not lead.closed_at %}
+
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="move">
+<input type="hidden" name="lead_id" value="{{ lead.id }}">
+<label>مرحله <select name="stage">{% for stage in stages %}<option value="{{ stage.id }}" {% if stage.id == lead.stage %}selected{% endif %}>{{ stage.label }}</option>{% endfor %}</select></label>
+<label>دلیل <select name="reason"><option value="progress">پیشرفت</option><option value="lost">از دست رفته</option><option value="finalized">نهایی‌شده</option></select></label>
+<button>ذخیرهٔ وضعیت</button></form>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="lead_id" value="{{ lead.id }}">
+<label>فعالیت <select name="reason"><option value="follow_up">پیگیری</option><option value="viewing_completed">بازدید انجام شد</option><option value="viewing_cancelled">بازدید لغو شد</option></select></label>
+<button name="action" value="activity">ثبت فعالیت</button>
+</form>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="lead_id" value="{{ lead.id }}">
+<button name="action" value="contact">نمایش شمارهٔ تماس (با رضایت مشتری)</button>
+</form>{% endif %}</article>
+{% else %}<p>سرنخی ثبت نشده است.</p>{% endfor %}
+{% if page > 1 %}<a href="?page={{ page - 1 }}">صفحهٔ قبل</a>{% endif %}
+{% if has_more %}<a href="?page={{ page + 1 }}">صفحهٔ بعد</a>{% endif %}
+</section>
+
+<section class="panel"><h2>مشتریان تأییدشده</h2><ul>
+{% for customer in customers %}<li>{{ customer.id }} · {{ customer.identities }} · {{ customer.conversations }} گفت‌وگو · رضایت‌های فعال: {{ customer.consents or 'هیچ‌کدام' }}</li>
+{% else %}<li>مشتری تأییدشده‌ای ثبت نشده است.</li>{% endfor %}</ul></section>
+<section class="panel"><h2>تاریخچهٔ فعالیت</h2><ul>
+{% for event in activities %}<li>{{ event.created_at }} · {{ event.action }} · {{ event.actor }} · {{ event.lead_id or event.customer_id or 'تنظیمات' }} · {{ event.details }}</li>
+{% else %}<li>فعالیتی ثبت نشده است.</li>{% endfor %}</ul></section>
+<section class="panel"><h2>مصرف هوش مصنوعی</h2><ul>
+{% for row in usage %}<li>{{ row.billing_month }} · {{ row.attempts }} تلاش · هزینه به میکرودلار:
+رزرو {{ row.held }}، تخمینی {{ row.estimated if row.estimated is not none else 'نامشخص' }}، اعلام‌شده {{ row.reported if row.reported is not none else 'نامشخص' }}، تطبیق‌شده {{ row.reconciled if row.reconciled is not none else 'نامشخص' }}</li>
+{% else %}<li>مصرفی ثبت نشده است.</li>{% endfor %}</ul></section>
+{% endif %}
+{% endif %}
+{% endblock %}

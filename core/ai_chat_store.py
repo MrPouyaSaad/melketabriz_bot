@@ -37,6 +37,7 @@ class ChatStore:
     def connect(self):
         db = sqlite3.connect(self.path, timeout=5)
         try:
+            db.execute("PRAGMA foreign_keys=ON")
             with db:
                 yield db
         finally:
@@ -57,19 +58,41 @@ class ChatStore:
                 raise ChatLimit()
             db.execute("INSERT OR REPLACE INTO quotas VALUES (?,?,?)", (key, start, count + 1))
 
-    def create(self):
+    def create(self, workspace=None, visitor_token=None):
+        from core.ai_chat_crm import available, session_reference
+
         token = secrets.token_urlsafe(32)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
-            if db.execute("SELECT count(*) FROM sessions").fetchone()[0] >= 10000:
+            if workspace:
+                if not db.execute("SELECT 1 FROM chat_services WHERE id=? AND enabled=1 AND link_enabled=1",
+                                  (workspace,)).fetchone():
+                    raise ChatConflict()
+                # Keep unclaimed legacy records out of automatic cleanup.
+                db.execute("""
+                    DELETE FROM sessions WHERE expires<? AND id IN
+                    (SELECT session_id FROM chat_conversations WHERE workspace=?)
+                """, (time.time(), workspace))
+                count = db.execute("SELECT count(session_id) FROM chat_conversations WHERE workspace=?",
+                                   (workspace,)).fetchone()[0]
+            else:
+                if available(db):
+                    raise ChatConflict()
+                db.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
+                count = db.execute("SELECT count(*) FROM sessions").fetchone()[0]
+            if count >= 10000:
                 raise ChatLimit()
             db.execute("INSERT INTO sessions(id,expires,messages) VALUES (?,?,?)",
                        (self.digest(token), time.time() + TTL, "[]"))
+            if workspace:
+                visitor = self.digest(workspace + ":" + visitor_token)
+                session_reference(db, self.digest(token), visitor, workspace)
         return token
 
-    def read(self, token):
+    def read(self, token, workspace=None):
         with self.connect() as db:
+            if not self._can_use(db, token, workspace):
+                return None
             row = db.execute("SELECT messages,active,lease FROM sessions WHERE id=? AND expires>?",
                              (self.digest(token), time.time())).fetchone()
         if row is None:
@@ -82,9 +105,11 @@ class ChatStore:
                     message["status"] = "interrupted"
         return {"messages": messages, "active": active}
 
-    def begin(self, token, text, retry):
+    def begin(self, token, text, retry, workspace=None):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if not self._can_use(db, token, workspace):
+                raise ChatConflict()
             row = db.execute("SELECT messages,active,lease FROM sessions WHERE id=? AND expires>?",
                              (self.digest(token), time.time())).fetchone()
             if not row or row[1] and row[2] > time.time():
@@ -119,6 +144,25 @@ class ChatStore:
                        (json.dumps(messages), None if final else answer["id"], 0 if final else time.time() + 100,
                         self.digest(token), answer["id"]))
 
-    def delete(self, token):
+    def delete(self, token, workspace=None):
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._can_use(db, token, workspace):
+                raise ChatConflict()
             db.execute("DELETE FROM sessions WHERE id=?", (self.digest(token),))
+
+    def ownership_enabled(self):
+        from core.ai_chat_crm import available
+
+        with self.connect() as db:
+            return available(db)
+
+    def _can_use(self, db, token, workspace):
+        from core.ai_chat_crm import available
+
+        if not workspace:
+            return not available(db)
+        return db.execute("""
+            SELECT 1 FROM chat_conversations c JOIN chat_services s ON s.id=c.workspace
+            WHERE c.session_id=? AND s.id=? AND s.enabled=1 AND s.link_enabled=1
+        """, (self.digest(token), workspace)).fetchone() is not None

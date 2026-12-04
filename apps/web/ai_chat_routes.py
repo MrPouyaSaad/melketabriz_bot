@@ -5,6 +5,8 @@ import asyncio
 import json
 import logging
 import os
+import re
+import secrets
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -21,9 +23,26 @@ from core.ai_chat_store import ChatConflict, ChatLimit, ChatStore, TTL
 router = APIRouter()
 ROOT = Path(__file__).resolve().parent
 COOKIE = "advisor24_ai_session"
+VISITOR_COOKIE = "advisor24_ai_visitor"
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
            "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"}
 logger = logging.getLogger("advisor24.ai_chat")
+MOBILE_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+MOBILE_IN_TEXT = re.compile(r"(?<![0-9])(?:\+98|0098|98|0)[ \t-]*9(?:[ \t-]*[0-9]){9}(?![0-9])")
+
+
+def provider_history(history):
+    """Keep recognizable mobile numbers out of the upstream prompt, not out of local history."""
+    cleaned = []
+    for message in history:
+        content = message["content"]
+        parts, start = [], 0
+        for match in MOBILE_IN_TEXT.finditer(content.translate(MOBILE_DIGITS)):
+            parts.extend((content[start:match.start()], "[شماره تماس حذف شد]"))
+            start = match.end()
+        parts.append(content[start:])
+        cleaned.append({**message, "content": "".join(parts)})
+    return cleaned
 
 
 @lru_cache(maxsize=1)
@@ -52,48 +71,91 @@ def check_origin(request):
         raise HTTPException(403, "درخواست معتبر نیست.")
 
 
-async def session(request):
-    token = request.cookies.get(COOKIE, "")
-    if len(token) != 43 or not await db_call("read", token):
+async def service_context(request):
+    key = request.path_params.get("public_key")
+    resolve_owner = getattr(request.app.state, "ai_chat_public_owner", None)
+    if not key:
+        if resolve_owner is not None or await db_call("ownership_enabled"):
+            raise HTTPException(404, "AI Chat link required")
+        return None, "/ai-chat", COOKIE
+    if not re.fullmatch(r"[a-f0-9]{32}", key) or resolve_owner is None:
+        raise HTTPException(404, "AI Chat unavailable")
+
+    def lookup():
+        from core.ai_chat_crm import ChatCRM, CRMError
+
+        try:
+            service = ChatCRM(store()).public_service(key)
+        except CRMError:
+            return None
+        return service if service and resolve_owner(service) else None
+
+    service = await run_in_threadpool(lookup)
+    if not service:
+        raise HTTPException(404, "AI Chat unavailable")
+    return service["id"], "/ai-chat/s/" + key, "advisor24_ai_scoped_session"
+
+
+async def session(request, workspace, cookie):
+    token = request.cookies.get(cookie, "")
+    if len(token) != 43 or not await db_call("read", token, workspace):
         raise HTTPException(401, "نشست منقضی شده؛ صفحه را تازه کنید.")
     return token
 
 
+@router.get("/ai-chat/s/{public_key}", include_in_schema=False)
 @router.get("/ai-chat", include_in_schema=False)
-async def page():
+async def page(request: Request):
+    await service_context(request)
     return FileResponse(ROOT / "templates" / "ai_chat.html", headers={**HEADERS,
         "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"})
 
 
+@router.get("/ai-chat/s/{public_key}/session")
 @router.get("/ai-chat/session")
 async def get_session(request: Request):
     check_origin(request)
+    workspace, path, cookie = await service_context(request)
     await limit(request, "read", 180, 60)
-    token = request.cookies.get(COOKIE, "")
-    state = await db_call("read", token) if len(token) == 43 else None
+    token = request.cookies.get(cookie, "")
+    state = await db_call("read", token, workspace) if len(token) == 43 else None
     created = state is None
+    visitor = request.cookies.get(VISITOR_COOKIE, "")
+    new_visitor = len(visitor) != 43
+    if new_visitor:
+        visitor = secrets.token_urlsafe(32)
     if created:
         await limit(request, "session", 20, 3600)
         try:
-            token = await db_call("create")
+            token = await db_call("create", workspace, visitor)
         except ChatLimit:
             raise HTTPException(503, "ظرفیت موقتاً تکمیل است.") from None
+        except ChatConflict:
+            raise HTTPException(404, "AI Chat unavailable") from None
         state = {"messages": [], "active": False}
     response = JSONResponse(state, headers=HEADERS)
+    if workspace and new_visitor:
+        response.set_cookie(VISITOR_COOKIE, visitor, max_age=30 * TTL, httponly=True,
+                            secure=request.url.scheme == "https", samesite="strict", path=path)
     if created:
-        response.set_cookie(COOKIE, token, max_age=TTL, httponly=True, secure=request.url.scheme == "https",
-                            samesite="strict", path="/ai-chat")
+        response.set_cookie(cookie, token, max_age=TTL, httponly=True, secure=request.url.scheme == "https",
+                            samesite="strict", path=path)
     return response
 
 
+@router.delete("/ai-chat/s/{public_key}/session")
 @router.delete("/ai-chat/session")
 async def new_session(request: Request):
     check_origin(request)
+    workspace, path, cookie = await service_context(request)
     await limit(request, "reset", 20, 3600)
-    token = await session(request)
-    await db_call("delete", token)
+    token = await session(request, workspace, cookie)
+    try:
+        await db_call("delete", token, workspace)
+    except ChatConflict:
+        raise HTTPException(404, "AI Chat unavailable") from None
     response = JSONResponse({"ok": True}, headers=HEADERS)
-    response.delete_cookie(COOKIE, path="/ai-chat")
+    response.delete_cookie(cookie, path=path)
     return response
 
 
@@ -101,12 +163,14 @@ def event(kind, value):
     return "event: " + kind + "\ndata: " + json.dumps(value, ensure_ascii=False) + "\n\n"
 
 
+@router.post("/ai-chat/s/{public_key}/messages")
 @router.post("/ai-chat/messages")
 async def message(request: Request):
     check_origin(request)
     if request.headers.get("content-type", "").split(";")[0] != "application/json":
         raise HTTPException(415, "قالب درخواست معتبر نیست.")
-    token = await session(request)
+    workspace, _, cookie = await service_context(request)
+    token = await session(request, workspace, cookie)
     body = bytearray()
     try:
         async with asyncio.timeout(10):
@@ -133,7 +197,7 @@ async def message(request: Request):
     try:
         await db_call("quota", "session:" + ChatStore.digest(token), 40, 86400)
         await db_call("quota", "global-day", 1000, 86400)
-        messages, history, answer = await db_call("begin", token, text, retry)
+        messages, history, answer = await db_call("begin", token, text, retry, workspace)
     except ChatLimit:
         raise HTTPException(429, "سقف استفاده امروز تکمیل شده است.") from None
     except ChatConflict:
@@ -145,7 +209,7 @@ async def message(request: Request):
         try:
             yield event("start", {"messages": messages})
             async with asyncio.timeout(90):
-                async for part in stream_answer(history):
+                async for part in stream_answer(provider_history(history)):
                     if part.get("mode"):
                         yield event("mode", {"mode": part["mode"]})
                     if part.get("text"):

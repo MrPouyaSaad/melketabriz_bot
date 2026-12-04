@@ -4438,3 +4438,6 @@ register_property_api_routes(app)
 # Phase D: Divar collector admin panel (isolated collector store; superadmin only).
 from .divar_admin_routes import register_divar_admin_routes
 register_divar_admin_routes(app, _catalog_sys.modules[__name__])
+
+from .ai_chat_management import register_ai_chat_management
+register_ai_chat_management(app, _catalog_sys.modules[__name__])

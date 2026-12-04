@@ -98,6 +98,29 @@ class BrowserTests(unittest.TestCase):
     def complete(self):
         expect(self.page.locator('#stop')).to_be_hidden(timeout=15000)
 
+    def test_owned_public_link_streams_through_its_own_api(self):
+        from core.ai_chat_crm import ChatCRM
+        from core.ai_chat_schema import migrate
+
+        with tempfile.TemporaryDirectory() as directory:
+            scoped = ChatStore(Path(directory) / "owned.sqlite3")
+            migrate(scoped.path)
+            service = ChatCRM(scoped).configure_service(
+                11, "fixture", "1100", 1, "fixture", enabled=True, link_enabled=True,
+            )
+            with patch.object(routes, "store", return_value=scoped):
+                app.state.ai_chat_public_owner = lambda row: row["id"] == service["id"]
+                try:
+                    self.page.goto("http://127.0.0.1:8093/ai-chat/s/" + service["public_key"])
+                    expect(self.page.locator("#prompt")).to_be_enabled()
+                    self.send("owned browser fixture")
+                    expect(self.page.locator(".message.assistant .content")).not_to_be_empty()
+                    self.complete()
+                    self.page.reload()
+                    expect(self.page.locator(".message.user")).to_contain_text("owned browser fixture")
+                finally:
+                    del app.state.ai_chat_public_owner
+
     def test_desktop_and_mobile_layouts(self):
         for width in [320, 375, 390, 768, 1280]:
             self.page.set_viewport_size({'width':width, 'height':844})

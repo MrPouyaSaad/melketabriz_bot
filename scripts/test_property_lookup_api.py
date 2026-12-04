@@ -54,7 +54,7 @@ class PropertyLookupApiTests(unittest.TestCase):
         self.addCleanup(self.key_patch.stop)
 
     def test_routes_are_registered_on_production_app(self) -> None:
-        paths = {route.path for route in app.routes}
+        paths = app.openapi()["paths"]
         self.assertIn("/api/v1/properties/{code}", paths)
         self.assertIn("/api/v1/properties/batch", paths)
 

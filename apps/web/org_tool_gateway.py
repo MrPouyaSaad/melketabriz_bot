@@ -69,11 +69,17 @@ def _search(args: dict[str, Any]) -> dict:
     page, limit = args.get("page", 1), args.get("limit", 24)
     if type(page) is not int or page < 1 or type(limit) is not int or not 1 <= limit <= 100:
         raise HTTPException(422, "invalid page or limit")
-    from bot.api_client import fetch_properties
-    result = fetch_properties(filters, page=page, limit=limit)
+    # Reuse the bot's own filter mapper before invoking its source adapter.
+    from core.search_link_cache import _build_filters
+    from bot.api_client import fetch_properties, parse_property
+    try:
+        source_filters = _build_filters(filters)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise HTTPException(422, "Unsupported property search filter") from exc
+    result = fetch_properties(source_filters, page=page, limit=limit)
     if result.get("source_unavailable") or result.get("status") is not True:
         raise HTTPException(503, "Advisor24 property source unavailable")
-    rows = [_public_property(row) for row in result.get("list", [])]
+    rows = [_public_property(parse_property(row)) for row in result.get("list", []) if isinstance(row, dict)]
     return {"ok": True, "items": rows, "count": len(rows),
             "pagination": result.get("pagination", {}),
             "source": "Advisor24 bot property search adapter",

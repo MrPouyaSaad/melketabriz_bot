@@ -4464,7 +4464,9 @@ register_ai_chat_management(app, _catalog_sys.modules[__name__])
 
 from . import central_customer_routes
 from .dot_staging_routes import router as dot_staging_router
+from .org_tool_gateway import router as org_tool_gateway_router
 app.include_router(central_customer_routes.public)
 app.include_router(central_customer_routes.internal)
 app.include_router(central_customer_routes.owner_router(_catalog_sys.modules[__name__]))
 app.include_router(dot_staging_router)
+app.include_router(org_tool_gateway_router)

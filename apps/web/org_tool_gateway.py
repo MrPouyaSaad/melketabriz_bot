@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.web.org_core_routes import principal
-from apps.web.property_api_routes import _lookup_property, _normalize_code
+from apps.web.property_api_routes import _lookup_property, _normalize_code, _public_property
 from core.ai_chat_store import ChatStore
 from core.central_customer import CentralCRM
 from core.db import session_scope
@@ -21,9 +21,10 @@ from core.org_core import Role
 router = APIRouter(prefix="/api/internal/org/v1/gateway", include_in_schema=False)
 
 TOOLS: dict[str, dict[str, Any]] = {
-    "get_property": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.MARKET_RESEARCH_MANAGER}, "source": "Advisor24 property adapter", "mode": "read"},
-    "get_property_gallery": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.MARKET_RESEARCH_MANAGER}, "source": "Advisor24 property image adapter", "mode": "read"},
-    "get_property_image": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.MARKET_RESEARCH_MANAGER}, "source": "Advisor24 property image adapter", "mode": "read"},
+    "search_properties": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER}, "source": "Advisor24 bot property search adapter", "mode": "read"},
+    "get_property": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER}, "source": "Advisor24 property adapter", "mode": "read"},
+    "get_property_gallery": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER}, "source": "Advisor24 property image adapter", "mode": "read"},
+    "get_property_image": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER}, "source": "Advisor24 property image adapter", "mode": "read"},
     "download_property_images": {"roles": {Role.CEO, Role.FILING_MANAGER}, "source": "Advisor24 property image adapter", "mode": "read/cache"},
     "list_customer_cases": {"roles": {Role.CEO, Role.CUSTOMER_RELATIONS_MANAGER}, "source": "Advisor24 AI Chat CRM", "mode": "read"},
     "get_customer_case": {"roles": {Role.CEO, Role.CUSTOMER_RELATIONS_MANAGER}, "source": "Advisor24 AI Chat CRM", "mode": "read"},
@@ -61,6 +62,24 @@ def _property(code: str) -> dict:
             "observed_at": datetime.now(timezone.utc).isoformat()}
 
 
+def _search(args: dict[str, Any]) -> dict:
+    filters = args.get("filters") or {}
+    if not isinstance(filters, dict):
+        raise HTTPException(422, "filters must be an object")
+    page, limit = args.get("page", 1), args.get("limit", 24)
+    if type(page) is not int or page < 1 or type(limit) is not int or not 1 <= limit <= 100:
+        raise HTTPException(422, "invalid page or limit")
+    from bot.api_client import fetch_properties
+    result = fetch_properties(filters, page=page, limit=limit)
+    if result.get("source_unavailable") or result.get("status") is not True:
+        raise HTTPException(503, "Advisor24 property source unavailable")
+    rows = [_public_property(row) for row in result.get("list", [])]
+    return {"ok": True, "items": rows, "count": len(rows),
+            "pagination": result.get("pagination", {}),
+            "source": "Advisor24 bot property search adapter",
+            "observed_at": datetime.now(timezone.utc).isoformat()}
+
+
 def _image_module():
     try:
         from property_mcp_impl import property_images
@@ -75,28 +94,36 @@ def _dispatch(role: Role, tool: str, args: dict[str, Any]) -> dict:
         raise HTTPException(404, "Tool is not registered")
     if role not in spec["roles"]:
         raise HTTPException(403, "Tool is not allowed for this role")
+    if tool == "search_properties":
+        return _search(args)
     if tool == "get_property":
         return _property(args.get("code", ""))
     if tool == "get_property_gallery":
         result = _property(args.get("code", ""))
         return {**result, "gallery": result["data"].get("images", [])}
     if tool == "download_property_images":
-        code = _normalize_code(args.get("code", ""))
-        manifest = _image_module().download_property_images(code, bool(args.get("force_refresh", False)))
+        prop = _property(args.get("code", ""))["data"]
+        code = prop["code"]
+        from bot.images import download_property_images_sync, select_property_images
+        paths, _ = download_property_images_sync(prop)
+        selected = select_property_images(prop)
         return {"ok": True, "code": code, "source": spec["source"],
                 "observed_at": datetime.now(timezone.utc).isoformat(),
-                "image_count": manifest.get("image_count", 0),
-                "images": [{k: item[k] for k in ("index", "public_url", "mime_type", "width", "height") if k in item}
-                           for item in manifest.get("images", [])]}
+                "image_count": len(paths), "downloaded_count": len(paths),
+                "images": [{"index": i + 1, "image": item.get("image")} for i, item in enumerate(selected[:len(paths)])]}
     if tool == "get_property_image":
         code = _normalize_code(args.get("code", ""))
         index = args.get("index", 1)
         if type(index) is not int or not 1 <= index <= 20:
             raise HTTPException(422, "Image index must be between 1 and 20")
-        result = _image_module().get_image_bytes(code, index)
-        if not result:
+        prop = _property(code)["data"]
+        from bot.images import fetch_image_bytes, media_url, select_property_images
+        selected = select_property_images(prop)
+        if index > len(selected):
             raise HTTPException(404, "Property image not found")
-        data, mime, _ = result
+        import mimetypes
+        data = fetch_image_bytes(media_url(selected[index - 1]["image"]), __import__("time").monotonic() + 20)
+        mime = mimetypes.guess_type(selected[index - 1]["image"])[0] or "image/jpeg"
         return {"ok": True, "code": code, "index": index, "mime_type": mime,
                 "data": base64.b64encode(data).decode("ascii"), "source": spec["source"],
                 "observed_at": datetime.now(timezone.utc).isoformat()}

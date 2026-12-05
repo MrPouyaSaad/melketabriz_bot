@@ -29,7 +29,14 @@ except Exception:
     CDN_BASE = "https://cdn.obizim.ir"
     IMAGES_DIR = "downloaded_images"
 
-os.makedirs(IMAGES_DIR, exist_ok=True)
+try:
+    os.makedirs(IMAGES_DIR, exist_ok=True)
+except OSError:
+    # Web-only consumers may import the existing search parameter mapper on a
+    # read-only release filesystem. Keep the bot's image pipeline intact while
+    # using a private writable runtime cache in that environment.
+    IMAGES_DIR = os.getenv("ADVISOR24_RUNTIME_IMAGE_DIR", "/tmp/advisor24-property-images")
+    os.makedirs(IMAGES_DIR, exist_ok=True)
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "

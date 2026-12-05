@@ -1,0 +1,42 @@
+# Build the distribution with the same KC_DB, KC_CACHE and
+# KC_HTTP_RELATIVE_PATH values before using the optimized launcher.
+[Unit]
+Description=Advisor24 Dot Staging OAuth issuer
+After=postgresql@16-advisor24staging.service
+Requires=postgresql@16-advisor24staging.service
+
+[Service]
+User=advisor24-dot-oidc
+Group=advisor24-dot-oidc
+WorkingDirectory=/var/lib/advisor24-dot-oidc
+EnvironmentFile=/etc/advisor24-staging/oauth-hotfix/issuer.env
+Environment=JAVA_HOME=/opt/advisor24-staging/oauth-hotfix/java
+Environment="JAVA_OPTS_KC_HEAP=-Xms64m -Xmx192m"
+Environment="JAVA_OPTS_APPEND=-XX:ActiveProcessorCount=2"
+Environment=KC_DB=postgres
+Environment=KC_DB_URL=jdbc:postgresql://127.0.0.1:55432/advisor24_dot_oidc
+Environment=KC_DB_USERNAME=advisor24_dot_oidc
+Environment=KC_DB_POOL_INITIAL_SIZE=1
+Environment=KC_DB_POOL_MIN_SIZE=1
+Environment=KC_DB_POOL_MAX_SIZE=6
+Environment=KC_HTTP_ENABLED=true
+Environment=KC_HTTP_HOST=127.0.0.1
+Environment=KC_HTTP_PORT=19443
+Environment=KC_HTTP_RELATIVE_PATH=/oidc
+Environment=KC_HOSTNAME=https://dot-staging.advisor24.ir/oidc
+Environment=KC_PROXY_HEADERS=xforwarded
+Environment=KC_PROXY_TRUSTED_ADDRESSES=127.0.0.1
+Environment=KC_CACHE=local
+ExecStart=/opt/advisor24-staging/oauth-hotfix/keycloak-26.8.2/bin/kc.sh start --optimized --import-realm
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=120
+CPUQuota=80%
+MemoryHigh=370M
+MemoryMax=470M
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -176,3 +176,6 @@
   if (window.visualViewport) {const viewport = () => {document.querySelector('.app').style.height = window.visualViewport.height + 'px'; if (follow) bottom();}; window.visualViewport.addEventListener('resize', viewport); viewport();}
   load();
 })();
+if (location.pathname.replace(/\/$/, '') === '/ai-chat/organization') {
+  document.getElementById('organization-intake').hidden = false;
+}

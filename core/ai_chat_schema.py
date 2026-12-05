@@ -1,10 +1,13 @@
 """Explicit additive migration for the dedicated AI Chat SQLite database."""
 import argparse
+import os
 from pathlib import Path
 import sqlite3
 
 
-MIGRATIONS = ("001_crm.sql", "002_service_ownership.sql", "003_report_outbox.sql")
+MIGRATIONS = ("001_crm.sql", "002_service_ownership.sql", "003_report_outbox.sql",
+              "004_central_visit.sql", "005_central_visit_outbox.sql", "006_visit_worker_errors.sql",
+              "007_dot_staging_visits.sql")
 
 
 def migrate(path, *, target=3):
@@ -65,7 +68,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database", help="existing AI Chat SQLite database")
     parser.add_argument("--inspect", action="store_true", help="count ambiguous rows on a quiesced copy without writing")
+    parser.add_argument("--central", action="store_true", help="explicitly install the organization visit schema")
+    parser.add_argument("--dot-staging", action="store_true", help="install the synthetic Staging visit extension")
     args = parser.parse_args()
+    if args.dot_staging:
+        configured = os.getenv("AI_CHAT_DB_PATH")
+        if (args.inspect or os.getenv("BOT_ENVIRONMENT") != "staging" or not configured
+                or Path(configured).resolve() != Path(args.database).resolve()):
+            parser.error("--dot-staging requires the explicitly configured Staging AI Chat database")
     if args.inspect:
         path = Path(args.database).resolve()
         if path.with_name(path.name + "-wal").exists() or path.with_name(path.name + "-journal").exists():
@@ -76,4 +86,4 @@ if __name__ == "__main__":
         finally:
             connection.close()
     else:
-        migrate(args.database)
+        migrate(args.database, target=7 if args.dot_staging else 6 if args.central else 3)

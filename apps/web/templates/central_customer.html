@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>نیازسنجی و بازدید | ملک تبریز</title>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=1">
+  <script defer src="/static/js/central-customer.js"></script>
+</head>
+<body>
+<main class="welcome">
+  <a href="/ai-chat/organization">بازگشت به گفت‌وگو</a>
+  <h1>نیازسنجی و درخواست بازدید</h1>
+  <p id="intake-status" role="status"></p>
+  <p id="staging-reference" hidden></p>
+  <form id="needs">
+    <label>نوع معامله <select name="transaction"><option value="buy">خرید</option><option value="rent">اجاره</option><option value="sell">فروش</option></select></label>
+    <label>مناطق <select name="area_ids" multiple></select></label>
+    <label>سقف بودجه (تومان) <input name="budget_max" type="number" min="0"></label>
+    <label>حداقل متراژ <input name="area_min" type="number" min="0"></label>
+    <label>حداکثر متراژ <input name="area_max" type="number" min="0"></label>
+    <label>نوع ملک <select name="property_type"><option value="">همه</option><option value="apartment">آپارتمان</option><option value="house">خانه</option><option value="shop">مغازه</option><option value="land">زمین</option><option value="office">دفتر</option></select></label>
+    <label>اولویت‌ها <select name="priorities" multiple><option value="price">قیمت</option><option value="location">محله</option><option value="size">متراژ</option><option value="parking">پارکینگ</option><option value="elevator">آسانسور</option><option value="condition">وضعیت بنا</option></select></label>
+    <label>روش ارتباط <select name="contact_method"><option value="chat">گفت‌وگو</option><option value="phone">تلفن</option></select></label>
+    <button type="submit">ذخیره نیازها</button>
+  </form>
+  <button type="button" id="suggest">یافتن فایل‌های خرید</button>
+  <form id="phone-proof">
+    <label>مدرک دریافتی از مسیر تأیید شماره <input name="proof" type="password" required maxlength="2048" autocomplete="off"></label>
+    <button type="submit">تأیید شماره</button>
+  </form>
+  <fieldset><legend>رضایت‌ها</legend><div id="consents"></div></fieldset>
+  <form id="visit">
+    <label>فایل پیشنهادی <select name="property_code" required></select></label>
+    <label><input name="confirmed" type="checkbox" required>صریحاً درخواست بازدید این فایل را دارم.</label>
+    <button type="submit">ثبت درخواست بازدید</button>
+  </form>
+</main>
+</body>
+</html>

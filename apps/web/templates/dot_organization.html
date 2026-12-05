@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Organization Management | Advisor24 Staging</title>
+  <link rel="stylesheet" href="/static/css/dot-console.css">
+  <script defer src="/static/js/dot-organization.js"></script>
+</head>
+<body>
+<main>
+  <a href="/dot-console/operations">عملیات سازمان</a>
+  <a href="/dot-console">بازگشت به کنسول</a>
+  <button type="button" id="logout">خروج</button>
+  <h1>Organization Management</h1>
+  <p id="status" role="status"></p>
+  <button type="button" id="initialize-units" hidden>ثبت شش واحد مصوب</button>
+  <section><h2>چارت و واحدهای سازمانی</h2><ul id="chart"></ul></section>
+  <form id="member-add" hidden>
+    <h2>افزودن عضو با حساب آزمایشی موجود</h2>
+    <label>حساب آزمایشی موجود <select name="account_id" required></select></label>
+    <label>نام نمایشی <input name="display_name" maxlength="160" required></label>
+    <label>نوع عضو <select name="kind"><option value="manager">مدیر</option><option value="specialist">کارشناس</option></select></label>
+    <label>سمت <input name="position" maxlength="100" required></label>
+    <label>واحد <select name="unit_id" required></select></label>
+    <label>مدیر مستقیم <select name="manager_id" required></select></label>
+    <button>افزودن عضو</button>
+  </form>
+</main>
+</body>
+</html>

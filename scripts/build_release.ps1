@@ -29,7 +29,15 @@ if ($Version -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$') { throw "Invalid rel
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $OutputPath = Join-Path (Split-Path -Parent $ProjectRoot) "$Version.zip"
 }
-$stage = Join-Path ([System.IO.Path]::GetTempPath()) "advisor24-release-$stamp"
+$OutputPath = [System.IO.Path]::GetFullPath($OutputPath)
+$checksumPath = "$OutputPath.sha256"
+if (Test-Path -LiteralPath $OutputPath) { throw "Output already exists; choose a new path: $OutputPath" }
+if (Test-Path -LiteralPath $checksumPath) { throw "Checksum already exists; choose a new path: $checksumPath" }
+$outputDirectory = Split-Path -Parent $OutputPath
+if (-not [string]::IsNullOrWhiteSpace($outputDirectory)) {
+    New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+}
+$stage = Join-Path ([System.IO.Path]::GetTempPath()) "advisor24-release-$stamp-$([guid]::NewGuid().ToString('N'))"
 
 # Feature release module definitions (must match deploy/release.py)
 $featureModules = @{
@@ -54,9 +62,10 @@ $featureModules = @{
 }
 
 $excludedDirectories = @(
-    ".git", ".venv", ".vscode", ".ui-work", "__pycache__", "runtime_data", "private_receipts",
+    ".git", ".venv", ".vscode", ".ui-work", ".ssh", ".gnupg", ".aws", "__pycache__", "runtime_data", "private_receipts",
     "private_media", "downloaded_images", "images", "build", "dist", ".pytest_cache",
-    "private_catalogs", "private_backups", "stories", "shared", "cache", "locks", "logs", "artifacts"
+    "private_catalogs", "private_backups", "stories", "shared", "cache", "locks", "logs", "artifacts",
+    "credentials", "secrets"
 )
 $excludedFiles = @(
     ".env", "platform.local.db", "config.json", "users.jsonl", "messages.jsonl",
@@ -71,11 +80,14 @@ function Test-ExcludedFile {
     $segments = $RelativePath -split '[\\/]'
     foreach ($segment in $segments) {
     if ($excludedDirectories -contains $segment -or
-        $segment -match '(?i)^backup(?:[-_].*)?$') {
+        $segment -match '(?i)^backup(?:[-_].*)?$' -or
+        $segment -match '(?i)^\.secrets?$') {
         return $true
     }
 }
     if ($excludedFiles -contains $File.Name) { return $true }
+    if ($File.Name -match '(?i)^\.env(?:\..*)?$' -or
+        $File.Name -match '(?i)\.(?:pem|key|p8|p12|pfx|jks|keystore)$') { return $true }
     if ($File.Name -like "*.log" -or $File.Name -like "*.bak" -or $File.Name -match '(?i)\.(db|sqlite|sqlite3)(\..*)?$') { return $true }
     if ($File.Name -like "advisor24-*.zip" -or $File.Name -like "advisor24-*.zip.sha256") { return $true }
     return $false
@@ -95,7 +107,21 @@ try {
             Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
         }
         
-        foreach ($required in @("requirements.txt", "web_server.py", "worker.py", "reporter_worker.py", "deploy\advisor24-web@.service", "deploy\advisor24-worker@.service", "deploy\advisor24-reporter@.service", "deploy\release.py", "deploy\migrate.py", "deploy\rollback-release.sh")) {
+        foreach ($required in @(
+            "requirements.txt", "web_server.py", "worker.py", "reporter_worker.py",
+            "deploy\advisor24-web@.service", "deploy\advisor24-worker@.service",
+            "deploy\advisor24-reporter@.service", "deploy\release.py", "deploy\migrate.py",
+            "deploy\rollback-release.sh", "deploy\STAGING_RELEASE.md", "deploy\staging.env.example",
+            "deploy\staging-migrate.env.example", "deploy\staging-bootstrap.env.example",
+            "deploy\staging-pg-service.conf.example", "scripts\staging_smoke.py",
+            "scripts\bootstrap_staging_postgres.py", "scripts\grant_staging_app_access.py",
+            "scripts\staging_postgres_rehearsal.py",
+            "deploy\org-sandbox\advisor24-staging-web.service.example",
+            "deploy\org-sandbox\advisor24-ceo-autonomy.service.example",
+            "deploy\org-sandbox\central-visit-worker.service.example",
+            "deploy\org-sandbox\reporter-worker.service.example",
+            "deploy\migrations\20261204_0001_org_core.sql"
+        )) {
             if (-not (Test-Path -LiteralPath (Join-Path $stage $required))) {
                 throw "Required release file is missing: $required"
             }
@@ -167,10 +193,18 @@ try {
         }
     }
     
+    $buildUtc = "unspecified"
+    if (-not [string]::IsNullOrWhiteSpace($env:SOURCE_DATE_EPOCH)) {
+        $sourceEpoch = 0L
+        if (-not [long]::TryParse($env:SOURCE_DATE_EPOCH, [ref]$sourceEpoch)) {
+            throw "SOURCE_DATE_EPOCH must be an integer Unix timestamp"
+        }
+        $buildUtc = [DateTimeOffset]::FromUnixTimeSeconds($sourceEpoch).ToUniversalTime().ToString("o")
+    }
     $manifest = [ordered]@{
         protocol = "advisor24-release-protocol-1"
         version = $Version
-        build_utc = (Get-Date).ToUniversalTime().ToString("o")
+        build_utc = $buildUtc
         source = "Advisor24 local release builder"
     }
     if ($Scope -eq "FEATURE_RELEASE") {
@@ -182,23 +216,69 @@ try {
     $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
     [System.IO.File]::WriteAllText($manifestPath, $manifestJson + [Environment]::NewLine, $utf8NoBom)
 
-    if (Test-Path -LiteralPath $OutputPath) {
-        Remove-Item -LiteralPath $OutputPath -Force
-    }
     Add-Type -AssemblyName System.IO.Compression
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $bundle = [System.IO.Compression.ZipFile]::Open($OutputPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    $outputCreated = $false
+    $checksumCreated = $false
+    $outputStream = $null
+    $bundle = $null
+    $checksumStream = $null
     try {
-        foreach ($file in (Get-ChildItem -LiteralPath $stage -Recurse -File -Force)) {
+        $outputStream = [System.IO.File]::Open(
+            $OutputPath, [System.IO.FileMode]::CreateNew,
+            [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        $outputCreated = $true
+        $bundle = [System.IO.Compression.ZipArchive]::new(
+            $outputStream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
+        $fixedTimestamp = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+        $files = @(Get-ChildItem -LiteralPath $stage -Recurse -File -Force |
+            Sort-Object -Property { $_.FullName.ToUpperInvariant() }, FullName)
+        foreach ($file in $files) {
             $entryName = $file.FullName.Substring($stage.Length).TrimStart('\', '/').Replace('\', '/')
-            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                $bundle, $file.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+            $entry = $bundle.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime = $fixedTimestamp
+            $inputStream = [System.IO.File]::OpenRead($file.FullName)
+            $entryStream = $entry.Open()
+            try { $inputStream.CopyTo($entryStream) }
+            finally {
+                $entryStream.Dispose()
+                $inputStream.Dispose()
+            }
         }
+        $bundle.Dispose()
+        $bundle = $null
+        $outputStream.Dispose()
+        $outputStream = $null
+
+        $digest = (Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $checksumStream = [System.IO.File]::Open(
+            $checksumPath, [System.IO.FileMode]::CreateNew,
+            [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        $checksumCreated = $true
+        try {
+            $checksumBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($digest + [Environment]::NewLine)
+            $checksumStream.Write($checksumBytes, 0, $checksumBytes.Length)
+            $checksumStream.Flush()
+        }
+        finally { $checksumStream.Dispose() }
+        $checksumStream = $null
     }
-    finally { $bundle.Dispose() }
+    catch {
+        if ($checksumStream) { $checksumStream.Dispose() }
+        if ($bundle) { $bundle.Dispose() }
+        if ($outputStream) { $outputStream.Dispose() }
+        if ($outputCreated -and (Test-Path -LiteralPath $OutputPath)) {
+            Remove-Item -LiteralPath $OutputPath -Force
+        }
+        if ($checksumCreated -and (Test-Path -LiteralPath $checksumPath)) {
+            Remove-Item -LiteralPath $checksumPath -Force
+        }
+        throw
+    }
     $size = (Get-Item -LiteralPath $OutputPath).Length
     Write-Host "Release created: $OutputPath"
     Write-Host ("Size: {0:N0} bytes" -f $size)
+    Write-Host "SHA-256: $digest"
+    Write-Host "Checksum: $checksumPath"
     Write-Host "Scope: $Scope"
     if ($Scope -eq "FEATURE_RELEASE") {
         Write-Host "Feature Module: $FeatureModule"

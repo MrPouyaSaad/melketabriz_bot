@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from core.ai_provider import AIError
 from core.ai_chat_provider import stream_answer
-from core.ai_chat_store import ChatConflict, ChatLimit, ChatStore, TTL
+from core.ai_chat_store import CENTRAL_WORKSPACE, ChatConflict, ChatLimit, ChatStore, TTL, central_available
 
 router = APIRouter()
 ROOT = Path(__file__).resolve().parent
@@ -72,6 +72,15 @@ def check_origin(request):
 
 
 async def service_context(request):
+    if request.url.path == "/ai-chat/organization" or request.url.path.startswith("/ai-chat/organization/"):
+        def enabled():
+            if os.getenv("ADVISOR24_CENTRAL_CHAT_ENABLED") != "1":
+                return False
+            with store().connect() as db:
+                return central_available(db)
+        if not await run_in_threadpool(enabled):
+            raise HTTPException(404, "AI Chat unavailable")
+        return CENTRAL_WORKSPACE, "/ai-chat/organization", "advisor24_org_chat_session"
     key = request.path_params.get("public_key")
     resolve_owner = getattr(request.app.state, "ai_chat_public_owner", None)
     if not key:
@@ -103,6 +112,7 @@ async def session(request, workspace, cookie):
     return token
 
 
+@router.get("/ai-chat/organization", include_in_schema=False)
 @router.get("/ai-chat/s/{public_key}", include_in_schema=False)
 @router.get("/ai-chat", include_in_schema=False)
 async def page(request: Request):
@@ -111,6 +121,7 @@ async def page(request: Request):
         "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"})
 
 
+@router.get("/ai-chat/organization/session")
 @router.get("/ai-chat/s/{public_key}/session")
 @router.get("/ai-chat/session")
 async def get_session(request: Request):
@@ -143,6 +154,7 @@ async def get_session(request: Request):
     return response
 
 
+@router.delete("/ai-chat/organization/session")
 @router.delete("/ai-chat/s/{public_key}/session")
 @router.delete("/ai-chat/session")
 async def new_session(request: Request):
@@ -163,6 +175,7 @@ def event(kind, value):
     return "event: " + kind + "\ndata: " + json.dumps(value, ensure_ascii=False) + "\n\n"
 
 
+@router.post("/ai-chat/organization/messages")
 @router.post("/ai-chat/s/{public_key}/messages")
 @router.post("/ai-chat/messages")
 async def message(request: Request):
@@ -209,7 +222,13 @@ async def message(request: Request):
         try:
             yield event("start", {"messages": messages})
             async with asyncio.timeout(90):
-                async for part in stream_answer(provider_history(history)):
+                sanitized = provider_history(history)
+                if workspace == CENTRAL_WORKSPACE:
+                    from apps.web.central_conversation import central_answer
+                    parts = central_answer(sanitized, token, store())
+                else:
+                    parts = stream_answer(sanitized)
+                async for part in parts:
                     if part.get("mode"):
                         yield event("mode", {"mode": part["mode"]})
                     if part.get("text"):

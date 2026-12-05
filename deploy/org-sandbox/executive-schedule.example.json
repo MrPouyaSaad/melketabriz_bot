@@ -1,0 +1,8 @@
+{
+  "daily_at": "08:00:00",
+  "weekly_at": "15:00:00",
+  "weekly_weekday": 4,
+  "lookback_days": 0,
+  "area": null,
+  "max_budget": null
+}

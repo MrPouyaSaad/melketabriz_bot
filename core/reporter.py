@@ -23,6 +23,8 @@ ACTIVE_ADVISOR_STATUSES = {"active", "connection_verified", "running"}
 VERIFIED_OWNER_METHODS = {"superadmin_mapping", "admin_mapping"}
 REPORTER_EVENT_CATEGORIES = {
     "ai_chat.lead": "ai_chat_lead",
+    "org.mission.report": "org_mission_report",
+    "org.visit.ready": "org_visit_ready",
     "visit.request": "visit_request",
     "consultation.request": "consultation_request",
 }
@@ -233,8 +235,22 @@ async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
             record_log(level="WARNING", category="reporter.delivery", bot_id="__reporter__", message="report delivery skipped: reporter or verified owner unavailable")
             return False
         original_idempotency_key = idempotency_key
-        if idempotency_key and not _idempotency_key_scoped:
+        central_visit = event_type == "org.visit.ready"
+        if idempotency_key and not _idempotency_key_scoped and not central_visit:
             idempotency_key = _tenant_idempotency_key(tenant_id, idempotency_key)
+        if central_visit:
+            # Recognize both new visit-global keys and pre-worker tenant-scoped
+            # keys, even when the configured Reporter source changes.
+            prior_visits = db.scalars(select(ReporterDeliveryLog).where(
+                ReporterDeliveryLog.event_type == event_type,
+                (ReporterDeliveryLog.idempotency_key == idempotency_key)
+                | ReporterDeliveryLog.idempotency_key.endswith(":" + str(idempotency_key)),
+            )).all()
+            if any(row.status == "delivered" for row in prior_visits):
+                return True
+            if any(row.status == "sending" or row.tenant_id != tenant_id
+                   or row.idempotency_key != idempotency_key for row in prior_visits):
+                return False
         subscriptions = db.scalars(select(BaleOwnerIdentity).where(
             BaleOwnerIdentity.owner_id == platform_owner.id,
             BaleOwnerIdentity.status == "verified",
@@ -311,6 +327,10 @@ async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
         client = default_client_factory(token)
         await client.send_message(target, text)
     except asyncio.CancelledError:
+        if event_type == "org.visit.ready":
+            # Transport may have accepted the message before cancellation.
+            # Keep the durable sending marker; never resend on an unknown outcome.
+            raise
         with session_scope() as db:
             log = db.get(ReporterDeliveryLog, log.id)
             reporter = db.get(ReporterBot, reporter.id)
@@ -329,6 +349,8 @@ async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
     except Exception as exc:
         blocked = exc.__class__.__name__ in {"Forbidden", "NotFound"}
         record_log(level="ERROR", category="reporter.delivery", bot_id="__reporter__", message="report delivery failed: Bale request error")
+        if event_type == "org.visit.ready" and not blocked:
+            return False
         with session_scope() as db:
             log = db.get(ReporterDeliveryLog, log.id)
             reporter = db.get(ReporterBot, reporter.id)
@@ -472,7 +494,13 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str,
     """Deliver to the legacy owner and every verified recipient independently."""
     if event_type not in REPORTER_EVENT_CATEGORIES and not (_allow_admin_test and event_type == "reporter.test"):
         return False
-    if event_type == "ai_chat.lead":
+    if event_type in {"org.mission.report", "org.visit.ready"} and (expected_owner_id is None or not idempotency_key):
+        return False
+    if event_type == "org.visit.ready":
+        import re
+        if not re.fullmatch(r"org-visit-ready:[0-9a-f]{32}", idempotency_key):
+            return False
+    if event_type in {"ai_chat.lead", "org.mission.report", "org.visit.ready"}:
         return await _deliver_owner_report(
             tenant_id=tenant_id, event_type=event_type, text=text,
             idempotency_key=idempotency_key, _idempotency_key_scoped=_idempotency_key_scoped,
@@ -558,7 +586,8 @@ async def retry_failed_reports(limit: int = 20, *, bot_ids: set[str] | None = No
             .where(ReporterDeliveryLog.status == "failed", ReporterDeliveryLog.attempts < 5,
                    ReporterDeliveryLog.payload_text != "",
                    ReporterDeliveryLog.event_type.in_(tuple(
-                       event for event in REPORTER_EVENT_CATEGORIES if event != "ai_chat.lead")))
+                       event for event in REPORTER_EVENT_CATEGORIES
+                       if event not in {"ai_chat.lead", "org.mission.report", "org.visit.ready"})))
             .where(ReporterDeliveryLog.created_at >= registered_at if registered_at else True)
             .where(ReporterDeliveryLog.tenant_id.in_(select(Tenant.id).where(Tenant.bot_id.in_(bot_ids))) if bot_ids is not None else True)
             .order_by(ReporterDeliveryLog.created_at)

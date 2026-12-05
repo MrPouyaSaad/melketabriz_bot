@@ -16,6 +16,10 @@ ACTIVITIES = {"follow_up", "viewing_completed", "viewing_cancelled"}
 BUDGET_MICROS = 2_000_000
 
 
+def report_retry_delay(attempts):
+    return min(3600, 30 * 2 ** min(attempts - 1, 6))
+
+
 class CRMError(Exception):
     def __init__(self, code, **details):
         self.detail = {"code": code, **details}
@@ -278,7 +282,7 @@ class ChatCRM:
             if not row:
                 raise CRMError("report_lease_lost")
             status = "sent" if sent else "failed"
-            delay = 0 if sent else min(3600, 30 * 2 ** min(row["attempts"] - 1, 6))
+            delay = 0 if sent else report_retry_delay(row["attempts"])
             db.execute("""
                 UPDATE chat_report_outbox SET status=?,lease_id=NULL,last_error=?,next_attempt_at=?,
                     updated_at=?,sent_at=? WHERE id=?

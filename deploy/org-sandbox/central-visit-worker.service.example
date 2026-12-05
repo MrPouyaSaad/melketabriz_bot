@@ -1,0 +1,35 @@
+# Sandbox template only; installation and delivery are separate actions.
+[Unit]
+Description=Advisor24 central visit outbox worker (sandbox)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/advisor24-staging/ENABLE_CENTRAL_VISIT_WORKER
+
+[Service]
+Type=simple
+User=advisor24-staging
+Group=advisor24-staging
+WorkingDirectory=/opt/advisor24-staging/current
+EnvironmentFile=/etc/advisor24-staging/app.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/advisor24-staging/current/.venv/bin/python -m core.central_visit_worker /var/lib/advisor24-staging/ai_chat.sqlite3
+Restart=on-failure
+RestartSec=10
+StartLimitIntervalSec=300
+StartLimitBurst=5
+KillMode=control-group
+TimeoutStopSec=60
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/advisor24-staging
+StateDirectory=advisor24-staging
+StateDirectoryMode=0750
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

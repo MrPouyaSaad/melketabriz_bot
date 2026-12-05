@@ -1,0 +1,35 @@
+[Unit]
+Description=Advisor24 staging web application
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/advisor24-staging/app.env
+
+[Service]
+Type=simple
+User=advisor24-staging
+Group=advisor24-staging
+WorkingDirectory=/opt/advisor24-staging/current
+EnvironmentFile=/etc/advisor24-staging/app.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=/opt/advisor24-staging/current/.venv/bin/python -c "from core.db import ensure_db_ready; ensure_db_ready()"
+ExecStart=/opt/advisor24-staging/current/.venv/bin/python web_server.py
+Restart=on-failure
+RestartSec=10
+StartLimitIntervalSec=120
+StartLimitBurst=5
+KillMode=control-group
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/advisor24-staging
+StateDirectory=advisor24-staging
+StateDirectoryMode=0750
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

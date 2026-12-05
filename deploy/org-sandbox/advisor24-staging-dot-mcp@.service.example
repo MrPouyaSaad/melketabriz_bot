@@ -1,0 +1,22 @@
+[Unit]
+Description=Advisor24 Staging role-scoped Dot MCP (%i)
+After=advisor24-staging-web.service advisor24-staging-dot-oidc.service
+Requires=advisor24-staging-web.service advisor24-staging-dot-oidc.service
+
+[Service]
+User=advisor24-staging
+Group=advisor24-staging
+WorkingDirectory=/opt/advisor24-staging/oauth-hotfix/gateway
+EnvironmentFile=/etc/advisor24-staging/oauth-hotfix/%i.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/advisor24-staging/oauth-hotfix/gateway/.venv/bin/python -m scripts.org_remote_mcp --dot-staging-tools --role %i --port ${MCP_PORT} --cert /etc/advisor24-staging/oauth-hotfix/gateway.pem --key /etc/advisor24-staging/oauth-hotfix/gateway.key
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+MemoryHigh=140M
+MemoryMax=190M
+
+[Install]
+WantedBy=multi-user.target

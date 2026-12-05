@@ -306,7 +306,7 @@ def current_session(session_cookie: Annotated[str | None, Cookie(alias=SESSION_C
         raise HTTPException(status_code=401, detail="invalid session")
     with session_scope() as db:
         owner = db.get(Owner, owner_id)
-        if owner is None or not owner.is_active:
+        if owner is None or not owner.is_active or owner.role in {"dot_ceo", "dot_filing", "dot_member"}:
             raise HTTPException(status_code=401, detail="account unavailable")
         data["role"] = owner.role
     return data
@@ -514,7 +514,7 @@ async def login(payload: LoginRequest, response: Response, request: Request) -> 
     _same_origin_auth(request)
     with session_scope() as db:
         owner = db.scalar(select(Owner).where(Owner.username == payload.username, Owner.is_active.is_(True)))
-        if not owner or not verify_password(payload.password, owner.password_hash):
+        if not owner or owner.role in {"dot_ceo", "dot_filing", "dot_member"} or not verify_password(payload.password, owner.password_hash):
             raise HTTPException(status_code=401, detail="invalid credentials")
         token = issue_session(owner.id, owner.role, REMEMBER_SESSION_TTL_SECONDS if payload.remember_me else SESSION_TTL_SECONDS, persistent=payload.remember_me)
     revoke_session(request.cookies.get(SESSION_COOKIE))
@@ -535,7 +535,7 @@ async def login_form(
         raise HTTPException(403, "invalid csrf token")
     with session_scope() as db:
         owner = db.scalar(select(Owner).where(Owner.username == username, Owner.is_active.is_(True)))
-        if not owner or not verify_password(password, owner.password_hash):
+        if not owner or owner.role in {"dot_ceo", "dot_filing", "dot_member"} or not verify_password(password, owner.password_hash):
             return TEMPLATES.TemplateResponse(request=request, name="login.html", context={"error": "نام کاربری یا رمز عبور نادرست است.", "username": username, "login_path": ADMIN_LOGIN_PATH, "csrf_token": csrf_token, "remember_days": (REMEMBER_SESSION_TTL_SECONDS+86399)//86400}, status_code=401)
         token = issue_session(owner.id, owner.role, REMEMBER_SESSION_TTL_SECONDS if remember_me else SESSION_TTL_SECONDS, persistent=remember_me)
     revoke_session(request.cookies.get(SESSION_COOKIE))
@@ -567,9 +567,17 @@ async def me(session: dict = Depends(current_session)) -> dict:
 
 @app.get("/panel", response_class=HTMLResponse)
 async def owner_panel(request: Request, session: dict = Depends(require_owner_or_superadmin)) -> HTMLResponse:
+    from core.org_core import ORG_ID, Organization
+
     csrf_cookie = request.cookies.get(CSRF_COOKIE)
     csrf_token = csrf_cookie if csrf_cookie and verify_csrf(csrf_cookie) else issue_csrf()
-    response = _user_template(request, session, "پنل صاحب بات", template="owner_panel.html", csrf_token=csrf_token)
+    show_visit_inbox = False
+    if os.getenv("ADVISOR24_ORG_CORE_ENABLED") == "1":
+        with session_scope() as db:
+            organization = db.get(Organization, ORG_ID)
+            show_visit_inbox = bool(organization and organization.owner_id == int(session["owner_id"]))
+    response = _user_template(request, session, "پنل صاحب بات", template="owner_panel.html",
+                              csrf_token=csrf_token, show_visit_inbox=show_visit_inbox)
     if not csrf_cookie or not verify_csrf(csrf_cookie):
         response.set_cookie(CSRF_COOKIE, csrf_token, httponly=False, samesite="lax", secure=APP_BASE_URL.startswith("https://"), max_age=SESSION_TTL_SECONDS)
     return response
@@ -4435,9 +4443,28 @@ register_share_routes(app, _catalog_sys.modules[__name__])
 from .property_api_routes import register_property_api_routes
 register_property_api_routes(app)
 
+from .org_core_routes import router as org_core_router
+app.include_router(org_core_router)
+from .dot_console import router as dot_console_router
+app.include_router(dot_console_router)
+from .org_hierarchy_routes import router as org_hierarchy_router
+app.include_router(org_hierarchy_router)
+from .dot_operations import router as dot_operations_router
+app.include_router(dot_operations_router)
+from . import org_executive_routes
+app.include_router(org_executive_routes.router)
+app.include_router(org_executive_routes.owner_router(_catalog_sys.modules[__name__]))
+
 # Phase D: Divar collector admin panel (isolated collector store; superadmin only).
 from .divar_admin_routes import register_divar_admin_routes
 register_divar_admin_routes(app, _catalog_sys.modules[__name__])
 
 from .ai_chat_management import register_ai_chat_management
 register_ai_chat_management(app, _catalog_sys.modules[__name__])
+
+from . import central_customer_routes
+from .dot_staging_routes import router as dot_staging_router
+app.include_router(central_customer_routes.public)
+app.include_router(central_customer_routes.internal)
+app.include_router(central_customer_routes.owner_router(_catalog_sys.modules[__name__]))
+app.include_router(dot_staging_router)

@@ -1,0 +1,33 @@
+[Unit]
+Description=Advisor24 staging CEO autonomy worker
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/advisor24-staging/ENABLE_ORG_AUTONOMY
+
+[Service]
+Type=simple
+User=advisor24-staging
+Group=advisor24-staging
+WorkingDirectory=/opt/advisor24-staging/current
+EnvironmentFile=/etc/advisor24-staging/app.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=advisor24-staging-ceo
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/flock -n %t/advisor24-staging-ceo/autonomy.lock /opt/advisor24-staging/current/.venv/bin/python scripts/org_autonomy_worker.py /etc/advisor24-staging/org-schedule.json
+Restart=on-failure
+RestartSec=15
+StartLimitIntervalSec=300
+StartLimitBurst=5
+KillMode=control-group
+TimeoutStopSec=60
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

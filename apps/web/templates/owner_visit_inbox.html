@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-heading"><h1>صندوق بازدید</h1></div>
+<p id="visit-status" role="status"></p>
+{% for state, caption in (("pending_assignment", "در انتظار تخصیص"), ("assigned", "تخصیص‌یافته")) %}
+<section class="panel">
+  <h2>{{ caption }}</h2>
+  {% for visit in visits if visit.status == state %}
+  <details>
+    <summary>ملک {{ visit.property_code }} — {{ visit.created_at }}</summary>
+    <p>درخواست: {{ visit.id }} · پرونده مشتری: {{ visit.conversation_id }}</p>
+    <p>وضعیت گزارش: {{ {"sent":"ارسال شد","processing":"در حال ارسال","failed":"ناموفق","pending":"در انتظار ارسال"}.get(visit.report_status, "ثبت نشده") }}</p>
+    {% set needs = visit.requirements_summary %}
+    {% if needs %}
+    <dl>
+      <dt>نوع معامله و ملک</dt><dd>{{ {"buy":"خرید","rent":"اجاره","sell":"فروش"}.get(needs.transaction, "—") }} / {{ {"apartment":"آپارتمان","house":"خانه","shop":"مغازه","land":"زمین","office":"دفتر"}.get(needs.property_type, "—") }}</dd>
+      <dt>بودجه (تومان)</dt><dd>{{ needs.budget_min|default("—") }} تا {{ needs.budget_max|default("—") }}</dd>
+      <dt>متراژ</dt><dd>{{ needs.area_min|default("—") }} تا {{ needs.area_max|default("—") }}</dd>
+      <dt>مناطق</dt><dd>{{ (needs.area_names or needs.area_ids or []) | join("، ") }}</dd>
+    </dl>
+    {% else %}<p>خلاصهٔ نیاز با رضایت معتبر در دسترس نیست.</p>{% endif %}
+    {% if state == "assigned" %}
+    <p>کارشناس: {{ advisors.get(visit.advisor_tenant_id, "شناسه " ~ visit.advisor_tenant_id) }} · زمان تخصیص: {{ visit.assigned_at }} · شناسه مالک: {{ visit.assigned_by }}</p>
+    <button type="button" class="button" data-contact="{{ visit.id }}">مشاهدهٔ شماره با رضایت معتبر</button>
+    <output></output>
+    {% elif advisors %}
+    <form data-visit="{{ visit.id }}">
+      <label>کارشناس <select name="advisor" required><option value="">انتخاب کنید</option>{% for id, name in advisors.items() %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select></label>
+      <button class="button primary" type="submit">تخصیص</button>
+    </form>
+    {% else %}<p>کارشناس فعال متعلق به این مالک یافت نشد.</p>{% endif %}
+  </details>
+  {% else %}<p>درخواستی نیست.</p>{% endfor %}
+</section>
+{% endfor %}
+<meta name="visit-csrf" content="{{ csrf }}">
+<script defer src="/static/js/owner-visit-inbox.js"></script>
+{% endblock %}

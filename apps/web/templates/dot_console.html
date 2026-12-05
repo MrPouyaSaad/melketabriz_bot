@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dot Console | Advisor24 Staging</title>
+  <link rel="stylesheet" href="/static/css/dot-console.css">
+  <script defer src="/static/js/dot-console.js"></script>
+</head>
+<body>
+<main>
+  <h1>کنسول مأموریت Advisor24</h1>
+  <p>Staging — فقط دادهٔ مصنوعی</p>
+  <p id="status" role="status" aria-live="polite"></p>
+  <form id="login">
+    <h2>ورود به کنسول</h2>
+    <label>نام کاربری <input name="username" autocomplete="username" required></label>
+    <label>رمز عبور <input name="password" type="password" autocomplete="current-password" required></label>
+    <button>ورود</button>
+  </form>
+  <section id="workspace" hidden>
+    <h2 id="role"></h2>
+    <a id="organization-link" href="/dot-console/organization" hidden>Organization Management</a>
+    <button type="button" id="reload">تازه‌سازی مأموریت‌ها</button>
+    <button type="button" id="logout">خروج</button>
+    <form id="create" hidden>
+      <h3>ایجاد مأموریت Filing</h3>
+      <label>عنوان <input name="title" maxlength="160" required></label>
+      <label>هدف <textarea name="brief" required></textarea></label>
+      <label>کدهای مصنوعی، جداشده با ویرگول <input name="codes" required dir="ltr"></label>
+      <label>معیار پذیرش <textarea name="criteria" required></textarea></label>
+      <button>ایجاد مأموریت</button>
+    </form>
+    <h3>مأموریت‌ها</h3>
+    <ul id="missions"></ul>
+    <section id="detail" hidden>
+      <h3 id="title"></h3>
+      <p id="brief"></p>
+      <h4>وضعیت و تاریخچهٔ گزارش</h4>
+      <pre id="history"></pre>
+      <button id="properties" type="button" hidden>مشاهدهٔ فایل‌های مجاز</button>
+      <pre id="listings" hidden></pre>
+      <form id="report" hidden>
+        <h4>ثبت گزارش کارشناسی</h4>
+        <p>برای هر فایل، شواهد قطعیِ ثبت‌نشده در وضعیت «نیازمند بررسی» می‌مانند.</p>
+        <label>شکاف‌های بررسی <textarea name="gaps" required></textarea></label>
+        <label>توصیه <textarea name="advice" required></textarea></label>
+        <button>ثبت و تحویل گزارش به CEO</button>
+      </form>
+      <form id="review" hidden>
+        <label>بازخورد <textarea name="feedback" required></textarea></label>
+        <button name="decision" value="changes_requested">درخواست اصلاح</button>
+        <button name="decision" value="accepted">تأیید گزارش</button>
+      </form>
+    </section>
+  </section>
+</main>
+</body>
+</html>

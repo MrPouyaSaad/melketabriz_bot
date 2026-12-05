@@ -10,6 +10,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 TTL = 86400
+CENTRAL_WORKSPACE = "org:melketabriz"
+
+
+def central_available(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visits'").fetchone() is not None
 
 
 class ChatConflict(Exception):
@@ -65,8 +70,7 @@ class ChatStore:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if workspace:
-                if not db.execute("SELECT 1 FROM chat_services WHERE id=? AND enabled=1 AND link_enabled=1",
-                                  (workspace,)).fetchone():
+                if not self._workspace_open(db, workspace):
                     raise ChatConflict()
                 # Keep unclaimed legacy records out of automatic cleanup.
                 db.execute("""
@@ -162,7 +166,18 @@ class ChatStore:
 
         if not workspace:
             return not available(db)
+        if workspace == CENTRAL_WORKSPACE:
+            return central_available(db) and db.execute(
+                "SELECT 1 FROM chat_conversations WHERE session_id=? AND workspace=?",
+                (self.digest(token), workspace)).fetchone() is not None
         return db.execute("""
             SELECT 1 FROM chat_conversations c JOIN chat_services s ON s.id=c.workspace
             WHERE c.session_id=? AND s.id=? AND s.enabled=1 AND s.link_enabled=1
         """, (self.digest(token), workspace)).fetchone() is not None
+
+    @staticmethod
+    def _workspace_open(db, workspace):
+        if workspace == CENTRAL_WORKSPACE:
+            return central_available(db)
+        return db.execute("SELECT 1 FROM chat_services WHERE id=? AND enabled=1 AND link_enabled=1",
+                          (workspace,)).fetchone() is not None

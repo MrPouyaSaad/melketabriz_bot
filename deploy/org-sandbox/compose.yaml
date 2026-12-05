@@ -1,0 +1,37 @@
+services:
+  keycloak:
+    image: ${ORG_KEYCLOAK_IMAGE:?Select a reviewed pinned Keycloak image}
+    command: ["start", "--import-realm"]
+    env_file:
+      - path: ${ORG_SANDBOX_ENV_FILE:?Supply a sandbox-only file outside Git}
+        required: true
+    environment:
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_CERTIFICATE_FILE: /sandbox/tls/tls.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /sandbox/tls/tls.key
+      KC_HEALTH_ENABLED: "true"
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+    volumes:
+      - ${ORG_SANDBOX_REALM_FILE:?Supply the generated realm template}:/opt/keycloak/data/import/realm.json:ro
+      - ${ORG_SANDBOX_TLS_DIR:?Supply sandbox-only TLS files}:/sandbox/tls:ro
+    ports:
+      - "127.0.0.1:19443:8443"
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: ${ORG_POSTGRES_IMAGE:?Select a reviewed pinned Postgres image}
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD:?Inject a sandbox DB secret}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "keycloak", "-d", "keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - sandbox_keycloak_data:/var/lib/postgresql/data
+volumes:
+  sandbox_keycloak_data:

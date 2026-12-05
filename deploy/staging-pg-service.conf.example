@@ -1,0 +1,15 @@
+# Install outside the release tree as /etc/advisor24-staging/pg_service.conf.
+# Store credentials only in the separate 0600 PGPASSFILE.
+[advisor24-staging-admin]
+host=127.0.0.1
+port=55432
+dbname=postgres
+user=advisor24_staging_admin
+connect_timeout=3
+
+[advisor24-staging-app]
+host=127.0.0.1
+port=55432
+dbname=advisor24_staging
+user=advisor24_staging
+connect_timeout=3

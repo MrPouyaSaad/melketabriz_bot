@@ -38,7 +38,7 @@ def format_lead_report(payload):
 
 
 async def process_due_reports(crm, *, limit=10, platform_session_scope=session_scope,
-                              delivery=deliver_report):
+                              delivery=deliver_report, central_crm=None, central_source_bot_id=None):
     """Dispatch due rows with Reporter idempotency. Failed rows back off; no real sends in tests."""
     completed = 0
     for _ in range(max(0, min(limit, 100))):
@@ -65,11 +65,18 @@ async def process_due_reports(crm, *, limit=10, platform_session_scope=session_s
             error = "delivery_exception:" + exc.__class__.__name__
         crm.finish_report(report["id"], report["lease_id"], sent=sent, error=error)
         completed += 1
+    if central_crm is not None and central_source_bot_id:
+        from core.central_visit_worker import process_visits
+
+        completed += await process_visits(central_crm, source_bot_id=central_source_bot_id,
+                                          sessions=platform_session_scope, delivery=delivery, limit=limit)
     return completed
 
 
 def main():
     import argparse
+    import os
+    from core.central_customer import CentralCRM
     parser = argparse.ArgumentParser(description="Run one bounded AI Chat Reporter outbox batch")
     parser.add_argument("database", type=Path, help="existing, migrated AI Chat SQLite database")
     parser.add_argument("--limit", type=int, default=10)
@@ -77,7 +84,11 @@ def main():
     if not args.database.is_file():
         parser.error("AI Chat database must already exist")
     crm = ChatCRM(ChatStore(args.database))
-    print(asyncio.run(process_due_reports(crm, limit=args.limit)))
+    source = os.getenv("ADVISOR24_CENTRAL_REPORTER_SOURCE_BOT_ID")
+    enabled = os.getenv("ADVISOR24_CENTRAL_REPORTER_ENABLED") == "1"
+    print(asyncio.run(process_due_reports(crm, limit=args.limit,
+                                         central_crm=CentralCRM(crm.store) if enabled else None,
+                                         central_source_bot_id=source)))
 
 
 if __name__ == "__main__":

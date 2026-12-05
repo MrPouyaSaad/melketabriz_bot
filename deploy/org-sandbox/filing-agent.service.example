@@ -1,0 +1,25 @@
+[Unit]
+Description=Advisor24 autonomous Filing Agent (synthetic Staging mission)
+After=network.target
+
+[Service]
+User=advisor24-staging
+Group=advisor24-staging
+WorkingDirectory=/opt/advisor24-staging/current
+EnvironmentFile=/etc/advisor24-staging/app.env
+EnvironmentFile=/etc/advisor24-staging/filing-agent.env
+Environment=PYTHONPATH=/opt/advisor24-staging/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/advisor24-staging/current/.venv/bin/python /opt/advisor24-staging/agents/filing/org_filing_worker.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

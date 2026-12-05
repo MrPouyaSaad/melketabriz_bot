@@ -11,6 +11,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.web.org_core_routes import principal
+from apps.web.org_core_routes import (CreateMission, DelegationRequest, FilingReport, FilingReview,
+                                      Progress, create_mission, delegate_to_specialist,
+                                      machine_filing_properties, machine_filing_report,
+                                      machine_mission, machine_missions, machine_progress,
+                                      read_mission, review_filing_report, ceo_member_mission,
+                                      ceo_all_missions)
 from apps.web.property_api_routes import _lookup_property, _normalize_code, _public_property
 from core.ai_chat_store import ChatStore
 from core.central_customer import CentralCRM
@@ -21,6 +27,14 @@ from core.org_core import Role
 router = APIRouter(prefix="/api/internal/org/v1/gateway", include_in_schema=False)
 
 TOOLS: dict[str, dict[str, Any]] = {
+    "create_mission": {"roles": {Role.CEO}, "source": "Advisor24 organization workflow", "mode": "write/internal"},
+    "list_my_missions": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER, Role.MONITORING_MANAGER}, "source": "Advisor24 organization workflow", "mode": "read"},
+    "get_my_mission": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER, Role.MONITORING_MANAGER}, "source": "Advisor24 organization workflow", "mode": "read"},
+    "update_mission_progress": {"roles": {Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER}, "source": "Advisor24 organization workflow", "mode": "write/internal"},
+    "delegate_to_specialist": {"roles": {Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER}, "source": "Advisor24 organization workflow", "mode": "write/internal"},
+    "submit_filing_report": {"roles": {Role.FILING_MANAGER}, "source": "Advisor24 organization workflow", "mode": "write/internal"},
+    "get_mission_properties": {"roles": {Role.FILING_MANAGER}, "source": "Advisor24 property adapter", "mode": "read"},
+    "review_mission": {"roles": {Role.CEO}, "source": "Advisor24 organization workflow", "mode": "write/internal"},
     "search_properties": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER}, "source": "Advisor24 bot property search adapter", "mode": "read"},
     "get_property": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER}, "source": "Advisor24 property adapter", "mode": "read"},
     "get_property_gallery": {"roles": {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MARKETING_MANAGER}, "source": "Advisor24 property image adapter", "mode": "read"},
@@ -100,6 +114,23 @@ def _dispatch(role: Role, tool: str, args: dict[str, Any]) -> dict:
         raise HTTPException(404, "Tool is not registered")
     if role not in spec["roles"]:
         raise HTTPException(403, "Tool is not allowed for this role")
+    if tool == "create_mission":
+        return create_mission(CreateMission.model_validate(args), Role.CEO)
+    if tool == "list_my_missions":
+        return machine_missions(role) if role != Role.CEO else ceo_all_missions(args.get("after", ""))
+    if tool == "get_my_mission":
+        mission_id = args.get("mission_id", "")
+        return machine_mission(mission_id, role) if role != Role.CEO else ceo_member_mission(mission_id)
+    if tool == "update_mission_progress":
+        return machine_progress(args.get("mission_id", ""), Progress.model_validate({k: v for k, v in args.items() if k != "mission_id"}), role)
+    if tool == "delegate_to_specialist":
+        return delegate_to_specialist(args.get("mission_id", ""), DelegationRequest.model_validate({k: v for k, v in args.items() if k != "mission_id"}), role)
+    if tool == "submit_filing_report":
+        return machine_filing_report(args.get("mission_id", ""), FilingReport.model_validate({k: v for k, v in args.items() if k != "mission_id"}), role)
+    if tool == "get_mission_properties":
+        return machine_filing_properties(args.get("mission_id", ""), args.get("code"), bool(args.get("images", False)), role)
+    if tool == "review_mission":
+        return review_filing_report(args.get("mission_id", ""), FilingReview.model_validate({k: v for k, v in args.items() if k != "mission_id"}), Role.CEO)
     if tool == "search_properties":
         return _search(args)
     if tool == "get_property":

@@ -18,7 +18,7 @@ from core.filing_review import CRITERIA, Evidence, evaluate, lookup_filing_prope
 from core.models import AdminAudit, Owner
 from core.org_core import FilingBrief, MarketingAnalysis, Mission, MissionAssessment, MissionContract, MissionEvent, Organization, ORG_ID, Role
 from core.org_marketing import MarketingSnapshot, analyze, content_proposal
-from core.org_hierarchy import legacy_missions, member_scoped, members, mission_access, units
+from core.org_hierarchy import legacy_missions, member_scoped, members, mission_access, units, membership_schema_available
 
 
 router = APIRouter(prefix="/api/internal/org/v1", include_in_schema=False)
@@ -46,7 +46,8 @@ class FilingPlan(BaseModel):
 
 class CreateMission(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    assignee: Literal[Role.FILING_MANAGER, Role.MARKETING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER]
+    assignee: Literal[Role.FILING_MANAGER, Role.MARKETING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER,
+                      Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MONITORING_MANAGER]
     title: str = Field(min_length=1, max_length=160)
     brief: str = Field(min_length=1, max_length=4000)
     filing: FilingPlan | None = None
@@ -165,6 +166,14 @@ def open_mission(actor, request_key, assignee, title, brief, contract, plan=None
             db.add(row)
             db.flush()
             db.add(MissionEvent(mission_id=row.id, revision=1, actor=actor, status=row.status))
+            if membership_schema_available(db) and assignee in MACHINE_UNITS:
+                manager = db.execute(select(members).where(
+                    members.c.organization_id == ORG_ID,
+                    members.c.unit_id == MACHINE_UNITS[assignee],
+                    members.c.kind == "manager", members.c.active.is_(True))).mappings().one_or_none()
+                if manager is None:
+                    raise HTTPException(503, "Active manager identity is not bound")
+                db.execute(mission_access.insert().values(mission_id=row.id, member_id=manager["id"]))
             if plan:
                 db.add(FilingBrief(mission_id=row.id, details=plan))
             if request_key:
@@ -223,6 +232,20 @@ def list_missions(role: Role = Depends(principal), after: str = ""):
         query = query.where(Mission.assignee == role)
     with session_scope() as db:
         rows = db.scalars(legacy_missions(db, query).order_by(Mission.id).limit(51)).all()
+        plans = {p.mission_id: p.details for p in db.scalars(
+            select(FilingBrief).where(FilingBrief.mission_id.in_([row.id for row in rows[:50]])))}
+        contracts = {p.mission_id: p.details for p in db.scalars(
+            select(MissionContract).where(MissionContract.mission_id.in_([row.id for row in rows[:50]])))}
+        return {"items": [{**mission_view(row), "filing": plans.get(row.id),
+                           "contract": contracts.get(row.id)} for row in rows[:50]],
+                "next": rows[49].id if len(rows) > 50 else None}
+
+
+def ceo_all_missions(after: str = ""):
+    """CEO Gateway view including machine/member-scoped missions."""
+    with session_scope() as db:
+        rows = db.scalars(select(Mission).where(Mission.organization_id == ORG_ID, Mission.id > after)
+                          .order_by(Mission.id).limit(51)).all()
         plans = {p.mission_id: p.details for p in db.scalars(
             select(FilingBrief).where(FilingBrief.mission_id.in_([row.id for row in rows[:50]])))}
         contracts = {p.mission_id: p.details for p in db.scalars(
@@ -442,6 +465,17 @@ def machine_mission(mission_id: str, role: Role = Depends(principal)):
                             .order_by(MissionEvent.revision)).all()
         machine_audit(db, manager, "read", mission_id, role=role.value)
         return {**mission_view(row), "manager_member_id": manager["id"], "history": [
+            {"revision": event.revision, "status": event.status, "actor": event.actor,
+             "report": event.report, "created_at": event.created_at} for event in events]}
+
+
+def ceo_member_mission(mission_id: str):
+    """Read a member-scoped mission for the CEO Gateway only."""
+    with session_scope() as db:
+        row = visible_mission(db, mission_id, Role.CEO, allow_member_scoped=True)
+        events = db.scalars(select(MissionEvent).where(MissionEvent.mission_id == row.id)
+                            .order_by(MissionEvent.revision)).all()
+        return {**mission_view(row), "history": [
             {"revision": event.revision, "status": event.status, "actor": event.actor,
              "report": event.report, "created_at": event.created_at} for event in events]}
 

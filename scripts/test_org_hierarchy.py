@@ -10,7 +10,7 @@ from sqlalchemy import insert, select
 
 from apps.web import dot_console, main as web, org_hierarchy_routes as hierarchy
 from core.models import AdminAudit, Owner, Tenant
-from core.org_core import Mission, MissionContract, ORG_ID, Role
+from core.org_core import FilingBrief, Mission, MissionContract, ORG_ID, Role
 from core.org_hierarchy import members, mission_access
 from scripts.test_org_core import OrgCoreFixture
 from scripts import bind_staging_hierarchy_ceo as binder
@@ -138,6 +138,58 @@ class HierarchyTests(OrgCoreFixture, unittest.TestCase):
         self.assertEqual(actions.count("organization.unit_created"), 6)
         self.assertIn("organization.manager_changed", actions)
         self.assertIn("organization.member_deactivated", actions)
+
+    def test_manager_bearer_executes_member_scoped_mission_without_browser_session(self):
+        ids = self.structure()
+        with self.sessions() as db:
+            mission = Mission(organization_id=ORG_ID, assignee=Role.FILING_MANAGER,
+                              title="Machine filing", brief="Bearer execution")
+            db.add(mission)
+            db.flush()
+            db.add(FilingBrief(mission_id=mission.id, details={"codes": ["101", "102"]}))
+            db.execute(insert(mission_access).values(mission_id=mission.id,
+                                                    member_id=ids["manager"]))
+            db.add(MissionContract(mission_id=mission.id, actor=Role.CEO,
+                                   request_key="machine-bearer-fixture", fingerprint="fixture", details={}))
+            mission_id = mission.id
+        listing = self.request("GET", "/manager/missions", Role.FILING_MANAGER)
+        self.assertEqual(listing.status_code, 200, listing.text)
+        self.assertEqual([item["id"] for item in listing.json()["items"]], [mission_id])
+        with patch("apps.web.org_core_routes.lookup_filing_property",
+                   side_effect=lambda code, include_images=False: {
+                       "code": code, "status": "found", "source": {"source_id": "fixture"},
+                       "specifications": {"is_published": True}}):
+            properties = self.request("GET", f"/manager/missions/{mission_id}/properties",
+                                      Role.FILING_MANAGER)
+        self.assertEqual(properties.status_code, 200, properties.text)
+        self.assertEqual([item["code"] for item in properties.json()["items"]], ["101", "102"])
+        self.assertEqual(self.request("POST", f"/manager/missions/{mission_id}/progress",
+                                      Role.FILING_MANAGER,
+                                      json={"status": "running", "revision": 1}).status_code, 200)
+        evidence = {code: {} for code in ("101", "102")}
+        with patch("apps.web.org_core_routes.lookup_filing_property",
+                   side_effect=lambda code: {
+                       "code": code, "status": "found", "source": {"source_id": "fixture"},
+                       "specifications": {"is_published": True}}):
+            completed = self.request("POST", f"/manager/missions/{mission_id}/filing-report",
+                                     Role.FILING_MANAGER,
+                                     json={"revision": 2, "evidence": evidence,
+                                           "gaps": "None", "advice": "Bearer identity executed"})
+        self.assertEqual(completed.status_code, 200, completed.text)
+        self.assertEqual(self.request("GET", f"/manager/missions/{mission_id}",
+                                      Role.MARKETING_MANAGER).status_code, 404)
+        delegated = self.request("POST", f"/manager/missions/{mission_id}/delegate",
+                                 Role.FILING_MANAGER,
+                                 json={"member_id": ids["a"], "request_key": "machine-subtask-1",
+                                       "title": "Check evidence", "brief": "Return evidence references"})
+        self.assertEqual(delegated.status_code, 201, delegated.text)
+        self.assertFalse(delegated.json().get("replayed", False))
+        replayed = self.request("POST", f"/manager/missions/{mission_id}/delegate",
+                                Role.FILING_MANAGER,
+                                json={"member_id": ids["a"], "request_key": "machine-subtask-1",
+                                      "title": "Check evidence", "brief": "Return evidence references"})
+        self.assertEqual(replayed.status_code, 201, replayed.text)
+        self.assertTrue(replayed.json().get("replayed"))
 
     def test_production_and_disabled_are_hidden(self):
         for env in ({"BOT_ENVIRONMENT": "production"}, {"ADVISOR24_ORG_HIERARCHY_ENABLED": "0"}):

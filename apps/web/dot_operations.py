@@ -226,15 +226,19 @@ def create(db, me, form):
     return row.id
 
 
-def filing_report(form):
+def filing_report(form, expected_codes=None):
     fields = ("property_id", "score", "reason", "weakness")
     columns = [form.getlist(name) for name in fields]
-    if any(len(column) != 10 for column in columns):
-        raise HTTPException(422, "Provide exactly ten ranked properties.")
+    count = len(columns[0])
+    if count < 1 or any(len(column) != count for column in columns):
+        raise HTTPException(422, "Provide one or more complete ranked properties.")
+    if expected_codes is not None and count != len(expected_codes):
+        raise HTTPException(422, "Provide one complete row for each assigned property.")
     rows = []
     seen = set()
     for code, score, reason, weakness in zip(*columns):
-        if (code not in PROPERTIES or code in seen or not re.fullmatch(r"[0-9]{1,3}", score)
+        if (code not in PROPERTIES or code in seen or (expected_codes is not None and code not in expected_codes)
+                or not re.fullmatch(r"[0-9]{1,3}", score)
                 or int(score) > 100 or not 1 <= len(reason.strip()) <= 500
                 or not 1 <= len(weakness.strip()) <= 500):
             raise HTTPException(422, "Choose ten distinct files with a score, reason and weakness for each.")
@@ -277,7 +281,8 @@ def amend(db, me, page, mission_id, form):
     elif action == "complete":
         status, record = "completed", {"kind": "report", "text": value(form, "note", 4000)}
         if page == "filing":
-            record["ranked"] = filing_report(form)
+            expected = contract.details.get("property_codes") if contract else None
+            record["ranked"] = filing_report(form, expected)
         if page == "customer-relations":
             if not any(event_view(event)["kind"] == "visit" for event in
                        db.scalars(select(MissionEvent).where(MissionEvent.mission_id == row.id))):

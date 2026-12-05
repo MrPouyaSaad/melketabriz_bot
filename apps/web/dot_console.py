@@ -16,7 +16,7 @@ from core import security
 from core.db import session_scope
 from core.models import AdminAudit, Owner
 from core.org_core import ORG_ID, Mission, MissionContract, Role
-from core.org_hierarchy import legacy_missions
+from core.org_hierarchy import legacy_missions, members
 
 ROLES = {"dot_ceo": Role.CEO, "dot_filing": Role.FILING_MANAGER}
 COOKIE = "advisor24_dot_session"
@@ -119,8 +119,19 @@ def login(request: Request, payload: Login):
             raise HTTPException(401, "Invalid console credentials")
         request.state.dot_actor = owner.id
         token = security.issue_session(owner.id, owner.role, TTL, db=db)
+        member = db.execute(select(members.c.unit_id, members.c.kind).where(
+            members.c.organization_id == ORG_ID, members.c.account_id == owner.id,
+            members.c.active.is_(True))).mappings().one_or_none()
     security.revoke_session(request.cookies.get(COOKIE))
-    response = JSONResponse({"role": ROLES.get(owner.role, "ORG_MEMBER")})
+    response_data = {"role": ROLES.get(owner.role, "ORG_MEMBER")}
+    if owner.role == "dot_member" and member and member["kind"] == "manager":
+        response_data["unit_id"] = member["unit_id"]
+        response_data["operations_path"] = {
+            "filing": "/dot-console/filing", "customer-relations": "/dot-console/customer-relations",
+            "sales-crm": "/dot-console/sales", "market-valuation": "/dot-console/market-research",
+            "marketing-content": "/dot-console/marketing", "monitoring-reporting": "/dot-console/monitoring",
+        }.get(member["unit_id"], "/dot-console/organization")
+    response = JSONResponse(response_data)
     response.set_cookie(COOKIE, token, max_age=TTL, httponly=True, samesite="strict",
                         secure=request.url.scheme == "https", path="/dot-console")
     return response

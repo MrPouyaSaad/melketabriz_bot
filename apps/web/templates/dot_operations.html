@@ -88,7 +88,7 @@
       <form method="post">{{ token() }}<h3>Report to CEO</h3>
         <label>Report summary <textarea name="note" maxlength="4000" required></textarea></label>
         {% if page == 'filing' %}
-          {% for priority in range(1,11) %}
+          {% for priority in range(1, (contract.details.get('property_codes')|length if contract and contract.details.get('property_codes') else 10) + 1) %}
           <fieldset><legend>Priority {{ priority }}</legend>
             <label>Property <select name="property_id" required><option value="">Select a file</option>{% for key in fixtures %}<option value="{{ key }}">{{ key }}</option>{% endfor %}</select></label>
             <label>Score (0–100) <input name="score" type="number" min="0" max="100" required></label>

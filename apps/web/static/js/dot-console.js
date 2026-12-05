@@ -66,7 +66,7 @@ action(byId("login"), "submit", async () => {
   form.elements.password.value = "";
   const session = await api("/login", "POST", payload);
   if (session.role === "ORG_MEMBER") {
-    location.assign("/dot-console/organization");
+    location.assign(session.operations_path || "/dot-console/organization");
     return;
   }
   await load();

@@ -93,6 +93,18 @@ class OrgCoreTests(OrgCoreFixture, unittest.TestCase):
         self.assertEqual(self.request("POST", "/publish", Role.FILING_MANAGER).status_code, 404)
         self.assertEqual(self.request("GET", "/conversations", Role.CUSTOMER_RELATIONS_MANAGER).status_code, 404)
 
+    def test_filing_plan_accepts_variable_option_count(self):
+        self.bind_fixture()
+        result = self.request("POST", "/missions", Role.CEO, json={
+            "assignee": Role.FILING_MANAGER, "title": "Variable filing set",
+            "brief": "Review the supplied set without a fixed five-item cap",
+            "filing": {"codes": ["101", "102", "103", "104", "105", "106"],
+                       "priority": "normal", "deadline": "2099-01-01T00:00:00Z",
+                       "acceptance_criteria": "Record evidence for every supplied code"}})
+        self.assertEqual(result.status_code, 201, result.text)
+        self.assertEqual(result.json()["filing"]["codes"],
+                         ["101", "102", "103", "104", "105", "106"])
+
     def test_filing_mission_report_and_revision(self):
         from core.filing_review import CRITERIA
 

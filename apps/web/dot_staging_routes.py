@@ -19,7 +19,8 @@ def require_staging():
 
 router = APIRouter(prefix="/api/internal/org/v1/dot-staging", include_in_schema=False,
                    dependencies=[Depends(require_staging)])
-READERS = {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.MARKETING_MANAGER}
+READERS = {Role.CEO, Role.FILING_MANAGER, Role.CUSTOMER_RELATIONS_MANAGER, Role.MARKETING_MANAGER,
+           Role.SALES_MANAGER, Role.MARKET_RESEARCH_MANAGER, Role.MONITORING_MANAGER}
 
 
 def run(role, allowed, operation, payload):

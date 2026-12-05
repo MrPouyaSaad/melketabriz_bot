@@ -15,19 +15,22 @@ from sqlalchemy.exc import IntegrityError
 from apps.web.property_api_routes import _lookup_property, _normalize_code
 from core.db import session_scope
 from core.filing_review import CRITERIA, Evidence, evaluate, lookup_filing_property
-from core.models import Owner
+from core.models import AdminAudit, Owner
 from core.org_core import FilingBrief, MarketingAnalysis, Mission, MissionAssessment, MissionContract, MissionEvent, Organization, ORG_ID, Role
 from core.org_marketing import MarketingSnapshot, analyze, content_proposal
-from core.org_hierarchy import legacy_missions, member_scoped
+from core.org_hierarchy import legacy_missions, member_scoped, members, mission_access, units
 
 
 router = APIRouter(prefix="/api/internal/org/v1", include_in_schema=False)
 bearer = HTTPBearer(auto_error=False)
 
 
+MAX_FILING_CODES = 50
+
+
 class FilingPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    codes: list[str] = Field(min_length=1, max_length=5)
+    codes: list[str] = Field(min_length=1, max_length=MAX_FILING_CODES)
     priority: Literal["low", "normal", "high", "urgent"]
     deadline: AwareDatetime
     acceptance_criteria: str = Field(min_length=1, max_length=3000)
@@ -104,8 +107,8 @@ def mission_view(row):
     return {key: getattr(row, key) for key in ("id", "assignee", "title", "brief", "status", "revision")}
 
 
-def visible_mission(db, mission_id, role):
-    if member_scoped(db, mission_id):
+def visible_mission(db, mission_id, role, *, allow_member_scoped=False):
+    if member_scoped(db, mission_id) and not allow_member_scoped:
         raise HTTPException(404)
     row = db.get(Mission, mission_id)
     if not row or row.organization_id != ORG_ID or (role != Role.CEO and row.assignee != role):
@@ -295,8 +298,8 @@ def transition(db, row, revision, role, status, report):
                         status=status, report=report))
 
 
-def filing_plan(db, mission_id, role):
-    row = visible_mission(db, mission_id, role)
+def filing_plan(db, mission_id, role, *, allow_member_scoped=False):
+    row = visible_mission(db, mission_id, role, allow_member_scoped=allow_member_scoped)
     plan = db.get(FilingBrief, row.id)
     if plan is None:
         raise HTTPException(404, "Filing plan not found")
@@ -349,9 +352,189 @@ def marketing_file_candidates(mission_id: str, role: Role = Depends(principal)):
 class FilingReport(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     revision: int = Field(ge=1)
-    evidence: dict[str, dict[str, Evidence]] = Field(max_length=5)
+    evidence: dict[str, dict[str, Evidence]] = Field(max_length=MAX_FILING_CODES)
     gaps: str = Field(min_length=1, max_length=2000)
     advice: str = Field(min_length=1, max_length=2000)
+
+
+class DelegationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    member_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    request_key: str = Field(pattern=r"^[A-Za-z0-9_-]{12,80}$")
+    title: str = Field(min_length=1, max_length=160)
+    brief: str = Field(min_length=1, max_length=4000)
+
+
+MACHINE_UNITS = {
+    Role.FILING_MANAGER: "filing",
+    Role.CUSTOMER_RELATIONS_MANAGER: "customer-relations",
+    Role.MARKETING_MANAGER: "marketing-content",
+    Role.SALES_MANAGER: "sales-crm",
+    Role.MARKET_RESEARCH_MANAGER: "market-valuation",
+    Role.MONITORING_MANAGER: "monitoring-reporting",
+}
+MACHINE_ASSIGNEES = {role: {role.value, unit} for role, unit in MACHINE_UNITS.items()}
+
+
+def machine_manager(db, role):
+    """Resolve a configured machine role to the one active manager in its unit.
+
+    The bearer token is supplied by the existing organization credential boundary;
+    this resolution preserves member-level access without a browser session.
+    """
+    unit_id = MACHINE_UNITS.get(role)
+    if unit_id is None:
+        raise HTTPException(403, "A manager bearer identity is required")
+    row = db.execute(select(members).where(
+        members.c.organization_id == ORG_ID, members.c.unit_id == unit_id,
+        members.c.kind == "manager", members.c.active.is_(True))).mappings().one_or_none()
+    if row is None:
+        raise HTTPException(503, "Active manager identity is not bound")
+    return row
+
+
+def machine_audit(db, manager, action, target, **detail):
+    db.add(AdminAudit(owner_id=manager["account_id"], action="organization.machine_" + action,
+                      target=target, detail=json.dumps(detail, sort_keys=True)))
+
+
+def machine_visible(db, mission_id, role):
+    manager = machine_manager(db, role)
+    row = db.execute(select(Mission).join(mission_access, mission_access.c.mission_id == Mission.id)
+                     .where(Mission.id == mission_id, Mission.organization_id == ORG_ID,
+                            Mission.assignee.in_(MACHINE_ASSIGNEES[role]),
+                            mission_access.c.member_id == manager["id"])).scalar_one_or_none()
+    if row is None:
+        child_contract = MissionContract.__table__.alias("child_contract")
+        parent_access = mission_access.alias("parent_access")
+        row = db.execute(select(Mission).join(child_contract, child_contract.c.mission_id == Mission.id)
+                         .join(parent_access, parent_access.c.mission_id ==
+                               child_contract.c.details["parent_id"].as_string())
+                         .where(Mission.id == mission_id, Mission.organization_id == ORG_ID,
+                                Mission.assignee.in_(MACHINE_ASSIGNEES[role]),
+                                parent_access.c.member_id == manager["id"])).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(404)
+    return row, manager
+
+
+@router.get("/manager/missions")
+def machine_missions(role: Role = Depends(principal)):
+    with session_scope() as db:
+        manager = machine_manager(db, role)
+        rows = db.scalars(select(Mission).join(mission_access, mission_access.c.mission_id == Mission.id)
+                          .where(Mission.organization_id == ORG_ID,
+                                 Mission.assignee.in_(MACHINE_ASSIGNEES[role]),
+                                 mission_access.c.member_id == manager["id"])
+                          .order_by(Mission.id).limit(100)).all()
+        contracts = {item.mission_id: item.details for item in db.scalars(
+            select(MissionContract).where(MissionContract.mission_id.in_([item.id for item in rows])))}
+        machine_audit(db, manager, "list", "manager-missions", role=role.value, count=len(rows))
+        return {"role": role, "manager_member_id": manager["id"],
+                "items": [{**mission_view(item), "contract": contracts.get(item.id)} for item in rows]}
+
+
+@router.get("/manager/missions/{mission_id}")
+def machine_mission(mission_id: str, role: Role = Depends(principal)):
+    with session_scope() as db:
+        row, manager = machine_visible(db, mission_id, role)
+        events = db.scalars(select(MissionEvent).where(MissionEvent.mission_id == row.id)
+                            .order_by(MissionEvent.revision)).all()
+        machine_audit(db, manager, "read", mission_id, role=role.value)
+        return {**mission_view(row), "manager_member_id": manager["id"], "history": [
+            {"revision": event.revision, "status": event.status, "actor": event.actor,
+             "report": event.report, "created_at": event.created_at} for event in events]}
+
+
+@router.post("/manager/missions/{mission_id}/progress")
+def machine_progress(mission_id: str, payload: Progress, role: Role = Depends(principal)):
+    if role == Role.MONITORING_MANAGER:
+        raise HTTPException(403, "Monitoring is read-only")
+    with session_scope() as db:
+        row, manager = machine_visible(db, mission_id, role)
+        if row.revision != payload.revision:
+            raise HTTPException(409, "Stale revision")
+        plan = db.get(FilingBrief, row.id)
+        if plan and payload.status == "completed":
+            raise HTTPException(422, "Submit a filing report with evidence")
+        allowed = {"queued": {"running"}, "changes_requested": {"running"},
+                   "running": {"completed", "failed"}}
+        if payload.status not in allowed.get(row.status, set()):
+            raise HTTPException(409, "Invalid transition")
+        if payload.status != "running" and not payload.report:
+            raise HTTPException(422, "A terminal report is required")
+        transition(db, row, payload.revision, manager["id"], payload.status, payload.report)
+        machine_audit(db, manager, "progress", mission_id, role=role.value, status=payload.status)
+        return mission_view(row)
+
+
+@router.post("/manager/missions/{mission_id}/delegate", status_code=201)
+def delegate_to_specialist(mission_id: str, payload: DelegationRequest,
+                           role: Role = Depends(principal)):
+    if role == Role.MONITORING_MANAGER:
+        raise HTTPException(403, "Monitoring is read-only")
+    with session_scope() as db:
+        parent, manager = machine_visible(db, mission_id, role)
+        target = db.execute(select(members).where(
+            members.c.id == payload.member_id, members.c.organization_id == ORG_ID,
+            members.c.manager_id == manager["id"], members.c.kind == "specialist",
+            members.c.active.is_(True))).mappings().one_or_none()
+        if target is None:
+            raise HTTPException(403, "Specialist is not a direct active report")
+        fingerprint = hashlib.sha256(json.dumps(
+            [mission_id, payload.member_id, payload.title, payload.brief], sort_keys=True).encode()).hexdigest()
+        existing = db.scalar(select(MissionContract).where(
+            MissionContract.actor == manager["id"], MissionContract.request_key == payload.request_key))
+        if existing:
+            if existing.fingerprint != fingerprint:
+                raise HTTPException(409, "Request key already used for different input")
+            return {**mission_view(db.get(Mission, existing.mission_id)), "replayed": True}
+        child = Mission(organization_id=ORG_ID, assignee=parent.assignee,
+                        title=payload.title, brief=payload.brief)
+        db.add(child)
+        db.flush()
+        db.execute(mission_access.insert().values(mission_id=child.id, member_id=target["id"]))
+        db.add(MissionContract(mission_id=child.id, actor=manager["id"],
+                               request_key=payload.request_key, fingerprint=fingerprint,
+                               details={"parent_id": parent.id, "delegated_to": target["id"],
+                                        "source": "manager_delegation"}))
+        db.add(MissionEvent(mission_id=child.id, revision=1, actor=manager["id"], status="queued"))
+        machine_audit(db, manager, "delegate", child.id, parent_id=parent.id,
+                      delegated_to=target["id"], role=role.value)
+        return {**mission_view(child), "delegated_to": target["id"], "parent_id": parent.id}
+
+
+@router.post("/manager/missions/{mission_id}/filing-report")
+def machine_filing_report(mission_id: str, payload: FilingReport, role: Role = Depends(principal)):
+    if role != Role.FILING_MANAGER:
+        raise HTTPException(403)
+    with session_scope() as db:
+        _, manager = machine_visible(db, mission_id, role)
+    report = file_report(mission_id, payload, role, lookup_filing_property,
+                         allow_member_scoped=True, actor=manager["id"])
+    with session_scope() as db:
+        machine_audit(db, manager, "filing_report", mission_id, role=role.value,
+                      source="Advisor24 property adapter", version=report["version"])
+    return report
+
+
+@router.get("/manager/missions/{mission_id}/properties")
+def machine_filing_properties(mission_id: str, code: str | None = None,
+                               images: bool = False, role: Role = Depends(principal)):
+    if role != Role.FILING_MANAGER:
+        raise HTTPException(403)
+    with session_scope() as db:
+        machine_visible(db, mission_id, role)
+        plan = db.get(FilingBrief, mission_id)
+        if plan is None:
+            raise HTTPException(404, "Filing plan not found")
+        codes = plan.details["codes"] if code is None else [_normalize_code(code)]
+        if not set(codes) <= set(plan.details["codes"]):
+            raise HTTPException(404)
+        machine_audit(db, machine_manager(db, role), "property_read", mission_id,
+                      role=role.value, count=len(codes), source="Advisor24 property adapter")
+    return {"mission_id": mission_id, "source": "Advisor24 property adapter",
+            "items": [lookup_filing_property(item, include_images=images) for item in codes]}
 
 
 @router.put("/missions/{mission_id}/marketing-analysis")
@@ -483,11 +666,11 @@ def submit_filing_report(mission_id: str, payload: FilingReport, role: Role = De
     return file_report(mission_id, payload, role, lookup_filing_property)
 
 
-def file_report(mission_id, payload, role, lookup):
+def file_report(mission_id, payload, role, lookup, *, allow_member_scoped=False, actor=None):
     if role != Role.FILING_MANAGER:
         raise HTTPException(403)
     with session_scope() as db:
-        row, plan = filing_plan(db, mission_id, role)
+        row, plan = filing_plan(db, mission_id, role, allow_member_scoped=allow_member_scoped)
         if row.status != "running" or row.revision != payload.revision:
             raise HTTPException(409, "Stale revision or invalid transition")
         if set(payload.evidence) != set(plan["codes"]) or any(
@@ -504,12 +687,12 @@ def file_report(mission_id, payload, role, lookup):
         counts[decision["decision"]] += 1
         items.append({**observation, **decision})
     with session_scope() as db:
-        row = visible_mission(db, mission_id, role)
+        row = visible_mission(db, mission_id, role, allow_member_scoped=allow_member_scoped)
         version = len(db.scalars(select(MissionEvent.id).where(
             MissionEvent.mission_id == mission_id, MissionEvent.status == "completed")).all()) + 1
         report = {"mission_id": mission_id, "version": version, "items": items,
                   "counts": counts, "gaps": payload.gaps, "advice": payload.advice}
-        transition(db, row, payload.revision, role, "completed", json.dumps(report, ensure_ascii=False))
+        transition(db, row, payload.revision, actor or role, "completed", json.dumps(report, ensure_ascii=False))
     return report
 
 

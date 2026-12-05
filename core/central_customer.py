@@ -1,5 +1,6 @@
 """Organization-only intake using the existing AI Chat identity and consent store."""
 import json
+import re
 import time
 from uuid import uuid4
 
@@ -124,12 +125,59 @@ class CentralCRM(ChatCRM):
         if not central_available(db):
             raise CRMError("migration_required")
         row = db.execute("""
-            SELECT a.*,c.customer_id FROM chat_central_cases a JOIN chat_conversations c ON c.id=a.conversation_id
+            SELECT a.*,c.customer_id,c.session_id,c.workspace FROM chat_central_cases a
+            JOIN chat_conversations c ON c.id=a.conversation_id
             WHERE c.workspace=? AND c.id=?
         """, (CENTRAL_WORKSPACE, case_id)).fetchone()
         if not row or not self._permission(db, row["customer_id"], "advisor_share"):
             raise CRMError("conversation_unavailable")
         return row
+
+    def messages(self, case_id):
+        """Return the consented AI Chat transcript for an authorized manager.
+
+        This is read-only and never exposes the session credential or contact data.
+        """
+        with self.transaction(write=False) as db:
+            row = self._case(db, case_id)
+            session = db.execute("SELECT messages FROM sessions WHERE id=? AND expires>?",
+                                 (row["session_id"], time.time())).fetchone()
+            if not session:
+                raise CRMError("conversation_unavailable")
+            messages = json.loads(session["messages"])
+            return [{key: item[key] for key in ("id", "role", "content", "status") if key in item}
+                    for item in messages]
+
+    def record_manager_reply(self, case_id, request_id, content, actor="customer_relations"):
+        """Record a manager-authored draft reply without delivering it externally.
+
+        ``request_id`` makes retries safe. The stored message is deliberately marked
+        ``draft`` so no transport can mistake it for a sent customer message.
+        """
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", request_id):
+            raise CRMError("invalid_request_id")
+        if not isinstance(content, str) or not 1 <= len(content.strip()) <= 4000:
+            raise CRMError("invalid_reply")
+        with self.transaction() as db:
+            row = self._case(db, case_id)
+            session = db.execute("SELECT messages FROM sessions WHERE id=? AND expires>?",
+                                 (row["session_id"], time.time())).fetchone()
+            if not session:
+                raise CRMError("conversation_unavailable")
+            messages = json.loads(session["messages"])
+            for item in messages:
+                if item.get("request_id") == request_id:
+                    return {"message": {key: item[key] for key in ("id", "role", "content", "status")},
+                            "replayed": True, "external_delivery": "disabled"}
+            message = {"id": "mgr_" + uuid4().hex, "role": "assistant", "content": content.strip(),
+                       "status": "draft", "request_id": request_id, "actor": actor}
+            messages = (messages + [message])[-40:]
+            db.execute("UPDATE sessions SET messages=? WHERE id=?", (json.dumps(messages), row["session_id"]))
+            self._activity(db, CENTRAL_WORKSPACE, actor, "manager_reply_recorded",
+                           customer=row["customer_id"], conversation=case_id,
+                           request_id=request_id, external_delivery="disabled")
+            return {"message": {key: message[key] for key in ("id", "role", "content", "status")},
+                    "replayed": False, "external_delivery": "disabled"}
 
     def case(self, case_id):
         with self.transaction(write=False) as db:

@@ -61,6 +61,11 @@ class Disposition(Input):
     next_action: Literal["await_details", "review_options", "await_customer", "closed"]
 
 
+class ManagerReply(Input):
+    request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{12,80}$")
+    content: str = Field(min_length=1, max_length=4000)
+
+
 class Assignment(Input):
     advisor_tenant_id: int = Field(gt=0, strict=True)
 
@@ -198,6 +203,16 @@ def cases(crm: CentralCRM = Depends(relations)):
 @internal.get("/customer-cases/{case_id}")
 def read_case(case_id: str, crm: CentralCRM = Depends(relations)):
     return invoke(crm.case, case_id)
+
+
+@internal.get("/customer-cases/{case_id}/messages")
+def messages(case_id: str, crm: CentralCRM = Depends(relations)):
+    return {"items": invoke(crm.messages, case_id), "external_delivery": "disabled"}
+
+
+@internal.post("/customer-cases/{case_id}/reply")
+def manager_reply(case_id: str, payload: ManagerReply, crm: CentralCRM = Depends(relations)):
+    return invoke(crm.record_manager_reply, case_id, payload.request_id, payload.content)
 
 
 @internal.post("/customer-cases/{case_id}/suggestions")

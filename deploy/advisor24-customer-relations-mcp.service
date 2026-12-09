@@ -1,0 +1,22 @@
+[Unit]
+Description=Advisor24 Customer Relations MCP
+After=advisor24-web@production.service
+Requires=advisor24-web@production.service
+
+[Service]
+User=advisor24
+Group=advisor24
+WorkingDirectory=/opt/advisor24/production/current
+EnvironmentFile=/etc/advisor24/customer-relations-mcp.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/advisor24/production/current/.venv/bin/python -m scripts.org_remote_mcp --customer-relations-plugin --role CUSTOMER_RELATIONS_MANAGER --port 18084 --cert /etc/letsencrypt/live/advisor24.ir/fullchain.pem --key /etc/letsencrypt/live/advisor24.ir/privkey.pem
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+MemoryHigh=140M
+MemoryMax=190M
+
+[Install]
+WantedBy=multi-user.target

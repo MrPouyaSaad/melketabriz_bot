@@ -211,12 +211,11 @@ def groups_selection_kb(state):
 
 
 def groups_reply_keyboard():
-    """Reply keyboard for the four one-tap area classes (two columns)."""
-    return rk([
-        [AREA_GROUP_LABELS[1], AREA_GROUP_LABELS[2]],
-        [AREA_GROUP_LABELS[3], AREA_GROUP_LABELS[4]],
-        [TEXTS.get("btn_area_back_previous", "برگشت به مرحله قبل"), TEXTS["btn_menu"]],
-    ])
+    """Reply keyboard for the legacy area groups."""
+    labels = [AREA_GROUP_LABELS[gid] for gid in sorted(AREA_GROUP_LABELS)]
+    rows = [labels[index:index + 2] for index in range(0, len(labels), 2)]
+    rows.append([TEXTS.get("btn_area_back_previous", "برگشت به مرحله قبل"), TEXTS["btn_menu"]])
+    return rk(rows)
 
 
 def areas_of_groups_kb(state):

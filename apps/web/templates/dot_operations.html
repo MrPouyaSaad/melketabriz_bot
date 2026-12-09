@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/static/css/dot-console.css">
 </head>
 <body><main>
-  <nav aria-label="Console"><a href="/dot-console/organization">Organization</a> · <a href="/dot-console">Sign in</a></nav>
+  <nav aria-label="Console"><a href="/dot-console/organization">Organization</a> · <a href="/dot-console/bridge">Real-data operations</a> · <a href="/dot-console">Sign in</a></nav>
   <h1>{{ name }} Operations</h1>
   <p>Advisor24 Staging · Synthetic records only · {{ me.display_name }}</p>
   {% if error %}<p role="alert">{{ error }}</p>{% elif request.query_params.get('saved') == '1' %}<p role="status">Saved. Check the mission history below.</p>{% endif %}
@@ -53,6 +53,12 @@
     </tbody></table>
     {% if catalog.next_cursor %}<a href="?{% if mission %}mission_id={{ mission.id }}&amp;{% endif %}{% for k,v in filters.items() if k != 'cursor' %}{{ k }}={{ v|urlencode }}&amp;{% endfor %}cursor={{ catalog.next_cursor|urlencode }}">Next page</a>{% endif %}{% endif %}
     {% if property %}<section id="property"><h3>{{ property.id }} details</h3><dl>{% for key,value in property.items() %}<dt>{{ key|replace('_',' ') }}</dt><dd>{{ value if value is not none else 'Unknown' }}</dd>{% endfor %}</dl></section>{% endif %}
+    {% if property and page == 'filing' and execution_pilot %}
+    <a href="?mission_id={{ mission.id }}&amp;property={{ property.id }}&amp;gallery=1#gallery">Open synthetic gallery</a>
+    {% endif %}
+    {% if gallery %}<section id="gallery"><h3>Synthetic gallery</h3>
+      {% for image in gallery %}<img src="{{ image }}" alt="Synthetic illustration {{ loop.index }}">{% endfor %}
+    </section>{% endif %}
   </section>
   {% endif %}
   {% if page == 'sales' %}<section><h2>Synthetic opportunity</h2><p>STG-LEAD-01 · Apartment buyer · STG-East · up to 8,000,000,000 IRT · no contact details.</p></section>{% endif %}
@@ -61,6 +67,18 @@
   <section><h2>{{ mission.title }}</h2>
     <p>Reference: {{ contract.details.reference }} · ID: <code>{{ mission.id }}</code> · {{ status_names[mission.status] }}</p>
     <p>{{ mission.brief }}</p>
+    {% if page == 'ceo' and execution_pilot %}
+    <form method="post">{{ token() }}
+      <button name="action" value="grant_execution">Authorize filing execution (15 minutes)</button>
+      <button name="action" value="revoke_execution">Revoke filing execution</button>
+      <button name="action" value="grant_read_probe">Authorize one-property read probe</button>
+      <button name="action" value="revoke_read_probe">Revoke read probe</button>
+    </form>
+    {% if mission.status == 'completed' %}<form method="post">{{ token() }}
+      <label>Revision requested <textarea name="note" maxlength="4000" required></textarea></label>
+      <button name="action" value="return_report">Return report for correction</button>
+    </form>{% endif %}
+    {% endif %}
     {% if page == 'customer-relations' %}<h3>Synthetic customer conversation</h3>
       <p>{{ customer }} · {{ requested_property.property_type }} buyer · {{ requested_property.region }} · 10,000,000,000 IRT budget</p>
       <p>{{ scenario }}</p>
@@ -69,6 +87,7 @@
     <h3>Mission history and reports</h3>
     <ol>{% for entry in history %}<li>{{ entry.date }} · {{ entry.status }}{% if entry.kind == 'report' %} · Report #{{ entry.id }}{% endif %}
       {% if entry.text %}<p>{{ entry.text }}</p>{% endif %}
+      {% if entry.ready_for_visit is defined %}<p>Ready for visit: {{ entry.ready_for_visit }}</p>{% endif %}
       {% if entry.ranked %}<table><thead><tr><th>Priority</th><th>Property</th><th>Score</th><th>Reason</th><th>Weakness</th></tr></thead><tbody>{% for row in entry.ranked %}<tr><td>{{ loop.index }}</td><td>{{ row.property }}</td><td>{{ row.score }}</td><td>{{ row.reason }}</td><td>{{ row.weakness }}</td></tr>{% endfor %}</tbody></table>{% endif %}
       {% if entry.kind == 'visit' %}<p>Central inbox visit {{ entry.visit.id }} · {{ entry.visit.status }} · external delivery {{ entry.visit.external_delivery }}</p>{% endif %}
     </li>{% endfor %}</ol>
@@ -88,12 +107,12 @@
       <form method="post">{{ token() }}<h3>Report to CEO</h3>
         <label>Report summary <textarea name="note" maxlength="4000" required></textarea></label>
         {% if page == 'filing' %}
-          {% for priority in range(1, (contract.details.get('property_codes')|length if contract and contract.details.get('property_codes') else 10) + 1) %}
+          {% for priority in range(1, 11) %}
           <fieldset><legend>Priority {{ priority }}</legend>
-            <label>Property <select name="property_id" required><option value="">Select a file</option>{% for key in fixtures %}<option value="{{ key }}">{{ key }}</option>{% endfor %}</select></label>
-            <label>Score (0–100) <input name="score" type="number" min="0" max="100" required></label>
-            <label>Reason <textarea name="reason" maxlength="500" required></textarea></label>
-            <label>Weakness <textarea name="weakness" maxlength="500" required></textarea></label>
+            <label>Property <select name="property_id"><option value="">Leave empty if unused</option>{% for key in fixtures %}<option value="{{ key }}">{{ key }}</option>{% endfor %}</select></label>
+            <label>Score (0–100) <input name="score" type="number" min="0" max="100"></label>
+            <label>Reason <textarea name="reason" maxlength="500"></textarea></label>
+            <label>Weakness <textarea name="weakness" maxlength="500"></textarea></label>
           </fieldset>
           {% endfor %}
         {% endif %}

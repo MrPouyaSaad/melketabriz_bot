@@ -27,6 +27,19 @@ from scripts.test_org_core import OrgCoreFixture
 from scripts.org_mcp import build_server
 
 
+class AreaDirectoryCacheTests(unittest.TestCase):
+    def test_customer_area_directory_uses_cached_snapshot_only(self):
+        with patch.object(
+            routes,
+            "area_options_for_bot",
+            return_value={"areas": [{"id": "area-1", "name": "ولیعصر"}]},
+        ) as area_source:
+            directory = routes._area_directory()
+
+        area_source.assert_called_once_with("tenant_001", cached_only=True)
+        self.assertEqual(directory["area-1"]["name"], "ولیعصر")
+
+
 class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
@@ -97,6 +110,51 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
     def grant(self, purpose, grant=True):
         return self.public("POST", "consent", json={"purpose": purpose, "version": NOTICE, "grant": grant})
 
+    def test_ai_chat_like_does_not_create_visit(self):
+        self.assertEqual(self.public("GET", "session").status_code, 200)
+        token = self.client.cookies.get("advisor24_org_chat_session")
+        self.store.record_property_cards(token, CENTRAL_WORKSPACE, [
+            {"code": "123", "sent": True, "liked": False},
+        ])
+
+        liked = self.public("POST", "cards/123/like")
+
+        self.assertEqual(liked.status_code, 200, liked.text)
+        self.assertTrue(liked.json()["liked"])
+        self.assertEqual(self.request("GET", "/visit-inbox", Role.CEO).json()["items"], [])
+
+    def test_explicit_visit_is_registered_once_without_assignment(self):
+        self.assertEqual(self.public("GET", "session").status_code, 200)
+        token = self.client.cookies.get("advisor24_org_chat_session")
+        self.crm.save_needs(token, {"transaction": "buy", "budget_max": 500}, {})
+        case = self.crm.customer_case(token)
+        self.crm.suggest_for_customer(token, case["needs_updated_at"], ["123"])
+        case_id = self.crm.customer_case(token)["conversation_id"]
+
+        self.qualifies(case_id)
+        for purpose in ("advisor_share", "phone_contact", "viewing"):
+            self.assertEqual(self.grant(purpose).status_code, 200)
+
+        unconfirmed = self.public("POST", "visit", json={
+            "property_code": "123", "explicitly_confirmed": False})
+        self.assertEqual(unconfirmed.status_code, 422)
+        self.assertEqual(self.request("GET", "/visit-inbox", Role.CEO).json()["items"], [])
+
+        with patch.object(routes, "lookup_filing_property", return_value={
+                "status": "found", "specifications": {"is_published": True}}):
+            first = self.public("POST", "visit", json={
+                "property_code": "123", "explicitly_confirmed": True})
+            second = self.public("POST", "visit", json={
+                "property_code": "123", "explicitly_confirmed": True})
+
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertTrue(first.json()["registered"])
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(second.json()["id"], first.json()["id"])
+        inbox = self.request("GET", "/visit-inbox", Role.CEO).json()["items"]
+        self.assertEqual(len(inbox), 1)
+        self.assertIsNone(inbox[0]["advisor_tenant_id"])
+
     def test_central_workflow_with_revocation_owner_and_reporter(self):
         self.assertEqual(self.public("GET", "session").status_code, 200)
         self.assertEqual(self.public("GET", "intake-form").status_code, 200)
@@ -154,7 +212,9 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         self.assertTrue(notice())
         self.assertTrue(notice())
         self.assertEqual(len(calls), 1)
-        self.assertNotIn("09123456789", str(calls))
+        # The full number is allowed only in the private owner delivery payload;
+        # public inbox views and logs continue to redact it.
+        self.assertIn("09123456789", str(calls))
         assign_url = "/api/org/visit-inbox/" + visit["id"] + "/assignment"
         body = {"advisor_tenant_id": self.advisor_id}
         self.client.cookies.set("fixture-csrf", "synthetic-csrf")
@@ -476,7 +536,7 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
             started, release, stopping = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
             class Transport:
-                async def send_message(self, destination, text):
+                async def send_message(self, destination, text, reply_markup=None):
                     deliveries.append((destination, text))
                     started.set()
                     await release.wait()
@@ -520,7 +580,7 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
 
         uncertain = self._queue_worker_visit("456")
         class AmbiguousTransport:
-            async def send_message(self, destination, text):
+            async def send_message(self, destination, text, reply_markup=None):
                 deliveries.append((destination, text))
                 raise TimeoutError("synthetic lost acknowledgement")
 

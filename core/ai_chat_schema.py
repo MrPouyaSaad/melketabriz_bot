@@ -7,7 +7,9 @@ import sqlite3
 
 MIGRATIONS = ("001_crm.sql", "002_service_ownership.sql", "003_report_outbox.sql",
               "004_central_visit.sql", "005_central_visit_outbox.sql", "006_visit_worker_errors.sql",
-              "007_dot_staging_visits.sql")
+              "007_dot_staging_visits.sql", "008_reporter_access.sql",
+              "009_reporter_delivery_status.sql", "010_visit_report_routes.sql",
+              "011_central_chat_contact.sql")
 
 
 def migrate(path, *, target=3):
@@ -86,4 +88,4 @@ if __name__ == "__main__":
         finally:
             connection.close()
     else:
-        migrate(args.database, target=7 if args.dot_staging else 6 if args.central else 3)
+        migrate(args.database, target=len(MIGRATIONS) if (args.dot_staging or args.central) else 3)

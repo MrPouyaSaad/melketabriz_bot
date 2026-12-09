@@ -319,15 +319,30 @@ try {
         $commands = @(,([string[]]@('scripts/deployment_preflight.py', '--self-test')))
     }
     if ($Scope -eq 'FEATURE_RELEASE') {
-        $commands = @(
-            @('scripts/test_feature_release.py'),
-            @('scripts/smoke_release_pipeline.py'),
-            @('scripts/smoke_release_controls.py'),
-            @('scripts/smoke_release_flow.py'),
-            @('scripts/deployment_preflight.py', '--self-test'),
-            @('-m', 'unittest', 'scripts.test_ai_chat'),
-            @('scripts/test_ai_chat_ui.py')
-        )
+        if ($FeatureModule -eq 'search_pagination') {
+            $commands = @(
+                @('scripts/test_search_pagination_release.py'),
+                @('scripts/smoke_link_source_pagination.py'),
+                @('scripts/smoke_property_selection.py'),
+                @('scripts/smoke_nightly_link_refresh.py'),
+                @('scripts/smoke_release_pipeline.py'),
+                @('scripts/smoke_release_controls.py'),
+                @('scripts/smoke_release_flow.py'),
+                @('scripts/deployment_preflight.py', '--self-test')
+            )
+        } elseif ($FeatureModule -eq 'ai_chat') {
+            $commands = @(
+                @('scripts/test_feature_release.py'),
+                @('scripts/smoke_release_pipeline.py'),
+                @('scripts/smoke_release_controls.py'),
+                @('scripts/smoke_release_flow.py'),
+                @('scripts/deployment_preflight.py', '--self-test'),
+                @('-m', 'unittest', 'scripts.test_ai_chat'),
+                @('scripts/test_ai_chat_ui.py')
+            )
+        } else {
+            throw "Unsupported FEATURE_RELEASE module: $FeatureModule"
+        }
         if ($SkipTests) { throw 'Feature releases require all focused tests; SkipTests is not allowed' }
     }
     if ($SkipTests) {

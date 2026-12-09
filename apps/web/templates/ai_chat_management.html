@@ -1,76 +1,567 @@
 {% extends "base.html" %}
+
+{% block head_extra %}
+<style>
+/* ===== مدیریت AI Chat — استایل محدود به همین صفحه ===== */
+.aim-page{display:grid;gap:24px}
+.aim-muted{color:var(--muted);font-size:13px;line-height:1.9}
+.aim-muted b{color:var(--text)}
+.aim-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.aim-back{min-height:42px;display:inline-flex;align-items:center;gap:8px;padding:8px 13px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--muted);text-decoration:none}
+.aim-back:hover{border-color:var(--brand-line);background:var(--brand-soft);color:var(--brand)}
+
+.aim-hero{position:relative;overflow:hidden;padding:22px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(135deg,var(--surface),var(--surface-2));box-shadow:var(--shadow)}
+.aim-hero:before{content:"";position:absolute;inset:auto -120px -140px auto;width:320px;height:320px;border-radius:50%;background:radial-gradient(circle,var(--brand-soft),transparent 65%);opacity:.9;pointer-events:none}
+.aim-hero-inner{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(260px,.7fr);gap:24px;align-items:center}
+.aim-title-group h1{margin:0 0 8px}
+.aim-kicker{display:inline-flex;align-items:center;gap:7px;margin-bottom:10px;padding:5px 10px;border:1px solid var(--brand-line);border-radius:999px;background:var(--brand-soft);color:var(--brand);font-size:12px;font-weight:700}
+.aim-hero-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.aim-stat{padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.aim-stat small{display:block;margin-bottom:4px;color:var(--muted);font-size:11px}
+.aim-stat strong{display:block;color:var(--text);font-size:24px;line-height:1.3}
+.aim-stat span{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+
+.aim-grid-2{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(300px,.9fr);gap:24px}
+.aim-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.aim-card{min-width:0;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--shadow)}
+.aim-card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.aim-card-head h2,.aim-card-head h3{margin:0}
+.aim-card-head p{margin:4px 0 0}
+
+.aim-workspace{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px;border:1px solid var(--line);border-radius:15px;background:var(--surface);text-decoration:none;color:inherit;transition:transform .15s ease,border-color .15s ease,background .15s ease}
+.aim-workspace:hover{transform:translateY(-2px);border-color:var(--brand-line);background:var(--brand-soft)}
+.aim-workspace-icon{width:46px;height:46px;flex:none;display:grid;place-items:center;border-radius:14px;background:var(--brand-soft);color:var(--brand)}
+.aim-workspace-copy{min-width:0;flex:1}
+.aim-workspace-copy b{display:block;color:var(--text);font-size:15px}
+.aim-workspace-copy small{display:block;margin-top:3px;color:var(--muted);font-size:12px}
+.aim-workspace-arrow{color:var(--muted)}
+
+.aim-service-list{display:grid;gap:10px}
+.aim-service-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2)}
+.aim-service-meta{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+.aim-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--muted);font-size:12px;white-space:nowrap}
+.aim-chip.good{border-color:var(--success-soft);background:var(--success-soft);color:var(--green)}
+.aim-chip.bad{border-color:var(--danger-soft);background:var(--danger-soft);color:var(--red)}
+.aim-chip.warn{border-color:var(--warning-soft);background:var(--warning-soft);color:var(--amber)}
+.aim-chip.brand{border-color:var(--brand-line);background:var(--brand-soft);color:var(--brand)}
+
+.aim-form{display:grid;gap:14px}
+.aim-switches{display:grid;gap:10px}
+.aim-switch{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2);cursor:pointer}
+.aim-switch span{display:grid;gap:3px}
+.aim-switch b{font-size:14px}
+.aim-switch small{color:var(--muted);font-size:12px}
+.aim-switch input{width:44px;height:24px;accent-color:var(--brand);cursor:pointer}
+.aim-public-link{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px;border:1px dashed var(--brand-line);border-radius:14px;background:var(--brand-soft)}
+.aim-public-link a{color:var(--brand);font-weight:700;overflow-wrap:anywhere}
+.aim-actions{display:flex;flex-wrap:wrap;gap:8px}
+.aim-primary{min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;border:1px solid var(--brand);border-radius:11px;background:var(--brand);color:#fff;text-decoration:none;cursor:pointer}
+.aim-secondary{min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--muted);text-decoration:none;cursor:pointer}
+
+.aim-stage-list{display:grid;gap:8px;margin-bottom:16px}
+.aim-stage{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border:1px solid var(--line);border-radius:13px;background:var(--surface-2)}
+.aim-stage-title{min-width:0}
+.aim-stage-title b{display:block;color:var(--text);font-size:13px}
+.aim-stage-title small{display:block;color:var(--muted);font-size:11px}
+.aim-stage-pos{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+
+.aim-stage-form{display:grid;grid-template-columns:1fr 1.4fr 120px auto;gap:10px;align-items:end}
+.aim-field{display:grid;gap:6px}
+.aim-field span{color:var(--muted);font-size:12px}
+.aim-field input,.aim-field select{min-height:42px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);padding:8px 10px}
+.aim-inline-check{min-height:42px;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:12px;color:var(--muted)}
+.aim-inline-check input{accent-color:var(--brand)}
+
+.aim-lead-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px}
+.aim-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.aim-tab{min-height:38px;padding:7px 12px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:12px;cursor:pointer}
+.aim-tab.is-active{background:var(--brand-soft);color:var(--brand)}
+.aim-search{flex:1;min-width:220px;display:flex;align-items:center;gap:8px;padding-inline:12px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--muted)}
+.aim-search input{width:100%;min-width:0;border:0;background:transparent;box-shadow:none!important}
+.aim-leads{display:grid;gap:14px}
+.aim-lead{padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--shadow)}
+.aim-lead-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+.aim-lead-id{font-weight:800;color:var(--text)}
+.aim-lead-head .aim-chip:last-child{margin-inline-start:auto}
+.aim-lead-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,.8fr);gap:16px}
+.aim-requirements{min-height:92px;padding:13px;border:1px solid var(--line);border-radius:13px;background:var(--surface-2);color:var(--text);font-size:13px;line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere}
+.aim-lead-forms{display:grid;gap:10px}
+.aim-mini-form{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;padding:10px;border:1px solid var(--line);border-radius:13px;background:var(--surface-2)}
+.aim-mini-form.one{grid-template-columns:1fr auto}
+.aim-contact-form{padding:10px;border:1px solid var(--line);border-radius:13px;background:var(--surface-2)}
+.aim-contact-form button{width:100%}
+.aim-report{margin-bottom:10px;padding:10px 12px;border:1px solid var(--line);border-radius:13px;background:var(--surface-2);color:var(--muted);font-size:12px;line-height:1.8}
+.aim-report b{color:var(--text)}
+.aim-report.error{border-color:var(--danger-soft);background:var(--danger-soft);color:var(--red)}
+.aim-pagination{display:flex;gap:8px;margin-top:16px}
+.aim-pagination a{min-height:40px;display:inline-flex;align-items:center;padding:8px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surface);text-decoration:none;color:var(--muted)}
+
+.aim-list{display:grid;gap:10px}
+.aim-list-item{padding:13px;border:1px solid var(--line);border-radius:13px;background:var(--surface-2)}
+.aim-list-item b{display:block;margin-bottom:5px;color:var(--text);font-size:13px}
+.aim-list-item p{margin:0;color:var(--muted);font-size:12px;line-height:1.8;overflow-wrap:anywhere}
+.aim-usage{display:grid;gap:10px}
+.aim-usage-row{display:grid;grid-template-columns:120px repeat(4,minmax(0,1fr));gap:8px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--surface-2)}
+.aim-usage-row b{font-size:13px;color:var(--text)}
+.aim-usage-row span{font-size:12px;color:var(--muted)}
+.aim-empty{padding:34px 16px;border:1px dashed var(--line);border-radius:16px;color:var(--muted);text-align:center}
+.aim-empty[hidden]{display:none}
+
+@media(max-width:1199px){
+  .aim-hero-inner,.aim-grid-2{grid-template-columns:1fr}
+  .aim-stage-form{grid-template-columns:1fr 1fr}
+  .aim-lead-body{grid-template-columns:1fr}
+}
+@media(max-width:767px){
+  .aim-hero{padding:18px}
+  .aim-hero-stats,.aim-grid-3{grid-template-columns:1fr}
+  .aim-service-row{grid-template-columns:1fr}
+  .aim-stage-form,.aim-mini-form,.aim-mini-form.one{grid-template-columns:1fr}
+  .aim-lead-head .aim-chip:last-child{margin-inline-start:0}
+  .aim-search{order:-1;width:100%;min-width:0}
+  .aim-usage-row{grid-template-columns:1fr}
+}
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<span>دستیار هوشمند</span><i aria-hidden="true">/</i><b aria-current="page">مدیریت گفت‌وگوی هوشمند</b>
+{% endblock %}
+
 {% block content %}
-<h1>مدیریت گفت‌وگوی هوشمند</h1>
-{% if not bot_id %}
-<section class="panel"><h2>فضاهای کاری</h2>
-<ul>{% for key, name in workspaces %}<li><a href="/panel/ai-chat/{{ key|urlencode }}">{{ name }}</a></li>
-{% else %}<li>فضای کاری در دسترس نیست.</li>{% endfor %}</ul></section>
-{% if services %}
-<section class="panel"><h2>سرویس‌های ثبت‌شده</h2><ul>
-{% for item in services %}<li>{{ item.assistant_bot_id }} · {{ item.id }} · مالک {{ item.owner_id }} · سرویس {{ 'فعال' if item.enabled else 'غیرفعال' }} · پیوند {{ 'فعال' if item.link_enabled else 'غیرفعال' }}</li>{% endfor %}
-</ul></section>
-{% endif %}
-{% else %}
-<p><a href="/panel/ai-chat">همهٔ فضاهای کاری</a></p>
-<section class="panel"><h2>سرویس و پیوند عمومی</h2>
-{% if service %}
-<p>{{ service.assistant_bot_id }} · {{ service.id }}</p>
-<p>{{ stats.conversations }} گفت‌وگو · {{ stats.customers }} مشتری · {{ stats.leads }} سرنخ</p>
-<p><a href="/ai-chat/s/{{ service.public_key }}">پیوند گفت‌وگو</a> · {% if service.enabled and service.link_enabled %}فعال{% else %}غیرفعال{% endif %}</p>
-{% endif %}
-<form method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<label><input name="enabled" type="checkbox" value="true" {% if service and service.enabled %}checked{% endif %}> سرویس فعال</label>
-<label><input name="link_enabled" type="checkbox" value="true" {% if service and service.link_enabled %}checked{% endif %}> پیوند عمومی فعال</label>
-<button name="action" value="service">ذخیرهٔ سرویس</button></form></section>
-{% if service %}
-<section class="panel"><h2>مراحل</h2>
-<ul>{% for stage in stages %}<li>{{ stage.label }} ({{ stage.id }}) · ترتیب {{ stage.position }}{% if stage.terminal %} · پایانی{% endif %}</li>{% endfor %}</ul>
-<form method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<label>شناسهٔ مرحله <input name="stage" required pattern="[a-z][a-z0-9_-]{0,31}"></label>
-<label>عنوان <input name="label" maxlength="64" required></label>
-<label>ترتیب <input name="position" type="number" min="0" max="1000" value="0"></label>
-<label><input name="terminal" type="checkbox" value="true"> مرحلهٔ پایانی</label>
-<button name="action" value="stage">ذخیرهٔ مرحله</button></form></section>
-<section class="panel"><h2>سرنخ‌ها</h2>
-{% for lead in leads %}
-<article>
-<p>{{ lead.id }} · {{ lead.stage }} · <a href="/panel/ai-chat/{{ bot_id|urlencode }}/reports/{{ lead.id }}">شناسه‌های گزارش</a></p>
-<p>گزارشگر: {{ lead.report_status or 'ثبت‌نشده' }} · تلاش‌ها: {{ lead.report_attempts or 0 }}{% if lead.report_error %} · خطا: {{ lead.report_error }}{% endif %}</p>
-<p dir="ltr">{{ lead.requirements }}</p>
-{% if not lead.closed_at %}
+<div class="aim-page">
 
-<form method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="move">
-<input type="hidden" name="lead_id" value="{{ lead.id }}">
-<label>مرحله <select name="stage">{% for stage in stages %}<option value="{{ stage.id }}" {% if stage.id == lead.stage %}selected{% endif %}>{{ stage.label }}</option>{% endfor %}</select></label>
-<label>دلیل <select name="reason"><option value="progress">پیشرفت</option><option value="lost">از دست رفته</option><option value="finalized">نهایی‌شده</option></select></label>
-<button>ذخیرهٔ وضعیت</button></form>
-<form method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="lead_id" value="{{ lead.id }}">
-<label>فعالیت <select name="reason"><option value="follow_up">پیگیری</option><option value="viewing_completed">بازدید انجام شد</option><option value="viewing_cancelled">بازدید لغو شد</option></select></label>
-<button name="action" value="activity">ثبت فعالیت</button>
-</form>
-<form method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="lead_id" value="{{ lead.id }}">
-<button name="action" value="contact">نمایش شمارهٔ تماس (با رضایت مشتری)</button>
-</form>{% endif %}</article>
-{% else %}<p>سرنخی ثبت نشده است.</p>{% endfor %}
-{% if page > 1 %}<a href="?page={{ page - 1 }}">صفحهٔ قبل</a>{% endif %}
-{% if has_more %}<a href="?page={{ page + 1 }}">صفحهٔ بعد</a>{% endif %}
-</section>
+  {% if not bot_id %}
+  <div class="page-heading">
+    <div>
+      <h1>مدیریت گفت‌وگوی هوشمند</h1>
+      <p class="aim-muted">فضای کاری موردنظر را انتخاب کنید تا سرویس، پیوند عمومی، مراحل سرنخ، مشتریان تأییدشده و مصرف هوش مصنوعی همان فضا را مدیریت کنید.</p>
+    </div>
+  </div>
 
-<section class="panel"><h2>مشتریان تأییدشده</h2><ul>
-{% for customer in customers %}<li>{{ customer.id }} · {{ customer.identities }} · {{ customer.conversations }} گفت‌وگو · رضایت‌های فعال: {{ customer.consents or 'هیچ‌کدام' }}</li>
-{% else %}<li>مشتری تأییدشده‌ای ثبت نشده است.</li>{% endfor %}</ul></section>
-<section class="panel"><h2>تاریخچهٔ فعالیت</h2><ul>
-{% for event in activities %}<li>{{ event.created_at }} · {{ event.action }} · {{ event.actor }} · {{ event.lead_id or event.customer_id or 'تنظیمات' }} · {{ event.details }}</li>
-{% else %}<li>فعالیتی ثبت نشده است.</li>{% endfor %}</ul></section>
-<section class="panel"><h2>مصرف هوش مصنوعی</h2><ul>
-{% for row in usage %}<li>{{ row.billing_month }} · {{ row.attempts }} تلاش · هزینه به میکرودلار:
-رزرو {{ row.held }}، تخمینی {{ row.estimated if row.estimated is not none else 'نامشخص' }}، اعلام‌شده {{ row.reported if row.reported is not none else 'نامشخص' }}، تطبیق‌شده {{ row.reconciled if row.reconciled is not none else 'نامشخص' }}</li>
-{% else %}<li>مصرفی ثبت نشده است.</li>{% endfor %}</ul></section>
-{% endif %}
-{% endif %}
+  <section class="aim-grid-2">
+    <div class="aim-card">
+      <div class="aim-card-head">
+        <div>
+          <h2>فضاهای کاری</h2>
+          <p class="aim-muted">هر فضا یک ورودی مستقل برای گفت‌وگو و مدیریت سرنخ دارد.</p>
+        </div>
+        <span class="aim-chip brand">{{ workspaces|length }} فضا</span>
+      </div>
+
+      <div class="aim-list">
+        {% for key, name in workspaces %}
+        <a class="aim-workspace" href="/panel/ai-chat/{{ key|urlencode }}">
+          <span class="aim-workspace-icon" data-icon="bot" aria-hidden="true"></span>
+          <span class="aim-workspace-copy">
+            <b>{{ name }}</b>
+            <small>شناسهٔ فضا: {{ key }}</small>
+          </span>
+          <span class="aim-workspace-arrow">←</span>
+        </a>
+        {% else %}
+        <div class="aim-empty">فضای کاری در دسترس نیست.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if services %}
+    <div class="aim-card">
+      <div class="aim-card-head">
+        <div>
+          <h2>سرویس‌های ثبت‌شده</h2>
+          <p class="aim-muted">وضعیت فعال‌بودن سرویس و پیوند عمومی هر دستیار.</p>
+        </div>
+        <span class="aim-chip">{{ services|length }} سرویس</span>
+      </div>
+
+      <div class="aim-service-list">
+        {% for item in services %}
+        <article class="aim-service-row">
+          <div>
+            <b>{{ item.assistant_bot_id }}</b>
+            <div class="aim-service-meta">
+              <span class="aim-chip">سرویس {{ item.id }}</span>
+              <span class="aim-chip">مالک {{ item.owner_id }}</span>
+            </div>
+          </div>
+          <div class="aim-service-meta">
+            <span class="aim-chip {{ 'good' if item.enabled else 'bad' }}">سرویس {{ 'فعال' if item.enabled else 'غیرفعال' }}</span>
+            <span class="aim-chip {{ 'good' if item.link_enabled else 'bad' }}">پیوند {{ 'فعال' if item.link_enabled else 'غیرفعال' }}</span>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  {% else %}
+  <div class="aim-topbar">
+    <a class="aim-back" href="/panel/ai-chat"><span aria-hidden="true">→</span>همهٔ فضاهای کاری</a>
+  </div>
+
+  <section class="aim-hero">
+    <div class="aim-hero-inner">
+      <div class="aim-title-group">
+        <span class="aim-kicker"><span data-icon="bot" aria-hidden="true"></span>مدیریت دستیار هوشمند</span>
+        <h1>مدیریت گفت‌وگوی هوشمند</h1>
+        <p class="aim-muted">در این بخش سرویس عمومی، مراحل فروش، سرنخ‌ها، رضایت مشتری، تاریخچه و مصرف AI همین فضای کاری مدیریت می‌شود.</p>
+        {% if service %}
+        <div class="aim-service-meta">
+          <span class="aim-chip brand">بات {{ service.assistant_bot_id }}</span>
+          <span class="aim-chip">سرویس {{ service.id }}</span>
+          <span class="aim-chip {{ 'good' if service.enabled else 'bad' }}">سرویس {{ 'فعال' if service.enabled else 'غیرفعال' }}</span>
+          <span class="aim-chip {{ 'good' if service.link_enabled else 'bad' }}">پیوند {{ 'فعال' if service.link_enabled else 'غیرفعال' }}</span>
+        </div>
+        {% else %}
+        <div class="aim-service-meta">
+          <span class="aim-chip warn">سرویس هنوز ثبت نشده یا در دسترس نیست.</span>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="aim-hero-stats">
+        <div class="aim-stat"><small>گفت‌وگو</small><strong>{{ stats.conversations if stats else 'ناموجود' }}</strong><span>کل مکالمه‌ها</span></div>
+        <div class="aim-stat"><small>مشتری</small><strong>{{ stats.customers if stats else 'ناموجود' }}</strong><span>کاربران یکتا</span></div>
+        <div class="aim-stat"><small>سرنخ</small><strong>{{ stats.leads if stats else 'ناموجود' }}</strong><span>پرونده‌های فروش</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="aim-grid-2">
+    <div class="aim-card">
+      <div class="aim-card-head">
+        <div>
+          <h2>سرویس و پیوند عمومی</h2>
+          <p class="aim-muted">فعال‌بودن سرویس و امکان دسترسی عمومی به صفحهٔ گفت‌وگو را کنترل کنید.</p>
+        </div>
+      </div>
+
+      {% if service and service.public_key %}
+      <div class="aim-public-link">
+        <span data-icon="layers" aria-hidden="true"></span>
+        <span>پیوند گفت‌وگو:</span>
+        <a href="/ai-chat/s/{{ service.public_key }}" target="_blank" rel="noopener">/ai-chat/s/{{ service.public_key }}</a>
+      </div>
+      {% else %}
+      <div class="aim-public-link">
+        <span data-icon="help" aria-hidden="true"></span>
+        <span>پیوند عمومی هنوز در دسترس نیست.</span>
+      </div>
+      {% endif %}
+
+      <form class="aim-form" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="aim-switches">
+          <label class="aim-switch">
+            <span>
+              <b>سرویس فعال</b>
+              <small>وقتی خاموش باشد، دستیار برای این فضا پاسخ‌گویی نمی‌کند.</small>
+            </span>
+            <input name="enabled" type="checkbox" value="true" {% if service and service.enabled %}checked{% endif %}>
+          </label>
+          <label class="aim-switch">
+            <span>
+              <b>پیوند عمومی فعال</b>
+              <small>در صورت خاموش‌بودن، لینک گفت‌وگو برای مشتریان غیرفعال می‌شود.</small>
+            </span>
+            <input name="link_enabled" type="checkbox" value="true" {% if service and service.link_enabled %}checked{% endif %}>
+          </label>
+        </div>
+        <div class="aim-actions">
+          <button class="aim-primary" name="action" value="service">ذخیرهٔ سرویس</button>
+        </div>
+      </form>
+    </div>
+
+    {% if service %}
+    <div class="aim-card">
+      <div class="aim-card-head">
+        <div>
+          <h2>مراحل سرنخ</h2>
+          <p class="aim-muted">مراحل مسیر پیگیری مشتری را تعریف یا اصلاح کنید.</p>
+        </div>
+        <span class="aim-chip">{{ stages|length }} مرحله</span>
+      </div>
+
+      <div class="aim-stage-list">
+        {% for stage in stages %}
+        <div class="aim-stage">
+          <span class="aim-stage-title">
+            <b>{{ stage.label }}</b>
+            <small>{{ stage.id }}</small>
+          </span>
+          <span class="aim-stage-pos">
+            ترتیب {{ stage.position }}
+            {% if stage.terminal %}<span class="aim-chip good">پایانی</span>{% endif %}
+          </span>
+        </div>
+        {% else %}
+        <div class="aim-empty">مرحله‌ای ثبت نشده است.</div>
+        {% endfor %}
+      </div>
+
+      <form class="aim-stage-form" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="aim-field">
+          <span>شناسهٔ مرحله</span>
+          <input name="stage" required pattern="[a-z][a-z0-9_-]{0,31}" placeholder="follow_up">
+        </label>
+        <label class="aim-field">
+          <span>عنوان</span>
+          <input name="label" maxlength="64" required placeholder="پیگیری اولیه">
+        </label>
+        <label class="aim-field">
+          <span>ترتیب</span>
+          <input name="position" type="number" min="0" max="1000" value="0">
+        </label>
+        <label class="aim-inline-check">
+          <input name="terminal" type="checkbox" value="true">
+          مرحلهٔ پایانی
+        </label>
+        <button class="aim-primary" name="action" value="stage">ذخیرهٔ مرحله</button>
+      </form>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if service %}
+  <section class="aim-card">
+    <div class="aim-card-head">
+      <div>
+        <h2>سرنخ‌ها</h2>
+        <p class="aim-muted">مدیریت مرحله، ثبت فعالیت، مشاهدهٔ وضعیت گزارشگر و نمایش شماره فقط با رضایت مشتری.</p>
+      </div>
+      <span class="aim-chip" id="aim-lead-count">{{ leads|length }} سرنخ</span>
+    </div>
+
+    {% if leads %}
+    <div class="aim-lead-toolbar">
+      <div class="aim-tabs" role="tablist" aria-label="فیلتر سرنخ‌ها">
+        <button type="button" class="aim-tab is-active" data-lead-filter="all" role="tab">همه</button>
+        <button type="button" class="aim-tab" data-lead-filter="reported" role="tab">گزارشگر ثبت‌شده</button>
+        <button type="button" class="aim-tab" data-lead-filter="error" role="tab">دارای خطا</button>
+        <button type="button" class="aim-tab" data-lead-filter="open" role="tab">باز</button>
+      </div>
+      <label class="aim-search">
+        <span data-icon="search" aria-hidden="true"></span>
+        <input type="search" id="aim-lead-search" placeholder="جست‌وجوی شناسه، مرحله یا نیاز مشتری" aria-label="جست‌وجوی سرنخ">
+      </label>
+    </div>
+
+    <div class="aim-leads" id="aim-leads">
+      {% for lead in leads %}
+      <article class="aim-lead"
+        data-report="{{ lead.report_status or '' }}"
+        data-error="{{ '1' if lead.report_error else '0' }}"
+        data-open="{{ '1' if not lead.closed_at else '0' }}"
+        data-search="{{ lead.id|e }} {{ lead.stage|e }} {{ lead.requirements|e }}">
+        <div class="aim-lead-head">
+          <span class="aim-lead-id">سرنخ {{ lead.id }}</span>
+          <span class="aim-chip brand">مرحله: {{ lead.stage }}</span>
+          {% if lead.closed_at %}
+          <span class="aim-chip">بسته‌شده</span>
+          {% else %}
+          <span class="aim-chip good">باز</span>
+          {% endif %}
+          <a class="aim-chip" href="/panel/ai-chat/{{ bot_id|urlencode }}/reports/{{ lead.id }}">شناسه‌های گزارش</a>
+        </div>
+
+        <div class="aim-report {{ 'error' if lead.report_error else '' }}">
+          <b>گزارشگر:</b> {{ lead.report_status or 'ثبت‌نشده' }} ·
+          <b>تلاش‌ها:</b> {{ lead.report_attempts or 0 }}
+          {% if lead.report_error %} · <b>خطا:</b> {{ lead.report_error }}{% endif %}
+        </div>
+
+        <div class="aim-lead-body">
+          <div>
+            <div class="aim-requirements" dir="rtl">{{ lead.requirements or 'نیاز مشتری ثبت نشده است.' }}</div>
+          </div>
+
+          <div class="aim-lead-forms">
+            {% if not lead.closed_at %}
+            <form class="aim-mini-form" method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="action" value="move">
+              <input type="hidden" name="lead_id" value="{{ lead.id }}">
+              <label class="aim-field">
+                <span>مرحله</span>
+                <select name="stage">
+                  {% for stage in stages %}
+                  <option value="{{ stage.id }}" {% if stage.id == lead.stage %}selected{% endif %}>{{ stage.label }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              <label class="aim-field">
+                <span>دلیل</span>
+                <select name="reason">
+                  <option value="progress">پیشرفت</option>
+                  <option value="lost">از دست رفته</option>
+                  <option value="finalized">نهایی‌شده</option>
+                </select>
+              </label>
+              <button class="aim-primary">ذخیرهٔ وضعیت</button>
+            </form>
+
+            <form class="aim-mini-form one" method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="lead_id" value="{{ lead.id }}">
+              <label class="aim-field">
+                <span>فعالیت</span>
+                <select name="reason">
+                  <option value="follow_up">پیگیری</option>
+                  <option value="viewing_completed">بازدید انجام شد</option>
+                  <option value="viewing_cancelled">بازدید لغو شد</option>
+                </select>
+              </label>
+              <button class="aim-secondary" name="action" value="activity">ثبت فعالیت</button>
+            </form>
+
+            <form class="aim-contact-form" method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="lead_id" value="{{ lead.id }}">
+              <button class="aim-secondary" name="action" value="contact">نمایش شمارهٔ تماس با رضایت مشتری</button>
+            </form>
+            {% else %}
+            <div class="aim-empty">این سرنخ بسته شده است.</div>
+            {% endif %}
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+
+    <div class="aim-empty" id="aim-lead-empty" hidden>سرنخی با این فیلتر پیدا نشد.</div>
+
+    {% if page > 1 or has_more %}
+    <div class="aim-pagination">
+      {% if page > 1 %}<a href="?page={{ page - 1 }}">صفحهٔ قبل</a>{% endif %}
+      {% if has_more %}<a href="?page={{ page + 1 }}">صفحهٔ بعد</a>{% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="aim-empty">سرنخی ثبت نشده است.</div>
+    {% endif %}
+  </section>
+
+  <section class="aim-grid-3">
+    <div class="aim-card">
+      <div class="aim-card-head">
+        <div>
+          <h2>مشتریان تأییدشده</h2>
+          <p class="aim-muted">شناسه‌ها، تعداد مکالمه و رضایت‌های فعال.</p>
+        </div>
+      </div>
+
+      <div class="aim-list">
+        {% for customer in customers %}
+        <article class="aim-list-item">
+          <b>مشتری {{ customer.id }}</b>
+          <p>{{ customer.identities }}</p>
+          <p>{{ customer.conversations }} گفت‌وگو · رضایت‌های فعال: {{ customer.consents or 'هیچ‌کدام' }}</p>
+        </article>
+        {% else %}
+        <div class="aim-empty">مشتری تأییدشده‌ای ثبت نشده است.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="aim-card">
+      <div class="aim-card-head">
+        <div>
+          <h2>تاریخچهٔ فعالیت</h2>
+          <p class="aim-muted">رد تغییرات تنظیمات، سرنخ و مشتری.</p>
+        </div>
+      </div>
+
+      <div class="aim-list">
+        {% for event in activities %}
+        <article class="aim-list-item">
+          <b>{{ event.created_at }} · {{ event.action }}</b>
+          <p>عامل: {{ event.actor }} · هدف: {{ event.lead_id or event.customer_id or 'تنظیمات' }}</p>
+          <p>{{ event.details }}</p>
+        </article>
+        {% else %}
+        <div class="aim-empty">فعالیتی ثبت نشده است.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="aim-card">
+      <div class="aim-card-head">
+        <div>
+          <h2>مصرف هوش مصنوعی</h2>
+          <p class="aim-muted">هزینه‌ها به میکرودلار نمایش داده می‌شوند.</p>
+        </div>
+      </div>
+
+      <div class="aim-usage">
+        {% for row in usage %}
+        <article class="aim-usage-row">
+          <b>{{ row.billing_month }}</b>
+          <span>{{ row.attempts }} تلاش</span>
+          <span>رزرو: {{ row.held }}</span>
+          <span>تخمینی: {{ row.estimated if row.estimated is not none else 'نامشخص' }}</span>
+          <span>اعلام‌شده: {{ row.reported if row.reported is not none else 'نامشخص' }} · تطبیق‌شده: {{ row.reconciled if row.reconciled is not none else 'نامشخص' }}</span>
+        </article>
+        {% else %}
+        <div class="aim-empty">مصرفی ثبت نشده است.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+(() => {
+  const list = document.getElementById('aim-leads');
+  if (!list) return;
+
+  const cards = [...list.querySelectorAll('.aim-lead')];
+  const tabs = [...document.querySelectorAll('[data-lead-filter]')];
+  const search = document.getElementById('aim-lead-search');
+  const empty = document.getElementById('aim-lead-empty');
+  const count = document.getElementById('aim-lead-count');
+  let filter = 'all';
+
+  const matchesFilter = (card) => {
+    if (filter === 'all') return true;
+    if (filter === 'error') return card.dataset.error === '1';
+    if (filter === 'open') return card.dataset.open === '1';
+    if (filter === 'reported') return Boolean((card.dataset.report || '').trim());
+    return true;
+  };
+
+  const apply = () => {
+    const q = (search?.value || '').trim().toLowerCase();
+    let shown = 0;
+
+    cards.forEach(card => {
+      const hit = matchesFilter(card) &&
+        (!q || (card.dataset.search || '').toLowerCase().includes(q));
+      card.hidden = !hit;
+      if (hit) shown += 1;
+    });
+
+    if (empty) empty.hidden = shown !== 0;
+    if (count) count.textContent = shown + ' سرنخ';
+  };
+
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      tabs.forEach(item => item.classList.remove('is-active'));
+      tab.classList.add('is-active');
+      filter = tab.dataset.leadFilter;
+      apply();
+    });
+  });
+
+  search?.addEventListener('input', apply);
+})();
+</script>
 {% endblock %}

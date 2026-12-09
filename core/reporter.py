@@ -13,10 +13,10 @@ from sqlalchemy.exc import IntegrityError
 from .bale import default_client_factory
 from .db import session_scope
 from .app_logging import record_log
-from .models import (AdminAudit, BaleOwnerIdentity, Owner, ReporterBot,
+from .models import (AIChatAdvisor, AIChatReporterAdmin, AdminAudit, BaleOwnerIdentity, Owner, ReporterBot,
                      ReporterDeliveryLog, ReporterRecipient,
                      ReporterRecipientDelivery, Tenant)
-from .security import decrypt_token
+from .security import decrypt_ai_chat_reporter_token, decrypt_token
 
 
 ACTIVE_ADVISOR_STATUSES = {"active", "connection_verified", "running"}
@@ -209,7 +209,8 @@ async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
                          idempotency_key: str | None = None,
                          _idempotency_key_scoped: bool = False,
                          _allow_admin_test: bool = False,
-                         expected_owner_id: int | None = None) -> bool:
+                         expected_owner_id: int | None = None,
+                         reply_markup=None) -> bool:
     """Send one administrative report only to the verified owner of one tenant.
 
     This function never reads a tenant token. It uses only the singleton reporter
@@ -325,7 +326,10 @@ async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
             return False
     try:
         client = default_client_factory(token)
-        await client.send_message(target, text)
+        if reply_markup is None:
+            await client.send_message(target, text)
+        else:
+            await client.send_message(target, text, reply_markup=reply_markup)
     except asyncio.CancelledError:
         if event_type == "org.visit.ready":
             # Transport may have accepted the message before cancellation.
@@ -348,7 +352,8 @@ async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
         raise
     except Exception as exc:
         blocked = exc.__class__.__name__ in {"Forbidden", "NotFound"}
-        record_log(level="ERROR", category="reporter.delivery", bot_id="__reporter__", message="report delivery failed: Bale request error")
+        record_log(level="ERROR", category="reporter.delivery", bot_id="__reporter__",
+                   message=f"report delivery failed: {type(exc).__name__}")
         if event_type == "org.visit.ready" and not blocked:
             return False
         with session_scope() as db:
@@ -490,7 +495,8 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str,
                          idempotency_key: str | None = None,
                          _idempotency_key_scoped: bool = False,
                          _allow_admin_test: bool = False,
-                         expected_owner_id: int | None = None) -> bool:
+                         expected_owner_id: int | None = None,
+                         reply_markup=None) -> bool:
     """Deliver to the legacy owner and every verified recipient independently."""
     if event_type not in REPORTER_EVENT_CATEGORIES and not (_allow_admin_test and event_type == "reporter.test"):
         return False
@@ -504,7 +510,7 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str,
         return await _deliver_owner_report(
             tenant_id=tenant_id, event_type=event_type, text=text,
             idempotency_key=idempotency_key, _idempotency_key_scoped=_idempotency_key_scoped,
-            expected_owner_id=expected_owner_id,
+            expected_owner_id=expected_owner_id, reply_markup=reply_markup,
         )
     owner_ok = await _deliver_owner_report(
         tenant_id=tenant_id, event_type=event_type, text=text,
@@ -547,6 +553,139 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str,
         ):
             extra_ok = True
     return owner_ok or extra_ok
+
+
+async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup=None) -> bool:
+    """Deliver a visit report only through the dedicated AI Chat reporter.
+
+    This path never calls ``deliver_report`` and therefore cannot fall back to
+    the assistant/central reporter.  Each verified private admin gets its own
+    idempotency record and a revoked destination is rechecked before I/O.
+    """
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        admins = db.scalars(select(AIChatReporterAdmin).where(
+            AIChatReporterAdmin.reporter_id == (reporter.id if reporter else -1),
+            AIChatReporterAdmin.status == "verified",
+            AIChatReporterAdmin.bale_chat_id.is_not(None),
+        ).order_by(AIChatReporterAdmin.id)).all()
+        if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
+                or not reporter.token_ciphertext or not admins):
+            return False
+        try:
+            token = decrypt_ai_chat_reporter_token(reporter.token_ciphertext)
+        except Exception:
+            return False
+        work = []
+        for admin in admins:
+            key = f"ai-chat-visit:{visit_id}:admin:{admin.id}"
+            previous = db.scalar(select(ReporterDeliveryLog).where(ReporterDeliveryLog.idempotency_key == key))
+            if previous and previous.status == "delivered":
+                continue
+            if previous is None:
+                previous = ReporterDeliveryLog(reporter_id=reporter.id, tenant_id=None,
+                    bale_owner_id=admin.bale_user_id, event_type="ai_chat.visit.ready",
+                    status="sending", payload_text=text, attempts=1, idempotency_key=key)
+                db.add(previous)
+            else:
+                previous.status, previous.payload_text = "sending", text
+                previous.attempts = (previous.attempts or 0) + 1
+            work.append((previous.id if previous.id else None, admin.bale_chat_id))
+        db.flush()
+    if not work:
+        return True
+    sent = False
+    client = None
+    try:
+        client = default_client_factory(token)
+        for log_id, destination in work:
+            with session_scope() as db:
+                row = db.get(AIChatReporterAdmin, next((a.id for a in admins if a.bale_chat_id == destination), -1))
+                if not row or row.status != "verified" or row.bale_chat_id != destination:
+                    continue
+            try:
+                await client.send_message(destination, text, reply_markup=reply_markup)
+            except Exception:
+                if log_id:
+                    with session_scope() as db:
+                        log = db.get(ReporterDeliveryLog, log_id)
+                        if log:
+                            log.status, log.error = "failed", "delivery_failed"
+                continue
+            if log_id:
+                with session_scope() as db:
+                    log = db.get(ReporterDeliveryLog, log_id)
+                    if log:
+                        log.status, log.delivered_at = "delivered", utcnow()
+            sent = True
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+    return sent
+
+
+async def deliver_ai_chat_visit_to_advisor(*, visit_id: str, advisor_id: int,
+                                           database_path: str, text: str) -> bool:
+    """Deliver one already-assigned case to the selected verified advisor only."""
+    import sqlite3
+    try:
+        with sqlite3.connect(database_path) as crm_db:
+            current = crm_db.execute(
+                "SELECT status, advisor_tenant_id FROM chat_central_visits WHERE id=?", (visit_id,)
+            ).fetchone()
+    except Exception:
+        return False
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        advisor = db.scalar(select(AIChatAdvisor).where(
+            AIChatAdvisor.id == advisor_id, AIChatAdvisor.status == "verified",
+            AIChatAdvisor.bale_chat_id.is_not(None)))
+        if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
+                or not reporter.token_ciphertext or not advisor or not current
+                or current[0] != "assigned" or current[1] != advisor.tenant_id):
+            return False
+        key = f"ai-chat-visit-advisor:{visit_id}:{advisor_id}"
+        previous = db.scalar(select(ReporterDeliveryLog).where(ReporterDeliveryLog.idempotency_key == key))
+        if previous and previous.status == "delivered":
+            return True
+        try:
+            token = decrypt_ai_chat_reporter_token(reporter.token_ciphertext)
+        except Exception:
+            return False
+        if previous is None:
+            previous = ReporterDeliveryLog(reporter_id=reporter.id, tenant_id=advisor.tenant_id,
+                bale_owner_id=advisor.bale_user_id, event_type="ai_chat.visit.advisor",
+                status="sending", payload_text=text, attempts=1, idempotency_key=key)
+            db.add(previous)
+        else:
+            previous.status, previous.payload_text = "sending", text
+            previous.attempts = (previous.attempts or 0) + 1
+        db.flush()
+        log_id, destination = previous.id, advisor.bale_chat_id
+    client = None
+    try:
+        client = default_client_factory(token)
+        await client.send_message(destination, text)
+    except Exception:
+        with session_scope() as db:
+            row = db.get(ReporterDeliveryLog, log_id)
+            if row:
+                row.status, row.error = "failed", "advisor_delivery_failed"
+        return False
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+    with session_scope() as db:
+        row = db.get(ReporterDeliveryLog, log_id)
+        if row:
+            row.status, row.delivered_at = "delivered", utcnow()
+    return True
 
 
 def _tenant_idempotency_key(tenant_id: int, key: str) -> str:

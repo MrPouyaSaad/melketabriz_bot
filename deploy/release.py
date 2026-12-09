@@ -42,6 +42,20 @@ RELEASE_SCOPE_FULL = "FULL_RELEASE"
 RELEASE_SCOPE_FEATURE = "FEATURE_RELEASE"
 VALID_SCOPES = {RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE}
 
+HUMAN_EVIDENCE_CHECKS = (
+    "single_worker_and_scheduler",
+    "no_peer_pollers",
+    "separate_bot_credentials",
+    "postgres_migration_rehearsed",
+    "bale_csp_verified",
+)
+HUMAN_EVIDENCE_IMPACT_CHECKS = {
+    "runtime_topology": {"single_worker_and_scheduler", "no_peer_pollers"},
+    "bot_credentials": {"separate_bot_credentials"},
+    "database_schema": {"postgres_migration_rehearsed"},
+    "bale_csp": {"bale_csp_verified"},
+}
+
 FEATURE_RELEASE_MODULES = {
     "ai_chat": {
         "required_files": [
@@ -60,6 +74,11 @@ FEATURE_RELEASE_MODULES = {
         ],
         "required_packages": ["httpx", "fastapi", "pydantic", "python-dotenv"],
         "affected_services": ["WEB_UNIT"],
+        "unit_templates": {"advisor24-web@.service": "WEB_UNIT"},
+        "requirements_file": "requirements-ai-chat.txt",
+        "app_registration": "from apps.web.ai_chat_routes import router as ai_chat_router\napp.include_router(ai_chat_router)",
+        "sqlite_backup_env": "AI_CHAT_DB_PATH",
+        "human_evidence_impacts": (),
         "excluded_checks": {
             "single_worker_and_scheduler",
             "no_peer_pollers",
@@ -67,7 +86,32 @@ FEATURE_RELEASE_MODULES = {
             "postgres_migration_rehearsed",
             "bale_csp_verified",
         },
-    }
+    },
+    "search_pagination": {
+        "required_files": [
+            "bot/api_client.py",
+            "bot/areas.py",
+            "bot/flows/search.py",
+            "bot/share_links.py",
+            "core/property_selection.py",
+            "core/search_link_cache.py",
+            "core/search_link_refresh.py",
+            "deploy/advisor24-worker@.service",
+            "deploy/advisor24-link-refresh.service",
+            "deploy/advisor24-link-refresh.timer",
+            "deploy/release.py",
+            "scripts/deployment_preflight.py",
+        ],
+        "required_packages": [],
+        "affected_services": ["WORKER_UNIT"],
+        "unit_templates": {
+            "advisor24-worker@.service": "WORKER_UNIT",
+            "advisor24-link-refresh.service": "REFRESH_SERVICE",
+            "advisor24-link-refresh.timer": "REFRESH_TIMER",
+        },
+        "human_evidence_impacts": ("runtime_topology",),
+        "pause_link_refresh": True,
+    },
 }
 
 
@@ -80,6 +124,28 @@ class NoRedirect(HTTPRedirectHandler):
 
 class ReleaseError(RuntimeError):
     pass
+
+
+def required_human_evidence_checks(scope: str, feature_module: str = "") -> tuple[str, ...]:
+    if scope == RELEASE_SCOPE_FULL:
+        return HUMAN_EVIDENCE_CHECKS
+    if scope != RELEASE_SCOPE_FEATURE:
+        raise ReleaseError("release scope is invalid")
+
+    module = FEATURE_RELEASE_MODULES.get(feature_module)
+    if module is None:
+        raise ReleaseError("unknown feature module")
+
+    impacts = module.get("human_evidence_impacts")
+    if impacts is None:
+        raise ReleaseError("feature human evidence impacts are undeclared")
+    if (not isinstance(impacts, (list, tuple, set, frozenset))
+            or any(not isinstance(impact, str) or impact not in HUMAN_EVIDENCE_IMPACT_CHECKS
+                   for impact in impacts)):
+        raise ReleaseError("feature human evidence impacts are invalid")
+
+    required = set().union(*(HUMAN_EVIDENCE_IMPACT_CHECKS[impact] for impact in impacts))
+    return tuple(check for check in HUMAN_EVIDENCE_CHECKS if check in required)
 
 
 def safe_text(value: object, limit: int = 300) -> str:
@@ -444,7 +510,9 @@ def validate_storage(config: dict[str, str]) -> None:
             raise ReleaseError(f"service account cannot write stable storage: {name}")
 
 
-def validate_feature_environment(config):
+def validate_feature_environment(config, feature_module: str = "ai_chat"):
+    if feature_module != "ai_chat":
+        return
     env = parse_kv_file(Path(config["ENV_FILE"]))
     if not env.get("FREE_AI_API_KEY", "").strip():
         raise ReleaseError("AI Chat requires server-side FREE_AI_API_KEY in the protected environment")
@@ -531,7 +599,15 @@ def stop_units(config: dict[str, str]) -> None:
     units = _service_units(config)
     if config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL) == RELEASE_SCOPE_FULL:
         units = [config["REFRESH_TIMER"], config["REFRESH_SERVICE"], *units]
+    elif FEATURE_RELEASE_MODULES.get(config.get("FEATURE_MODULE", ""), {}).get("pause_link_refresh"):
+        units = [config["REFRESH_TIMER"], *units]
+        run_command(config, "stop-link-refresh-timer", ["systemctl", "stop", config["REFRESH_TIMER"]])
+        refresh_state = _systemd_properties(config, config["REFRESH_SERVICE"])
+        if refresh_state.get("ActiveState") in {"active", "activating", "reloading"} or int(refresh_state.get("MainPID", "0")) != 0:
+            raise ReleaseError("saved-link cache refresh is active; wait for it to finish before deploying")
     for unit in units:
+        if unit == config.get("REFRESH_TIMER") and config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
+            continue
         run_command(config, f"stop-{unit}", ["systemctl", "stop", unit])
     for unit in units:
         result = subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False)
@@ -657,18 +733,21 @@ def prepare_release(config: dict[str, str], archive: Path, expected_sha256: str,
                     shutil.copy2(source, target)
             main = overlay / "apps/web/main.py"
             code = main.read_text(encoding="utf-8")
-            registration = "from apps.web.ai_chat_routes import router as ai_chat_router\napp.include_router(ai_chat_router)"
-            if "app.include_router(ai_chat_router)" not in code:
+            registration = FEATURE_RELEASE_MODULES[feature_module].get("app_registration")
+            if registration and registration not in code:
                 lines = code.splitlines(keepends=True)
                 matches = [i for i, line in enumerate(lines) if re.match(r"^app = FastAPI\(", line)]
                 if len(matches) != 1:
                     raise ReleaseError("baseline FastAPI integration point is ambiguous")
                 lines.insert(matches[0] + 1, registration + "\n")
                 main.write_text("".join(lines), encoding="utf-8")
-            requirements = overlay / "requirements.txt"
-            original = requirements.read_text(encoding="utf-8")
-            if "-r requirements-ai-chat.txt" not in original:
-                requirements.write_text(original.rstrip() + "\n-r requirements-ai-chat.txt\n", encoding="utf-8")
+            requirements_file = FEATURE_RELEASE_MODULES[feature_module].get("requirements_file")
+            if requirements_file:
+                requirements = overlay / "requirements.txt"
+                original = requirements.read_text(encoding="utf-8")
+                include_line = f"-r {requirements_file}"
+                if include_line not in original:
+                    requirements.write_text(original.rstrip() + f"\n{include_line}\n", encoding="utf-8")
             (overlay / "release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             extracted = overlay
         link_storage(extracted, config)
@@ -678,6 +757,7 @@ def prepare_release(config: dict[str, str], archive: Path, expected_sha256: str,
     run_command(config, "create-release-venv", ["runuser", "-u", config["SERVICE_USER"], "--", "python3", "-m", "venv", str(venv)])
     dependency_args = ["-r", str(destination / "requirements.txt")]
     if scope == RELEASE_SCOPE_FEATURE:
+        module_info = FEATURE_RELEASE_MODULES[feature_module]
         packages = json.loads(command_output(config, "baseline-package-versions",
             [str(baseline / ".venv/bin/python"), "-m", "pip", "--disable-pip-version-check", "list", "--format=json"]))
         pins = []
@@ -688,7 +768,10 @@ def prepare_release(config: dict[str, str], archive: Path, expected_sha256: str,
             pins.append(name + "==" + version)
         lock = destination / "requirements-production.lock"
         lock.write_text("\n".join(sorted(pins)) + "\n", encoding="utf-8")
-        dependency_args = ["-r", str(lock), "-r", str(destination / "requirements-ai-chat.txt")]
+        dependency_args = ["-r", str(lock)]
+        requirements_file = module_info.get("requirements_file")
+        if requirements_file:
+            dependency_args += ["-r", str(destination / requirements_file)]
     run_command(config, "install-release-dependencies", [str(venv / "bin/python"), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", *dependency_args])
     run_command(config, "check-release-dependencies", [str(venv / "bin/python"), "-m", "pip", "check"])
     if scope == RELEASE_SCOPE_FULL:
@@ -839,9 +922,10 @@ def restore_units(config: dict[str, str], backup_dir: Path) -> None:
 
 def unit_templates(config: dict[str, str]) -> dict[str, str]:
     if config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
-        if config.get("FEATURE_MODULE") != "ai_chat":
+        module_info = FEATURE_RELEASE_MODULES.get(config.get("FEATURE_MODULE", ""))
+        if not module_info:
             raise ReleaseError("unsupported feature unit scope")
-        return {"advisor24-web@.service": config["WEB_UNIT"]}
+        return {name: config[key] for name, key in module_info["unit_templates"].items()}
     return {"advisor24-web@.service": config["WEB_UNIT"],
             "advisor24-worker@.service": config["WORKER_UNIT"],
             "advisor24-reporter@.service": config["REPORTER_UNIT"],
@@ -852,6 +936,8 @@ def unit_templates(config: dict[str, str]) -> dict[str, str]:
 def runtime_snapshot(config):
     units = _service_units(config)
     if config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL) == RELEASE_SCOPE_FULL:
+        units += [config["REFRESH_TIMER"]]
+    elif FEATURE_RELEASE_MODULES.get(config.get("FEATURE_MODULE", ""), {}).get("pause_link_refresh"):
         units += [config["REFRESH_TIMER"]]
     return {unit: _systemd_properties(config, unit).get("ActiveState") == "active" for unit in units}
 
@@ -1225,7 +1311,7 @@ def service_health(
         urls = [("HEALTH_URL", "json")]
         if scope == RELEASE_SCOPE_FULL:
             urls += [("MINIAPP_URL", "html"), ("STATIC_JS_URL", "javascript"), ("STATIC_CSS_URL", "css")]
-        elif require_running and not config.get("ROLLBACK_VERIFY"):
+        elif feature_module == "ai_chat" and require_running and not config.get("ROLLBACK_VERIFY"):
             base = config["HEALTH_URL"].rsplit("/", 1)[0]
             config = {**config, "CHAT_URL": base + "/ai-chat", "CHAT_JS": base + "/static/js/ai-chat.js", "CHAT_CSS": base + "/static/css/ai-chat.css"}
             urls += [("CHAT_URL", "html"), ("CHAT_JS", "javascript"), ("CHAT_CSS", "css")]
@@ -1280,7 +1366,8 @@ def enable_units(config: dict[str, str]) -> None:
         run_command(config, "enable-refresh", ["systemctl", "enable", config["REFRESH_TIMER"]])
 
 
-def start_and_verify(config: dict[str, str], scope: str = RELEASE_SCOPE_FULL, feature_module: str = "") -> None:
+def start_and_verify(config: dict[str, str], scope: str = RELEASE_SCOPE_FULL,
+                     feature_module: str = "", runtime_states: dict[str, bool] | None = None) -> None:
     config = {**config, "RELEASE_SCOPE": scope, "FEATURE_MODULE": feature_module}
     restart_baseline = _restart_baseline(config)
     worker_started_at = datetime.now(timezone.utc) if scope == RELEASE_SCOPE_FULL else None
@@ -1310,9 +1397,13 @@ def start_and_verify(config: dict[str, str], scope: str = RELEASE_SCOPE_FULL, fe
         service_health(config, require_running=True, check_runtime=True, restart_baseline=restart_baseline, worker_started_at=worker_started_at,
                        scope=scope, feature_module=feature_module)
     else:
-        # For feature releases, just verify web health
+        # Feature releases verify only their affected units and shared health.
         service_health(config, require_running=True, check_runtime=False, restart_baseline=restart_baseline,
                        scope=scope, feature_module=feature_module)
+        if FEATURE_RELEASE_MODULES.get(feature_module, {}).get("pause_link_refresh"):
+            timer = config["REFRESH_TIMER"]
+            if runtime_states and runtime_states.get(timer):
+                run_command(config, "restore-link-refresh-timer", ["systemctl", "start", timer])
     
     enable_units(config)
 
@@ -1340,8 +1431,8 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
         validate_archive(Path(args.archive), Path(args.sha256), scope, feature_module)
     
     validate_storage(config)
-    if scope == RELEASE_SCOPE_FEATURE:
-        validate_feature_environment(config)
+    if scope == RELEASE_SCOPE_FEATURE and feature_module == "ai_chat":
+        validate_feature_environment(config, feature_module)
     assert_legacy_units_stopped(config)
     assert_dropins_clear(config)
     assert_units_backable(config)
@@ -1408,11 +1499,12 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
         (backup_dir / "runtime-state.json").write_text(json.dumps(states), encoding="utf-8")
         if scope == RELEASE_SCOPE_FULL:
             backup_storage(config, backup_dir)
-        else:
+        elif FEATURE_RELEASE_MODULES.get(feature_module, {}).get("sqlite_backup_env"):
             # A consistent backup of chat data only; other writers keep running.
             import sqlite3
             env = parse_kv_file(Path(config["ENV_FILE"]))
-            db_path = Path(env.get("AI_CHAT_DB_PATH") or stable_paths(config)["runtime_data"] / "ai_chat.sqlite3")
+            env_key = FEATURE_RELEASE_MODULES[feature_module]["sqlite_backup_env"]
+            db_path = Path(env.get(env_key) or stable_paths(config)["runtime_data"] / "ai_chat.sqlite3")
             if db_path.is_file():
                 with sqlite3.connect(str(db_path)) as source, sqlite3.connect(str(backup_dir / "ai_chat.sqlite3")) as target:
                     source.backup(target)
@@ -1421,7 +1513,8 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
         units_changed = True
         install_units(config, release)
         atomic_switch(config, release)
-        start_and_verify(config, scope=scope, feature_module=feature_module)
+        start_and_verify(config, scope=scope, feature_module=feature_module,
+                         runtime_states=states)
         refresh_automated_evidence(config, release, reviewed_version,
                                    scope=scope, feature_module=feature_module)
         run_preflight(config, release, reviewed_release=reviewed_version,
@@ -1431,6 +1524,12 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
             raise
         if not previous:
             raise ReleaseError(f"deployment failed without a prior release: {type(exc).__name__}; manual recovery required") from None
+        if not units_changed and FEATURE_RELEASE_MODULES.get(feature_module, {}).get("pause_link_refresh"):
+            try:
+                restore_runtime({**config, "ROLLBACK_VERIFY": "1"}, states, scope, feature_module)
+            except Exception as rollback_error:
+                raise ReleaseError(f"pre-switch deployment: {safe_text(exc)}; runtime restore: {safe_text(rollback_error)}; prior release remains active") from None
+            raise ReleaseError(f"pre-switch deployment: {safe_text(exc)}; prior release remains active") from None
         try:
             if units_changed or (scope == RELEASE_SCOPE_FULL and args.apply_migrations):
                 if scope == RELEASE_SCOPE_FULL:
@@ -1617,6 +1716,10 @@ def _preflight_report(config: dict[str, str], release: Path, scope: str = RELEAS
     runner = release / ".venv/bin/python"
     arguments, evidence = _preflight_args(config, release, python=runner, tool_root=release,
                                           scope=scope, feature_module=feature_module)
+    installed_preflight = (Path(config["APP_ROOT"]) / "tools" / "deployment_preflight.py"
+                           if config.get("APP_ROOT") else None)
+    if installed_preflight and installed_preflight.is_file():
+        arguments[2] = str(installed_preflight)
     if not evidence.is_file():
         raise ReleaseError("reviewed deployment evidence file is missing; no synthetic evidence is accepted")
     _write_log(config, "command=evidence-plan")
@@ -1630,6 +1733,8 @@ def _preflight_report(config: dict[str, str], release: Path, scope: str = RELEAS
         # the evidence gate read-only while using its supported CLI contract.
         arguments, _ = _preflight_args(config, release, python=runner, tool_root=release,
                                        include_policy_flags=False, scope=scope, feature_module=feature_module)
+        if installed_preflight and installed_preflight.is_file():
+            arguments[2] = str(installed_preflight)
         result = subprocess.run(arguments, env=pg_env(config), stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, check=False)
     try:
@@ -1811,12 +1916,180 @@ def rollback(args: argparse.Namespace) -> int:
         return _rollback_locked(args, config)
 
 
+def _exchange_controller_directories(active: Path, staged: Path) -> None:
+    """Linux renameat2 exchange: one namespace operation for the entire pair."""
+    import ctypes
+    library = ctypes.CDLL(None, use_errno=True)
+    renameat2 = getattr(library, "renameat2", None)
+    if renameat2 is None:
+        raise ReleaseError("atomic directory exchange is unavailable on this host")
+    renameat2.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    renameat2.restype = ctypes.c_int
+    if renameat2(-100, os.fsencode(active), -100, os.fsencode(staged), 2) != 0:
+        raise ReleaseError(f"atomic controller exchange failed (errno {ctypes.get_errno()})")
+
+
+def _controller_hashes(directory: Path) -> dict[str, str | None]:
+    return {name: sha256(directory / name) if (directory / name).is_file() else None
+            for name in ("release.py", "deployment_preflight.py")}
+
+
+def controller_upgrade(args: argparse.Namespace) -> int:
+    """Bootstrap only the release controller and its matching preflight."""
+    require_root()
+    config = load_config(args.config)
+    tools_dir = Path(config["APP_ROOT"]).resolve() / "tools"
+    versions = tools_dir.parent / "controller-versions"
+    names = ("release.py", "deployment_preflight.py")
+    candidate = args.candidate.resolve(strict=True)
+    if not candidate.is_dir() or candidate.is_symlink() or candidate == tools_dir:
+        raise ReleaseError("controller candidate must be an independent directory")
+    if not tools_dir.is_dir() or tools_dir.is_symlink():
+        raise ReleaseError("controller tools directory is missing or unsafe")
+    expected = (args.controller_sha256.lower(), args.preflight_sha256.lower())
+    if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in expected):
+        raise ReleaseError("both candidate SHA-256 values are required")
+    with deployment_lock(config):
+        for name, digest in zip(names, expected):
+            source = candidate / name
+            target = tools_dir / name
+            if source.is_symlink() or not source.is_file() or source.stat().st_size > MAX_FILE_BYTES:
+                raise ReleaseError(f"candidate {name} is missing or unsafe")
+            if target.is_symlink() or (name == "release.py" and not target.is_file()):
+                raise ReleaseError(f"installed {name} is missing or unsafe")
+            if sha256(source) != digest:
+                raise ReleaseError(f"candidate {name} checksum mismatch")
+            compile(source.read_bytes(), str(source), "exec")
+        old = _controller_hashes(tools_dir)
+        new = dict(zip(names, expected))
+        if old == new:
+            print(json.dumps({"status": "UNCHANGED", "sha256": new}, sort_keys=True))
+            return 0
+        # Validate the staged pair in isolation, including its feature policy.
+        probe = subprocess.run([sys.executable, "-B", str(candidate / "deployment_preflight.py"),
+                                "--controller-policy-check"], capture_output=True, text=True, check=False)
+        if probe.returncode != 0:
+            raise ReleaseError("candidate controller/preflight policy validation failed")
+        versions.mkdir(mode=0o700, exist_ok=True)
+        if versions.is_symlink() or versions.stat().st_dev != tools_dir.stat().st_dev:
+            raise ReleaseError("controller versions must be on the active filesystem")
+        staged = Path(tempfile.mkdtemp(prefix="controller-", dir=versions))
+        # Build a complete version of tools: every non-controller file is copied
+        # unchanged, so the single directory exchange preserves tool paths.
+        staged.rmdir()
+        shutil.copytree(tools_dir, staged, symlinks=True)
+        for name in names:
+            shutil.copy2(candidate / name, staged / name)
+        if _controller_hashes(staged) != new:
+            raise ReleaseError("staged controller pair checksum mismatch")
+        backup = staged
+        record = {"old_sha256": old, "new_sha256": new, "status": "PREPARED",
+                  "created_at": datetime.now(timezone.utc).isoformat()}
+        (versions / (staged.name + ".json")).write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
+        _exchange_controller_directories(tools_dir, staged)
+        # After exchange, staged is the complete previous version. The hashes,
+        # not a mutable status flag, determine recovery after a process crash.
+        if _controller_hashes(tools_dir) != new or _controller_hashes(backup) != old:
+            _exchange_controller_directories(tools_dir, backup)
+            raise ReleaseError("controller exchange verification failed; previous pair restored")
+        print(json.dumps({"status": "ACTIVE", "backup": str(backup), "sha256": new}, sort_keys=True))
+        return 0
+
+
+def controller_rollback(args: argparse.Namespace) -> int:
+    require_root()
+    config = load_config(args.config)
+    tools_dir = Path(config["APP_ROOT"]).resolve() / "tools"
+    versions = tools_dir.parent / "controller-versions"
+    backup = args.backup.resolve(strict=True)
+    if backup.parent != versions.resolve() or backup.is_symlink():
+        raise ReleaseError("controller backup path is outside the configured backup directory")
+    with deployment_lock(config):
+        record = json.loads((versions / (backup.name + ".json")).read_text(encoding="utf-8"))
+        if _controller_hashes(tools_dir) == record["old_sha256"] and _controller_hashes(backup) == record["new_sha256"]:
+            print(json.dumps({"status": "UNCHANGED", "sha256": record["old_sha256"]}, sort_keys=True))
+            return 0
+        if _controller_hashes(backup) != record["old_sha256"] or _controller_hashes(tools_dir) != record["new_sha256"]:
+            raise ReleaseError("controller version changed since upgrade; rollback refused")
+        _exchange_controller_directories(tools_dir, backup)
+        print(json.dumps({"status": "ROLLED_BACK", "sha256": record["old_sha256"]}, sort_keys=True))
+        return 0
+
+
+def controller_self_test() -> int:
+    """Local legacy-controller, failure-injection and idempotence rehearsal."""
+    from contextlib import nullcontext
+    from unittest.mock import patch
+
+    def simulated_exchange(active: Path, staged: Path) -> None:
+        temporary = active.parent / "exchange-test-intermediate"
+        active.rename(temporary)
+        staged.rename(active)
+        temporary.rename(staged)
+
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        tools = root / "tools"
+        candidate = root / "candidate"
+        tools.mkdir()
+        candidate.mkdir()
+        controller_file = Path(__file__).resolve()
+        adjacent_preflight = controller_file.with_name("deployment_preflight.py")
+        repository_preflight = controller_file.parents[1] / "scripts" / "deployment_preflight.py"
+        preflight_file = next((path for path in (adjacent_preflight, repository_preflight)
+                               if path.is_file()), None)
+        if preflight_file is None:
+            raise ReleaseError("controller self-test requires deployment_preflight.py beside release.py or in repository scripts/")
+        sources = {"release.py": controller_file,
+                   "deployment_preflight.py": preflight_file}
+        for name, source in sources.items():
+            shutil.copy2(source, candidate / name)
+            (tools / name).write_text("legacy " + name, encoding="utf-8")
+        config = {"APP_ROOT": str(root), "BACKUP_DIR": str(root / "backups")}
+        args = argparse.Namespace(config=root / "release.conf", candidate=candidate,
+                                  controller_sha256=sha256(candidate / "release.py"),
+                                  preflight_sha256=sha256(candidate / "deployment_preflight.py"))
+        old = _controller_hashes(tools)
+        with patch.object(sys.modules[__name__], "load_config", return_value=config), \
+             patch.object(sys.modules[__name__], "deployment_lock", return_value=nullcontext()):
+            with patch.object(sys.modules[__name__], "_exchange_controller_directories",
+                              side_effect=ReleaseError("injected exchange failure")):
+                try:
+                    controller_upgrade(args)
+                except ReleaseError:
+                    pass
+                else:
+                    raise AssertionError("injected failure was not observed")
+            assert _controller_hashes(tools) == old
+            with patch.object(sys.modules[__name__], "_exchange_controller_directories",
+                              side_effect=simulated_exchange):
+                assert controller_upgrade(args) == 0
+                assert controller_upgrade(args) == 0
+                versions = root / "controller-versions"
+                backup = next(path for path in versions.iterdir()
+                              if path.is_dir() and _controller_hashes(path) == old)
+                rollback_args = argparse.Namespace(config=args.config, backup=backup)
+                assert controller_rollback(rollback_args) == 0
+                assert controller_rollback(rollback_args) == 0
+                assert _controller_hashes(tools) == old
+                (tools / "deployment_preflight.py").unlink()
+                legacy_without_preflight = _controller_hashes(tools)
+                assert legacy_without_preflight["deployment_preflight.py"] is None
+                assert controller_upgrade(args) == 0
+                backup = next(path for path in versions.iterdir()
+                              if path.is_dir() and _controller_hashes(path) == legacy_without_preflight)
+                assert controller_rollback(argparse.Namespace(config=args.config, backup=backup)) == 0
+                assert _controller_hashes(tools) == legacy_without_preflight
+    print("CONTROLLER SELF-TEST PASS")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("init-storage", "deploy", "rollback", "validate", "plan-release", "evidence-plan", "attest-human", "deploy-job", "job-status"):
+    for name in ("init-storage", "deploy", "rollback", "validate", "plan-release", "evidence-plan", "attest-human", "deploy-job", "job-status", "controller-upgrade", "controller-rollback", "controller-self-test"):
         command = sub.add_parser(name)
-        if name != "validate":
+        if name not in {"validate", "controller-self-test"}:
             command.add_argument("--config", type=Path, required=True)
         if name in {"deploy", "validate", "plan-release", "deploy-job"}:
             command.add_argument("--archive", type=Path, required=True)
@@ -1846,6 +2119,12 @@ def main(argv: list[str] | None = None) -> int:
         if name == "rollback":
             command.add_argument("--backup", type=Path, required=True)
             command.add_argument("--restore-db", action="store_true")
+        if name == "controller-upgrade":
+            command.add_argument("--candidate", type=Path, required=True)
+            command.add_argument("--controller-sha256", required=True)
+            command.add_argument("--preflight-sha256", required=True)
+        if name == "controller-rollback":
+            command.add_argument("--backup", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "init-storage":
@@ -1866,6 +2145,12 @@ def main(argv: list[str] | None = None) -> int:
             return run_deploy_job(args)
         if args.command == "job-status":
             return show_job_status(args)
+        if args.command == "controller-upgrade":
+            return controller_upgrade(args)
+        if args.command == "controller-rollback":
+            return controller_rollback(args)
+        if args.command == "controller-self-test":
+            return controller_self_test()
         return rollback(args)
     except ReleaseError as exc:
         print(f"RELEASE BLOCKED: {safe_text(exc, 1200)}", file=sys.stderr)

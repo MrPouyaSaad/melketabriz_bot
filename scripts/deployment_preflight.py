@@ -22,6 +22,21 @@ from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 ROOT = Path(__file__).resolve().parents[1]
+import importlib.util
+
+# A staged or installed preflight must use the controller shipped beside it,
+# never the older controller in the currently active application release.
+CONTROLLER = Path(__file__).with_name("release.py")
+if not CONTROLLER.is_file():
+    CONTROLLER = ROOT / "deploy" / "release.py"
+spec = importlib.util.spec_from_file_location("advisor24_preflight_controller", CONTROLLER)
+if spec is None or spec.loader is None:
+    raise RuntimeError("controller policy is unavailable")
+controller_policy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(controller_policy)
+HUMAN_EVIDENCE_CHECKS = controller_policy.HUMAN_EVIDENCE_CHECKS
+required_human_evidence_checks = controller_policy.required_human_evidence_checks
+
 TRUE = {"1", "true", "yes", "on"}
 EVIDENCE_SCHEMA = "advisor24-production-evidence-2"
 EVIDENCE_MAX_AGE_SECONDS = 86400
@@ -32,24 +47,6 @@ DEFAULT_HUMAN_SCOPE = "production-topology-v1"
 RELEASE_SCOPE_FULL = "FULL_RELEASE"
 RELEASE_SCOPE_FEATURE = "FEATURE_RELEASE"
 VALID_SCOPES = {RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE}
-
-HUMAN_EVIDENCE_CHECKS = (
-    "single_worker_and_scheduler",
-    "no_peer_pollers",
-    "separate_bot_credentials",
-    "postgres_migration_rehearsed",
-    "bale_csp_verified",
-)
-
-FEATURE_RELEASE_EXCLUDED_CHECKS = {
-    "ai_chat": {
-        "single_worker_and_scheduler",
-        "no_peer_pollers",
-        "separate_bot_credentials",
-        "postgres_migration_rehearsed",
-        "bale_csp_verified",
-    }
-}
 
 AUTOMATED_EVIDENCE_REQUIRED = {
     "release_manifest",
@@ -465,11 +462,7 @@ def evidence(audit: Audit, path: Path | None, env: dict, *, expected_release: st
         auto_message = "Fresh read-only automated evidence is present for the observed release."
     audit.check("automated_evidence", auto_ok, auto_message)
 
-    # Determine which human attestation checks are required
-    required_human_checks = HUMAN_EVIDENCE_CHECKS
-    if release_scope == RELEASE_SCOPE_FEATURE and feature_module:
-        excluded = FEATURE_RELEASE_EXCLUDED_CHECKS.get(feature_module, set())
-        required_human_checks = tuple(c for c in HUMAN_EVIDENCE_CHECKS if c not in excluded)
+    required_human_checks = required_human_evidence_checks(release_scope, feature_module)
     
     human = data.get("human_attestations") if isinstance(data.get("human_attestations"), dict) else {}
     for name in HUMAN_EVIDENCE_CHECKS:
@@ -730,9 +723,18 @@ def main(argv=None):
     parser.add_argument("--scope-fingerprint", action="store_true", help="Print the secret-free human-attestation scope fingerprint")
     parser.add_argument("--release-scope", choices=(RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE), default=RELEASE_SCOPE_FULL, help="Release scope: FULL_RELEASE or FEATURE_RELEASE")
     parser.add_argument("--feature-module", help="Feature module name for FEATURE_RELEASE scope (e.g., ai_chat)")
+    parser.add_argument("--controller-policy-check", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.controller_policy_check:
+        if tuple(required_human_evidence_checks(RELEASE_SCOPE_FULL)) != tuple(HUMAN_EVIDENCE_CHECKS):
+            return 2
+        modules = controller_policy.FEATURE_RELEASE_MODULES
+        if not modules or any(not set(required_human_evidence_checks(RELEASE_SCOPE_FEATURE, name)) <= set(HUMAN_EVIDENCE_CHECKS)
+                              for name in modules):
+            return 2
+        return 0
     if args.self_test:
-        return self_test()
+        return self_test(args.root)
     if args.env_file is None:
         parser.error("--env-file is required; ambient environment and .env are not loaded implicitly")
     if args.release_scope == RELEASE_SCOPE_FEATURE and not args.feature_module:
@@ -801,7 +803,8 @@ def main(argv=None):
     return int(audit.blocked)
 
 
-def self_test():
+def self_test(root: Path = ROOT):
+    ROOT = root
     import tempfile
     import unittest
     from unittest.mock import Mock, patch

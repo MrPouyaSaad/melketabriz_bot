@@ -61,6 +61,7 @@ HEADERS = {
 NO_PROXY = {"http": None, "https": None}
 
 _PROPERTY_CACHE: dict[str, tuple[float, list]] = {}
+_PROPERTY_CACHE_PAGINATION: dict[str, dict] = {}
 _PROPERTY_CACHE_LOCK = threading.RLock()
 _PROPERTY_CACHE_TTL_SECONDS = max(5, int(os.getenv("PROPERTY_CACHE_TTL_SECONDS", "30")))
 _PROPERTY_DB_CACHE_TTL_SECONDS = max(30, int(os.getenv("PROPERTY_DB_CACHE_TTL_SECONDS", "60")))
@@ -389,37 +390,46 @@ def _property_pagination(data: dict, *, page: int, limit: int, row_count: int) -
                 return False
         return None
 
+    total_pages = first(("total_pages", "totalPages", "pages"))
+    total = first(("total", "total_count", "totalCount", "count"))
+    parsed_total_pages = None
+    parsed_total = None
+    try:
+        parsed_total_pages = max(0, int(total_pages)) if total_pages is not None else None
+    except (TypeError, ValueError):
+        pass
+    try:
+        parsed_total = max(0, int(total)) if total is not None else None
+    except (TypeError, ValueError):
+        pass
+
     explicit = first(("has_more", "hasMore", "has_next", "hasNext", "more"))
     explicit_bool = as_bool(explicit)
     if explicit_bool is not None:
-        return {"has_more": explicit_bool, "source": "metadata"}
+        result = {"has_more": explicit_bool, "source": "metadata"}
+    else:
+        next_page = first(("next_page", "nextPage"))
+        if next_page is not None:
+            try:
+                result = {"has_more": int(next_page) > int(page), "source": "metadata"}
+            except (TypeError, ValueError):
+                result = {"has_more": bool(next_page), "source": "metadata"}
+        else:
+            next_value = first(("next",))
+            if next_value is not None:
+                result = {"has_more": bool(next_value), "source": "metadata"}
+            elif parsed_total_pages is not None:
+                result = {"has_more": int(page) < parsed_total_pages, "source": "metadata"}
+            elif parsed_total is not None:
+                result = {"has_more": int(page) * int(limit) < parsed_total, "source": "metadata"}
+            else:
+                result = {"has_more": row_count >= limit, "source": "row_count_fallback"}
 
-    next_page = first(("next_page", "nextPage"))
-    if next_page is not None:
-        try:
-            return {"has_more": int(next_page) > int(page), "source": "metadata"}
-        except (TypeError, ValueError):
-            return {"has_more": bool(next_page), "source": "metadata"}
-
-    next_value = first(("next",))
-    if next_value is not None:
-        return {"has_more": bool(next_value), "source": "metadata"}
-
-    total_pages = first(("total_pages", "totalPages", "pages"))
-    if total_pages is not None:
-        try:
-            return {"has_more": int(page) < int(total_pages), "source": "metadata"}
-        except (TypeError, ValueError):
-            pass
-
-    total = first(("total", "total_count", "totalCount", "count"))
-    if total is not None:
-        try:
-            return {"has_more": int(page) * int(limit) < int(total), "source": "metadata"}
-        except (TypeError, ValueError):
-            pass
-
-    return {"has_more": row_count >= limit, "source": "row_count_fallback"}
+    if parsed_total_pages is not None:
+        result["total_pages"] = parsed_total_pages
+    if parsed_total is not None:
+        result["total_count"] = parsed_total
+    return result
 
 
 _PUBLISHED_STATUS_NAMES = {
@@ -508,14 +518,19 @@ def _property_cache_get(key: str, allow_expired: bool = False, ttl_seconds: int 
         return copy.deepcopy(rows)
 
 
-def _property_cache_set(key: str, rows: list) -> None:
+def _property_cache_set(key: str, rows: list, pagination: dict | None = None) -> None:
     with _PROPERTY_CACHE_LOCK:
         _PROPERTY_CACHE[key] = (time.monotonic(), copy.deepcopy(rows))
+        if isinstance(pagination, dict):
+            _PROPERTY_CACHE_PAGINATION[key] = copy.deepcopy(pagination)
+        else:
+            _PROPERTY_CACHE_PAGINATION.pop(key, None)
         # Keep the process cache bounded when many filter combinations are used.
         max_entries = int((_source_snapshot().get("memory_max_entries") or 128))
         if len(_PROPERTY_CACHE) > max(8, max_entries):
             oldest = min(_PROPERTY_CACHE, key=lambda cache_key: _PROPERTY_CACHE[cache_key][0])
             _PROPERTY_CACHE.pop(oldest, None)
+            _PROPERTY_CACHE_PAGINATION.pop(oldest, None)
 
 
 def _runtime_bot_id() -> str:
@@ -649,10 +664,14 @@ def _legacy_fetch_properties(filters: dict, page=1, limit=24) -> dict:
     cache_key = _property_cache_key(filters, page, limit)
     cached = _property_cache_get(cache_key)
     if cached is not None:
-        return {"status": True, "list": cached}
+        with _PROPERTY_CACHE_LOCK:
+            pagination = copy.deepcopy(_PROPERTY_CACHE_PAGINATION.get(cache_key))
+        if not isinstance(pagination, dict):
+            pagination = _property_pagination({}, page=page, limit=limit, row_count=len(cached))
+        return {"status": True, "list": cached, "pagination": pagination}
     database_cached = _db_cache_get(filters, page, limit)
     if database_cached is not None:
-        _property_cache_set(cache_key, database_cached.get("list", []))
+        _property_cache_set(cache_key, database_cached.get("list", []), database_cached.get("pagination"))
         return database_cached
 
     data = _property_api_get(params)
@@ -661,8 +680,9 @@ def _legacy_fetch_properties(filters: dict, page=1, limit=24) -> dict:
         return {"status": False, "list": [], "source_unavailable": True}
 
     published = [raw for raw in _normalize_prop_list(data) if _is_published_property(raw)]
-    _property_cache_set(cache_key, published)
-    result = {"status": True, "list": published}
+    pagination = _property_pagination(data, page=page, limit=limit, row_count=len(published))
+    _property_cache_set(cache_key, published, pagination)
+    result = {"status": True, "list": published, "pagination": pagination}
     _db_cache_set(filters, page, limit, result)
     return result
 
@@ -1563,12 +1583,15 @@ def fetch_properties(filters: dict, page=1, limit=24, source: dict | None = None
     cached = _property_cache_get(cache_key, ttl_seconds=ttl)
     if cached is not None:
         _record_metric(current, "search", hit=1)
-        return {"status": True, "list": cached, "cache": "memory",
-                "pagination": _property_pagination({}, page=page, limit=limit, row_count=len(cached))}
+        with _PROPERTY_CACHE_LOCK:
+            pagination = copy.deepcopy(_PROPERTY_CACHE_PAGINATION.get(cache_key))
+        if not isinstance(pagination, dict):
+            pagination = _property_pagination({}, page=page, limit=limit, row_count=len(cached))
+        return {"status": True, "list": cached, "cache": "memory", "pagination": pagination}
     database_cached = _db_cache_get(normalized_filters, page, limit, source=current, operation="search")
     if database_cached is not None:
         rows = _stamp_source_rows_v2(database_cached.get("list", []), current)
-        _property_cache_set(cache_key, rows)
+        _property_cache_set(cache_key, rows, database_cached.get("pagination"))
         _record_metric(current, "search", hit=1)
         pagination = database_cached.get("pagination") or _property_pagination(
             {}, page=page, limit=limit, row_count=len(rows))
@@ -1596,7 +1619,7 @@ def fetch_properties(filters: dict, page=1, limit=24, source: dict | None = None
         result = {"status": True, "list": rows,
                   "pagination": _property_pagination(data, page=page,
                                                        limit=limit, row_count=len(rows))}
-    _property_cache_set(cache_key, result["list"])
+    _property_cache_set(cache_key, result["list"], result["pagination"])
     _db_cache_set(normalized_filters, page, limit, result, source=current, operation="search")
     return result
 

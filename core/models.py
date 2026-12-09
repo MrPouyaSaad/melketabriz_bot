@@ -318,6 +318,59 @@ class ReporterBot(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class AIChatReporterAdmin(Base):
+    """Independent private destinations for the AI Chat reporter."""
+    __tablename__ = "ai_chat_reporter_admins"
+    __table_args__ = (UniqueConstraint("reporter_id", "owner_id", "bale_user_id", name="uq_ai_chat_reporter_admin"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reporter_id: Mapped[int] = mapped_column(ForeignKey("reporter_bots.id"), index=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
+    organization_id: Mapped[str] = mapped_column(String(120), index=True)
+    bale_user_id: Mapped[str] = mapped_column(String(100), index=True)
+    bale_chat_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AIChatReporterChallenge(Base):
+    """One-use private test receipt challenge; raw values are never stored."""
+    __tablename__ = "ai_chat_reporter_challenges"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    admin_id: Mapped[int] = mapped_column(ForeignKey("ai_chat_reporter_admins.id"), index=True)
+    nonce_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AIChatAdvisor(Base):
+    __tablename__ = "ai_chat_advisors"
+    __table_args__ = (UniqueConstraint("organization_id", "display_name", name="uq_ai_chat_advisor_name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(120), index=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
+    display_name: Mapped[str] = mapped_column(String(200))
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id"), nullable=True, index=True)
+    bale_user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    bale_chat_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending_connection", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AIChatAdvisorInvite(Base):
+    __tablename__ = "ai_chat_advisor_invites"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    advisor_id: Mapped[int] = mapped_column(ForeignKey("ai_chat_advisors.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ReporterDeliveryLog(Base):
     """Audited delivery result; the report text is retained for safe retry, never tokens."""
     __tablename__ = "reporter_delivery_logs"

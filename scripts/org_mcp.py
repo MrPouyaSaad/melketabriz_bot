@@ -11,12 +11,12 @@ import httpx
 from anyio import to_thread
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
-from core.dot_staging import StagingSearch, StagingVisit
+from core.dot_staging import FilingStagingSearch, StagingSearch, StagingVisit
 from core.org_marketing import MarketingSnapshot
 from scripts.org_mcp_oauth import ROLE_SCOPES
 
 
-def build_server(role, client, *, remote=False, restricted=False, allowed_tools=None, staging_tools=False):
+def build_server(role, client, *, remote=False, restricted=False, allowed_tools=None, staging_tools=False, read_only=False):
     if role not in ROLE_SCOPES:
         raise ValueError("Unsupported role")
     server = FastMCP(f"advisor24-organization-{role.lower()}", stateless_http=remote,
@@ -61,13 +61,24 @@ def build_server(role, client, *, remote=False, restricted=False, allowed_tools=
         return f"missions/{mission_id}"
 
     if staging_tools:
+        if role == "FILING_MANAGER" and remote and restricted:
+            @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+            def read_staging_filing(mission_id: str,
+                                    operation: Literal["mission", "search", "property", "gallery"],
+                                    code: str | None = None, query: FilingStagingSearch | None = None) -> dict:
+                """Read the scoped synthetic filing pilot. Property IDs look like STG-P010."""
+                mission_path(mission_id)
+                return call("POST", f"dot-staging/filing/{mission_id}/{operation}",
+                            params={"code": code} if code is not None else {},
+                            json=query.model_dump(mode="json") if query else None)
+
         @tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
         def search_staging_properties(query: StagingSearch | None = None) -> dict[str, Any]:
             """Browse synthetic Staging asking prices and property facts; no listing code required."""
             query = query or StagingSearch()
             return call("POST", "dot-staging/properties/search", json=query.model_dump(mode="json"))
 
-        if role == "CUSTOMER_RELATIONS_MANAGER":
+        if role == "CUSTOMER_RELATIONS_MANAGER" and not read_only:
             @tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                                               idempotentHint=True, openWorldHint=False))
             def create_staging_visit_request(request: StagingVisit) -> dict[str, Any]:
@@ -258,6 +269,23 @@ def build_server(role, client, *, remote=False, restricted=False, allowed_tools=
         tool()(get_mission)
 
         if role == "CUSTOMER_RELATIONS_MANAGER":
+            @tool(name="list_ai_chat_conversations", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+            def list_ai_chat_conversations(page: int = 1, status: Literal["all", "unanswered", "search_error", "visit_without_record", "delivery_failed"] = "all", since: float = 0, until: float | None = None) -> dict:
+                """Read one fixed-size page of anonymized central AI Chat conversations for this organization."""
+                return call("GET", "ai-chat/conversations", params={"page": page, "status": status, "since": since, "until": until})
+
+            @tool(name="get_ai_chat_conversation", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+            def get_ai_chat_conversation(conversation_id: str) -> dict:
+                """Read one anonymized conversation, requirements, property results and delivery state."""
+                if not re.fullmatch(r"[0-9a-f]{16}", conversation_id):
+                    raise ValueError("Invalid anonymized conversation ID")
+                return call("GET", f"ai-chat/conversations/{conversation_id}")
+
+            @tool(name="get_ai_chat_demand_without_files", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+            def get_ai_chat_demand_without_files() -> dict:
+                """Read unique-customer demand dimensions with no saved property suggestions."""
+                return call("GET", "ai-chat/demand-without-files")
+
             def case_path(case_id):
                 if not re.fullmatch(r"[0-9a-f]{32}", case_id):
                     raise ValueError("Invalid central case ID")
@@ -273,16 +301,17 @@ def build_server(role, client, *, remote=False, restricted=False, allowed_tools=
                 """Read the structured central customer needs, without raw chat or phone."""
                 return call("GET", case_path(case_id))
 
-            @tool()
-            def suggest_customer_properties(case_id: str) -> dict:
-                """Record candidate properties from the authorized inventory source."""
-                return call("POST", case_path(case_id) + "/suggestions")
+            if not read_only:
+                @tool()
+                def suggest_customer_properties(case_id: str) -> dict:
+                    """Record candidate properties from the authorized inventory source."""
+                    return call("POST", case_path(case_id) + "/suggestions")
 
-            @tool()
-            def record_customer_outcome(case_id: str,
-                                        next_action: Literal["await_details", "review_options", "await_customer", "closed"]) -> dict:
-                """Record an outcome; does not send a message or confirm a visit."""
-                return call("POST", case_path(case_id) + "/outcome", json={"next_action": next_action})
+                @tool()
+                def record_customer_outcome(case_id: str,
+                                            next_action: Literal["await_details", "review_options", "await_customer", "closed"]) -> dict:
+                    """Record an outcome; does not send a message or confirm a visit."""
+                    return call("POST", case_path(case_id) + "/outcome", json={"next_action": next_action})
 
         @tool()
         def submit_mission_report(mission_id: str, revision: int, report: str) -> dict:

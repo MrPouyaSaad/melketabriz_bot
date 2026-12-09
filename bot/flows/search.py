@@ -183,7 +183,10 @@ async def _send_manual_prompt(chat_id, text, *, allow_any: bool):
 
 
 async def send_groups_menu(chat_id, state):
+    group_rows = groups_selection_kb(state)
     await send_text(chat_id, build_groups_menu_text(state),
+                    reply_markup=kb(group_rows) if group_rows else None)
+    await send_text(chat_id, "گزینه‌های کمکی:",
                     reply_markup=groups_reply_keyboard())
 
 
@@ -250,9 +253,16 @@ async def _fetch_all_properties(state: UserState) -> list:
             break
 
         all_props.extend(batch)
-        _log("FETCH", f"page {page}: {len(batch)} items → total {len(all_props)}/{total}")
+        pagination = raw.get("pagination") if isinstance(raw.get("pagination"), dict) else {}
+        source_has_more = pagination.get("has_more")
+        if not isinstance(source_has_more, bool):
+            # Compatibility for older source responses without pagination
+            # metadata. Use the raw page size, not the deduplicated batch:
+            # duplicate IDs must not make us stop before the source total.
+            source_has_more = len(raw.get("list", [])) >= 24
+        _log("FETCH", f"page {page}: {len(batch)} items → total {len(all_props)}/{total} (has_more={source_has_more})")
 
-        if len(batch) < 24:
+        if not source_has_more:
             break
         page += 1
 

@@ -1,0 +1,286 @@
+{% extends "base.html" %}
+
+{% block head_extra %}
+<style>
+/* ===== داشبورد AI Chat — استایل محدود به همین صفحه ===== */
+.aid-intro{margin:0 0 24px;color:var(--muted);font-size:13px;line-height:1.9}
+.aid-intro b{color:var(--text)}
+
+.aid-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:24px}
+.aid-kpi{min-width:0;display:flex;align-items:flex-start;gap:14px;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--shadow)}
+.aid-kpi-icon{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:13px;background:var(--brand-soft);color:var(--brand)}
+.aid-kpi.tone-blue .aid-kpi-icon{background:var(--info-soft);color:var(--blue)}
+.aid-kpi.tone-amber .aid-kpi-icon{background:var(--warning-soft);color:var(--amber)}
+.aid-kpi.tone-green .aid-kpi-icon{background:var(--success-soft);color:var(--green)}
+.aid-kpi-copy{min-width:0;display:flex;flex-direction:column}
+.aid-kpi-copy small{color:var(--muted);font-size:12px;font-weight:600}
+.aid-kpi-copy strong{margin:5px 0 2px;color:var(--text);font-size:28px;line-height:1.25}
+.aid-kpi-copy em{color:var(--muted);font-size:12px;font-style:normal;line-height:1.55}
+
+.aid-split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(260px,1fr);gap:24px;margin-bottom:24px}
+
+.aid-funnel{display:flex;flex-direction:column;gap:8px}
+.aid-funnel-row{display:flex;align-items:center;gap:12px}
+.aid-funnel-bar{min-width:46%;width:var(--w,100%);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-inline-start:3px solid var(--tone,var(--brand));border-radius:12px;background:var(--surface-2);transition:transform .15s ease}
+.aid-funnel-bar:hover{transform:translateX(-3px)}
+.aid-funnel-bar b{color:var(--text);font-size:14px}
+.aid-funnel-bar span{color:var(--muted);font-size:12px;white-space:nowrap}
+.aid-funnel-drop{padding:0 2px;color:var(--subtle);font-size:11px}
+
+.aid-conversion{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:24px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--shadow);text-align:center}
+.aid-conversion .aid-donut{width:150px;height:150px;margin:0 auto;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--brand) calc(var(--p,0)*1%),var(--surface-2) 0)}
+.aid-conversion .aid-donut i{width:112px;height:112px;display:grid;place-items:center;border-radius:50%;background:var(--surface);color:var(--text);font-size:28px;font-weight:800;font-style:normal}
+.aid-conversion small{color:var(--muted);font-size:12px}
+.aid-conversion b{color:var(--text);font-size:14px}
+
+.aid-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px}
+.aid-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.aid-tab{min-height:40px;display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:13px}
+.aid-tab.is-active{background:var(--brand-soft);color:var(--brand)}
+.aid-tab u{font-style:normal;text-decoration:none;opacity:.7;font-size:11px}
+.aid-search{flex:1;min-width:200px;display:flex;align-items:center;gap:8px;padding-inline:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted)}
+.aid-search input{width:100%;min-width:0;border:0;background:transparent;box-shadow:none!important}
+
+.aid-cases{display:grid;gap:14px}
+.aid-case{padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--shadow)}
+.aid-case-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+.aid-case-id{color:var(--text);font-size:15px;font-weight:700}
+.aid-code{display:inline-flex;align-items:center;padding:3px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:12px}
+.aid-case-head .status-pill{margin-inline-start:auto}
+.aid-case-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;margin-bottom:12px}
+.aid-case-grid div{min-width:0;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.aid-case-grid dt{color:var(--muted);font-size:12px;margin-bottom:3px}
+.aid-case-grid dd{margin:0;color:var(--text);font-size:13px;line-height:1.8;overflow-wrap:anywhere}
+.aid-error{display:flex;gap:8px;margin-bottom:12px;padding:10px 12px;border:1px solid var(--danger-soft);border-radius:12px;background:var(--danger-soft);color:var(--red);font-size:12px;line-height:1.8}
+.aid-error b{flex:none}
+.aid-transcript{border:1px solid var(--line);border-radius:12px;background:var(--surface-2);overflow:hidden}
+.aid-transcript>summary{min-height:44px;display:flex;align-items:center;gap:8px;padding:10px 14px;color:var(--brand);font-size:13px;cursor:pointer;list-style:none}
+.aid-transcript>summary::-webkit-details-marker{display:none}
+.aid-transcript[open]>summary{border-bottom:1px solid var(--line)}
+.aid-chat{display:flex;flex-direction:column;gap:10px;padding:14px;max-height:360px;overflow:auto}
+.aid-msg{max-width:88%;padding:8px 13px;border-radius:14px;font-size:13px;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
+.aid-msg.role-user{align-self:flex-start;border-radius:14px 4px 14px 14px;background:var(--surface);border:1px solid var(--line)}
+.aid-msg.role-assistant{align-self:flex-end;border-radius:4px 14px 14px 14px;background:var(--brand-soft);color:var(--text)}
+.aid-msg small{display:block;margin-bottom:2px;color:var(--muted);font-size:11px}
+
+.aid-empty{padding:40px 16px;border:1px dashed var(--line);border-radius:16px;color:var(--muted);text-align:center}
+.aid-empty[hidden]{display:none}
+
+@media(max-width:1199px){.aid-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.aid-split{grid-template-columns:1fr}}
+@media(max-width:767px){.aid-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.aid-kpi{flex-direction:column;gap:8px;padding:14px}.aid-kpi-copy strong{font-size:24px}.aid-case-grid{grid-template-columns:1fr}.aid-case-head .status-pill{margin-inline-start:0}.aid-search{order:-1}}
+@media(max-width:350px){.aid-kpi-grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}<span>دستیار هوشمند</span><i aria-hidden="true">/</i><b aria-current="page">{{ title }}</b>{% endblock %}
+
+{% block content %}
+{% set vc = stats.viewing_completed if stats and stats.viewing_completed is not none else none %}
+
+<div class="page-heading">
+  <div>
+    <h1>{{ title }}</h1>
+    <p class="aid-intro">گزارش عملکرد دستیار هوشمند روی سفر مشتری. مقدار <b>«ناموجود»</b> یعنی داده‌ای ثبت نشده، نه صفر. «درخواست بازدید» لزوماً به‌معنای بازدید انجام‌شده نیست.</p>
+    <p class="aid-intro">پوشش آرشیو از: <b>{{ archive_coverage_start or 'ناموجود' }}</b> · داده‌های قدیمی‌تر یا زمان و نسخهٔ مدلِ ثبت‌نشده قابل بازیابی فرض نمی‌شوند.</p>
+    <div class="aid-toolbar">
+      <a class="button secondary" href="/panel/ai-chat-dashboard/export?format=csv">دانلود CSV فارسی</a>
+      <a class="button secondary" href="/panel/ai-chat-dashboard/export?format=jsonl">دانلود JSONL بی‌نام</a>
+      <form method="post" action="/panel/ai-chat-dashboard/daily-review" style="display:inline-flex;gap:8px;align-items:center">
+        <input type="date" name="review_date" required aria-label="تاریخ بازبینی روزانه">
+        <button class="button secondary" type="submit">ساخت گزارش روزانه</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% if stats %}
+<section class="aid-kpi-grid" aria-label="شاخص‌های کلیدی">
+  <div class="aid-kpi tone-blue">
+    <span class="aid-kpi-icon" data-icon="users" aria-hidden="true"></span>
+    <span class="aid-kpi-copy"><small>مشتری یکتا</small><strong>{{ stats.customers }}</strong><em>{{ stats.conversations }} مکالمه</em></span>
+  </div>
+  <div class="aid-kpi">
+    <span class="aid-kpi-icon" data-icon="layers" aria-hidden="true"></span>
+    <span class="aid-kpi-copy"><small>فایل معرفی‌شده</small><strong>{{ stats.suggested }}</strong><em>{{ stats.liked }} فایل پسندیده‌شده</em></span>
+  </div>
+  <div class="aid-kpi tone-amber">
+    <span class="aid-kpi-icon" data-icon="calendar" aria-hidden="true"></span>
+    <span class="aid-kpi-copy"><small>درخواست بازدید</small><strong>{{ stats.visits }}</strong><em>{{ stats.pending_assignment }} در انتظار تخصیص</em></span>
+  </div>
+  <div class="aid-kpi tone-green">
+    <span class="aid-kpi-icon" data-icon="activity" aria-hidden="true"></span>
+    <span class="aid-kpi-copy"><small>بازدید انجام‌شده</small><strong>{{ vc if vc is not none else 'ناموجود' }}</strong><em>{{ stats.assigned }} تخصیص‌یافته</em></span>
+  </div>
+</section>
+
+<section class="aid-split">
+  <div class="panel">
+    <div class="panel-heading"><h2>قیف سفر مشتری</h2></div>
+    {% set denom = stats.conversations if stats.conversations and stats.conversations > 0 else 1 %}
+    {% set funnel = [
+      ('مکالمه', stats.conversations, 'var(--blue)'),
+      ('فایل معرفی‌شده', stats.suggested, 'var(--brand)'),
+      ('فایل پسندیده‌شده', stats.liked, '#0ea5e9'),
+      ('درخواست بازدید', stats.visits, 'var(--amber)'),
+      ('تخصیص‌یافته', stats.assigned, '#6366f1'),
+      ('تحویل‌شده', stats.delivered, 'var(--green)')
+    ] %}
+    <div class="aid-funnel">
+      {% for label, value, tone in funnel %}
+      {% set w = ((value / denom) * 100)|round(0, 'floor') if value is not none else 0 %}
+      {% set bar_width = [w, 46]|max if value else 46 %}
+      <div class="aid-funnel-row">
+        <div class="aid-funnel-bar" data-width="{{ bar_width }}" data-tone="{{ tone }}">
+          <b>{{ label }}</b>
+          <span>{{ value if value is not none else 'ناموجود' }}{% if value and stats.conversations %} · {{ ((value / denom) * 100)|round(1) }}٪{% endif %}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% set rate = stats.conversion.rate if stats.conversion and stats.conversion.rate is not none else none %}
+  <div class="aid-conversion">
+    <small>نرخ تبدیل کلی</small>
+    <div class="aid-donut" data-percent="{{ (rate * 100)|round(0) if rate is not none else 0 }}">
+      <i>{{ (rate * 100)|round(1) ~ '٪' if rate is not none else 'ناموجود' }}</i>
+    </div>
+    {% if rate is not none %}
+    <b>{{ stats.conversion.numerator }} از {{ stats.conversion.denominator }}</b>
+    <small>تبدیل مکالمه به نتیجهٔ هدف</small>
+    {% else %}
+    <small>داده‌ای برای محاسبهٔ نرخ تبدیل ثبت نشده است.</small>
+    {% endif %}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
+      <div class="aid-code" style="justify-content:center">تحویل‌نشده: {{ stats.not_delivered }}</div>
+      <div class="aid-code" style="justify-content:center">تحویل‌شده: {{ stats.delivered }}</div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="panel table-panel" style="padding:20px 24px 24px">
+  <div class="panel-heading"><h2>پرونده‌های بازدید</h2><span class="aid-code" id="aid-count">{{ cases|length }} پرونده</span></div>
+
+  {% if cases %}
+  <div class="aid-toolbar">
+    <div class="aid-tabs" role="tablist">
+      <button type="button" class="aid-tab is-active" data-filter="all" role="tab">همه <u>{{ cases|length }}</u></button>
+      <button type="button" class="aid-tab" data-filter="pending" role="tab">در انتظار</button>
+      <button type="button" class="aid-tab" data-filter="assigned" role="tab">تخصیص‌یافته</button>
+      <button type="button" class="aid-tab" data-filter="delivered" role="tab">تحویل‌شده</button>
+      <button type="button" class="aid-tab" data-filter="error" role="tab">دارای خطا</button>
+    </div>
+    <label class="aid-search">
+      <span data-icon="search" aria-hidden="true"></span>
+      <input type="search" id="aid-filter" placeholder="جست‌وجوی کد فایل یا شناسهٔ پرونده" aria-label="جست‌وجوی پرونده">
+    </label>
+  </div>
+
+  <div class="aid-cases" id="aid-cases">
+    {% for item in cases %}
+    <article class="aid-case"
+      data-status="{{ item.status }}"
+      data-delivery="{{ item.delivery_status or '' }}"
+      data-error="{{ '1' if item.last_error else '0' }}"
+      data-search="{{ item.id }} {{ item.property_code }} {{ item.suggested_codes }} {{ item.liked_codes }}">
+      <div class="aid-case-head">
+        <span class="aid-case-id">پرونده {{ item.id }}</span>
+        <span class="aid-code">فایل {{ item.property_code }}</span>
+        {% set s = item.status %}
+        <span class="status-pill {{ 'success' if s in ['delivered','تحویل‌شده'] else 'danger' if item.last_error else 'pending' }}">{{ item.status }}</span>
+      </div>
+
+      {% if item.last_error %}
+      <div class="aid-error"><b>خطا</b><span>مرحلهٔ {{ item.last_error_stage or 'نامشخص' }} — {{ item.last_error }}</span></div>
+      {% endif %}
+
+      <div class="aid-case-grid">
+        <div><dt>وضعیت گزارش</dt><dd>{{ item.delivery_status or 'ناموجود' }}</dd></div>
+        <div><dt>نیازها و بودجه</dt><dd>{{ item.requirements or 'ثبت نشده' }}</dd></div>
+        <div><dt>فایل‌های معرفی‌شده</dt><dd>{{ item.suggested_codes or 'ثبت نشده' }}</dd></div>
+        <div><dt>فایل‌های پسندیده‌شده</dt><dd>{{ item.liked_codes or 'ثبت نشده' }}</dd></div>
+      </div>
+
+      <details class="aid-transcript">
+        <summary><span data-icon="message" aria-hidden="true"></span>متن مکالمهٔ بی‌نام{% if item.messages %} ({{ item.messages|length }} پیام){% endif %}</summary>
+        <div class="aid-chat">
+          {% for message in item.messages %}
+          <div class="aid-msg role-{{ 'assistant' if message.role in ['assistant','bot','دستیار'] else 'user' }}">
+            <small>{{ 'دستیار' if message.role in ['assistant','bot','دستیار'] else 'مشتری' }}</small>{{ message.content }}
+          </div>
+          {% else %}
+          <p class="muted-text">متنی برای این مکالمه ثبت نشده است.</p>
+          {% endfor %}
+        </div>
+      </details>
+    </article>
+    {% endfor %}
+  </div>
+
+  <div class="aid-empty" id="aid-empty" hidden>پرونده‌ای با این فیلتر پیدا نشد.</div>
+  {% else %}
+  <div class="aid-empty">هنوز پرونده‌ای ثبت نشده است.</div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+(() => {
+  document.querySelectorAll('.aid-donut').forEach(donut => {
+    donut.style.setProperty('--p', donut.dataset.percent);
+  });
+
+  document.querySelectorAll('.aid-funnel-bar').forEach(bar => {
+    bar.style.setProperty('--w', `${bar.dataset.width}%`);
+    bar.style.setProperty('--tone', bar.dataset.tone);
+  });
+
+  const list = document.getElementById('aid-cases');
+  if (!list) return;
+
+  const cards = [...list.querySelectorAll('.aid-case')];
+  const tabs = [...document.querySelectorAll('.aid-tab')];
+  const search = document.getElementById('aid-filter');
+  const empty = document.getElementById('aid-empty');
+  const count = document.getElementById('aid-count');
+  let filter = 'all';
+
+  const matchFilter = (card) => {
+    if (filter === 'all') return true;
+    if (filter === 'error') return card.dataset.error === '1';
+    const status = (card.dataset.status || '').toLowerCase();
+    const delivery = (card.dataset.delivery || '').toLowerCase();
+    const map = {
+      pending: ['pending', 'در انتظار', 'در انتظار تخصیص'],
+      assigned: ['assigned', 'تخصیص'],
+      delivered: ['delivered', 'تحویل']
+    };
+    return (map[filter] || []).some(k => status.includes(k) || delivery.includes(k));
+  };
+
+  const apply = () => {
+    const q = (search?.value || '').trim().toLowerCase();
+    let shown = 0;
+    cards.forEach(card => {
+      const hit = matchFilter(card) &&
+        (!q || (card.dataset.search || '').toLowerCase().includes(q));
+      card.hidden = !hit;
+      if (hit) shown += 1;
+    });
+    if (empty) empty.hidden = shown !== 0;
+    if (count) count.textContent = shown + ' پرونده';
+  };
+
+  tabs.forEach(tab => tab.addEventListener('click', () => {
+    tabs.forEach(t => t.classList.remove('is-active'));
+    tab.classList.add('is-active');
+    filter = tab.dataset.filter;
+    apply();
+  }));
+
+  search?.addEventListener('input', apply);
+})();
+</script>
+{% endblock %}

@@ -620,3 +620,4 @@ def select_saved_link(bot_id: str, short_id: str, *, page: int = 1,
         return select_filters(bot_id, definition, page=page, page_size=page_size,
                               link_short_id=short_id, include_details=include_details)
     raise ValueError("unsupported saved link mode")
+

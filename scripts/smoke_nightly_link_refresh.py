@@ -199,7 +199,7 @@ class NightlyLinkRefresh(unittest.TestCase):
 
     def test_09_generation_is_not_visible_until_manifest_publish(self):
         filters = self.add_link()
-        cache.prepare_link_cache("tenant_a", "stable", filters, "test")
+        cache.prepare_all_link_pages("tenant_a", "stable", filters, "test")
         old_rows = self.rows("stable", filters)
         self.filter_rows = [raw("200", "replacement", 200)]
         staged = refresh._stage_pages("tenant_a", filters, "test", "_staging_atomic")

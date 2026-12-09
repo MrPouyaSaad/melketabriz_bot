@@ -7,7 +7,7 @@ import json
 import secrets
 import time
 
-from .settings import APP_SECRET_KEY, TOKEN_ENCRYPTION_KEY
+from .settings import APP_SECRET_KEY, TOKEN_ENCRYPTION_KEY, AI_CHAT_REPORTER_ENCRYPTION_KEY
 
 
 def hash_password(password: str) -> str:
@@ -113,3 +113,28 @@ def encrypt_token(token: str) -> str:
 
 def decrypt_token(ciphertext: str) -> str:
     return _fernet().decrypt(ciphertext.encode()).decode()
+
+
+def _ai_chat_reporter_fernet():
+    from cryptography.fernet import Fernet
+    key = AI_CHAT_REPORTER_ENCRYPTION_KEY.strip()
+    if not key:
+        # Keep the second reporter independently encrypted without requiring
+        # the owner to edit .env: derive a dedicated Fernet key from the app
+        # root key and a domain-separated label. The raw app key is never used
+        # as the Fernet key and the derived value is never logged or returned.
+        derived = hmac.new(
+            APP_SECRET_KEY.encode(),
+            b"advisor24/ai-chat-reporter-token/v1",
+            hashlib.sha256,
+        ).digest()
+        key = base64.urlsafe_b64encode(derived).decode()
+    return Fernet(key.encode())
+
+
+def encrypt_ai_chat_reporter_token(token: str) -> str:
+    return _ai_chat_reporter_fernet().encrypt(token.encode()).decode()
+
+
+def decrypt_ai_chat_reporter_token(ciphertext: str) -> str:
+    return _ai_chat_reporter_fernet().decrypt(ciphertext.encode()).decode()

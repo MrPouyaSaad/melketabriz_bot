@@ -69,7 +69,8 @@ class PropertySelection(unittest.TestCase):
         payload.update(status="ready" if rows else "ready_empty", rows=rows,
                        result_count=len(rows), prepared_at=now.isoformat(),
                        expires_at=(now + timedelta(seconds=-1 if expired else 120)).isoformat(),
-                       missing_codes=list(missing))
+                       missing_codes=list(missing), pagination_complete=True,
+                       total_count=len(rows), total_pages=1, has_more=False)
         link_cache._write_json(link_cache._legacy_meta_path("select_a", tag), payload)
         return payload
 
@@ -140,6 +141,17 @@ class PropertySelection(unittest.TestCase):
         self.assertFalse(partial.complete)
         self.assertEqual([item.code for item in partial.properties], ["1"])
         self.assertEqual(partial.errors[0].reason, "invalid_source_row")
+
+    def test_filter_pagination_has_no_fixed_page_ceiling(self):
+        with patch.object(api_client, "fetch_properties", return_value={
+            "status": True, "list": [raw("301")], "pagination": {"has_more": True},
+        }) as fetch:
+            result = selection.select_filters("select_a", {"trade": "خرید"},
+                                              page=31, page_size=1)
+        fetch.assert_called_once()
+        self.assertEqual(result.page, 31)
+        self.assertEqual([item.code for item in result.properties], ["301"])
+        self.assertTrue(result.has_more)
 
     def test_fresh_code_link_snapshot_reused_without_api(self):
         definition = {"mode": "codes", "codes": ["101", "102", "103"]}

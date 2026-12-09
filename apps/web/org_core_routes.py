@@ -82,10 +82,13 @@ def principal(request: Request, response: Response,
     if request.headers.get("origin"):
         raise HTTPException(403)
     tokens = {role: os.getenv(f"ADVISOR24_ORG_TOKEN_{role}", "") for role in Role}
-    configured = [token for token in tokens.values() if token]
+    # Every manager has an independent machine identity.  A partially
+    # configured deployment must fail closed instead of silently running with
+    # only a subset of the organization.
+    configured = list(tokens.values())
     legacy_key = os.getenv("PROPERTY_LOOKUP_API_KEY", "").strip()
-    if (len(set(configured)) != len(configured) or legacy_key in configured
-            or any(len(token) < 32 for token in configured)):
+    if (not all(configured) or len(set(configured)) != len(configured)
+            or legacy_key in configured or any(len(token) < 32 for token in configured)):
         raise HTTPException(503, "Invalid organization credential configuration")
     digest = hashlib.sha256((credentials.credentials if credentials else "").encode()).digest()
     for role, token in tokens.items():

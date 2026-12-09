@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dot real-data bridge | Advisor24 Staging</title>
+<link rel="stylesheet" href="/static/css/dot-console.css"></head><body><main>
+<nav><a href="/dot-console/organization">Organization</a> · <a href="/dot-console/ceo">Synthetic exercises</a></nav>
+<h1>Dot real-data operations</h1>
+<p>Staging only. The CEO session authorizes missions; manager credentials stay on the server. No customer message is sent.</p>
+<section><h2>Assign a mission</h2><form method="post" action="/dot-console/bridge">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="create">
+<input type="hidden" name="key" value="{{ key }}">
+<label>Manager <select name="manager" required><option value="">Select</option>
+{% for manager in managers %}<option value="{{ manager.id }}">{{ manager.unit_id }} — {{ manager.display_name }}</option>{% endfor %}</select></label>
+<label>Title <input name="title" maxlength="160" required></label>
+<label>Instructions <textarea name="brief" maxlength="4000" required></textarea></label>
+<label>Acceptance criteria <textarea name="criteria" maxlength="4000" required></textarea></label>
+<label>Deadline with timezone <input name="deadline" placeholder="2026-12-10T12:00:00+03:30" required></label>
+<label>Consented case ID (Customer Relations only) <input name="customer_case_id" maxlength="32"></label>
+<button>Assign</button></form></section>
+<section><h2>Mission inbox</h2><table><thead><tr><th>Title</th><th>Unit</th><th>Status</th></tr></thead><tbody>
+{% for item, contract in rows %}<tr><td><a href="?mission_id={{ item.id }}">{{ item.title }}</a></td><td>{{ item.assignee }}</td><td>{{ item.status }}</td></tr>
+{% else %}<tr><td colspan="3">No real-data bridge missions.</td></tr>{% endfor %}</tbody></table></section>
+{% if mission %}<section><h2>{{ mission.title }}</h2><p>ID: <code>{{ mission.id }}</code> · {{ mission.status }}</p><p>{{ mission.brief }}</p>
+{% if contract.deadline %}<p>Deadline: {{ contract.deadline }}</p>{% endif %}
+{% if contract.staging_synthetic_visit %}
+<h3>Staging synthetic visit inbox</h3>
+<p>Visit <code>{{ contract.staging_synthetic_visit.visit_id }}</code>:
+{{ contract.staging_synthetic_visit.status }}. Delivery disabled; no advisor assigned.</p>
+{% endif %}
+{% if contract.acceptance_criteria %}<p>Acceptance criteria: {{ contract.acceptance_criteria }}</p>{% endif %}
+{% if mission.status in ('queued', 'running', 'changes_requested', 'blocked') %}
+<form method="post" action="/dot-console/bridge">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mission_id" value="{{ mission.id }}">
+<label>Reason <input name="reason" maxlength="3000" required></label>
+{% if mission.status == 'blocked' %}<button name="action" value="resume">Resume</button>
+{% else %}<button name="action" value="pause">Pause</button>{% endif %}
+</form>{% endif %}
+{% if mission.status in ('queued', 'running', 'changes_requested') %}<form method="post" action="/dot-console/bridge">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="run">
+<input type="hidden" name="mission_id" value="{{ mission.id }}">
+<label>Authorized read tool <select name="tool" required>{% for tool in allowed %}<option value="{{ tool }}" {% if tool == 'search_properties' %}selected{% endif %}>{{ tool }}</option>{% endfor %}</select></label>
+<label>Arguments (JSON object) <textarea name="arguments" maxlength="4000">{"filters":{},"page":1,"limit":10}</textarea></label>
+<button>Run read step as assigned manager</button></form>{% endif %}
+{% if mission.status == 'running' %}<form method="post" action="/dot-console/bridge">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="report">
+<input type="hidden" name="mission_id" value="{{ mission.id }}">
+<label>Filing report JSON <textarea name="report" maxlength="16000" required
+placeholder='{"summary":"Explain the search and findings","options":[]}'></textarea></label>
+<button>Submit for CEO review</button></form>{% endif %}
+{% if mission.status == 'completed' %}<form method="post" action="/dot-console/bridge">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="review">
+<input type="hidden" name="mission_id" value="{{ mission.id }}">
+<select name="decision"><option value="accepted">Accept</option><option value="changes_requested">Request changes</option><option value="rejected">Reject</option></select>
+<label>CEO feedback <textarea name="feedback" maxlength="3000" required></textarea></label>
+{% if contract.acceptance_criteria %}<label><input type="checkbox" name="criteria_met" value="yes">Acceptance criteria met</label>{% endif %}
+<button>Review</button></form>{% endif %}
+<h3>Mission events and CEO report</h3><ol>{% for event in events %}<li>{{ event.created_at }} · {{ event.status }} · actor {{ event.actor }}
+{% if event.report %}<pre>{{ event.report }}</pre>{% endif %}</li>{% endfor %}</ol></section>{% endif %}
+</main></body></html>

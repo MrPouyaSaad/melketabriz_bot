@@ -61,6 +61,25 @@ SHA-256، upload با `scp` و deploy را اجرا می‌کند. خطا exit c
 فایل محلی `scripts/publish.config.psd1` نیز وارد ZIP نمی‌شود؛ فقط مختصات غیرمحرمانه
 را نگه دارید و کلید SSH را در agent/credential store سیستم قرار دهید.
 
+برای اصلاح محدود صفحه‌بندی لینک‌های جست‌وجو، بستهٔ allowlist شدهٔ
+`search_pagination` فقط فایل‌های دریافت ملک، کش لینک و refresh را منتشر می‌کند:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish.ps1 `
+  -Scope FEATURE_RELEASE -FeatureModule search_pagination
+```
+
+این مسیر worker و refresh timer را فقط هنگام انتشار متوقف می‌کند و وضعیت timer
+قبلی را بازمی‌گرداند. گیت‌های پیش‌انتشار/پس‌انتشار رسمی همچنان لازم‌اند؛ بسته
+محدود فاقد migration و وابستگی افزوده است.
+
+Human Evidence در Feature Release بر اساس اثر اعلام‌شدهٔ همان ماژول انتخاب
+می‌شود؛ این انتخاب فقط attestationهای نامرتبط را حذف می‌کند و بررسی‌های خودکار
+را تغییر نمی‌دهد. `search_pagination` فقط `runtime_topology` را اعلام می‌کند،
+پس تأییدهای worker/scheduler و نبود poller همتا لازم‌اند؛ migration/schema،
+credential یا CSP جدیدی در allowlist آن نیست. `FULL_RELEASE` همچنان هر پنج
+Human Attestation را مطالبه می‌کند و ماژول ناشناخته fail-closed است.
+
 ## سیاست migration
 
 به‌صورت پیش‌فرض migration خودکار خاموش است. ابتدا plan فقط‌خواندنی باید بررسی

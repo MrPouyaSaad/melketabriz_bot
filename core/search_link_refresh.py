@@ -24,7 +24,6 @@ from . import search_link_cache as link_cache
 DEFAULT_TIME = "03:30"
 DEFAULT_TIMEZONE = "Asia/Tehran"
 LEASE_SECONDS = max(300, int(os.getenv("SEARCH_LINK_REFRESH_LEASE_SECONDS", "7200")))
-MAX_FILTER_PAGES = max(1, min(100, int(os.getenv("SEARCH_LINK_REFRESH_MAX_PAGES", "30"))))
 
 
 @dataclass(frozen=True)
@@ -174,8 +173,10 @@ def _stage_pages(bot_id: str, filters: dict, environment: str, staging_id: str) 
     # while ensuring the nightly job actually checks upstream instead of
     # recycling a recently populated interactive cache entry.
     refresh_source = {**link_cache._source(bot_id), "cache_generation": staging_id}
-    page_numbers = [1] if mode == "codes" else range(1, MAX_FILTER_PAGES + 1)
-    for page in page_numbers:
+    seen_ids: set[str] = set()
+    seen_pages: set[tuple[str, ...]] = set()
+    page = 1
+    while True:
         status = link_cache.prepare_link_cache(
             bot_id, staging_id, filters, environment, page=page, source_override=refresh_source)
         payload = link_cache._read_json(link_cache._meta_path(bot_id, staging_id, page))
@@ -186,10 +187,44 @@ def _stage_pages(bot_id: str, filters: dict, environment: str, staging_id: str) 
         rows = payload.get("rows")
         if not isinstance(rows, list) or any(not isinstance(item, dict) for item in rows):
             raise RuntimeError("invalid source response")
-        pages.append(payload)
-        if mode == "codes" or len(rows) < int(payload.get("limit") or 24):
+        if mode == "codes":
+            pages.append(payload)
             return pages
-    raise RuntimeError(f"filter pagination exceeded the safety limit ({MAX_FILTER_PAGES})")
+        unique_rows = []
+        identifiers = []
+        for item in rows:
+            identity = str(item.get("code") or item.get("id") or "").strip()
+            if identity:
+                if identity in seen_ids:
+                    continue
+                seen_ids.add(identity)
+                identifiers.append(identity)
+            unique_rows.append(item)
+        fingerprint = tuple(identifiers)
+        has_more = link_cache.source_page_has_more(
+            payload, page_limit=int(payload.get("limit") or 24), row_count=len(rows))
+        source_pagination = payload.get("source_pagination")
+        if isinstance(source_pagination, dict):
+            source_total_pages = source_pagination.get("total_pages")
+            if source_total_pages is not None:
+                try:
+                    if has_more and page >= int(source_total_pages):
+                        raise RuntimeError("pagination metadata contradicts has_more")
+                except (TypeError, ValueError):
+                    pass
+        if has_more and fingerprint and fingerprint in seen_pages:
+            raise RuntimeError(f"page {page} repeated an earlier result page")
+        if fingerprint:
+            seen_pages.add(fingerprint)
+        if has_more and not unique_rows:
+            raise RuntimeError(f"page {page} made no result progress")
+        payload["rows"] = unique_rows
+        payload["result_count"] = len(unique_rows)
+        payload["has_more"] = has_more
+        pages.append(payload)
+        if not has_more:
+            return pages
+        page += 1
 
 
 def _existing_pages(bot_id: str, short_id: str) -> set[int]:
@@ -214,6 +249,7 @@ def _publish_pages(bot_id: str, short_id: str, filters: dict, environment: str, 
     by_page = {int(item.get("page") or 1): item for item in staged}
     old_pages = _existing_pages(bot_id, short_id)
     terminal = max(by_page)
+    total_count = sum(int(item.get("result_count") or 0) for item in staged)
     for page in sorted(old_pages - set(by_page)):
         if page <= terminal:
             continue
@@ -224,6 +260,10 @@ def _publish_pages(bot_id: str, short_id: str, filters: dict, environment: str, 
             "expires_at": (now + timedelta(seconds=link_cache._ttl(link_cache._source(bot_id)))).isoformat(),
             "last_successful_update": now.isoformat(),
             "result_count": 0,
+            "has_more": False,
+            "pagination_complete": True,
+            "total_count": total_count,
+            "total_pages": terminal,
             "rows": [],
         })
         by_page[page] = empty
@@ -235,9 +275,12 @@ def _publish_pages(bot_id: str, short_id: str, filters: dict, environment: str, 
         for key in (
             "status", "prepared_at", "expires_at", "last_successful_update", "result_count",
             "error", "rows", "mode", "requested_count", "processed_count", "missing_codes",
-            "temporary_failed_codes",
+            "temporary_failed_codes", "has_more", "source_pagination",
         ):
             target[key] = copy.deepcopy(source_payload.get(key))
+        target["total_count"] = total_count
+        target["total_pages"] = terminal
+        target["pagination_complete"] = True
         link_cache._write_json(generation_dir / link_cache._snapshot_filename(page), target)
     link_cache._write_json(link_cache._manifest_path(bot_id, short_id), {
         "generation": generation,

@@ -1,4 +1,6 @@
 """Staging-only browser adapter for the existing mission workflow."""
+import hashlib
+import hmac
 import os
 import re
 from datetime import datetime, timezone
@@ -24,7 +26,14 @@ PREFIX = "dotbridge-"
 FIXTURES = {"990001101": (78, 3_900_000_000), "990001102": (91, 4_500_000_000),
             "990001103": (105, 5_200_000_000)}
 TTL = 3600
+STAGING_CEO_TTL = 30 * 86400
 CLOUD_HOST = "dot-staging.advisor24.ir"
+
+
+def _session_audit_ref(token):
+    # A domain-separated, truncated HMAC is for correlation only, not auth.
+    return hmac.new(security.APP_SECRET_KEY.encode(),
+                    b"dot-console-audit-v1:" + token.encode(), hashlib.sha256).hexdigest()[:24]
 
 
 def enabled(request):
@@ -65,11 +74,16 @@ class ConsoleRoute(APIRoute):
                                     headers={"Cache-Control": "no-store"})
             finally:
                 def audit():
+                    target = request.path_params.get("mission_id") or request.query_params.get("mission_id", "")
+                    target = target if re.fullmatch(r"[a-f0-9]{32}", target) else ""
+                    audit_ref = getattr(request.state, "dot_session_ref", None)
+                    detail = f"{request.method} HTTP {status}"
+                    if audit_ref:
+                        detail += f" session_ref={audit_ref}"
                     with session_scope() as db:
                         db.add(AdminAudit(owner_id=getattr(request.state, "dot_actor", None),
                                           action="dot_console." + self.name,
-                                          target=request.path_params.get("mission_id", "")[:32],
-                                          detail=f"{request.method} HTTP {status}"))
+                                          target=target, detail=detail))
                 await run_in_threadpool(audit)
         return audited
 
@@ -118,13 +132,21 @@ def login(request: Request, payload: Login):
         if not owner or not security.verify_password(payload.password, owner.password_hash):
             raise HTTPException(401, "Invalid console credentials")
         request.state.dot_actor = owner.id
-        token = security.issue_session(owner.id, owner.role, TTL, db=db)
         member = db.execute(select(members.c.unit_id, members.c.kind).where(
             members.c.organization_id == ORG_ID, members.c.account_id == owner.id,
             members.c.active.is_(True))).mappings().one_or_none()
+        extended = (owner.username == "staging-dot-ceo" and owner.role == "dot_ceo"
+                    and member and member["kind"] == "ceo"
+                    and request.url.hostname == CLOUD_HOST and request.url.scheme == "https"
+                    and enabled(request))
+        ttl = STAGING_CEO_TTL if extended else TTL
+        role = owner.role
+        token = security.issue_session(owner.id, role, ttl, db=db)
+        if extended:
+            request.state.dot_session_ref = _session_audit_ref(token)
     security.revoke_session(request.cookies.get(COOKIE))
-    response_data = {"role": ROLES.get(owner.role, "ORG_MEMBER")}
-    if owner.role == "dot_member" and member and member["kind"] == "manager":
+    response_data = {"role": ROLES.get(role, "ORG_MEMBER")}
+    if role == "dot_member" and member and member["kind"] == "manager":
         response_data["unit_id"] = member["unit_id"]
         response_data["operations_path"] = {
             "filing": "/dot-console/filing", "customer-relations": "/dot-console/customer-relations",
@@ -132,7 +154,7 @@ def login(request: Request, payload: Login):
             "marketing-content": "/dot-console/marketing", "monitoring-reporting": "/dot-console/monitoring",
         }.get(member["unit_id"], "/dot-console/organization")
     response = JSONResponse(response_data)
-    response.set_cookie(COOKIE, token, max_age=TTL, httponly=True, samesite="strict",
+    response.set_cookie(COOKIE, token, max_age=ttl, httponly=True, samesite="strict",
                         secure=request.url.scheme == "https", path="/dot-console")
     return response
 

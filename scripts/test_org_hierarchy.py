@@ -198,7 +198,7 @@ class HierarchyTests(OrgCoreFixture, unittest.TestCase):
 
     def test_bind_refuses_arbitrary_dot_ceo_even_in_staging(self):
         with self.sessions() as db:
-            Tenant.__table__.create(db.connection())
+            Tenant.__table__.create(db.connection(), checkfirst=True)
             key = self.identities["ceo"]["owner_id"]
         with (patch.dict(os.environ, {"PGPASSFILE": "/etc/advisor24-staging/app.pgpass"}),
               patch.object(binder, "session_scope", self.sessions),

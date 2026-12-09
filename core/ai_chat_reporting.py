@@ -13,6 +13,18 @@ from core.models import Tenant
 from core.reporter import deliver_report
 
 
+def staging_reporter_enabled() -> bool:
+    """Read the dedicated staging switch without exposing reporter credentials."""
+    import os
+    return os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED") == "1"
+
+
+def staging_reporter_source_id() -> str:
+    """Return only the configured non-secret source identity for staging."""
+    import os
+    return os.getenv("ADVISOR24_AI_CHAT_REPORTER_SOURCE_BOT_ID", "").strip()
+
+
 def verified_owner(report, *, platform_session_scope=session_scope):
     """Resolve immutable service identity against the live assistant directory."""
     with platform_session_scope() as db:

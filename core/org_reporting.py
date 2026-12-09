@@ -39,7 +39,7 @@ async def notify_mission_report(mission_id, revision, *, source_bot_id, sessions
                           idempotency_key=f"org-mission-report:{mission_id}:{revision}")
 
 
-async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery):
+async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery, include_contact=True):
     """Send only validated structured visit facts through the verified-owner Reporter."""
     from datetime import datetime, timezone
     import json
@@ -70,6 +70,55 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
         text = (f"درخواست بازدید: {visit_id}\nپرونده: {visit['conversation_id']}\nفایل: {visit['property_code']}\n"
                 f"زمان ثبت: {created}\nوضعیت: {visit['status']}\n"
                 f"خلاصه نیاز: {json.dumps(summarize_visit_needs(needs), ensure_ascii=False, sort_keys=True)}")
+    # The owner-only report is assembled from the persisted case snapshot.
+    # Contact data is decrypted only in this private delivery path.
+    from cryptography.fernet import Fernet, InvalidToken
+    import os
+    preferred_time = needs.get("preferred_visit_time") or needs.get("visit_time") or "ثبت نشده"
+    customer_name = needs.get("customer_name") or "ثبت نشده"
+    liked = []
+    phone = "ثبت نشده"
+    contact_key = os.getenv("ADVISOR24_CENTRAL_CONTACT_KEY", "").strip()
+    with crm.transaction(write=False) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_property_likes'").fetchone():
+            liked = [row[0] for row in db.execute(
+                "SELECT property_code FROM chat_property_likes WHERE workspace=? AND conversation_id=? ORDER BY liked_at",
+                ("org:melketabriz", visit["conversation_id"]),
+            ).fetchall()]
+        if contact_key:
+            identity = db.execute(
+                "SELECT contact_ciphertext FROM chat_identities WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
+                ("org:melketabriz", visit["customer_id"]),
+            ).fetchone()
+            if identity and identity[0]:
+                try:
+                    phone = Fernet(contact_key.encode()).decrypt(identity[0].encode()).decode()
+                except (ValueError, InvalidToken):
+                    phone = "ثبت نشده"
+    text = ("🏠 درخواست جدید بازدید\n\n"
+            f"👤 نام مشتری: {customer_name}\n📞 شماره تماس: {phone if include_contact else 'ثبت نشده'}\n"
+            f"📄 کد فایل: {visit['property_code']}\n"
+            f"📍 نیاز مشتری: {json.dumps(summarize_visit_needs(needs), ensure_ascii=False, sort_keys=True)}\n"
+            f"💰 بودجه: {needs.get('budget_min', 'ثبت نشده')} تا {needs.get('budget_max', 'ثبت نشده')}\n"
+            f"❤️ فایل‌های پسندیده: {', '.join(liked) if liked else 'ثبت نشده'}\n"
+            f"🗓 زمان پیشنهادی بازدید: {preferred_time}\n🗂 شناسه گفت‌وگو: {visit['conversation_id']}\n"
+            f"🔖 شناسه بازدید: {visit_id}\n"
+            "📌 وضعیت: در انتظار تخصیص")
+    from bot.keyboards import kb
+    assignment_markup = kb([[{"text": "انتخاب مشاور", "callback_data": f"ai_visit:{visit_id}:choose"}]])
     return await delivery(tenant_id=tenant_id, expected_owner_id=owner_id, event_type="org.visit.ready",
-                          text=text,
+                          text=text, reply_markup=assignment_markup,
                           idempotency_key=f"org-visit-ready:{visit_id}")
+
+
+async def notify_ai_chat_visit_ready(visit_id, *, crm, source_bot_id, sessions):
+    """Render the existing CRM visit snapshot through the AI Chat reporter only."""
+    from core.reporter import deliver_ai_chat_visit_report
+
+    async def dedicated_delivery(**kwargs):
+        return await deliver_ai_chat_visit_report(
+            visit_id=visit_id, text=kwargs["text"], reply_markup=kwargs.get("reply_markup"))
+
+    return await notify_visit_ready(
+        visit_id, crm=crm, source_bot_id=source_bot_id, sessions=sessions,
+        delivery=dedicated_delivery, include_contact=True)

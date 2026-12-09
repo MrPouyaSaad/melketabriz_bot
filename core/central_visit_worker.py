@@ -34,12 +34,13 @@ async def process_visits(crm, *, source_bot_id, sessions, delivery, limit=10, st
         try:
             async with asyncio.timeout(DELIVERY_TIMEOUT):
                 sent = await notify_visit_ready(visit_id, crm=crm, source_bot_id=source_bot_id,
-                                                sessions=sessions, delivery=delivery)
+                                                sessions=sessions, delivery=delivery, include_contact=False)
         except TimeoutError:
             error = "delivery_timeout"
-        except Exception:
+        except Exception as exc:
             # No remote response body, contact data, or exception text in storage/logs.
             error = "delivery_exception"
+            logger.error("visit_delivery_exception type=%s", type(exc).__name__)
         try:
             crm.finish_visit_report(visit_id, lease, sent, error=error)
         except CRMError as exc:

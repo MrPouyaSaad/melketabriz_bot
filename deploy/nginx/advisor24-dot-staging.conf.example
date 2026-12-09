@@ -52,6 +52,13 @@ server {
         limit_req zone=advisor24_dot_staging_ip burst=20 nodelay;
         proxy_pass http://127.0.0.1:8082;
     }
+    # Real-data CEO bridge. Manager credentials remain server-side; this is
+    # only the browser-facing, CEO-authenticated staging surface.
+    location = /dot-console/bridge {
+        limit_req zone=advisor24_dot_staging_ip burst=20 nodelay;
+        client_max_body_size 32k;
+        proxy_pass http://127.0.0.1:8082;
+    }
     location ~ ^/static/(?:css/dot-console\.css|js/(?:dot-console|dot-organization)\.js)$ {
         limit_req zone=advisor24_dot_staging_ip burst=20 nodelay;
         proxy_pass http://127.0.0.1:8082;

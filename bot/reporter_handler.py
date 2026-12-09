@@ -2,16 +2,210 @@
 from __future__ import annotations
 
 import re
+import os
+
+from sqlalchemy import select
 
 from core.app_logging import record_log
 from core.reporter import reporter_owner_command
 
 
-_COMMAND = re.compile(r"^/(start|stop)(?:@[A-Za-z0-9_]+)?$", re.IGNORECASE)
+_COMMAND = re.compile(r"^/(start|stop|advisor_add|advisor_list)(?:@[A-Za-z0-9_]+)?$", re.IGNORECASE)
+_VISIT_CALLBACK = re.compile(r"^ai_visit:([0-9a-f]{32}):(choose|advisor):(\d+)?$")
+_TEST_CALLBACK = re.compile(r"^ai_chat_test:(\d+):([A-Za-z0-9_-]{20,80})$")
+_ADVISOR_MENU_CALLBACK = re.compile(r"^ai_advisor:(add|list)$")
+
+
+def _open_reporter_access_db():
+    """Open the configured reporter-access store; tests replace this function."""
+    path = os.getenv("ADVISOR24_AI_CHAT_REPORTER_ACCESS_DB", "").strip()
+    if not path:
+        return None
+    import sqlite3
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def _owner_context(sender_id, expected_reporter_id):
+    """Resolve the callback owner and organization from server-side identity."""
+    from core.db import session_scope
+    from core.models import BaleOwnerIdentity, Owner, ReporterBot, Tenant
+    from core.org_core import ORG_ID, Organization
+    with session_scope() as db:
+        # AI Chat callbacks must authenticate against the dedicated reporter;
+        # the central reporter identity is intentionally never a fallback.
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        org = db.get(Organization, ORG_ID)
+        owner = db.get(Owner, org.owner_id) if org and org.owner_id else None
+        identity = db.scalar(select(BaleOwnerIdentity).where(
+            BaleOwnerIdentity.owner_id == (owner.id if owner else -1),
+            BaleOwnerIdentity.bale_user_id == str(sender_id),
+            BaleOwnerIdentity.status == "verified",
+            BaleOwnerIdentity.reporter_enabled.is_(True),
+            BaleOwnerIdentity.reporter_bot_id == str(expected_reporter_id),
+        )) if owner else None
+        if not reporter or str(reporter.bale_bot_id) != str(expected_reporter_id):
+            return None
+        if not owner or not owner.is_active or owner.role != "owner" or identity is None:
+            return None
+        advisors = db.scalars(select(Tenant).where(
+            Tenant.owner_id == owner.id, Tenant.bot_type == "advisor", Tenant.status == "active"
+        ).order_by(Tenant.display_name, Tenant.id)).all()
+        return owner.id, [(row.id, row.display_name or row.bot_id) for row in advisors]
+
+
+async def _visit_callback(call, client, *, expected_reporter_id):
+    data = str(getattr(call, "data", "") or "")
+    match = _VISIT_CALLBACK.fullmatch(data)
+    if not match:
+        return False
+    message = getattr(call, "message", None)
+    chat = getattr(message, "chat", None)
+    sender = getattr(call, "from_user", None)
+    context = _owner_context(getattr(sender, "id", None), expected_reporter_id)
+    if not context or chat is None:
+        if client is not None:
+            await client.answer_callback_query(getattr(call, "id", ""), text="مجوز مالک تأیید نشد.")
+        return True
+    owner_id, advisors = context
+    visit_id, action, selected = match.group(1), match.group(2), match.group(3)
+    if action == "choose":
+        from bot.keyboards import kb
+        rows = [[{"text": name, "callback_data": f"ai_visit:{visit_id}:advisor:{advisor_id}"}]
+                for advisor_id, name in advisors]
+        if client is not None:
+            await client.answer_callback_query(getattr(call, "id", ""))
+            await client.send_message(getattr(chat, "id"), "مشاور فعال را انتخاب کنید:", reply_markup=kb(rows))
+        return True
+    advisor_id = int(selected)
+    if not any(item_id == advisor_id for item_id, _ in advisors):
+        if client is not None:
+            await client.answer_callback_query(getattr(call, "id", ""), text="مشاور معتبر نیست.")
+        return True
+    from core.ai_chat_store import ChatStore
+    from core.central_customer import CentralCRM, CRMError
+    database = os.getenv("AI_CHAT_DB_PATH", "").strip()
+    try:
+        result = CentralCRM(ChatStore(database)).assign(visit_id, owner_id, advisor_id)
+    except (CRMError, ValueError):
+        result = None
+    if client is not None:
+        if result:
+            advisor_name = dict(advisors).get(advisor_id, str(advisor_id))
+            delivered_to_advisor = False
+            if database:
+                from core.reporter import deliver_ai_chat_visit_to_advisor
+                delivered_to_advisor = await deliver_ai_chat_visit_to_advisor(
+                    visit_id=visit_id, advisor_id=advisor_id, database_path=database,
+                    text=f"پرونده بازدید {visit_id}\nمشاور منتخب: {advisor_name}")
+            status_text = (f"تخصیص داده شد به {advisor_name} | "
+                           f"{'تحویل شد' if delivered_to_advisor else 'تحویل نشده'}")
+            message_id = getattr(message, "message_id", None)
+            if message_id is not None and hasattr(client, "edit_message_text"):
+                await client.edit_message_text(getattr(chat, "id"), message_id, status_text)
+                return True
+            await client.answer_callback_query(getattr(call, "id", ""), text="تخصیص ثبت شد.")
+            await client.send_message(getattr(chat, "id"), "انتخاب مشاور روی همان پرونده ثبت شد؛ ارسال پرونده به مشاور هنوز انجام نشده است.")
+        else:
+            await client.answer_callback_query(getattr(call, "id", ""), text="پرونده قبلاً تخصیص یافته یا قابل تخصیص نیست.")
+    return True
+
+
+async def _ai_chat_test_callback(call, client, *, expected_reporter_id):
+    match = _TEST_CALLBACK.fullmatch(str(getattr(call, "data", "") or ""))
+    if not match:
+        return False
+    message = getattr(call, "message", None)
+    chat = getattr(message, "chat", None)
+    sender = getattr(getattr(call, "from_user", None), "id", "")
+    from datetime import datetime, timezone
+    import hashlib
+    from core.db import session_scope
+    from core.models import AIChatReporterAdmin, AIChatReporterChallenge, ReporterBot
+    accepted = False
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(
+            ReporterBot.singleton_key == "ai_chat", ReporterBot.bale_bot_id == str(expected_reporter_id)))
+        challenge = db.get(AIChatReporterChallenge, int(match.group(1)))
+        admin = db.get(AIChatReporterAdmin, challenge.admin_id) if challenge else None
+        now = datetime.now(timezone.utc)
+        expiry = challenge.expires_at.replace(tzinfo=timezone.utc) if challenge and challenge.expires_at.tzinfo is None else (challenge.expires_at if challenge else None)
+        if (reporter and challenge and admin and challenge.status == "pending"
+                and expiry and expiry > now
+                and hashlib.sha256(match.group(2).encode()).hexdigest() == challenge.nonce_hash
+                and admin.reporter_id == reporter.id and admin.status == "pending"
+                and admin.bale_user_id == str(sender) and admin.bale_chat_id == str(getattr(chat, "id", ""))):
+            challenge.status, challenge.consumed_at = "consumed", now
+            admin.status = "verified"
+            accepted = True
+    if client is not None:
+        await client.answer_callback_query(getattr(call, "id", ""), text="تأیید شد." if accepted else "تأیید منقضی یا نامعتبر است.")
+    return True
+
+
+async def _advisor_menu_callback(call, client, *, expected_reporter_id):
+    match = _ADVISOR_MENU_CALLBACK.fullmatch(str(getattr(call, "data", "") or ""))
+    if not match:
+        return False
+    from core.db import session_scope
+    from core.models import AIChatAdvisor, AIChatReporterAdmin, ReporterBot
+    sender = str(getattr(getattr(call, "from_user", None), "id", ""))
+    chat = getattr(getattr(call, "message", None), "chat", None)
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(
+            ReporterBot.singleton_key == "ai_chat", ReporterBot.bale_bot_id == str(expected_reporter_id)))
+        admin = db.scalar(select(AIChatReporterAdmin).where(
+            AIChatReporterAdmin.reporter_id == (reporter.id if reporter else -1),
+            AIChatReporterAdmin.bale_user_id == sender, AIChatReporterAdmin.status == "verified"))
+        if match.group(1) == "list" and admin:
+            rows = db.scalars(select(AIChatAdvisor).where(
+                AIChatAdvisor.organization_id == "melketabriz", AIChatAdvisor.owner_id == admin.owner_id)).all()
+            text = "فهرست مشاوران:\n" + ("\n".join(f"{row.id}: {row.display_name} ({row.status})" for row in rows) or "موردی ثبت نشده است.")
+        elif admin:
+            text = "نام مشاور را با قالب /advisor_add نام ارسال کنید. لینک دعوت یک‌بارمصرف ساخته می‌شود."
+        else:
+            text = "دسترسی ادمین تأییدشده لازم است."
+    if client is not None and chat is not None:
+        await client.answer_callback_query(getattr(call, "id", ""))
+        await client.send_message(getattr(chat, "id"), text)
+    return True
 
 
 async def handle_update(update, client, *, expected_reporter_id: str | None = None) -> bool:
     """Handle reporter owner subscription commands from authenticated updates."""
+    callback = getattr(update, "callback_query", None)
+    if callback is not None:
+        if await _ai_chat_test_callback(callback, client, expected_reporter_id=expected_reporter_id):
+            return True
+        if await _advisor_menu_callback(callback, client, expected_reporter_id=expected_reporter_id):
+            return True
+        access_db = _open_reporter_access_db()
+        if access_db is not None:
+            from core.ai_chat_reporter_access import handle_simulated_callback
+            try:
+                sender = getattr(getattr(callback, "from_user", None), "id", "")
+                assigner = None
+                delivery_checker = None
+                central_path = os.getenv("AI_CHAT_DB_PATH", "").strip()
+                if central_path:
+                    from core.ai_chat_store import ChatStore
+                    from core.central_customer import CentralCRM
+                    central_crm = CentralCRM(ChatStore(central_path))
+                    assigner = central_crm.assign
+                    def delivery_checker(visit_id, organization_id, tenant_id):
+                        with central_crm.transaction(write=False) as central_db:
+                            row = central_db.execute("SELECT status,advisor_tenant_id FROM chat_central_visits WHERE id=?", (visit_id,)).fetchone()
+                        return {"status": "simulated_sent", "tenant_id": tenant_id} if row and row[0] == "assigned" and row[1] == tenant_id else {"status": "not_sent"}
+                data = await handle_simulated_callback(
+                    access_db, callback_data=str(getattr(callback, "data", "")),
+                    sender_bale_user_id=str(sender), messenger=client,
+                    assigner=assigner, delivery_checker=delivery_checker)
+                access_db.commit()
+                return data.get("status") != "ignored"
+            finally:
+                access_db.close()
+        return await _visit_callback(callback, client, expected_reporter_id=expected_reporter_id)
     message = getattr(update, "message", None) or update
     text = str(getattr(message, "text", "") or "").strip()
     command_token = text.split(None, 1)[0] if text else ""
@@ -33,6 +227,66 @@ async def handle_update(update, client, *, expected_reporter_id: str | None = No
             message="reporter owner command rejected: private chat required",
         )
         return True
+    # Dedicated AI Chat reporter: /start only binds the configured private chat;
+    # it never changes the central reporter identity or subscription records.
+    if expected_reporter_id:
+        from core.db import session_scope
+        from core.ai_chat_advisors import create_advisor_invite, redeem_advisor_invite
+        from core.models import AIChatAdvisor, AIChatReporterAdmin, ReporterBot
+        with session_scope() as db:
+            dedicated = db.scalar(select(ReporterBot).where(
+                ReporterBot.singleton_key == "ai_chat",
+                ReporterBot.bale_bot_id == str(expected_reporter_id)))
+            if dedicated is not None:
+                sender_id = str(getattr(sender, "id", ""))
+                args = text.split(None, 1)
+                start_arg = args[1].strip() if len(args) == 2 else ""
+                if match.group(1).lower() == "start" and start_arg.startswith("aiadv_"):
+                    try:
+                        redeem_advisor_invite(db, raw_token=start_arg[6:],
+                            bale_user_id=sender_id, bale_chat_id=str(getattr(chat, "id", "")))
+                        message = "اتصال حساب ثبت شد و تا تأیید مالک هیچ پرونده‌ای در دسترس نیست."
+                    except ValueError:
+                        message = "لینک دعوت نامعتبر، منقضی یا قبلاً مصرف شده است."
+                    if client is not None and chat is not None:
+                        await client.send_message(getattr(chat, "id"), message)
+                    return True
+                admin = db.scalar(select(AIChatReporterAdmin).where(
+                    AIChatReporterAdmin.reporter_id == dedicated.id,
+                    AIChatReporterAdmin.bale_user_id == sender_id,
+                    AIChatReporterAdmin.status.in_(("pending", "verified"))))
+                reply_markup = None
+                if admin is not None and admin.status == "verified" and text.lower().startswith("/advisor_add "):
+                    name = text.split(None, 1)[1].strip()
+                    try:
+                        advisor, raw = create_advisor_invite(db, owner_id=admin.owner_id, display_name=name)
+                        message = f"دعوت مشاور {advisor.display_name}: https://ble.ir/{dedicated.username}?start=aiadv_{raw}"
+                    except ValueError:
+                        message = "نام مشاور معتبر نیست یا قبلاً ثبت شده است."
+                elif admin is not None and admin.status == "verified" and text.lower() == "/advisor_list":
+                    advisors = db.scalars(select(AIChatAdvisor).where(
+                        AIChatAdvisor.organization_id == "melketabriz",
+                        AIChatAdvisor.owner_id == admin.owner_id).order_by(AIChatAdvisor.id)).all()
+                    message = "فهرست مشاوران:\n" + ("\n".join(
+                        f"{item.id}: {item.display_name} ({item.status})" for item in advisors) or "موردی ثبت نشده است.")
+                elif admin is not None and match.group(1).lower() == "start":
+                    from bot.keyboards import kb
+                    reply_markup = kb([[{"text": "افزودن مشاور", "callback_data": "ai_advisor:add"}],
+                                       [{"text": "فهرست مشاوران", "callback_data": "ai_advisor:list"}]])
+                    admin.bale_chat_id = str(getattr(chat, "id", ""))
+                    admin.status = "pending"
+                    message = "شناسهٔ گفت‌وگوی خصوصی ثبت شد؛ مالک باید پیام آزمایشی را تأیید کند."
+                elif admin is not None and match.group(1).lower() == "stop":
+                    admin.status = "disabled"
+                    message = "دسترسی گزارشگر AI Chat غیرفعال شد."
+                else:
+                    message = "این حساب برای گزارشگر AI Chat ثبت نشده یا غیرفعال است."
+                if client is not None and chat is not None:
+                    try:
+                        await client.send_message(getattr(chat, "id"), message, reply_markup=reply_markup)
+                    except Exception:
+                        pass
+                return True
     result = reporter_owner_command(
         bale_user_id=getattr(sender, "id", None),
         bale_chat_id=getattr(chat, "id", None),

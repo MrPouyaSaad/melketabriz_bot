@@ -159,8 +159,10 @@ def _ttl(source: dict[str, Any]) -> int:
         return _DEFAULT_TTL_SECONDS
 
 
-def _lock(bot_id: str, short_id: str, version: str, page: int = 1) -> threading.Lock:
-    key = (str(bot_id), str(short_id), f"{version}:{max(1, int(page or 1))}")
+def _lock(bot_id: str, short_id: str, version: str, page: int = 1,
+          *, all_pages: bool = False) -> threading.Lock:
+    page_key = "all" if all_pages else str(max(1, int(page or 1)))
+    key = (str(bot_id), str(short_id), f"{version}:{page_key}")
     with _LOCKS_GUARD:
         return _LOCKS.setdefault(key, threading.Lock())
 
@@ -240,6 +242,9 @@ def _state_payload(
         "missing_codes": [],
         "temporary_failed_codes": [],
         "has_more": False,
+        "pagination_complete": str(filters.get("mode") or "filters") == "codes",
+        "total_count": None,
+        "total_pages": None,
     }
 
 
@@ -267,6 +272,9 @@ def _parse_time(value: object) -> datetime | None:
 def public_status(payload: dict[str, Any] | None) -> dict[str, Any]:
     payload = payload or {}
     status = str(payload.get("status") or "not_prepared")
+    result_count = payload.get("result_count")
+    if payload.get("pagination_complete") and payload.get("total_count") is not None:
+        result_count = payload.get("total_count")
     labels = {
         "preparing": "در حال آماده‌سازی",
         "ready": "آماده",
@@ -284,7 +292,7 @@ def public_status(payload: dict[str, Any] | None) -> dict[str, Any]:
         "source_id": payload.get("source_id", ""),
         "source_version": payload.get("source_version", ""),
         "ttl_seconds": payload.get("ttl_seconds", _DEFAULT_TTL_SECONDS),
-        "result_count": payload.get("result_count"),
+        "result_count": result_count,
         "prepared_at": payload.get("prepared_at"),
         "expires_at": payload.get("expires_at"),
         "last_successful_update": payload.get("last_successful_update"),
@@ -298,6 +306,10 @@ def public_status(payload: dict[str, Any] | None) -> dict[str, Any]:
         "has_more": bool(payload.get("has_more")) if "has_more" in payload else (
             int(payload.get("result_count") or 0) >= int(payload.get("limit") or 0) > 0
         ),
+        "pagination_complete": bool(payload.get("pagination_complete")),
+        "total_count": payload.get("total_count"),
+        "total_pages": payload.get("total_pages"),
+        "source_pagination": payload.get("source_pagination"),
     }
 
 
@@ -344,17 +356,20 @@ def source_page_has_more(value: dict[str, Any] | None, *, page_limit: int,
 def _matches_active_snapshot(
     payload: dict[str, Any] | None,
     bot_id: str,
+    short_id: str,
     filters: dict[str, Any],
     environment: str,
     page: int,
     limit: int,
+    *,
+    require_complete: bool = True,
 ) -> bool:
     if not payload:
         return False
     source = _source(bot_id)
     page_number = max(1, int(page or 1))
     page_limit = max(1, int(limit or 24))
-    return (
+    matches = (
         payload.get("filter_version") == filter_version(filters)
         and payload.get("environment") == environment
         and int(payload.get("page") or 1) == page_number
@@ -362,6 +377,20 @@ def _matches_active_snapshot(
         and payload.get("source_id") == str(source.get("source_id") or "default")
         and payload.get("source_version") == str(source.get("source_version") or "1")
         and payload.get("cache_key") == cache_key(bot_id, environment, source, filters, page_number, page_limit)
+    )
+    if not matches or not require_complete or str(filters.get("mode") or "filters") == "codes":
+        return matches
+    if not payload.get("pagination_complete"):
+        return False
+    first_page = payload if page_number == 1 else _read_json(_meta_path(bot_id, short_id, 1))
+    return bool(
+        first_page
+        and first_page.get("pagination_complete")
+        and _matches_active_snapshot(
+            first_page, bot_id, short_id, filters, environment, 1, page_limit,
+            require_complete=False,
+        )
+        and int(first_page.get("total_pages") or 0) >= page_number
     )
 
 
@@ -374,7 +403,7 @@ def link_status(
     limit: int = 24,
 ) -> dict[str, Any]:
     payload = _read_json(_meta_path(bot_id, short_id, page))
-    if not _matches_active_snapshot(payload, bot_id, filters, environment, page, limit):
+    if not _matches_active_snapshot(payload, bot_id, short_id, filters, environment, page, limit):
         return public_status({**_state_payload(bot_id, short_id, filters, environment, page, limit), "status": "not_prepared"})
     expires = _parse_time(payload.get("expires_at"))
     if payload.get("status") in {"ready", "ready_empty"} and expires and expires <= _now():
@@ -392,7 +421,7 @@ def prepared_results(
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
     """Return only a fresh, matching snapshot; never return stale inventory."""
     payload = _read_json(_meta_path(bot_id, short_id, page))
-    if not _matches_active_snapshot(payload, bot_id, filters, environment, page, limit):
+    if not _matches_active_snapshot(payload, bot_id, short_id, filters, environment, page, limit):
         return "not_prepared", [], link_status(bot_id, short_id, filters, environment, page, limit)
     status = str(payload.get("status") or "")
     expires = _parse_time(payload.get("expires_at"))
@@ -403,6 +432,74 @@ def prepared_results(
     if status in {"ready", "ready_empty"}:
         return "stale", [], public_status({**payload, "status": "stale"})
     return status or "not_prepared", [], public_status(payload)
+
+
+def prepared_all_results(
+    bot_id: str,
+    short_id: str,
+    filters: dict[str, Any],
+    environment: str = "production",
+    limit: int = 24,
+) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """Read one complete filter-link result from its existing page snapshots."""
+    if str(filters.get("mode") or "filters") == "codes":
+        return prepared_results(bot_id, short_id, filters, environment, page=1, limit=limit)
+
+    page_limit = max(1, int(limit or 24))
+    with _lock(bot_id, short_id, filter_version(filters), all_pages=True):
+        first_status, _, first_meta = prepared_results(
+            bot_id, short_id, filters, environment, page=1, limit=page_limit,
+        )
+        if first_status not in {"ready", "ready_empty"}:
+            return first_status, [], first_meta
+        if not first_meta.get("pagination_complete"):
+            return "not_prepared", [], first_meta
+        try:
+            total_pages = int(first_meta.get("total_pages") or 0)
+        except (TypeError, ValueError):
+            total_pages = 0
+        if total_pages < 1:
+            return "not_prepared", [], first_meta
+
+        total_count = first_meta.get("total_count")
+        rows: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for page_number in range(1, total_pages + 1):
+            page_status, page_rows, page_meta = prepared_results(
+                bot_id, short_id, filters, environment,
+                page=page_number, limit=page_limit,
+            )
+            if page_status not in {"ready", "ready_empty"}:
+                return page_status, [], page_meta
+            try:
+                page_total = int(page_meta.get("total_pages") or 0)
+            except (TypeError, ValueError):
+                page_total = 0
+            if not page_meta.get("pagination_complete") or page_total != total_pages:
+                return "not_prepared", [], page_meta
+            page_count = page_meta.get("total_count")
+            if total_count is not None and page_count is not None and int(page_count) != int(total_count):
+                return "error", [], {**page_meta, "error": "page totals do not match"}
+
+            for row in page_rows:
+                identity = str(row.get("code") or row.get("id") or "").strip()
+                if not identity:
+                    return "error", [], {**page_meta, "error": f"page {page_number} has a result without a stable ID"}
+                if identity in seen_ids:
+                    continue
+                seen_ids.add(identity)
+                rows.append(row)
+
+        result_meta = {
+            **first_meta,
+            "page": 1,
+            "result_count": len(rows),
+            "total_count": len(rows),
+            "total_pages": total_pages,
+            "has_more": False,
+            "pagination_complete": True,
+        }
+        return ("ready" if rows else "ready_empty"), rows, result_meta
 
 
 def _build_filters(filters: dict[str, Any]) -> dict[str, Any]:
@@ -558,6 +655,7 @@ def prepare_link_cache(
     page: int = 1,
     limit: int = 24,
     source_override: dict[str, Any] | None = None,
+    force_refresh: bool = False,
 ) -> dict[str, Any]:
     """Fetch one source page and atomically publish its normalized snapshot."""
     source = copy.deepcopy(source_override) if source_override is not None else _source(bot_id)
@@ -578,6 +676,7 @@ def prepare_link_cache(
             and int(existing.get("page") or 1) == page_number
             and int(existing.get("limit") or 24) == page_limit
             and existing.get("status") in {"ready", "ready_empty"}
+            and not force_refresh
             and (_parse_time(existing.get("expires_at")) or datetime.min.replace(tzinfo=timezone.utc)) > _now()
         ):
             return public_status(existing)
@@ -620,6 +719,9 @@ def prepare_link_cache(
                     "expires_at": expires_at.isoformat(),
                     "last_successful_update": now.isoformat(),
                     "result_count": len(rows),
+                    "total_count": len(rows),
+                    "total_pages": 1,
+                    "pagination_complete": True,
                     "requested_count": len(codes),
                     "processed_count": len(codes),
                     "missing_codes": [code for code in codes if code in set(missing_codes)],
@@ -703,6 +805,8 @@ def prepare_link_cache(
                 "last_successful_update": now.isoformat(),
                 "result_count": len(rows),
                 "has_more": source_has_more,
+                "pagination_complete": str(filters.get("mode") or "filters") == "codes",
+                "source_pagination": result.get("pagination") if isinstance(result.get("pagination"), dict) else None,
                 "error": None,
                 "rows": rows,
             }
@@ -722,6 +826,114 @@ def prepare_link_cache(
             if str(filters.get("mode") or "filters") == "codes" and latest and latest.get("cache_key") != current.get("cache_key"):
                 return public_status(latest)
             _write_json(path, failed)
+            return public_status(failed)
+
+
+def prepare_all_link_pages(
+    bot_id: str,
+    short_id: str,
+    filters: dict[str, Any],
+    environment: str = "production",
+    limit: int = 24,
+    source_override: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Prepare every result page before marking the link cache complete."""
+    if str(filters.get("mode") or "filters") == "codes":
+        return prepare_link_cache(bot_id, short_id, filters, environment, limit=limit,
+                                  source_override=source_override)
+
+    source = copy.deepcopy(source_override) if source_override is not None else _source(bot_id)
+    version = filter_version(filters)
+    page_limit = max(1, int(limit or 24))
+    with _lock(bot_id, short_id, version, all_pages=True):
+        first_path = _meta_path(bot_id, short_id, 1)
+        marker = _state_payload(bot_id, short_id, filters, environment, 1, page_limit)
+        marker.update({"status": "preparing", "pagination_complete": False})
+        _write_json(first_path, marker)
+
+        seen_ids: set[str] = set()
+        seen_pages: set[tuple[str, ...]] = set()
+        page_results: list[tuple[int, dict[str, Any]]] = []
+        total_count = 0
+        page_number = 1
+        try:
+            while True:
+                prepared = prepare_link_cache(
+                    bot_id, short_id, filters, environment,
+                    page=page_number, limit=page_limit,
+                    source_override=source, force_refresh=True,
+                )
+                if prepared.get("status") not in {"ready", "ready_empty"}:
+                    raise RuntimeError(prepared.get("error") or f"page {page_number} failed")
+
+                payload = _read_json(_meta_path(bot_id, short_id, page_number))
+                if not _matches_active_snapshot(
+                    payload, bot_id, short_id, filters, environment,
+                    page_number, page_limit, require_complete=False,
+                ):
+                    raise RuntimeError(f"page {page_number} cache does not match the requested search")
+                rows = [item for item in payload.get("rows", []) if isinstance(item, dict)]
+                identifiers = []
+                unique_rows = []
+                for row in rows:
+                    identity = str(row.get("code") or row.get("id") or "").strip()
+                    if identity:
+                        if identity in seen_ids:
+                            continue
+                        seen_ids.add(identity)
+                        identifiers.append(identity)
+                    unique_rows.append(row)
+                fingerprint = tuple(identifiers)
+                has_more = bool(payload.get("has_more"))
+                source_pagination = payload.get("source_pagination")
+                if isinstance(source_pagination, dict):
+                    source_total_pages = source_pagination.get("total_pages")
+                    if source_total_pages is not None:
+                        try:
+                            if has_more and page_number >= int(source_total_pages):
+                                raise RuntimeError("pagination metadata contradicts has_more")
+                        except (TypeError, ValueError):
+                            pass
+                if has_more and fingerprint and fingerprint in seen_pages:
+                    raise RuntimeError(f"page {page_number} repeated an earlier result page")
+                if fingerprint:
+                    seen_pages.add(fingerprint)
+                if has_more and not unique_rows:
+                    raise RuntimeError(f"page {page_number} made no result progress")
+
+                payload["rows"] = unique_rows
+                payload["result_count"] = len(unique_rows)
+                payload["pagination_complete"] = False
+                _write_json(_meta_path(bot_id, short_id, page_number), payload)
+                total_count += len(unique_rows)
+                page_results.append((page_number, payload))
+                if not has_more:
+                    break
+                page_number += 1
+
+            total_pages = len(page_results)
+            for current_page, payload in page_results:
+                payload["total_count"] = total_count
+                payload["total_pages"] = total_pages
+                payload["pagination_complete"] = current_page != 1
+                _write_json(_meta_path(bot_id, short_id, current_page), payload)
+            first_payload = page_results[0][1]
+            first_payload["pagination_complete"] = True
+            _write_json(first_path, first_payload)
+            return public_status(first_payload)
+        except Exception as exc:
+            failed = _state_payload(bot_id, short_id, filters, environment, 1, page_limit)
+            failed.update({
+                "status": "error",
+                "error": str(exc)[:240],
+                "result_count": None,
+                "has_more": False,
+                "pagination_complete": False,
+            })
+            _write_json(first_path, failed)
+            record_log(level="ERROR", category="search_link_cache.pagination",
+                       bot_id=bot_id, message="link pagination preparation failed",
+                       technical_detail=exc)
             return public_status(failed)
 
 
@@ -754,7 +966,7 @@ def refresh_pending_search_links(max_links: int = 2, *, bot_ids: set[str] | None
                 and expires >= _now()
                 and (expires - _now()).total_seconds() <= _REFRESH_LEAD_SECONDS
             )
-            should_refresh = status["status"] == "preparing" or source_mismatch or nearing_expiry or (
+            should_refresh = status["status"] in {"preparing", "not_prepared"} or source_mismatch or nearing_expiry or (
                 recently_used and status["status"] == "stale"
             )
             if filters.get("mode") == "codes" and status["status"] == "not_prepared":
@@ -766,6 +978,9 @@ def refresh_pending_search_links(max_links: int = 2, *, bot_ids: set[str] | None
             if len(candidates) >= max(1, max_links):
                 break
     for bot_id, short_id, filters, environment in candidates:
-        prepare_link_cache(bot_id, short_id, filters, environment)
+        if str(filters.get("mode") or "filters") == "codes":
+            prepare_link_cache(bot_id, short_id, filters, environment)
+        else:
+            prepare_all_link_pages(bot_id, short_id, filters, environment)
     return len(candidates)
 

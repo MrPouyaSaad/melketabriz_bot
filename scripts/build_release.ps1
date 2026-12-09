@@ -58,6 +58,25 @@ $featureModules = @{
         )
         requiredPackages = @("httpx", "fastapi", "pydantic", "python-dotenv")
         affectedServices = @("WEB_UNIT")
+        requirementsFile = "requirements-ai-chat.txt"
+    }
+    "search_pagination" = @{
+        requiredFiles = @(
+            "bot\api_client.py",
+            "bot\areas.py",
+            "bot\flows\search.py",
+            "bot\share_links.py",
+            "core\property_selection.py",
+            "core\search_link_cache.py",
+            "core\search_link_refresh.py",
+            "deploy\advisor24-worker@.service",
+            "deploy\advisor24-link-refresh.service",
+            "deploy\advisor24-link-refresh.timer",
+            "deploy\release.py",
+            "scripts\deployment_preflight.py"
+        )
+        requiredPackages = @()
+        affectedServices = @("WORKER_UNIT")
     }
 }
 
@@ -108,9 +127,9 @@ try {
         }
         
         foreach ($required in @(
-            "requirements.txt", "web_server.py", "worker.py", "reporter_worker.py",
+            "requirements.txt", "web_server.py", "worker.py", "reporter_worker.py", "ai_chat_reporter_worker.py",
             "deploy\advisor24-web@.service", "deploy\advisor24-worker@.service",
-            "deploy\advisor24-reporter@.service", "deploy\release.py", "deploy\migrate.py",
+            "deploy\advisor24-reporter@.service", "deploy\advisor24-ai-chat-reporter@.service", "deploy\release.py", "deploy\migrate.py",
             "deploy\rollback-release.sh", "deploy\STAGING_RELEASE.md", "deploy\staging.env.example",
             "deploy\staging-migrate.env.example", "deploy\staging-bootstrap.env.example",
             "deploy\staging-pg-service.conf.example", "scripts\staging_smoke.py",
@@ -120,7 +139,8 @@ try {
             "deploy\org-sandbox\advisor24-ceo-autonomy.service.example",
             "deploy\org-sandbox\central-visit-worker.service.example",
             "deploy\org-sandbox\reporter-worker.service.example",
-            "deploy\migrations\20261204_0001_org_core.sql"
+            "deploy\migrations\20261204_0001_org_core.sql", "deploy\migrations\20261206_0002_ai_chat_reporter.sql",
+            "core\ai_chat_migrations\010_visit_report_routes.sql"
         )) {
             if (-not (Test-Path -LiteralPath (Join-Path $stage $required))) {
                 throw "Required release file is missing: $required"
@@ -145,12 +165,16 @@ try {
         }
         
         # Feature dependencies are additive to the actual production baseline.
-        $reqSource = Join-Path $ProjectRoot "requirements-ai-chat.txt"
-        if (-not (Test-Path -LiteralPath $reqSource)) {
-            throw "requirements.txt not found"
+        $reqSource = $null
+        if ($module.requirementsFile) {
+            $reqSource = Join-Path $ProjectRoot $module.requirementsFile
+            if (-not (Test-Path -LiteralPath $reqSource)) {
+                throw "Feature requirements file not found: $($module.requirementsFile)"
+            }
+            $reqDest = Join-Path $stage $module.requirementsFile
+            New-Item -ItemType Directory -Path (Split-Path -Parent $reqDest) -Force | Out-Null
+            Copy-Item -LiteralPath $reqSource -Destination $reqDest -Force
         }
-        $reqDest = Join-Path $stage "requirements-ai-chat.txt"
-        Copy-Item -LiteralPath $reqSource -Destination $reqDest -Force
         
         # Copy deploy/release.py
         $releasePySource = Join-Path $ProjectRoot "deploy/release.py"
@@ -183,12 +207,14 @@ try {
                 throw "Required feature systemd template is missing: $templateName"
             }
         }
-        
-        # Verify required packages are in requirements.txt
-        $reqContent = Get-Content -LiteralPath $reqSource -Raw
-        foreach ($pkg in @('httpx')) {
-            if ($reqContent -notmatch "(?im)^$pkg") {
-                throw "Required feature package '$pkg' not found"
+        # Verify declared feature packages in the module's additive requirements.
+        if ($module.requiredPackages.Count -gt 0) {
+            $reqContent = Get-Content -LiteralPath (Join-Path $ProjectRoot "requirements.txt") -Raw
+            if ($reqSource) { $reqContent += "`n" + (Get-Content -LiteralPath $reqSource -Raw) }
+            foreach ($pkg in $module.requiredPackages) {
+                if ($reqContent -notmatch "(?im)^$([regex]::Escape($pkg))([<=>!~;\s]|$)") {
+                    throw "Required feature package '$pkg' not found"
+                }
             }
         }
     }

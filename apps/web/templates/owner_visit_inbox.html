@@ -26,7 +26,7 @@
     {% elif advisors %}
     <form data-visit="{{ visit.id }}">
       <label>کارشناس <select name="advisor" required><option value="">انتخاب کنید</option>{% for id, name in advisors.items() %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select></label>
-      <button class="button primary" type="submit">تخصیص</button>
+      <button class="button primary" type="submit">انتخاب مشاور</button>
     </form>
     {% else %}<p>کارشناس فعال متعلق به این مالک یافت نشد.</p>{% endif %}
   </details>

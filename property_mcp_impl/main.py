@@ -13,6 +13,66 @@ LINK_STATE = Path("/opt/advisor24/property-mcp/telegram_links.json")
 
 mcp = FastMCP("advisor24-property")
 
+
+def _synthetic_search_enabled():
+    return (os.getenv("BOT_ENVIRONMENT") == "staging"
+            and os.getenv("ADVISOR24_PROPERTY_SYNTHETIC_SEARCH") == "1")
+
+
+if os.getenv("ADVISOR24_PROPERTY_PUBLISHED_CATALOG") == "1" and _synthetic_search_enabled():
+    raise RuntimeError("Choose either the published or synthetic search source")
+
+if os.getenv("ADVISOR24_PROPERTY_PUBLISHED_CATALOG") == "1":
+    from typing import Annotated
+    from pydantic import Field
+    from mcp.types import ToolAnnotations
+    import published_catalog
+
+    readonly = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+
+    @mcp.tool(annotations=readonly)
+    def get_property_filter_options(page: Annotated[int, Field(ge=1)] = 1) -> dict:
+        """Read source area options and their nested subareas, one page at a time."""
+        return published_catalog.area_options(page)
+
+    @mcp.tool(annotations=readonly)
+    def search_properties(query: published_catalog.Query | None = None,
+                          page: Annotated[int, Field(ge=1)] = 1,
+                          limit: Annotated[int, Field(ge=1, le=50)] = 20) -> dict:
+        """Search published listings. Pass the identical query and limit with next_page."""
+        return published_catalog.search(query or published_catalog.Query(), page, limit)
+
+    @mcp.tool(annotations=readonly)
+    def get_property_share_details(code: str) -> dict:
+        """Read structured facts available in the existing Share representation."""
+        return published_catalog.share_details(code)
+
+from property_mcp_impl.descriptions import add_description_fields, fetch_descriptions, normalize_code
+
+
+if _synthetic_search_enabled():
+    from mcp.types import ToolAnnotations
+    from core.dot_staging import FilingStagingSearch, search
+    from core.ai_chat_crm import CRMError
+
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+    def search_properties(query: FilingStagingSearch | None = None) -> dict:
+        """Search only the in-memory synthetic Staging catalog. No listing code required."""
+        if not _synthetic_search_enabled():
+            raise ValueError("Synthetic search is disabled")
+        query = query or FilingStagingSearch()
+        if query.dot_mission_id is not None:
+            raise ValueError("This synthetic catalog tool does not accept a mission ID")
+        try:
+            page = search(query)
+        except CRMError:
+            raise ValueError("Invalid cursor for this synthetic catalog and query") from None
+        return {"source": page["source"], "synthetic": True, "items": page["properties"],
+                "total": page["total"], "next_cursor": page["next_cursor"],
+                "has_more": page["next_cursor"] is not None,
+                "applied_filters": query.model_dump(exclude_none=True,
+                    exclude={"limit", "cursor", "dot_mission_id"})}
+
 def _load_links():
     if LINK_STATE.exists():
         try:
@@ -55,13 +115,56 @@ def _call(path, method="GET", data=None):
 
 @mcp.tool()
 def get_property(code: str) -> dict:
-    return _call(f"/{code}")
+    result = _call(f"/{code}")
+    property_data = result.get("data")
+    if not isinstance(property_data, dict):
+        return result
+    requested_code = normalize_code(code)
+    returned_code = normalize_code(property_data.get("code") or code)
+    descriptions = fetch_descriptions([returned_code]) if returned_code == requested_code else {}
+    description = descriptions.get(returned_code, {
+        "description": None,
+        "description_status": "fetch_error",
+        "description_status_label": "خطا در دریافت",
+    })
+    return {**result, "data": add_description_fields(property_data, description)}
 
 @mcp.tool()
 def get_properties_batch(codes: list[str]) -> dict:
     if len(codes) > 5:
         raise ValueError("max 5 codes")
-    return _call("/batch", method="POST", data={"codes": codes})
+    result = _call("/batch", method="POST", data={"codes": codes})
+    items = result.get("results")
+    if not isinstance(items, list):
+        return result
+    returned_codes = [
+        normalize_code(item.get("code"))
+        for item in items
+        if isinstance(item, dict)
+        and isinstance(item.get("data"), dict)
+        and normalize_code(item["data"].get("code") or item.get("code"))
+        == normalize_code(item.get("code"))
+    ]
+    descriptions = fetch_descriptions(returned_codes)
+    enriched = []
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("data"), dict):
+            enriched.append(item)
+            continue
+        code = normalize_code(item.get("code"))
+        data_code = normalize_code(item["data"].get("code") or item.get("code"))
+        description_code = code if data_code == code else ""
+        description = descriptions.get(code, {
+            "description": None,
+            "description_status": "fetch_error",
+            "description_status_label": "خطا در دریافت",
+        }) if description_code else {
+            "description": None,
+            "description_status": "fetch_error",
+            "description_status_label": "خطا در دریافت",
+        }
+        enriched.append({**item, "data": add_description_fields(item["data"], description)})
+    return {**result, "results": enriched}
 
 @mcp.tool()
 def download_property_images(code: str, force_refresh: bool = False) -> dict:

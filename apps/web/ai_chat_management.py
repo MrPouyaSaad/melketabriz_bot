@@ -1,16 +1,21 @@
 ﻿"""Management of an advisor's own AI Chat service. No delegation or lead assignment."""
 import os
+import csv
+import io
+import json
 from typing import Annotated
 from urllib.parse import quote
 
 from cryptography.fernet import InvalidToken
 from fastapi import Depends, Form, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from apps.web import ai_chat_routes
 from core.ai_chat_crm import ChatCRM, CRMError
 from core.ai_chat_integrations import dedicated_assistants, owns_service
 from core.models import Tenant
+from core.ai_chat_dashboard import (archive_coverage_start, archive_messages, daily_review,
+                                    ensure_review_tables, owner_cases, owner_dashboard)
 
 
 def register_ai_chat_management(app, platform):
@@ -23,6 +28,64 @@ def register_ai_chat_management(app, platform):
             return identity is not None and owns_service(*identity, service)
 
     app.state.ai_chat_public_owner = verify_public_owner
+
+    @app.get("/panel/ai-chat-dashboard")
+    def ai_chat_dashboard(request: Request, session: dict = Depends(platform.current_session)):
+        if session.get("role") not in {"owner", "superadmin"}:
+            raise HTTPException(403, "owner access required")
+        with ai_chat_routes.store().connect() as db:
+            ensure_review_tables(db)
+            stats = owner_dashboard(db, workspace=ai_chat_routes.CENTRAL_WORKSPACE)
+            cases = owner_cases(db, workspace=ai_chat_routes.CENTRAL_WORKSPACE)
+            coverage_start = archive_coverage_start(db, ai_chat_routes.CENTRAL_WORKSPACE)
+        return platform._user_template(request, session, "داشبورد AI Chat",
+                                       template="ai_chat_dashboard.html",
+                                       stats=stats, cases=cases, archive_coverage_start=coverage_start)
+
+    @app.get("/panel/ai-chat-dashboard/export")
+    def ai_chat_archive_export(request: Request, format: str = Query("jsonl"),
+                               conversation_id: str | None = None,
+                               session: dict = Depends(platform.current_session)):
+        if session.get("role") not in {"owner", "superadmin"} or format not in {"csv", "jsonl"}:
+            raise HTTPException(403 if format in {"csv", "jsonl"} else 422, "export not permitted")
+        workspace = ai_chat_routes.CENTRAL_WORKSPACE
+        actor = f"account:{session['owner_id']}"
+        with ai_chat_routes.store().connect() as db:
+            ensure_review_tables(db)
+            rows = archive_messages(db, workspace=workspace, conversation_id=conversation_id, reveal=False)
+            db.execute("INSERT INTO ai_chat_access_audit(workspace,actor,action,conversation_id,created_at) VALUES (?,?,?,?,strftime('%s','now'))",
+                       (workspace, actor, "archive_export", conversation_id))
+        if format == "jsonl":
+            body = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+            return Response(body, media_type="application/x-ndjson", headers={"Content-Disposition": "attachment; filename=ai-chat-archive.jsonl"})
+        output = io.StringIO(newline="")
+        fields = list(rows[0].keys()) if rows else ["conversation_id", "sequence", "recorded_at", "role", "content", "model_version", "active_prompt_version"]
+        writer = csv.DictWriter(output, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+        return Response("\ufeff" + output.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": "attachment; filename=ai-chat-archive.csv"})
+
+    @app.post("/panel/ai-chat-dashboard/daily-review")
+    def ai_chat_daily_review(review_date: Annotated[str, Form()], session: dict = Depends(platform.current_session)):
+        if session.get("role") not in {"owner", "superadmin"}:
+            raise HTTPException(403, "owner access required")
+        with ai_chat_routes.store().connect() as db:
+            report = daily_review(db, workspace=ai_chat_routes.CENTRAL_WORKSPACE,
+                                  review_date=review_date, actor=f"account:{session['owner_id']}")
+        return JSONResponse(report, headers={"Cache-Control": "private, no-store"})
+
+    @app.get("/panel/ai-chat-dashboard/manager")
+    def ai_chat_manager_dashboard(request: Request, session: dict = Depends(platform.current_session)):
+        # This is deliberately read-only. The account role is checked on the
+        # server; owner cookies cannot grant this view to another organization.
+        if session.get("role") not in {"customer_relations_manager", "CUSTOMER_RELATIONS_MANAGER"}:
+            raise HTTPException(403, "customer-relations manager access required")
+        with ai_chat_routes.store().connect() as db:
+            stats = owner_dashboard(db, workspace=ai_chat_routes.CENTRAL_WORKSPACE)
+            cases = owner_cases(db, workspace=ai_chat_routes.CENTRAL_WORKSPACE)
+        return platform._user_template(request, session, "بازبینی محدود AI Chat",
+                                       template="ai_chat_dashboard.html",
+                                       stats=stats, cases=cases)
 
     def assistant_access(bot_id, session):
         with platform.session_scope() as db:

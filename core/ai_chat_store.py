@@ -36,6 +36,14 @@ class ChatStore:
                     active TEXT, lease REAL NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS quotas (
                     id TEXT PRIMARY KEY, start REAL NOT NULL, count INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS chat_property_cards (
+                    workspace TEXT NOT NULL, conversation_id TEXT NOT NULL, property_code TEXT NOT NULL,
+                    card_json TEXT NOT NULL, sent_at REAL NOT NULL,
+                    PRIMARY KEY(workspace, conversation_id, property_code));
+                CREATE TABLE IF NOT EXISTS chat_property_likes (
+                    workspace TEXT NOT NULL, conversation_id TEXT NOT NULL, property_code TEXT NOT NULL,
+                    liked_at REAL NOT NULL,
+                    PRIMARY KEY(workspace, conversation_id, property_code));
             """)
 
     @contextmanager
@@ -102,6 +110,19 @@ class ChatStore:
         if row is None:
             return None
         messages = json.loads(row[0])
+        with self.connect() as db:
+            liked_rows = db.execute(
+                "SELECT property_code FROM chat_property_likes WHERE workspace=? AND conversation_id=(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?)",
+                (workspace, self.digest(token), workspace),
+            ).fetchall() if workspace else []
+        liked = {item[0] for item in liked_rows}
+        if liked:
+            for message in messages:
+                cards = message.get("cards")
+                if isinstance(cards, list):
+                    for card in cards:
+                        if str(card.get("code", "")) in liked:
+                            card["liked"] = True
         active = bool(row[1] and row[2] > time.time())
         if not active:
             for message in messages:
@@ -109,11 +130,34 @@ class ChatStore:
                     message["status"] = "interrupted"
         return {"messages": messages, "active": active}
 
+    def contact_status(self, token, workspace):
+        with self.connect() as db:
+            row = db.execute("SELECT customer_id FROM chat_conversations WHERE session_id=? AND workspace=?",
+                             (self.digest(token), workspace)).fetchone()
+            if not row:
+                raise ChatConflict()
+            complete = bool(row[0] and db.execute(
+                "SELECT 1 FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
+                (workspace, row[0])).fetchone())
+            return {"contact_required": not complete}
+
+    def register_contact(self, token, workspace, name, mobile, *, encryption_key, index_key):
+        from core.ai_chat_crm import ChatCRM
+        return ChatCRM(self).register_chat_contact(workspace, token, name, mobile,
+                                                   encryption_key=encryption_key, index_key=index_key)
+
     def begin(self, token, text, retry, workspace=None):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if not self._can_use(db, token, workspace):
                 raise ChatConflict()
+            if workspace == CENTRAL_WORKSPACE:
+                conversation = db.execute("SELECT customer_id FROM chat_conversations WHERE session_id=? AND workspace=?",
+                                          (self.digest(token), workspace)).fetchone()
+                if not conversation or not conversation[0] or not db.execute(
+                    "SELECT 1 FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
+                    (workspace, conversation[0])).fetchone():
+                    raise ChatConflict("contact_required")
             row = db.execute("SELECT messages,active,lease FROM sessions WHERE id=? AND expires>?",
                              (self.digest(token), time.time())).fetchone()
             if not row or row[1] and row[2] > time.time():
@@ -174,6 +218,39 @@ class ChatStore:
             SELECT 1 FROM chat_conversations c JOIN chat_services s ON s.id=c.workspace
             WHERE c.session_id=? AND s.id=? AND s.enabled=1 AND s.link_enabled=1
         """, (self.digest(token), workspace)).fetchone() is not None
+
+    def _conversation_id(self, db, token, workspace):
+        row = db.execute("SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?",
+                         (self.digest(token), workspace)).fetchone()
+        if not row:
+            raise ChatConflict()
+        return row[0]
+
+    def record_property_cards(self, token, workspace, cards):
+        now = time.time()
+        with self.connect() as db:
+            conversation_id = self._conversation_id(db, token, workspace)
+            for card in cards[:3]:
+                code = str(card.get("code", ""))
+                if code:
+                    db.execute("INSERT OR IGNORE INTO chat_property_cards VALUES (?,?,?,?,?)",
+                               (workspace, conversation_id, code,
+                                json.dumps(card, ensure_ascii=False), now))
+            return conversation_id
+
+    def like_property(self, token, workspace, code):
+        code = str(code).strip()
+        if not code or len(code) > 32:
+            raise ChatConflict()
+        with self.connect() as db:
+            conversation_id = self._conversation_id(db, token, workspace)
+            exists = db.execute("SELECT 1 FROM chat_property_cards WHERE workspace=? AND conversation_id=? AND property_code=?",
+                               (workspace, conversation_id, code)).fetchone()
+            if not exists:
+                raise ChatConflict()
+            db.execute("INSERT OR IGNORE INTO chat_property_likes VALUES (?,?,?,?)",
+                       (workspace, conversation_id, code, time.time()))
+            return {"conversation_id": conversation_id, "property_code": code, "liked": True}
 
     @staticmethod
     def _workspace_open(db, workspace):

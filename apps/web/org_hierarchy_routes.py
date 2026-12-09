@@ -33,6 +33,8 @@ def actor(request, db, *, write=False, ceo_only=False):
     request.state.dot_actor = session["owner_id"]
     if (write or ceo_only) and row["kind"] != "ceo":
         raise HTTPException(403)
+    if row["kind"] == "ceo":
+        request.state.dot_session_ref = dot_console._session_audit_ref(request.cookies[dot_console.COOKIE])
     if write:
         dot_console.same_origin(request)
         db.execute(select(Organization.id).where(Organization.id == ORG_ID).with_for_update()).scalar_one()

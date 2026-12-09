@@ -44,6 +44,25 @@ def fixture(number):
 PROPERTIES = {row["id"]: row for row in map(fixture, range(1, 37))}
 
 
+def filing_fixture(row):
+    """Synthetic catalog projection; do not mutate the legacy fixtures."""
+    number = int(row["id"].removeprefix("STG-P"))
+    rental = number % 6 == 0
+    status = "expired" if number % 13 == 0 else row["listing_status"]
+    return {
+        **row, "listing_status": status, "trade_type": "rent" if rental else "sale",
+        "currency_unit": "toman", "total_price": None if rental else row["total_price"],
+        "price_per_sqm": None if rental else row["price_per_sqm"],
+        "rent_deposit": 200_000_000 + number * 1_000_000 if rental else None,
+        "monthly_rent": 5_000_000 + number * 100_000 if rental else None,
+        "price_basis": "synthetic_rental_terms" if rental else row["price_basis"],
+        "availability": None, "availability_checked_at": None, "viewing_availability": None,
+        "appraisal_amount": None, "appraisal_date": None, "appraisal_source": None,
+        "seller_readiness": None, "payment_terms": None, "commission_status": None,
+        "documented_defects": None, "source": SOURCE,
+    }
+
+
 class StagingInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -82,19 +101,58 @@ class StagingVisit(StagingInput):
     dot_mission_id: MISSION_ID
 
 
+class FilingStagingSearch(StagingSearch):
+    listing_status: Literal["published", "draft", "expired"] | None = None
+    trade_type: Literal["sale", "rent"] | None = None
+    min_rent_deposit: NonNegative | None = None
+    max_rent_deposit: NonNegative | None = None
+    min_monthly_rent: NonNegative | None = None
+    max_monthly_rent: NonNegative | None = None
+    min_price_per_sqm: NonNegative | None = None
+    max_price_per_sqm: NonNegative | None = None
+    min_rooms: NonNegative | None = None
+    max_rooms: NonNegative | None = None
+    min_building_age: NonNegative | None = None
+    max_building_age: NonNegative | None = None
+    min_floor: NonNegative | None = None
+    max_floor: NonNegative | None = None
+    appraisal_status: Literal["synthetic_reviewed", "unknown"] | None = None
+
+    @model_validator(mode="after")
+    def ordered_filing_ranges(self):
+        for field in ("price_per_sqm", "rooms", "building_age", "floor", "rent_deposit", "monthly_rent"):
+            low, high = getattr(self, f"min_{field}"), getattr(self, f"max_{field}")
+            if low is not None and high is not None and low > high:
+                raise ValueError(f"Minimum exceeds maximum for {field}")
+        return self
+
+
 def search(queries):
     filters = queries.model_dump(exclude_none=True, exclude={"limit", "cursor", "dot_mission_id"})
-    fingerprint = hashlib.sha256(json.dumps([SOURCE, filters], sort_keys=True).encode()).hexdigest()[:16]
+    filing = isinstance(queries, FilingStagingSearch)
+    snapshot = "filing-catalog-v2" if filing else SOURCE
+    fingerprint = hashlib.sha256(json.dumps([snapshot, filters], sort_keys=True).encode()).hexdigest()[:16]
     categorical = {key: filters[key] for key in ("region", "subregion", "property_type", "listing_status")
                    if key in filters}
     rows = []
-    for row in PROPERTIES.values():
+    for row in sorted(PROPERTIES.values(), key=lambda item: item["id"]):
+        if filing:
+            row = filing_fixture(row)
         if any(row[key].casefold() != value.casefold() for key, value in categorical.items()):
             continue
         if queries.advantage and queries.advantage not in row["advantages"]:
             continue
         if not in_range(row["total_price"], queries.min_price, queries.max_price):
             continue
+        if filing:
+            if queries.trade_type and row["trade_type"] != queries.trade_type:
+                continue
+            if any(not in_range(row[field], getattr(queries, f"min_{field}"),
+                                getattr(queries, f"max_{field}"))
+                   for field in ("price_per_sqm", "rooms", "building_age", "floor", "rent_deposit", "monthly_rent")):
+                continue
+            if queries.appraisal_status and (row["appraisal_status"] or "unknown") != queries.appraisal_status:
+                continue
         if in_range(row["area"], queries.min_area, queries.max_area):
             rows.append(row)
     offset = 0

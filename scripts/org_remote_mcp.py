@@ -24,7 +24,7 @@ PILOT_TOOLS = {
 
 
 def build_app(role, client, token=None, *, oauth=None, introspection_client=None, requests_per_minute=120,
-              dot_pilot=False, dot_staging_tools=False):
+              dot_pilot=False, dot_staging_tools=False, allowed_tools=None, read_only=False):
     if oauth:
         if token is not None or oauth.role != role or introspection_client is None:
             raise ValueError("OAuth role configuration mismatch")
@@ -39,13 +39,17 @@ def build_app(role, client, token=None, *, oauth=None, introspection_client=None
         raise ValueError("Dot pilot requires OAuth and a CEO or Filing role")
     if dot_staging_tools and (dot_pilot or not oauth or not oauth.subject):
         raise ValueError("Synthetic tools require a separate subject-bound Staging OAuth connection")
-    allowed_tools = PILOT_TOOLS[role] if dot_pilot else None
+    if dot_pilot:
+        allowed_tools = PILOT_TOOLS[role]
     if dot_staging_tools:
         allowed_tools = {"search_staging_properties"}
+        if role == "FILING_MANAGER" and os.getenv("ADVISOR24_FILING_MCP_PILOT") == "1":
+            allowed_tools.add("read_staging_filing")
         if role == "CUSTOMER_RELATIONS_MANAGER":
             allowed_tools.add("create_staging_visit_request")
     downstream = build_server(role, client, remote=True, restricted=bool(oauth),
-                              allowed_tools=allowed_tools, staging_tools=dot_staging_tools).streamable_http_app()
+                              allowed_tools=allowed_tools, staging_tools=dot_staging_tools,
+                              read_only=read_only).streamable_http_app()
     remaining = float(requests_per_minute)
     last_update = time.monotonic()
 
@@ -123,11 +127,40 @@ def main():
     parser.add_argument("--key", required=True, help="Sandbox TLS private-key path")
     parser.add_argument("--dot-pilot", action="store_true", help="Expose only the approved CEO or Filing pilot tools")
     parser.add_argument("--dot-staging-tools", action="store_true", help="Expose only the synthetic Staging tools")
+    parser.add_argument("--customer-relations-plugin", action="store_true",
+                        help="Expose only the private, read-only Customer Relations AI Chat tools")
+    parser.add_argument("--customer-relations-api-key", action="store_true",
+                        help="Use the independent Bearer API key for the Customer Relations MCP")
     args = parser.parse_args()
-    if os.getenv("ADVISOR24_REMOTE_MCP_SANDBOX") != "1":
+    if (os.getenv("ADVISOR24_REMOTE_MCP_SANDBOX") != "1"
+            and not (args.customer_relations_api_key or args.customer_relations_plugin)):
         parser.error("Set ADVISOR24_REMOTE_MCP_SANDBOX=1 only in the sandbox environment")
     if args.dot_staging_tools and (os.getenv("BOT_ENVIRONMENT") != "staging" or args.dot_pilot):
         parser.error("Synthetic tools require a distinct Staging gateway")
+    if args.customer_relations_plugin and (args.dot_pilot or args.dot_staging_tools
+                                           or args.role != "CUSTOMER_RELATIONS_MANAGER"):
+        parser.error("Customer Relations plugin requires its independent CRM role gateway")
+    if args.customer_relations_api_key and (args.dot_pilot or args.dot_staging_tools
+                                            or args.role != "CUSTOMER_RELATIONS_MANAGER"):
+        parser.error("Customer Relations API-key mode requires its independent CRM role gateway")
+    if args.customer_relations_plugin and args.customer_relations_api_key:
+        parser.error("Choose OAuth plugin mode or API-key mode, not both")
+    api_key = None
+    if args.customer_relations_api_key:
+        api_key = os.environ.get("ADVISOR24_CUSTOMER_RELATIONS_MCP_API_KEY", "")
+        if not api_key:
+            parser.error("Missing independent Customer Relations API key")
+    if args.customer_relations_api_key:
+        with api_client(args.role) as client:
+            app = build_app(args.role, client, token=api_key,
+                            allowed_tools={"list_ai_chat_conversations", "get_ai_chat_conversation",
+                                           "get_ai_chat_demand_without_files"},
+                            read_only=True)
+            uvicorn.run(app, host="127.0.0.1", port=args.port,
+                        ssl_certfile=args.cert, ssl_keyfile=args.key,
+                        proxy_headers=False, access_log=False, limit_concurrency=32,
+                        timeout_keep_alive=5)
+        return
     try:
         oauth = OAuthResource(args.role, os.environ["ADVISOR24_OAUTH_ISSUER"],
                               os.environ[f"ADVISOR24_OAUTH_RESOURCE_{args.role}"],
@@ -149,7 +182,11 @@ def main():
         introspection = httpx.AsyncClient(auth=(client_id, secret), timeout=5, trust_env=False,
                                          follow_redirects=False)
         app = build_app(args.role, client, oauth=oauth, introspection_client=introspection,
-                        dot_pilot=args.dot_pilot, dot_staging_tools=args.dot_staging_tools)
+                        dot_pilot=args.dot_pilot, dot_staging_tools=args.dot_staging_tools,
+                        allowed_tools=(
+                            {"list_ai_chat_conversations", "get_ai_chat_conversation",
+                             "get_ai_chat_demand_without_files"}
+                            if args.customer_relations_plugin else None))
 
         async def lifecycle(scope, receive, send):
             if scope["type"] == "lifespan":

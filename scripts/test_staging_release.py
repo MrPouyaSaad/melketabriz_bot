@@ -106,6 +106,12 @@ class StagingReleaseTests(unittest.TestCase):
         self.assertIn("limit_req_status 429;", nginx)
         self.assertIn("location ^~ /ai-chat/organization", nginx)
 
+    def test_dot_real_data_bridge_is_explicitly_proxied_on_staging_only(self):
+        nginx = (ROOT / "deploy" / "nginx" / "advisor24-dot-staging.conf.example").read_text(encoding="utf-8")
+        self.assertIn("location = /dot-console/bridge", nginx)
+        self.assertIn("proxy_pass http://127.0.0.1:8082;", nginx)
+        self.assertNotIn("/dot-console/bridge", (ROOT / "deploy" / "nginx" / "advisor24.conf.example").read_text(encoding="utf-8"))
+
     def test_environment_template_has_disabled_flags_and_no_secret_values(self):
         template = (ROOT / "deploy" / "staging.env.example").read_text(encoding="utf-8")
         self.assertIn("BOT_ENVIRONMENT=staging", template)

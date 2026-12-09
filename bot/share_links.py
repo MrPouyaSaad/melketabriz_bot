@@ -14,7 +14,12 @@ from sqlalchemy import select
 
 from core.db import ensure_db_ready, session_scope
 from core.models import BotSearchLink, BotSearchLinkEvent, Tenant
-from core.search_link_cache import prepared_results, prepare_link_cache
+from core.search_link_cache import (
+    prepared_results,
+    prepared_all_results,
+    prepare_all_link_pages,
+    prepare_link_cache,
+)
 
 
 def runtime_bot_id() -> str:
@@ -104,19 +109,51 @@ def record_link_event(link: dict, event_type: str, user_id: int | str,
 
 
 def get_prepared_link_results(link: dict, page: int = 1) -> tuple[str, list[dict], dict]:
-    """Read a fresh prepared page, or synchronously prepare one cold page."""
+    """Return all prepared filter results on entry, or one explicit later page."""
     bot_id = str(link.get("bot_id") or runtime_bot_id())
     environment = str(link.get("environment") or os.getenv("BOT_ENVIRONMENT", "production"))
     filters = link.get("filters") or {}
     page_number = max(1, int(page or 1))
+
+    if page_number == 1 and str(filters.get("mode") or "filters") != "codes":
+        status, _, meta = prepared_results(
+            bot_id, str(link.get("short_id") or ""), filters, environment,
+            page=1,
+        )
+        if status in {"ready", "ready_empty"}:
+            status, rows, aggregate_meta = prepared_all_results(
+                bot_id, str(link.get("short_id") or ""), filters, environment,
+            )
+            if status in {"ready", "ready_empty"}:
+                return status, rows, aggregate_meta
+
+        prepared = prepare_all_link_pages(
+            bot_id, str(link.get("short_id") or ""), filters, environment,
+        )
+        if prepared.get("status") not in {"ready", "ready_empty"}:
+            return str(prepared.get("status") or "error"), [], prepared
+        status, rows, aggregate_meta = prepared_all_results(
+            bot_id, str(link.get("short_id") or ""), filters, environment,
+        )
+        if status in {"ready", "ready_empty"}:
+            return status, rows, aggregate_meta
+        return status, [], aggregate_meta or meta
+
     status, rows, meta = prepared_results(
         bot_id, str(link.get("short_id") or ""), filters, environment, page=page_number,
     )
     if status in {"ready", "ready_empty"}:
         return status, rows, meta
-    prepared = prepare_link_cache(
-        bot_id, str(link.get("short_id") or ""), filters, environment, page=page_number,
-    )
+    if str(filters.get("mode") or "filters") == "codes":
+        prepared = prepare_link_cache(
+            bot_id, str(link.get("short_id") or ""), filters, environment, page=page_number,
+        )
+    else:
+        prepared = prepare_all_link_pages(
+            bot_id, str(link.get("short_id") or ""), filters, environment,
+        )
+    if prepared.get("status") not in {"ready", "ready_empty"}:
+        return str(prepared.get("status") or "error"), [], prepared
     status, rows, meta = prepared_results(
         bot_id, str(link.get("short_id") or ""), filters, environment, page=page_number,
     )

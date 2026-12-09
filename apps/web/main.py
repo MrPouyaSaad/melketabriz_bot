@@ -32,7 +32,7 @@ from core.version import ADVISOR24_VERSION
 from core.user_directory import backfill_users, contact_coverage_summary, interaction_count, list_users, list_unmatched_contacts, normalize_digits, owner_candidates, user_detail, user_events
 from core.area_source import AreaSourceError, area_options_for_bot, validate_source_area_ids
 from core.bale import BotVerification, default_client_factory, verify_token
-from core.models import AdminAudit, AppLog, BaleBotIdentity, BaleOwnerIdentity, BotSearchLink, BotSearchLinkEvent, BotUser, ButtonClick, CacheMetric, CentralUser, DiscountCode, Event, Lead, Owner, PropertyCache, Receipt, ReporterBot, ReporterDeliveryLog, ReporterRecipient, ReporterRecipientDelivery, RegionGroup, SalesActivationInvite, SalesMenuButton, SalesMenuRevision, SalesMessage, SalesMessageRevision, SalesSetting, SubscriptionHistory, SupportTicket, Tenant, RuntimeCommand, Order, Subscription, Plan
+from core.models import AdminAudit, AppLog, BaleBotIdentity, BaleOwnerIdentity, AIChatAdvisor, AIChatReporterAdmin, AIChatReporterChallenge, BotSearchLink, BotSearchLinkEvent, BotUser, ButtonClick, CacheMetric, CentralUser, DiscountCode, Event, Lead, Owner, PropertyCache, Receipt, ReporterBot, ReporterDeliveryLog, ReporterRecipient, ReporterRecipientDelivery, RegionGroup, SalesActivationInvite, SalesMenuButton, SalesMenuRevision, SalesMessage, SalesMessageRevision, SalesSetting, SubscriptionHistory, SupportTicket, Tenant, RuntimeCommand, Order, Subscription, Plan
 from core.feature_flags import FEATURES, FEATURE_BY_KEY, feature_states, set_feature
 from core.cache import clear_property_cache
 from core.property_sources import default_source_config, normalize_source_config, read_source_config, source_config_path, write_source_config
@@ -42,7 +42,8 @@ from core import management
 from core.runtime import create_command
 from core.reporter import deliver_report, reporter_view
 from core.reporter_admin import backup_reporter_database, known_reporter_fixture_ids, lock_central_reporter, reset_central_reporter
-from core.security import decrypt_token, encrypt_token, hash_password, issue_csrf, issue_session, read_session, revoke_session, verify_csrf, verify_password
+from core.security import decrypt_ai_chat_reporter_token, decrypt_token, encrypt_ai_chat_reporter_token, encrypt_token, hash_password, issue_csrf, issue_session, read_session, revoke_session, verify_csrf, verify_password
+from core.ai_chat_advisors import approve_advisor
 from core.settings import ADMIN_LOGIN_PATH, APP_BASE_URL, AUTO_SCHEMA, CSRF_COOKIE, LOCAL_MINIAPP_MOCKS, MINIAPP_BASE_URL, SESSION_COOKIE, SESSION_TTL_SECONDS, REMEMBER_SESSION_TTL_SECONDS
 from core.tenant_dimensions import normalize_tenant_dimensions
 from bot.areas import AREAS_GROUPS
@@ -72,8 +73,8 @@ async def safe_login_validation(request: Request, exc: RequestValidationError):
 
 @app.get("/sw.js", include_in_schema=False)
 async def service_worker() -> Response:
-    source = """const CACHE='advisor24-static-v3';
-self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/static/manifest.webmanifest','/static/css/app.css','/static/css/design.css','/static/fonts/Vazirmatn.woff2','/static/media/logo.jpg','/static/pwa/icon-192.png','/static/pwa/icon-512.png']))); self.skipWaiting(); });
+    source = """const CACHE='advisor24-static-v4';
+self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/static/manifest.webmanifest','/static/css/app.css','/static/css/design.css','/static/css/brand.css?v=20261207-1','/static/css/public.css?v=20261207','/static/css/landing.css?v=20261207','/static/fonts/Vazirmatn.woff2','/static/media/logo.jpg','/static/pwa/icon-192.png','/static/pwa/icon-512.png']))); self.skipWaiting(); });
 self.addEventListener('activate', event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))); self.clients.claim(); });
 self.addEventListener('fetch', event => {
   const request = event.request;
@@ -1038,11 +1039,216 @@ async def admin_reporter_page(request: Request, session: dict = Depends(require_
             except (TypeError, ValueError, AttributeError):
                 pass
         log_views = [{"event_type": row.event_type, "status": row.status, "origin": "پیکربندی قبلی؛ سابقهٔ محفوظ" if last_reset and row.created_at <= last_reset else ("تست داخلی؛ تحویل واقعی نیست" if view["known_test_fixture"] else "پیکربندی فعلی"), "error": row.error or "", "created_at": row.created_at.strftime("%Y-%m-%d %H:%M"), "delivered_at": row.delivered_at.strftime("%Y-%m-%d %H:%M") if row.delivered_at else "—"} for row in logs]
+        ai_chat_reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        ai_chat_admins = db.scalars(select(AIChatReporterAdmin).where(
+            AIChatReporterAdmin.owner_id == int(session["owner_id"])).order_by(AIChatReporterAdmin.id)).all()
         _audit(db, session, "reporter.configuration.viewed", "central", "central reporter configuration viewed")
     response = _user_template(request, session, "بات گزارشگر مرکزی", template="admin_reporter.html", category="reporter", reporter=view, logs=log_views, history_page=page, history_pages=max(1, (history_total + 24) // 25), csrf_token=csrf, error=error, saved=saved)
     if not request.cookies.get(CSRF_COOKIE) or not verify_csrf(request.cookies.get(CSRF_COOKIE)):
         response.set_cookie(CSRF_COOKIE, csrf, httponly=False, samesite="lax", secure=APP_BASE_URL.startswith("https://"), max_age=SESSION_TTL_SECONDS)
     return response
+
+
+def _ensure_ai_chat_reporter(db) -> ReporterBot:
+    row = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+    if row is None:
+        row = ReporterBot(singleton_key="ai_chat", status="inactive")
+        db.add(row)
+        db.flush()
+    return row
+
+
+def _ai_chat_reporter_view(row: ReporterBot | None) -> dict:
+    if row is None:
+        return {"configured": False, "status": "inactive", "connection_status": "not_configured",
+                "bale_bot_id": "", "username": "", "display_name": ""}
+    return {"configured": bool(row.token_ciphertext), "status": row.status,
+            "connection_status": row.connection_status, "bale_bot_id": row.bale_bot_id or "",
+            "username": row.username or "", "display_name": row.display_name or "",
+            "verified_at": row.verified_at.isoformat() if row.verified_at else None}
+
+
+@app.get("/api/admin/ai-chat/reporter")
+async def ai_chat_reporter_status(session: dict = Depends(require_superadmin)) -> dict:
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        admins = db.scalars(select(AIChatReporterAdmin).where(
+            AIChatReporterAdmin.owner_id == int(session["owner_id"])).order_by(AIChatReporterAdmin.id)).all()
+        _audit(db, session, "ai_chat.reporter.viewed", "ai_chat", "dedicated reporter status viewed")
+        return {"reporter": _ai_chat_reporter_view(reporter), "admins": [
+            {"id": row.id, "bale_user_id": row.bale_user_id, "bale_chat_id": row.bale_chat_id,
+             "status": row.status, "organization_id": row.organization_id} for row in admins]}
+
+
+@app.post("/api/admin/ai-chat/reporter/token")
+async def ai_chat_reporter_token(
+    token: Annotated[str, Form()], csrf_token: Annotated[str, Form(min_length=1)],
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    token = token.strip()
+    if not re.fullmatch(r"[A-Za-z0-9:_-]{16,500}", token):
+        return RedirectResponse("/admin/reporter?error=invalid_ai_chat_token", status_code=303)
+    verification = await verify_token(token, require_bot=True)
+    if not verification.ok:
+        return RedirectResponse(f"/admin/reporter?error={quote(verification.code, safe='')}", status_code=303)
+    with session_scope() as db:
+        central = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+        if central and central.bale_bot_id == verification.bale_bot_id:
+            raise HTTPException(status_code=409, detail="AI Chat reporter must be a different bot")
+        try:
+            encrypted = encrypt_ai_chat_reporter_token(token)
+        except RuntimeError:
+            raise HTTPException(status_code=503, detail="AI Chat reporter encryption key unavailable") from None
+        row = _ensure_ai_chat_reporter(db)
+        row.token_ciphertext = encrypted
+        row.bale_bot_id = verification.bale_bot_id
+        row.username, row.display_name = verification.username, verification.display_name
+        # The poller may run for private /start and test-receipt updates, but
+        # delivery remains fail-closed until at least one admin is verified.
+        row.connection_status, row.status = "verified", "active"
+        row.verified_at, row.last_error = datetime.now(timezone.utc), ""
+        _audit(db, session, "ai_chat.reporter.configured", "ai_chat", "dedicated reporter configured; token withheld")
+    return RedirectResponse("/admin/reporter?saved=ai_chat_configured", status_code=303)
+
+
+@app.post("/api/admin/ai-chat/reporter/deactivate")
+async def ai_chat_reporter_deactivate(
+    csrf_token: Annotated[str, Form(min_length=1)],
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        row = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        if row:
+            row.status = "inactive"
+        _audit(db, session, "ai_chat.reporter.deactivated", "ai_chat", "dedicated reporter disabled")
+    return RedirectResponse("/admin/reporter?saved=ai_chat_deactivated", status_code=303)
+
+
+@app.post("/api/admin/ai-chat/reporter/enable")
+async def ai_chat_reporter_enable(
+    csrf_token: Annotated[str, Form(min_length=1)],
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        row = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        admin_count = db.scalar(select(func.count()).select_from(AIChatReporterAdmin).where(
+            AIChatReporterAdmin.reporter_id == (row.id if row else -1),
+            AIChatReporterAdmin.status == "verified", AIChatReporterAdmin.bale_chat_id.is_not(None)))
+        if not row or not row.token_ciphertext or row.connection_status != "verified" or not admin_count:
+            raise HTTPException(status_code=409, detail="AI Chat reporter requires a verified private destination")
+        row.status = "active"
+        _audit(db, session, "ai_chat.reporter.enabled", "ai_chat", "dedicated reporter enabled")
+    return RedirectResponse("/admin/reporter?saved=ai_chat_enabled", status_code=303)
+
+
+@app.post("/api/admin/ai-chat/admins")
+async def ai_chat_admin_add(
+    bale_user_id: Annotated[str, Form(min_length=1, max_length=100)],
+    bale_chat_id: Annotated[str, Form(min_length=1, max_length=100)],
+    csrf_token: Annotated[str, Form(min_length=1)],
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        if not reporter or not reporter.bale_bot_id:
+            raise HTTPException(status_code=409, detail="configure AI Chat reporter first")
+        row = AIChatReporterAdmin(reporter_id=reporter.id, owner_id=int(session["owner_id"]),
+            organization_id="melketabriz", bale_user_id=bale_user_id.strip(),
+            bale_chat_id=bale_chat_id.strip(), status="pending")
+        db.add(row)
+        _audit(db, session, "ai_chat.reporter_admin.added", str(row.bale_user_id), "private admin destination pending start")
+    return RedirectResponse("/admin/reporter?saved=ai_chat_admin_added", status_code=303)
+
+
+@app.post("/api/admin/ai-chat/admins/{admin_id}/deactivate")
+async def ai_chat_admin_deactivate(
+    admin_id: int, csrf_token: Annotated[str, Form(min_length=1)],
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        row = db.scalar(select(AIChatReporterAdmin).where(AIChatReporterAdmin.id == admin_id,
+            AIChatReporterAdmin.owner_id == int(session["owner_id"])))
+        if row:
+            row.status = "disabled"
+        _audit(db, session, "ai_chat.reporter_admin.deactivated", str(admin_id), "private admin disabled")
+    return RedirectResponse("/admin/reporter?saved=ai_chat_admin_deactivated", status_code=303)
+
+
+@app.post("/api/admin/ai-chat/admins/{admin_id}/test")
+async def ai_chat_admin_test(
+    admin_id: int, csrf_token: Annotated[str, Form(min_length=1)],
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    raw_nonce = secrets.token_urlsafe(24)
+    with session_scope() as db:
+        row = db.scalar(select(AIChatReporterAdmin).where(
+            AIChatReporterAdmin.id == admin_id, AIChatReporterAdmin.owner_id == int(session["owner_id"])))
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        # The test message is the step that verifies the private destination.
+        # Do not require the reporter to be active here: activation itself
+        # requires a verified destination, so requiring active would make the
+        # first-time setup impossible (inactive -> test -> verified -> active).
+        if (not row or row.status == "disabled" or not row.bale_chat_id or not reporter
+                or reporter.connection_status != "verified"
+                or not reporter.token_ciphertext):
+            raise HTTPException(status_code=409, detail="AI Chat reporter or private destination is unavailable")
+        challenge = AIChatReporterChallenge(admin_id=row.id,
+            nonce_hash=hashlib.sha256(raw_nonce.encode()).hexdigest(), status="pending",
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=10))
+        db.add(challenge)
+        db.flush()
+        challenge_id = challenge.id
+        destination, ciphertext = row.bale_chat_id, reporter.token_ciphertext
+    try:
+        client = default_client_factory(decrypt_ai_chat_reporter_token(ciphertext))
+        try:
+            from bot.keyboards import kb
+            await client.send_message(destination, "پیام آزمایشی گزارشگر AI Chat؛ دادهٔ مشتری ندارد.",
+                reply_markup=kb([[{"text": "تأیید دریافت", "callback_data": f"ai_chat_test:{challenge_id}:{raw_nonce}"}]]))
+        finally:
+            await client.aclose()
+    except Exception:
+        with session_scope() as db:
+            challenge = db.get(AIChatReporterChallenge, challenge_id)
+            if challenge:
+                challenge.status = "failed"
+        return RedirectResponse("/admin/reporter?saved=ai_chat_test_failed", status_code=303)
+    return RedirectResponse("/admin/reporter?saved=ai_chat_test_sent", status_code=303)
+
+
+@app.post("/api/admin/ai-chat/advisors/{advisor_id}/approve")
+async def ai_chat_advisor_approve(
+    advisor_id: int, tenant_id: Annotated[int, Form()], csrf_token: Annotated[str, Form(min_length=1)],
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        try:
+            advisor = approve_advisor(db, owner_id=int(session["owner_id"]), advisor_id=advisor_id, tenant_id=tenant_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        _audit(db, session, "ai_chat.advisor.approved", str(advisor_id), "advisor identity approved")
+    return RedirectResponse("/admin/reporter?saved=ai_chat_advisor_approved", status_code=303)
 
 
 @app.get("/api/admin/reporter")
@@ -4451,6 +4657,8 @@ from .org_hierarchy_routes import router as org_hierarchy_router
 app.include_router(org_hierarchy_router)
 from .dot_operations import router as dot_operations_router
 app.include_router(dot_operations_router)
+from .dot_operations_bridge import router as dot_operations_bridge_router
+app.include_router(dot_operations_bridge_router)
 from . import org_executive_routes
 app.include_router(org_executive_routes.router)
 app.include_router(org_executive_routes.owner_router(_catalog_sys.modules[__name__]))
@@ -4470,3 +4678,5 @@ app.include_router(central_customer_routes.internal)
 app.include_router(central_customer_routes.owner_router(_catalog_sys.modules[__name__]))
 app.include_router(dot_staging_router)
 app.include_router(org_tool_gateway_router)
+from .customer_relations_portal_routes import router as customer_relations_portal_router
+app.include_router(customer_relations_portal_router)

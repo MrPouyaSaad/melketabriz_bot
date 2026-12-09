@@ -72,8 +72,14 @@ def _runtime_source(source: dict | None = None) -> dict:
         return {"source_id": "default", "source_version": "1", "share_api": SHARE_API}
 
 
-def fetch_share_template(code: str, use_cache=True, source: dict | None = None) -> Optional[str]:
-    """Fetch the formatted property text from the share API."""
+def fetch_share_template_result(
+    code: str,
+    use_cache: bool = True,
+    source: dict | None = None,
+    *,
+    cache_result: bool = True,
+) -> dict:
+    """Fetch the source Share template and distinguish missing data from errors."""
     code_str = str(code).strip()
     source_value = _runtime_source(source)
     # Version newly written Share API cache entries after a formatting change.
@@ -86,7 +92,7 @@ def fetch_share_template(code: str, use_cache=True, source: dict | None = None) 
         for cache_key in (source_key, legacy_source_key):
             cached = _cache.get(cache_key)
             if isinstance(cached, str) and cached:
-                return cached
+                return {"status": "available", "template": cached, "code": code_str}
     share_api = str(source_value.get("share_api") or SHARE_API).rstrip("/")
     url = f"{share_api}/{code_str}"
     diagnostics = enabled()
@@ -99,24 +105,41 @@ def fetch_share_template(code: str, use_cache=True, source: dict | None = None) 
         if diagnostics:
             observe("property_share.http", (time.perf_counter() - started) * 1000,
                     status=str(r.status_code), status_code=r.status_code)
+        if r.status_code == 404:
+            return {"status": "no_description", "template": None, "code": code_str}
         if r.status_code != 200:
             _log(f"code {code_str}: HTTP {r.status_code}")
-            return None
+            return {"status": "fetch_error", "template": None, "code": code_str}
         data = r.json()
-        if data.get("status") != "success":
+        if not isinstance(data, dict) or data.get("status") != "success":
             _log(f"code {code_str}: status not success")
-            return None
-        template = (data.get("data") or {}).get("template")
-        if template:
+            return {"status": "fetch_error", "template": None, "code": code_str}
+        payload = data.get("data")
+        if not isinstance(payload, dict):
+            return {"status": "no_description", "template": None, "code": code_str}
+        returned_code = payload.get("code") or payload.get("propertyCode") or payload.get("advertisementCode")
+        if returned_code is not None and str(returned_code).strip() != code_str:
+            _log(f"code {code_str}: Share returned a different property code")
+            return {"status": "fetch_error", "template": None, "code": code_str}
+        template = payload.get("template")
+        if not isinstance(template, str) or not template:
+            return {"status": "no_description", "template": None, "code": code_str}
+        if cache_result:
             _cache[source_key] = template
             _save_cache()
-        return template
-    except Exception as e:
+        return {"status": "available", "template": template, "code": code_str}
+    except (requests.RequestException, ValueError, TypeError) as e:
         if diagnostics:
             observe("property_share.http", (time.perf_counter() - started) * 1000,
                     status=type(e).__name__)
         _log(f"code {code_str}: request failed ({type(e).__name__})")
-        return None
+        return {"status": "fetch_error", "template": None, "code": code_str}
+
+
+def fetch_share_template(code: str, use_cache=True, source: dict | None = None) -> Optional[str]:
+    """Fetch the formatted property text from the share API."""
+    result = fetch_share_template_result(code, use_cache, source)
+    return result["template"] if result["status"] == "available" else None
 
 
 def get_template(code: str) -> Optional[str]:

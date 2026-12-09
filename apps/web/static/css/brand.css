@@ -1,18 +1,57 @@
-/* Shared logo treatment: the source artwork stays square and is never cropped. */
-html,
-body.app-shell {
-  overflow-x: hidden;
+/* =========================================================
+   مشاور ۲۴ — brand.css
+   نمایش یکپارچهٔ لوگو در پنل، سایت عمومی و صفحات ورود.
+   لوگوی /static/media/logo.jpg همیشه کامل، مربعی، بدون برش
+   و روی زمینهٔ سفید نمایش داده می‌شود (هر دو تم).
+
+   ترتیب بارگذاری: آخرین فایل CSS مشترک.
+   پنل:   design.css → app.css → brand.css → head_extra
+   عمومی: design.css → public.css → landing.css → brand.css
+
+   فونت، reset و overflow در design.css است، نه اینجا.
+   ========================================================= */
+
+/* ---------------------------------------------------------
+   توکن‌های لوگو
+   --------------------------------------------------------- */
+
+:root {
+  --brand-logo-bg: #ffffff;
+  --brand-logo-border: rgba(148, 163, 184, 0.28);
+  --brand-logo-shadow: 0 10px 25px rgba(15, 23, 42, 0.16);
+  --brand-logo-shadow-nav: 0 4px 14px rgba(2, 6, 23, 0.32);
 }
 
+:root[data-theme="dark"] {
+  --brand-logo-border: rgba(148, 163, 184, 0.34);
+  --brand-logo-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
+}
+
+/* ---------------------------------------------------------
+   قاب مشترک لوگو
+   اندازه با --logo-size، گوشه با --logo-radius و فاصلهٔ
+   داخلی با --logo-pad در هر جایگاه تنظیم می‌شود.
+   --------------------------------------------------------- */
+
 .brand-mark,
-.public-mark {
+.public-mark,
+.site-brand > img {
+  --logo-size: 44px;
+  --logo-radius: 12px;
+  --logo-pad: 4px;
+
+  width: var(--logo-size);
+  height: var(--logo-size);
+  flex: 0 0 var(--logo-size);
+  aspect-ratio: 1;
   display: grid;
   place-items: center;
   overflow: hidden;
-  padding: 4px;
-  background: #fff;
-  border: 1px solid rgba(148, 163, 184, .28);
-  box-shadow: 0 10px 25px rgba(15, 23, 42, .22);
+  padding: var(--logo-pad);
+  border: 1px solid var(--brand-logo-border);
+  border-radius: var(--logo-radius);
+  background: var(--brand-logo-bg);
+  box-shadow: var(--brand-logo-shadow);
 }
 
 .brand-mark img,
@@ -20,36 +59,138 @@ body.app-shell {
   display: block;
   width: 100%;
   height: 100%;
+  max-width: none;
   object-fit: contain;
   object-position: center;
 }
 
-.auth-card .brand-mark {
-  width: 78px;
-  height: 78px;
-  padding: 6px;
-  border-radius: 22px;
+/* تصویر مستقیم قالب قدیمی: خود img قاب است */
+.site-brand > img {
+  display: block;
+  object-fit: contain;
+  object-position: center;
 }
 
-.public-mark {
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
-  border-radius: 14px;
-  padding: 3px;
+/* ---------------------------------------------------------
+   جایگاه‌ها
+   --------------------------------------------------------- */
+
+/* سایدبار پنل: هم‌وزن با .brand .brand-mark در design.css */
+.brand .brand-mark {
+  --logo-size: 44px;
+  --logo-radius: 12px;
+  --logo-pad: 4px;
+
+  box-shadow: var(--brand-logo-shadow-nav);
 }
+
+/* هدر سایت عمومی جدید */
+.public-mark {
+  --logo-size: 42px;
+  --logo-radius: 14px;
+  --logo-pad: 3px;
+}
+
+/* هدر قالب عمومی قدیمی website.html */
+.site-brand > img {
+  --logo-size: 48px;
+  --logo-radius: 14px;
+  --logo-pad: 4px;
+}
+
+/* فوتر قالب قدیمی */
+.site-footer .site-brand > img {
+  --logo-size: 44px;
+  --logo-radius: 13px;
+}
+
+/* صفحهٔ ورود */
+.auth-card .brand-mark {
+  --logo-size: 78px;
+  --logo-radius: 22px;
+  --logo-pad: 6px;
+
+  margin-inline: auto;
+}
+
+/* ---------------------------------------------------------
+   نام برند کنار لوگو: کوتاه‌شدن به‌جای شکستن هدر
+   --------------------------------------------------------- */
+
+.public-brand {
+  min-width: 0;
+}
+
+.public-brand > span:last-child {
+  min-width: 0;
+}
+
+.public-brand b,
+.public-brand small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------
+   حالت کنتراست بالا (ویندوز)
+   --------------------------------------------------------- */
+
+@media (forced-colors: active) {
+  .brand-mark,
+  .public-mark,
+  .site-brand > img {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+}
+
+/* ---------------------------------------------------------
+   موبایل (هم‌راستا با breakpoint صفحات عمومی)
+   --------------------------------------------------------- */
 
 @media (max-width: 560px) {
-  .auth-card .brand-mark {
-    width: 68px;
-    height: 68px;
-    border-radius: 19px;
+  .brand-mark,
+  .brand .brand-mark {
+    --logo-size: 42px;
   }
 
   .public-mark {
-    flex-basis: 38px;
-    width: 38px;
-    height: 38px;
-    border-radius: 12px;
+    --logo-size: 38px;
+    --logo-radius: 12px;
+  }
+
+  .site-brand > img {
+    --logo-size: 42px;
+    --logo-radius: 12px;
+  }
+
+  .site-footer .site-brand > img {
+    --logo-size: 40px;
+    --logo-radius: 12px;
+  }
+
+  .auth-card .brand-mark {
+    --logo-size: 68px;
+    --logo-radius: 19px;
+    --logo-pad: 5px;
+  }
+
+  .public-brand b {
+    font-size: 14px;
+  }
+}
+
+/* ---------------------------------------------------------
+   کاهش حرکت
+   --------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark,
+  .public-mark,
+  .site-brand > img {
+    transition: none !important;
+    animation: none !important;
   }
 }

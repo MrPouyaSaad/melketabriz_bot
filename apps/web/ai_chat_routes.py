@@ -27,8 +27,23 @@ from core.ai_chat_store import (
     TTL,
     central_available,
 )
+from core.ai_chat_flow import (apply_budget_draft, apply_region_draft, budget_range_payload,
+                               input_mode_for_step, new_state, region_selector_payload,
+                               take_result_batch, text_allowed_for_action, transition)
+from core.recommendation import (PYRAMID_STAGES, build_taste_profile, cycle_fingerprint,
+                                   next_stage, select_stage, stage_target, top_similarity)
 
 router = APIRouter()
+_budget_draft_locks = {}
+
+
+def _budget_draft_lock(token):
+    key = ChatStore.digest(token)
+    lock = _budget_draft_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _budget_draft_locks[key] = lock
+    return lock
 ROOT = Path(__file__).resolve().parent
 COOKIE = "advisor24_ai_session"
 VISITOR_COOKIE = "advisor24_ai_visitor"
@@ -57,10 +72,26 @@ CARD_PUBLIC_FIELDS = (
     "floor_text",
     "rooms",
     "units_per_floor",
+    "direction",
+    "total_floors",
     "build_type",
     "doc_type",
+    "year",
+    "price_per_meter",
+    "description",
+    "advantages",
     "unverified",
     "images",
+    # Unified-engine display DTO (details dialog + card thumbnails). These
+    # were previously stripped here, which silently dropped every dynamic
+    # spec below the scalar legacy fields.
+    "thumbnails",
+    "details",
+    "building_type",
+    "category_id",
+    "trade_type_code",
+    "amenity_items",
+    "descriptions",
     "display_text",
     "sent",
     "liked",
@@ -82,12 +113,30 @@ def provider_history(history):
 
 
 def public_cards(cards):
-    """Return at most three cards with only the public, display-safe fields."""
+    """Return at most six cards (the largest pyramid stage) with public fields."""
     result = []
-    for card in (cards or [])[:3]:
+    for card in (cards or [])[:6]:
         if not isinstance(card, dict):
             continue
         clean = {key: card[key] for key in CARD_PUBLIC_FIELDS if key in card}
+        # Last-line sanitization of the dynamic display DTO: the DTO builder
+        # already filters these, but the browser gate must never forward
+        # null/duplicate/sensitive entries or oversized payloads.
+        if isinstance(clean.get("details"), list):
+            try:
+                from core.filing_review import clean_display_items
+                clean["details"] = clean_display_items(clean["details"])[:60]
+            except Exception:
+                clean["details"] = [item for item in clean["details"]
+                                     if isinstance(item, dict)][:60]
+            if not clean["details"]:
+                clean.pop("details", None)
+        if isinstance(clean.get("amenity_items"), list):
+            clean["amenity_items"] = [str(item) for item in clean["amenity_items"]
+                                       if str(item).strip()][:24]
+        if isinstance(clean.get("descriptions"), list):
+            clean["descriptions"] = [str(item) for item in clean["descriptions"]
+                                      if str(item).strip()][:20]
         if clean.get("code"):
             result.append(clean)
     return result
@@ -217,8 +266,29 @@ async def get_session(request: Request):
         except ChatConflict:
             raise HTTPException(404, "AI Chat unavailable") from None
         state = {"messages": [], "active": False}
+    flow_enabled = bool(workspace == CENTRAL_WORKSPACE and os.getenv("AI_CHAT_SCRIPTED_FLOW_ENABLED") == "1"
+                        and await db_call("central_flow_ready"))
+    if flow_enabled and state is not None:
+        intro_pending = await db_call("advance_scripted_intro", token)
+        state = await db_call("read", token, workspace)
+        conversation = await db_call("read_central_state", token)
+        state = {**state, "conversation": conversation, "region_selector": region_selector_payload(conversation),
+                 "budget_range": budget_range_payload(conversation),
+                 "input_mode": input_mode_for_step((conversation or {}).get("current_step")),
+                 "intro_pending": intro_pending,
+                 "active": bool(state.get("active") or intro_pending)}
     if workspace == CENTRAL_WORKSPACE and state is not None:
         state = {**state, "contact_required": (await db_call("contact_status", token, workspace))["contact_required"]}
+        state["flow_enabled"] = flow_enabled
+        if flow_enabled and await db_call("central_visit_schema_ready"):
+            from core.central_customer import CentralCRM, NOTICE_TEXT
+            crm = CentralCRM(store())
+            state["visit_selections"] = await run_in_threadpool(crm.visit_selections, token)
+            try:
+                state["visit_consents"] = (await run_in_threadpool(crm.customer_case, token)).get("consents", {})
+            except Exception:
+                state["visit_consents"] = {}
+            state["visit_consent_text"] = NOTICE_TEXT
     response = JSONResponse(state, headers=HEADERS)
     if workspace and new_visitor:
         response.set_cookie(
@@ -293,7 +363,86 @@ async def new_session(request: Request):
     return response
 
 
+@router.post("/ai-chat/organization/region-selection")
+@router.post("/ai-chat/region-selection")
+async def region_selection(request: Request):
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    token = await session(request, workspace, cookie)
+    flow_enabled = bool(os.getenv("AI_CHAT_SCRIPTED_FLOW_ENABLED") == "1"
+                        and await db_call("central_flow_ready"))
+    if not flow_enabled:
+        raise HTTPException(404, "AI Chat unavailable")
+    await limit(request, "region-selection", 180, 60)
+    try:
+        data = await request.json()
+        regions, anywhere = data.get("regions"), data.get("anywhere")
+        seq = data.get("seq")
+        if not isinstance(regions, list) or len(regions) > 73 or not isinstance(anywhere, bool):
+            raise ValueError
+        if seq is not None and (not isinstance(seq, int) or isinstance(seq, bool) or seq < 0):
+            raise ValueError
+        if any(not isinstance(item, str) or len(item) > 80 for item in regions):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(422, "انتخاب مناطق معتبر نیست.") from None
+    async with _budget_draft_lock(token):
+        prior = await db_call("read_central_state", token)
+        if not prior:
+            raise HTTPException(409, "مرحلهٔ انتخاب مناطق فعال نیست؛ صفحه را تازه کنید.")
+        try:
+            next_state = apply_region_draft(prior, regions, anywhere, seq=seq)
+        except ValueError:
+            raise HTTPException(422, "انتخاب مناطق معتبر نیست.") from None
+        await db_call("save_central_state", token, next_state["conversation_id"], next_state)
+    payload = region_selector_payload(next_state)
+    return JSONResponse({"selected": payload["selected"], "anywhere": payload["anywhere"],
+                         "step": payload["step"]}, headers=HEADERS)
+
+
+@router.post("/ai-chat/organization/budget-range")
+@router.post("/ai-chat/budget-range")
+async def budget_range(request: Request):
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    token = await session(request, workspace, cookie)
+    flow_enabled = bool(os.getenv("AI_CHAT_SCRIPTED_FLOW_ENABLED") == "1"
+                        and await db_call("central_flow_ready"))
+    if not flow_enabled:
+        raise HTTPException(404, "AI Chat unavailable")
+    await limit(request, "budget-range", 180, 60)
+    try:
+        data = await request.json()
+        values = {key: data.get(key) for key in ("price_min_billion", "price_max_billion", "area_min", "area_max")}
+        seq = data.get("seq")
+        if any(type(value) is not int for value in values.values()):
+            raise ValueError
+        if seq is not None and (type(seq) is not int or seq < 0):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(422, "محدودهٔ انتخاب‌شده معتبر نیست.") from None
+    async with _budget_draft_lock(token):
+        prior = await db_call("read_central_state", token)
+        if not prior:
+            raise HTTPException(409, "مرحلهٔ بودجه فعال نیست؛ صفحه را تازه کنید.")
+        try:
+            next_state = apply_budget_draft(prior, values["price_min_billion"], values["price_max_billion"],
+                                             values["area_min"], values["area_max"], seq=seq)
+        except ValueError:
+            raise HTTPException(422, "محدودهٔ انتخاب‌شده معتبر نیست.") from None
+        await db_call("save_central_state", token, next_state["conversation_id"], next_state)
+    payload = budget_range_payload(next_state)
+    return JSONResponse({key: payload[key] for key in
+                         ("step", "price_min_billion", "price_max_billion", "area_min", "area_max")},
+                        headers=HEADERS)
+
+
 @router.post("/ai-chat/organization/cards/{property_code}/like")
+@router.post("/ai-chat/cards/{property_code}/like")
 async def like_organization_card(request: Request, property_code: str):
     check_origin(request)
     workspace, _, cookie = await service_context(request)
@@ -302,15 +451,263 @@ async def like_organization_card(request: Request, property_code: str):
     if not re.fullmatch(r"[0-9]{1,32}", property_code):
         raise HTTPException(422, "کد فایل معتبر نیست.")
     token = await session(request, workspace, cookie)
+    liked = None
     try:
-        result = await db_call("like_property", token, workspace, property_code)
+        data = await request.json()
+    except Exception:
+        data = {}
+    if isinstance(data, dict) and "liked" in data:
+        if not isinstance(data.get("liked"), bool):
+            raise HTTPException(422, "وضعیت پسندیدن معتبر نیست.")
+        liked = data["liked"]
+    try:
+        if liked is None:
+            current = await db_call("liked_property_codes", token, workspace)
+            liked = str(property_code) not in {str(code) for code in current}
+        result = await db_call("set_property_like", token, workspace, property_code, liked)
     except ChatConflict:
         raise HTTPException(409, "فایل در این گفت‌وگو ثبت نشده است") from None
+    await _record_taste_event(token, property_code, bool(result.get("liked")))
     return JSONResponse(result, headers=HEADERS)
+
+
+# ---------------------------------------------------------------------------
+# Lazy property details (dialog open): Info-by-code fetched on demand only,
+# TTL-cached and deduped. List rendering never reaches this path.
+# ---------------------------------------------------------------------------
+_PROPERTY_DETAILS_TTL = 120.0
+_property_details_cache: dict = {}
+_property_details_inflight: dict = {}
+
+
+def _public_property_details(code, specs):
+    """Public details-dialog DTO from filing-review specs (or None)."""
+    if not isinstance(specs, dict):
+        return None
+    from core.property_engine.normalizer import _absolute
+
+    def _abs(value):
+        if isinstance(value, str) and value.strip().startswith(("data:", "blob:")):
+            return value.strip()
+        return _absolute(value) if isinstance(value, str) and value.strip() else None
+
+    images, thumbnails = [], []
+    for item in specs.get("images") or []:
+        raw_image = item.get("image") if isinstance(item, dict) else item
+        raw_thumb = item.get("thumbnail") if isinstance(item, dict) else None
+        image = _abs(raw_image)
+        if not image or image in images:
+            continue
+        images.append(image)
+        thumbnails.append(_abs(raw_thumb) or image)
+    try:
+        from core.filing_review import clean_display_items
+        details = clean_display_items(specs.get("details") or [])[:60]
+    except Exception:
+        details = []
+    try:
+        from apps.web.central_conversation import _compact_price, _space_text
+        price_text = _compact_price(specs.get("price"))
+        space_text = _space_text(specs.get("space"))
+    except Exception:
+        price_text, space_text = "", ""
+    _raw_pub = specs.get("is_published")
+    _is_pub = _raw_pub is True or (type(_raw_pub) is int and _raw_pub == 1) \
+        or (isinstance(_raw_pub, str) and _raw_pub.strip().lower() in {"true", "1", "yes"})
+    _status_name = str(specs.get("publication_status") or "").strip().lower()
+    if _is_pub:
+        publication_state = "published"
+    elif _status_name in {"unpublished", "expired"}:
+        publication_state = "unpublished"
+    else:
+        # Upstream omitted publication fields on this row: unknown, not
+        # unpublished. The card was session-sent by a published-only
+        # search, so the dialog must not fail on the missing flag.
+        publication_state = "unknown"
+    return {
+        "code": str(code),
+        "title": specs.get("title") or "",
+        "area_name": specs.get("area") or specs.get("area_name") or "",
+        "price": specs.get("price"),
+        "price_text": price_text or "",
+        "deposit": specs.get("deposit"),
+        "rent": specs.get("rent"),
+        "space": specs.get("space"),
+        "space_text": space_text or "",
+        "floor": specs.get("floor"),
+        "floor_text": specs.get("floor_text") or "",
+        "rooms": specs.get("rooms"),
+        "total_floors": specs.get("total_floors"),
+        "units_per_floor": specs.get("units_per_floor"),
+        "direction": specs.get("direction"),
+        "build_type": specs.get("build_type"),
+        "doc_type": specs.get("doc_type"),
+        "year": specs.get("year"),
+        "price_per_meter": specs.get("price_per_meter"),
+        "images": images,
+        "thumbnails": thumbnails,
+        "details": details,
+        "amenity_items": [str(i) for i in (specs.get("amenity_items") or []) if str(i).strip()][:24],
+        "descriptions": [str(p) for p in (specs.get("descriptions") or []) if str(p).strip()][:20],
+        "description": specs.get("description") or "",
+        "advantages": specs.get("advantages") or "",
+        "category_id": specs.get("category_id"),
+        "building_type": specs.get("building_type"),
+        "trade_type_code": specs.get("trade_type_code"),
+        "is_published": publication_state == "published",
+        "publication_state": publication_state,
+    }
+
+
+def _load_property_details_sync(code):
+    from core.filing_review import lookup_filing_property
+
+    result = lookup_filing_property(code, include_images=True)
+    if not isinstance(result, dict) or result.get("status") != "found":
+        return None
+    return _public_property_details(code, result.get("specifications") or {})
+
+
+@router.get("/ai-chat/organization/cards/{property_code}/details")
+@router.get("/ai-chat/cards/{property_code}/details")
+async def property_card_details(request: Request, property_code: str):
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    if not re.fullmatch(r"[0-9]{1,32}", property_code):
+        raise HTTPException(422, "کد فایل معتبر نیست.")
+    token = await session(request, workspace, cookie)
+    # Only properties actually sent to this conversation may be inspected.
+    known = await db_call("property_cards_by_codes", token, workspace, [property_code])
+    if str(property_code) not in {str(c) for c in (known or {})}:
+        raise HTTPException(404, "این فایل در این گفت‌وگو نیست.")
+    cached = _property_details_cache.get(property_code)
+    if cached and cached[0] > time.time():
+        return JSONResponse(cached[1], headers=HEADERS)
+    task = _property_details_inflight.get(property_code)
+    if task is None:
+        task = asyncio.ensure_future(run_in_threadpool(_load_property_details_sync, property_code))
+        _property_details_inflight[property_code] = task
+        task.add_done_callback(
+            lambda _task, c=property_code: _property_details_inflight.pop(c, None))
+    try:
+        payload = await task
+    except Exception:
+        logger.warning("property details load failed code=%s", property_code)
+        raise HTTPException(503, "جزئیات ملک موقتاً در دسترس نیست؛ دوباره تلاش کن.") from None
+    if not payload:
+        raise HTTPException(404, "این فایل یافت نشد.")
+    publication_state = payload.get("publication_state")
+    if publication_state == "unpublished":
+        # Explicitly unpublished/expired listings are never served from
+        # (or stored in) the shared cache.
+        raise HTTPException(404, "این فایل دیگر منتشر نیست.")
+    if publication_state == "published":
+        _property_details_cache[property_code] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
+    # Unknown publication state: serve without caching so the next open
+    # re-checks upstream instead of pinning an unverified payload.
+    return JSONResponse(payload, headers=HEADERS)
+
+
+_FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
+def _fa_num(value):
+    return str(value).translate(_FA_DIGITS)
+
+
+async def _record_taste_event(token, code, liked):
+    try:
+        state = await db_call("read_central_state", token)
+        if not state:
+            return
+        profile = state.get("taste_profile") or {}
+        events = list(profile.get("events") or [])
+        events.append({"type": "like" if liked else "unlike", "code": str(code), "at": time.time()})
+        codes = await db_call("liked_property_codes", token, CENTRAL_WORKSPACE)
+        cards_by_code = await db_call("property_cards_by_codes", token, CENTRAL_WORKSPACE, codes)
+        state["taste_profile"] = build_taste_profile(
+            list(cards_by_code.values()), codes, state.get("sent_property_ids") or [],
+            profile.get("batches") or [], events, time.time())
+        await db_call("save_central_state", token, state["conversation_id"], state)
+    except Exception:
+        logger.warning("taste event persist deferred code=%s", code)
+
+
+def _discovery_text(count):
+    return ("خب، بریم سراغ خونه‌ها! 🏡✨\n\n"
+            f"{_fa_num(count)} تا گزینه برای شروع بررسی آماده کردم.\n\n"
+            "❤️ هر خونه‌ای به دلت نشست، روی **«پسندیدم»** بزن.\n\n"
+            "با انتخاب‌هات کمک می‌کنی پیشنهادهای بعدی بیشتر به سلیقه‌ات نزدیک بشن.")
+
+
+_first_batch_text = _discovery_text
+
+
+def _refinement_text(count, liked_count):
+    if liked_count:
+        return ("عالیه! 😍\n\n"
+                f"با توجه به خونه‌هایی که پسندیدی، این {_fa_num(count)} گزینه رو برات انتخاب کردم.\n\n"
+                "ببین کدوم بیشتر به دلت می‌شینه. ❤️")
+    return (f"این {_fa_num(count)} گزینه دیگه رو هم ببین. 😊\n\n"
+            "اگه خونه‌ای به دلت نشست، روی ❤️ **«پسندیدم»** بزن تا پیشنهادهای بعدی بیشتر به سلیقه‌ات نزدیک بشن.")
+
+
+def _precision_text(count, liked_count):
+    if liked_count:
+        return ("فکر کنم داریم به خونه دلخواهت نزدیک‌تر می‌شیم! 🎯\n\n"
+                f"این {_fa_num(count)} گزینه از بین فایل‌های باقی‌مونده، تناسب بیشتری با انتخاب‌هات دارن.")
+    return (f"این {_fa_num(count)} گزینه از بین فایل‌های باقی‌مونده، نزدیک‌تر به شرایط اولیه‌ات هستن. "
+            "ببین کدوم بیشتر به دلت می‌شینه.")
+
+
+def _final_text(count, liked_count, strong_match):
+    if strong_match:
+        return "این گزینه به خونه‌هایی که پسندیدی نزدیکه. 🎯🏡"
+    if liked_count:
+        return "این گزینه رو بر اساس شرایط و پسندیدن‌هات انتخاب کردم. 🏡"
+    return "این گزینه رو بر اساس شرایطی که گفتی انتخاب کردم. 🏡"
+
+
+_STAGE_NEXT_TARGET = {"discovery": "refinement", "refinement": "precision", "precision": "final"}
+
+
+def _stage_buttons(stage, remaining_after):
+    """Primary continue button for the *next* pyramid stage plus change options."""
+    change = ["تغییر بودجه و متراژ", "تغییر منطقه"]
+    if stage == "final":
+        return ["مشاهده پیشنهاد بعدی", "بررسی فایل‌ها برای بازدید"] + change
+    if remaining_after <= 0:
+        return ["بررسی فایل‌ها برای بازدید"] + change
+    nxt = _STAGE_NEXT_TARGET.get(stage, "final")
+    target = stage_target(nxt)
+    count = min(target, remaining_after)
+    if nxt == "final":
+        label = "مشاهده پیشنهاد نهایی"
+    elif count >= 2:
+        label = f"مشاهده {_fa_num(count)} پیشنهاد {'نزدیک‌تر' if nxt == 'refinement' else 'دقیق‌تر'}"
+    else:
+        label = "مشاهده پیشنهاد نهایی"
+    return [label] + change
+
+
+def _end_results_text(liked_count):
+    if liked_count:
+        return ("همه فایل‌های متناسب با شرایطت رو دیدی. 🏡\n\n"
+                "اگه از بین پسندیده‌هات گزینه‌ای برای بازدید می‌خوای، انتخابش کن؛ "
+                "وگرنه می‌تونیم شرایط جست‌وجو رو تغییر بدیم.")
+    return ("فعلاً همه فایل‌های متناسب با شرایطت رو دیدی. 🏡\n\n"
+            "دوست داری شرایط جست‌وجو رو تغییر بدیم تا گزینه‌های بیشتری ببینیم؟")
 
 
 def event(kind, value):
     return "event: " + kind + "\ndata: " + json.dumps(value, ensure_ascii=False) + "\n\n"
+
+
+async def empty_stream():
+    if False:
+        yield {}
 
 
 @router.post("/ai-chat/organization/messages")
@@ -333,25 +730,41 @@ async def message(request: Request):
         raise HTTPException(408, "مهلت ارسال تمام شد.") from None
     try:
         data = json.loads(body)
-        if not isinstance(data, dict) or set(data) - {"message", "retry"}:
+        if not isinstance(data, dict) or set(data) - {"message", "retry", "message_id", "batch_token"}:
             raise ValueError()
-        text, retry = data.get("message", ""), data.get("retry", "")
-        if not isinstance(text, str) or not isinstance(retry, str) or len(text) > 4000 or len(retry) > 24:
+        text, retry, client_message_id = data.get("message", ""), data.get("retry", ""), data.get("message_id", "")
+        batch_token = data.get("batch_token", "")
+        if not isinstance(text, str) or not isinstance(retry, str) or not isinstance(client_message_id, str) or len(text) > 4000 or len(retry) > 24 or len(client_message_id) > 24:
+            raise ValueError()
+        if not isinstance(batch_token, str) or len(batch_token) > 64 or (batch_token and not re.fullmatch(r"[A-Za-z0-9-]+", batch_token)):
             raise ValueError()
         text = text.strip()
         if bool(text) == bool(retry):
             raise ValueError()
     except (ValueError, TypeError):
         raise HTTPException(422, "پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد.") from None
-    await limit(request, "send-minute", 6, 60)
+    scripted_flow = bool(workspace == CENTRAL_WORKSPACE and os.getenv("AI_CHAT_SCRIPTED_FLOW_ENABLED") == "1"
+                         and await db_call("central_flow_ready"))
+    await limit(request, "send-minute", 20 if scripted_flow else 6, 60)
     await limit(request, "send-day", 80, 86400)
+    if scripted_flow and retry:
+        raise HTTPException(409, "برای جریان مرحله‌ای، پیام قبلی را با دکمه‌های مسیر اصلاح کنید.")
+    if scripted_flow and text and not retry:
+        # Conversation-state validation: at action-only steps free text is not
+        # a meaningful continuation. Reject before begin() so no orphan user
+        # message is persisted; button labels stay allowed.
+        prior_state = await db_call("read_central_state", token)
+        if prior_state is not None and not text_allowed_for_action(text, prior_state):
+            raise HTTPException(409, "برای ادامه، یکی از گزینه‌های نمایش‌داده‌شده را انتخاب کن.")
     try:
         await db_call("quota", "session:" + ChatStore.digest(token), 40, 86400)
         await db_call("quota", "global-day", 1000, 86400)
-        messages, history, answer = await db_call("begin", token, text, retry, workspace)
+        messages, history, answer = await db_call("begin", token, text, retry, workspace, client_message_id or None)
     except ChatLimit:
         raise HTTPException(429, "سقف استفاده امروز تکمیل شده است.") from None
     except ChatConflict as exc:
+        if str(exc) == "duplicate_message":
+            raise HTTPException(409, "این پیام قبلاً ثبت شده است؛ گفتگو را تازه‌سازی کنید.") from None
         if str(exc) == "contact_required":
             raise HTTPException(403, "ابتدا نام و شمارهٔ موبایل را ثبت کنید.") from None
         raise HTTPException(409, "یک پاسخ در حال تولید است یا گفت‌وگو تغییر کرده؛ صفحه را تازه کنید.") from None
@@ -366,9 +779,224 @@ async def message(request: Request):
             async with asyncio.timeout(90):
                 sanitized = provider_history(history)
                 if workspace == CENTRAL_WORKSPACE:
-                    from apps.web.central_conversation import central_answer
+                    if scripted_flow:
+                        prior = await db_call("read_central_state", token)
+                        conversation_id = await db_call("central_conversation_id", token)
+                        customer_id = await db_call("central_customer_id", token)
+                        flow_state = prior or new_state(conversation_id or ChatStore.digest(token), customer_id)
+                        if customer_id and not flow_state.get("customer_id"):
+                            flow_state["customer_id"] = customer_id
+                        user_message = next((item for item in reversed(messages) if item.get("role") == "user"), {})
+                        next_state, result = transition(flow_state, user_message.get("content", ""), input_id=user_message.get("id"))
+                        if not result.get("duplicate"):
+                            flow_started = time.monotonic()
+                            flow_events = []
+                            # Save the deterministic intake snapshot to the existing central CRM case.
+                            # This is an upsert keyed by conversation_id; it does not create or assign a lead.
+                            from core.central_customer import CentralCRM
+                            from core.ai_chat_crm import CRMError
+                            answers = next_state.get("collected_answers") or {}
+                            transaction = {"buy": "buy", "sell": "sell", "buy_sell": "buy", "rent": "rent", "rent_out": "rent"}.get(next_state.get("selected_path"))
+                            flow_answers = {**answers, "selected_path": next_state.get("selected_path"),
+                                            "conversation_status": next_state.get("conversation_status"),
+                                            "current_step": next_state.get("current_step")}
+                            if next_state.get("selected_path") == "buy_sell":
+                                flow_answers["related_requests"] = {
+                                    "purchase": {"transaction": "buy", "status": "needs_assessment"},
+                                    "sale": {"transaction": "sell", "status": "needs_assessment"},
+                                }
+                            requirements = {"transaction": transaction}
+                            for key in ("property_type", "whole_city", "full_mortgage"):
+                                if key in answers:
+                                    requirements[key] = answers[key]
+                            if next_state.get("selected_path") in {"buy", "buy_sell"}:
+                                for key in ("budget_min", "budget_max", "area_min", "area_max"):
+                                    if key in answers:
+                                        requirements[key] = answers[key]
+                            elif next_state.get("selected_path") == "rent" and answers.get("rent_budget_max"):
+                                requirements["monthly_rent_max"] = answers["rent_budget_max"]
+                            if transaction:
+                                try:
+                                    await run_in_threadpool(CentralCRM(store()).save_needs, token, requirements,
+                                                            {"contact_method": "chat", "priorities": [], "flow_answers": flow_answers})
+                                except CRMError as exc:
+                                    logger.info("scripted intake CRM upsert deferred code=%s", exc.detail.get("code", "unknown"))
+                            if result.get("search"):
+                                from apps.web.central_conversation import scripted_search_page
+                                answers_now = next_state.get("collected_answers") or {}
+                                needs = {key: answers_now.get(key) for key in
+                                         ("budget_min", "budget_max", "area_min", "area_max", "property_type", "whole_city")}
+                                needs["area_names"] = list(answers_now.get("area_names") or
+                                                           ([answers_now["area_name"]] if answers_now.get("area_name") else []))
+                                fingerprint = cycle_fingerprint(needs)
+                                if next_state.get("rec_cycle_fingerprint") != fingerprint:
+                                    next_state["rec_cycle_fingerprint"] = fingerprint
+                                    next_state["sent_property_ids"] = []
+                                    next_state["rec_batches"] = {}
+                                    next_state["results"] = []
+                                    next_state["results_cursor"] = 0
+                                    next_state["source_page"] = 1
+                                    next_state["rec_stage"] = "discovery"
+                                    next_state["rec_stage_index"] = 0
+                                    next_state["rec_final_reached"] = False
+                                shown_before = [str(code) for code in (next_state.get("sent_property_ids") or []) if str(code)]
+                                shown_set = set(shown_before)
+                                liked_codes = [str(code) for code in
+                                               await db_call("liked_property_codes", token, CENTRAL_WORKSPACE)]
+                                liked_set = set(liked_codes)
+                                cache = next_state.get("results") or []
 
-                    parts = central_answer(sanitized, token, store())
+                                def _unshown(pool):
+                                    return [card for card in (pool or [])
+                                            if str(card.get("code") or "") and str(card.get("code")) not in shown_set]
+
+                                batches_map = next_state.get("rec_batches") or {}
+                                recorded = batches_map.get(batch_token) if batch_token else None
+                                stage = next_state.get("rec_stage") or "discovery"
+                                if stage not in PYRAMID_STAGES:
+                                    stage = "discovery"
+                                batch, batch_note, end_content = [], "", None
+                                served_buttons = None
+                                if recorded and recorded.get("codes"):
+                                    by_code = {str(card.get("code")): card for card in cache if card.get("code")}
+                                    for old_message in messages:
+                                        for old_card in old_message.get("cards") or []:
+                                            by_code.setdefault(str(old_card.get("code")), old_card)
+                                    batch = [by_code[code] for code in recorded["codes"] if code in by_code]
+                                    batch_note = str(recorded.get("note") or "")
+                                    recorded_buttons = recorded.get("buttons")
+                                    if isinstance(recorded_buttons, list) and recorded_buttons:
+                                        served_buttons = [str(item) for item in recorded_buttons]
+                                    else:
+                                        served_buttons = _stage_buttons(
+                                            str(recorded.get("stage") or stage), 99)
+                                    if not batch:
+                                        recorded = None
+                                        served_buttons = None
+                                if not recorded:
+                                    profile = next_state.get("taste_profile") or {}
+                                    previous_batches = profile.get("batches") or []
+                                    previous = previous_batches[-1] if previous_batches else {}
+                                    if (stage == "final" and previous.get("stage") == "final"
+                                            and len(previous.get("codes") or []) == 1
+                                            and not previous.get("reaction")):
+                                        previous["reaction"] = ("liked" if previous["codes"][0] in liked_set
+                                                                else "skipped")
+                                    no_result_text = ""
+                                    if not _unshown(cache):
+                                        page_no = int(next_state.get("source_page") or 1)
+                                        next_state["source_page"] = page_no
+                                        found, no_result_text = await scripted_search_page(token, store(), next_state)
+                                        if found:
+                                            cache = found
+                                            next_state["results"] = cache
+                                            next_state["results_cursor"] = 0
+                                            next_state["source_page"] = page_no + 1
+                                    if _unshown(cache):
+                                        cards_by_code = await db_call(
+                                            "property_cards_by_codes", token, CENTRAL_WORKSPACE, liked_codes)
+                                        liked_cards = [cards_by_code[code] for code in liked_codes if code in cards_by_code]
+                                        if len(liked_cards) < len(liked_codes):
+                                            snapshot = {}
+                                            for old_message in messages:
+                                                for old_card in old_message.get("cards") or []:
+                                                    snapshot[str(old_card.get("code"))] = old_card
+                                            liked_cards += [snapshot[code] for code in liked_codes
+                                                            if code in snapshot and code not in cards_by_code]
+                                        batch = select_stage(cache, liked_cards, needs, shown_before, stage)
+                                        if stage == "final":
+                                            batch = batch[:1]
+                                        if batch:
+                                            profile_before = next_state.get("taste_profile") or {}
+                                            batch_history = list(profile_before.get("batches") or [])
+                                            liked_count_now = len(liked_set)
+                                            if stage == "discovery":
+                                                batch_note = _discovery_text(len(batch))
+                                            elif stage == "refinement":
+                                                batch_note = _refinement_text(len(batch), liked_count_now)
+                                            elif stage == "precision":
+                                                batch_note = _precision_text(len(batch), liked_count_now)
+                                            else:
+                                                best_similarity = top_similarity(batch, liked_cards)
+                                                strong = liked_count_now >= 2 and best_similarity is not None and best_similarity >= 0.8
+                                                batch_note = (_final_text(len(batch), liked_count_now, strong)
+                                                              + "\n\nاگه این ملک به سلیقه‌ات می‌خوره، «پسندیدم» رو بزن؛ "
+                                                                "بعد «مشاهده پیشنهاد بعدی» رو انتخاب کن.")
+                                            await db_call("record_property_cards", token, CENTRAL_WORKSPACE, batch)
+                                            batch_codes = [str(card.get("code")) for card in batch if card.get("code")]
+                                            remaining_after = len([
+                                                card for card in cache
+                                                if str(card.get("code") or "") and str(card.get("code")) not in shown_set
+                                                and str(card.get("code")) not in batch_codes])
+                                            served_buttons = _stage_buttons(stage, remaining_after)
+                                            if batch_token:
+                                                batches_map[batch_token] = {
+                                                    "codes": batch_codes,
+                                                    "note": batch_note,
+                                                    "stage": stage,
+                                                    "buttons": served_buttons}
+                                                while len(batches_map) > 10:
+                                                    batches_map.pop(next(iter(batches_map)))
+                                                next_state["rec_batches"] = batches_map
+                                            batch_history.append({
+                                                "n": len(batch_history) + 1,
+                                                "stage": stage,
+                                                "codes": batch_codes,
+                                                "liked_count": liked_count_now,
+                                                "at": time.time()})
+                                            next_state["sent_property_ids"] = list(dict.fromkeys(
+                                                shown_before + batch_codes))
+                                            if stage == "final" or remaining_after <= 0:
+                                                next_state["rec_stage"] = "final"
+                                                next_state["rec_final_reached"] = True
+                                            else:
+                                                next_state["rec_stage"] = next_stage(stage) or "final"
+                                                next_state["rec_stage_index"] = int(
+                                                    next_state.get("rec_stage_index") or 0) + 1
+                                            next_state["taste_profile"] = build_taste_profile(
+                                                liked_cards, liked_codes, next_state["sent_property_ids"],
+                                                batch_history, profile_before.get("events") or [], time.time())
+                                        else:
+                                            end_content = _end_results_text(len(liked_set))
+                                    elif shown_before:
+                                        end_content = _end_results_text(len(liked_set))
+                                    else:
+                                        end_content = no_result_text or "فعلاً فایلی پیدا نشد."
+                                if batch:
+                                    public = public_cards(batch)
+                                    for card in public:
+                                        card["liked"] = str(card.get("code")) in liked_set
+                                    answer["cards"] = public
+                                    answer["content"] = batch_note
+                                    if batch_note:
+                                        flow_events.append(event("delta", {"text": batch_note}))
+                                    flow_events.append(event("cards", {"cards": answer["cards"]}))
+                                    answer["buttons"] = served_buttons or _stage_buttons(stage, 99)
+                                    flow_events.append(event("buttons", {"buttons": answer["buttons"]}))
+                                elif end_content is not None:
+                                    answer["content"] = end_content
+                                    answer["buttons"] = ["تغییر بودجه و متراژ", "تغییر منطقه", "درخواست راهنمایی مشاور"]
+                                    if next_state.get("selected_path") == "buy_sell":
+                                        answer["buttons"].append("ادامه ثبت فروش")
+                                    flow_events.extend((event("delta", {"text": end_content}),
+                                                        event("buttons", {"buttons": answer["buttons"]})))
+                                next_state["last_input_id"] = user_message.get("id")
+                            await db_call("save_central_state", token, next_state["conversation_id"], next_state)
+                            if result.get("delay_ms"):
+                                remaining = result["delay_ms"] / 1000 - (time.monotonic() - flow_started)
+                                if remaining > 0:
+                                    await asyncio.sleep(remaining)
+                            for flow_event in flow_events:
+                                yield flow_event
+                        if result.get("text"):
+                            answer["buttons"] = result.get("buttons", [])
+                            answer["content"] = result["text"]
+                            yield event("delta", {"text": result["text"]})
+                            yield event("buttons", {"buttons": answer["buttons"]})
+                        parts = empty_stream()
+                    else:
+                        from apps.web.central_conversation import central_answer
+                        parts = central_answer(sanitized, token, store())
                 else:
                     parts = stream_answer(sanitized)
                 async for part in parts:
@@ -393,7 +1021,7 @@ async def message(request: Request):
             raise
         except Exception:
             status = "error"
-            logger.error("ai_chat internal failure")
+            logger.exception("ai_chat internal failure")
             yield event("error", {"message": "خطای موقت در دریافت پاسخ؛ دوباره تلاش کنید."})
         finally:
             answer["status"] = status

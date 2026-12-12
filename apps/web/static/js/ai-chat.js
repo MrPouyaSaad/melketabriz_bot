@@ -19,10 +19,106 @@
   const newChatButton = $('new-chat');
   const toBottomButton = $('to-bottom');
   const resetDialog = $('reset-dialog');
-  const organizationIntake = $('organization-intake');
   const contactDialog = $('contact-dialog');
   const contactForm = $('contact-form');
   const contactError = $('contact-error');
+  const imageLightbox = $('property-lightbox');
+  const lightboxTrack = $('property-lightbox-track');
+  const lightboxStage = $('property-lightbox-stage');
+  const lightboxThumbs = $('property-lightbox-thumbs');
+  const fullDialog = $('pd-fullscreen');
+  const fullStage = $('pd-full-stage');
+  const fullTrack = $('pd-full-track');
+  $('property-lightbox-close')?.addEventListener('click', () => imageLightbox?.close());
+  $('property-lightbox-prev')?.addEventListener('click', () => shiftLightbox(-1));
+  $('property-lightbox-next')?.addEventListener('click', () => shiftLightbox(1));
+  $('pd-full-prev')?.addEventListener('click', () => shiftLightbox(-1));
+  $('pd-full-next')?.addEventListener('click', () => shiftLightbox(1));
+  $('pd-full-close')?.addEventListener('click', () => closeFullscreenViewer());
+  fullDialog?.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeFullscreenViewer();
+  });
+  imageLightbox?.addEventListener('click', (event) => { if (event.target === imageLightbox) imageLightbox.close(); });
+  const galleryKeydown = (event) => {
+    if (event.key === 'ArrowLeft') shiftLightbox(1);
+    if (event.key === 'ArrowRight') shiftLightbox(-1);
+  };
+  imageLightbox?.addEventListener('keydown', (event) => {
+    if (!fullDialog?.open) galleryKeydown(event);
+  });
+  fullDialog?.addEventListener('keydown', galleryKeydown);
+  imageLightbox?.addEventListener('close', () => {
+    cancelLightboxSlide();
+    if (lightboxOpener && typeof lightboxOpener.focus === 'function') lightboxOpener.focus();
+    lightboxOpener = null;
+  });
+  lightboxStage?.addEventListener('click', (event) => {
+    if (event.target.closest('button')) return;
+    if (lightboxJustDragged) return;
+    openFullscreenViewer();
+  });
+  bindGalleryDrag(lightboxStage);
+  bindGalleryDrag(fullStage);
+  lightboxThumbs?.addEventListener('click', (event) => {
+    const thumb = event.target.closest('[data-photo]');
+    if (thumb) {
+      const targetIndex = Number(thumb.dataset.photo);
+      if (targetIndex !== lightboxIndex) {
+        slideLightboxTo(targetIndex, Math.sign(targetIndex - lightboxIndex) || 1);
+      }
+    }
+  });
+  $('pd-full-dots')?.addEventListener('click', onGalleryDotClick);
+  $('property-lightbox-dots')?.addEventListener('click', onGalleryDotClick);
+  $('gallery-visit')?.addEventListener('click', async () => {
+    if (!lightboxCard || !lightboxCard.code) {
+      notice('کد این آگهی در دسترس نیست.');
+      return;
+    }
+    const btn = $('gallery-visit');
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = '📅 در حال ثبت…';
+    try {
+      const selected = !isCardSelected(lightboxCard);
+      await changeVisitSelection(lightboxCard, selected);
+    } catch (error) {
+      notice(error.message || 'تغییر لیست بازدید انجام نشد.');
+    } finally {
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      updateGalleryVisitButton();
+    }
+  });
+  $('gallery-like')?.addEventListener('click', () => {
+    if (!lightboxCard || !lightboxCard.code) {
+      notice('کد این آگهی در دسترس نیست.');
+      return;
+    }
+    const btn = $('gallery-like');
+    btn.textContent = '❤️ در حال ثبت…';
+    toggleCardLike(lightboxCard, btn);
+  });
+  $('gallery-details-retry')?.addEventListener('click', () => {
+    if (!lightboxCard || !lightboxCard.code) return;
+    const btn = $('gallery-details-retry');
+    if (!btn || btn.disabled) return;
+    const label = btn.querySelector('.pd-retry-label');
+    const originalLabel = label ? label.textContent : '';
+    btn.disabled = true;
+    btn.classList.add('is-loading');
+    btn.setAttribute('aria-busy', 'true');
+    if (label) label.textContent = 'در حال تلاش…';
+    setGalleryDetailsLoading(true);
+    loadLightboxDetails(String(lightboxCard.code), lightboxDetailsToken, {force: true})
+      .finally(() => {
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+        btn.removeAttribute('aria-busy');
+        if (label && originalLabel) label.textContent = originalLabel;
+      });
+  });
 
   const headers = {
     'X-AI-Chat': '1',
@@ -32,8 +128,237 @@
   let messages = [];
   let controller = null;
   let busy = false;
+  let actionOnlyInput = false;
+  const DEFAULT_PLACEHOLDER = 'درباره خانه بعدی‌تان بپرسید…';
+  const ACTION_ONLY_PLACEHOLDER = 'برای ادامه، یکی از گزینه‌ها را انتخاب کن…';
   let ready = false;
   let contactRequired = true;
+  let scriptedFlowEnabled = false;
+  let visitSelections = [];
+  let visitConsents = {};
+  let visitConsentText = {};
+  let visitReviewOpen = false;
+  let lightboxImages = [];
+  let lightboxIndex = 0;
+  let lightboxJustDragged = false;
+  let lightboxCard = null;
+  let lightboxOpener = null;
+  const REGION_UI_META = {
+    'مناطق ممتاز': {icon: '✦', description: 'محله‌های شاخص و لوکس‌تر؛ مثل ولیعصر و رشدیه'},
+    'مناطق اعیان‌نشین': {icon: '♛', description: 'محله‌های مسکونی سطح بالا؛ مثل پرواز و زعفرانیه'},
+    'مناطق مرغوب': {icon: '◆', description: 'محله‌های پرطرفدار و خوش‌موقعیت؛ مثل خاوران و استانداری'},
+    'مناطق متوسط': {icon: '⌂', description: 'محله‌های متنوع برای بودجه‌های میانی؛ مثل مرزداران و نصر'},
+    'مناطق اقتصادی': {icon: '◈', description: 'محله‌هایی برای بررسی گزینه‌های کم‌هزینه‌تر؛ مثل حجتی و عباسی'}
+  };
+  const REGION_CONFIRM_TEXT = 'تأیید مناطق';
+  const REGION_ANYWHERE_SEND_TEXT = 'فرقی نمی‌کنه، خودت پیشنهاد بده';
+  let regionCategories = null;
+  let regionSelected = [];
+  let regionAnywhere = false;
+  let regionOpen = null;
+  let regionStep = null;
+  let regionConfirming = false;
+  let regionSyncToken = 0;
+  let regionSyncPromise = Promise.resolve(true);
+  const BUDGET_RANGE_CONFIRM_TEXT = 'تأیید متراژ و بودجه';
+  const SEARCH_TRIGGER_TEXTS = ['جست‌وجوی فایل‌ها', 'مشاهده ۳ آگهی بعدی', 'مشاهده ۳ فایل بعدی'];
+  const NEXT_PAGE_LABEL = 'مشاهده ۳ آگهی بعدی';
+  const NEXT_PAGE_LABELS = ['مشاهده ۳ آگهی بعدی', 'مشاهده ۳ فایل بعدی'];
+  const VISIT_CHECK_LABEL = 'بررسی فایل‌ها برای بازدید';
+  const WELCOME_ALL_TEXT = 'به ملک تبریز خوش اومدی 👋\nخونه مناسب، از همین‌جا شروع می‌شه ✨\n\nمن دستیار هوشمند مهندس احمدی در ملک تبریز هستم.\nبرای اینکه بهتر بتونم کنارت باشم و راهنماییت کنم، چند تا سؤال کوتاه ازت می‌پرسم.\n\nخب، بریم ببینیم دنبال چه کاری هستی؟ 🌱';
+  const LEGACY_WELCOME_PARTS = [
+    'من دستیار هوشمند مهندس احمدی در ملک تبریز هستم.',
+    'برای اینکه بهتر بتونم کنارت باشم و راهنماییت کنم، چند تا سؤال کوتاه ازت می‌پرسم.',
+    'خب، بریم ببینیم دنبال چه کاری هستی؟ 🌱'
+  ];
+  let searchAlignedId = null;
+  const resultsSeenCards = new Map();
+  const revealedResultCodes = new Set();
+  const animatedResultCodes = new Set();
+  let suppressNextBottom = false;
+  let pendingBatchToken = '';
+
+  function isSearchTrigger(text) {
+    return SEARCH_TRIGGER_TEXTS.includes(String(text || '').replace(/^✓\s*/, ''));
+  }
+
+  function isNextPageLabel(text) {
+    const clean = String(text || '').replace(/^✓\s*/, '');
+    return NEXT_PAGE_LABELS.includes(clean) || (clean.startsWith('مشاهده') && clean.includes('پیشنهاد'));
+  }
+
+  function isWelcomeMessage(message) {
+    return Boolean(message && message.role === 'assistant' && (message.id === 'flow-welcome' || String(message.content || '').startsWith('به ملک تبریز خوش اومدی')));
+  }
+
+  function createWelcomeBubble() {
+    const wrap = el('div', undefined, 'welcome-bubble');
+    const top = el('div', undefined, 'welcome-top');
+    const headings = el('div');
+    const eyebrow = el('div', undefined, 'welcome-eyebrow');
+    eyebrow.append(document.createTextNode('به ملک تبریز خوش اومدی '), el('span', '👋', 'wave'));
+    const title = el('div', undefined, 'welcome-title');
+    title.append(document.createTextNode('خونه مناسب، از همین‌جا شروع می‌شه '), el('span', '✨', 'spark'));
+    headings.append(eyebrow, title);
+    const art = el('div', undefined, 'welcome-art');
+    art.setAttribute('aria-hidden', 'true');
+    art.innerHTML = '<svg viewBox="0 0 64 64"><path d="m9 29 23-19 23 19" fill="none" stroke="#a4e6d3" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 28v27h34V28" fill="#275a65" stroke="#a4e6d3" stroke-width="2"/><rect x="22" y="33" width="8" height="9" rx="1" fill="#9be6cb"/><rect x="35" y="33" width="8" height="9" rx="1" fill="#9be6cb"/><path d="M29 55V46h7v9" fill="#133949" stroke="#a4e6d3" stroke-width="1.5"/></svg>';
+    top.append(headings, art);
+    const intro = el('p', undefined, 'welcome-intro');
+    intro.append(document.createTextNode('من '), el('strong', 'دستیار هوشمند مهندس احمدی در ملک تبریز'), document.createTextNode(' هستم.'));
+    intro.append(el('br'));
+    intro.append(document.createTextNode('برای اینکه بهتر بتونم '), el('em', 'کنارت باشم'), document.createTextNode(' و راهنماییت کنم، چند تا سؤال کوتاه ازت می‌پرسم.'));
+    const divider = el('div', undefined, 'welcome-divider');
+    const ask = el('p', undefined, 'welcome-ask');
+    ask.append(document.createTextNode('خب، بریم ببینیم دنبال چه کاری هستی؟ '), el('span', '🌱', 'wave'));
+    const note = el('p', 'یکی از گزینه‌های زیر رو انتخاب کن', 'welcome-note-line');
+    wrap.append(top, intro, divider, ask, note);
+    return wrap;
+  }
+
+  function choiceIcon(label) {
+    const open = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+    if (label.includes('خرید و فروش') || label.includes('همزمان')) {
+      return open + '<path d="M4 8h13"/><path d="M14 4.5 17.5 8 14 11.5"/><path d="M20 16H7"/><path d="M10 12.5 6.5 16l3.5 3.5"/></svg>';
+    }
+    if (label.includes('فروش')) {
+      return open + '<path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8.2" cy="8.2" r="1.5"/></svg>';
+    }
+    if (label.includes('اجاره بدم')) {
+      return open + '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9 20v-4.5h6V20"/></svg>';
+    }
+    if (label.includes('اجاره')) {
+      return open + '<circle cx="8" cy="15.5" r="4.3"/><path d="M11.2 12.3 20 3.5"/><path d="M16 7.5l3 3"/></svg>';
+    }
+    if (label.includes('خرید')) {
+      return open + '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5h5v5"/></svg>';
+    }
+    return open + '<circle cx="12" cy="12" r="3.1"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>';
+  }
+
+  function createHero() {
+    const hero = document.createElement('div');
+    hero.className = 'chat-hero';
+    hero.setAttribute('aria-hidden', 'true');
+    hero.innerHTML =
+      '<svg class="hero-svg" viewBox="0 0 360 150" preserveAspectRatio="xMidYMax slice" focusable="false">' +
+      '<defs><linearGradient id="heroSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#132238"/><stop offset="1" stop-color="#0b1422"/></linearGradient></defs>' +
+      '<rect width="360" height="150" fill="url(#heroSky)"/>' +
+      '<circle class="hero-moon" cx="316" cy="30" r="12" fill="#f7ead0"/>' +
+      '<g class="cloud c1" fill="#dbeafe" opacity="0.14"><ellipse cx="70" cy="34" rx="34" ry="9"/><ellipse cx="92" cy="28" rx="22" ry="8"/></g>' +
+      '<g class="cloud c2" fill="#dbeafe" opacity="0.10"><ellipse cx="235" cy="52" rx="42" ry="10"/><ellipse cx="258" cy="45" rx="24" ry="8"/></g>' +
+      '<g fill="#101d30" stroke="#24405f">' +
+      '<rect x="18" y="66" width="42" height="84"/><rect x="68" y="44" width="50" height="106"/><rect x="126" y="78" width="38" height="72"/><rect x="196" y="38" width="56" height="112"/><rect x="260" y="70" width="42" height="80"/><rect x="308" y="54" width="36" height="96"/></g>' +
+      '<g fill="#ffd98a">' +
+      '<rect class="win" x="28" y="80" width="7" height="9"/><rect class="win" x="44" y="96" width="7" height="9" style="animation-delay:.7s"/><rect class="win" x="80" y="60" width="8" height="10"/><rect class="win" x="98" y="82" width="8" height="10" style="animation-delay:1.2s"/><rect class="win" x="80" y="108" width="8" height="10" style="animation-delay:1.8s"/><rect class="win" x="136" y="94" width="7" height="9" style="animation-delay:.4s"/><rect class="win" x="210" y="56" width="8" height="10"/><rect class="win" x="230" y="80" width="8" height="10" style="animation-delay:.9s"/><rect class="win" x="210" y="112" width="8" height="10" style="animation-delay:1.5s"/><rect class="win" x="272" y="88" width="7" height="9" style="animation-delay:2s"/><rect class="win" x="320" y="72" width="7" height="9" style="animation-delay:.2s"/><rect class="win" x="320" y="104" width="7" height="9" style="animation-delay:1.1s"/></g>' +
+      '<g fill="#9fd8ff"><rect class="win" x="98" y="60" width="8" height="10" style="animation-delay:2.3s"/><rect class="win" x="230" y="56" width="8" height="10" style="animation-delay:.5s"/><rect class="win" x="272" y="112" width="7" height="9" style="animation-delay:1.7s"/></g>' +
+      '<rect x="0" y="146" width="360" height="4" fill="#1d324e"/></svg>';
+    return hero;
+  }
+
+  function createTyping() {
+    const box = el('div', undefined, 'typing');
+    box.setAttribute('aria-label', 'دستیار در حال پاسخ‌گویی');
+    box.append(el('i'), el('i'), el('i'));
+    box.append(el('span', 'دستیار در حال پاسخ‌گویی...', 'typing-label'));
+    return box;
+  }
+
+  function createSkeletonCards() {
+    const wrap = el('div', undefined, 'skeleton-wrap');
+    for (let index = 0; index < 3; index += 1) {
+      const card = el('div', undefined, 'skeleton skeleton-card');
+      const lines = el('div', undefined, 'sk-lines');
+      lines.append(
+        el('div', undefined, 'skeleton-line sk-line a'),
+        el('div', undefined, 'skeleton-line sk-line b'),
+        el('div', undefined, 'skeleton-line sk-line c'),
+        el('div', undefined, 'skeleton-line sk-line d')
+      );
+      card.append(el('div', undefined, 'sk-photo skeleton-img'), lines);
+      wrap.append(card);
+    }
+    return wrap;
+  }
+
+  function createNextPageLoading() {
+    const box = el('div', undefined, 'next-page-loading');
+    box.setAttribute('role', 'status');
+    const title = el('div', undefined, 'next-loading-title');
+    title.append(el('span', undefined, 'next-loading-spinner'), el('span', 'در حال دریافت پیشنهادهای بعدی...'));
+    box.append(title, createSkeletonCards());
+    return box;
+  }
+
+  function createSearchLoading() {
+    const box = el('div', undefined, 'search-loading');
+    box.setAttribute('aria-label', 'در حال جست‌وجوی فایل‌های مناسب');
+    const progress = el('div', undefined, 'progress-box');
+    const steps = el('div', undefined, 'progress-steps');
+    const texts = ['دریافت نیاز و محدوده انتخابی شما', 'جست‌وجو بین فایل‌های موجود', 'آماده‌سازی نتایج و تصاویر آگهی‌ها'];
+    const details = ['در حال بررسی انتخاب‌های شما...', 'داریم فایل‌های متناسب رو پیدا می‌کنیم...', 'در حال آماده‌سازی کارت‌های آگهی...'];
+    texts.forEach((text, index) => {
+      const step = el('div', undefined, 'step' + (index === 0 ? ' active' : ''));
+      step.dataset.step = index;
+      step.append(el('span', '', 'state'), el('span', text));
+      steps.append(step);
+    });
+    const detail = el('div', details[0], 'step-detail');
+    const mount = el('div', undefined, 'skeleton-mount');
+    progress.append(el('div', 'در حال جست‌وجوی فایل‌های مناسب', 'progress-title'), steps, detail);
+    box.append(progress, mount);
+    let current = 0;
+    const timer = window.setInterval(() => {
+      if (!box.isConnected) {
+        window.clearInterval(timer);
+        return;
+      }
+      if (current >= 2) return;
+      current += 1;
+      steps.querySelectorAll('.step').forEach((step, index) => {
+        step.className = 'step ' + (index < current ? 'done' : index === current ? 'active' : '');
+        step.querySelector('.state').textContent = index < current ? '✓' : '';
+      });
+      detail.textContent = details[current];
+      if (current === 2 && !mount.firstChild) mount.append(createSkeletonCards());
+    }, 1100);
+    return box;
+  }
+
+  function isSearchPending(message) {
+    const index = messages.findIndex((item) => item.id === message.id);
+    if (index <= 0) return false;
+    for (let i = index - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'user') return String(messages[i].content || '').replace(/^✓\s*/, '') === 'جست‌وجوی فایل‌ها';
+    }
+    return false;
+  }
+  const BUDGET_KIND_META = {
+    price: {
+      ceiling: 300, unit: 'میلیارد تومان', icon: '₮', title: 'بودجه خرید', pill: 'گام ۱ میلیارد',
+      minKey: 'priceMin', maxKey: 'priceMax', minLabel: 'از قیمت', maxLabel: 'تا قیمت',
+      minAria: 'حداقل قیمت به میلیارد تومان', maxAria: 'حداکثر قیمت به میلیارد تومان',
+      rangeAria: 'تنظیم بازه قیمت با دو نشانگر', minThumbAria: 'نشانگر حداقل قیمت', maxThumbAria: 'نشانگر حداکثر قیمت',
+      endLow: '۰ میلیارد', endHigh: '۳۰۰ میلیارد', note: 'محدوده مجاز: ۰ تا ۳۰۰ میلیارد تومان، با دقت ۱ میلیارد.'
+    },
+    area: {
+      ceiling: 600, unit: 'مترمربع', icon: '⌂', title: 'متراژ ملک', pill: 'گام ۱ متر',
+      minKey: 'areaMin', maxKey: 'areaMax', minLabel: 'از متراژ', maxLabel: 'تا متراژ',
+      minAria: 'حداقل متراژ به مترمربع', maxAria: 'حداکثر متراژ به مترمربع',
+      rangeAria: 'تنظیم بازه متراژ با دو نشانگر', minThumbAria: 'نشانگر حداقل متراژ', maxThumbAria: 'نشانگر حداکثر متراژ',
+      endLow: '۰ متر', endHigh: '۶۰۰ متر', note: 'محدوده مجاز: ۰ تا ۶۰۰ مترمربع، با دقت ۱ متر.'
+    }
+  };
+  let budgetRangeState = null;
+  let budgetValues = {priceMin: 10, priceMax: 50, areaMin: 90, areaMax: 160};
+  let budgetConfirming = false;
+  let budgetDirty = false;
+  let budgetSyncToken = 0;
+  let budgetSyncPromise = Promise.resolve(true);
+  const faNum = (n) => Number(n).toLocaleString('fa-IR');
+  // Central display-layer digit Persianization: backend/JS state stays
+  // numeric; only rendered text passes through here.
+  const faDigits = (v) => String(v ?? '').replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
   let follow = true;
   let frame = 0;
   let poll = null;
@@ -119,6 +444,16 @@
     ].join('-');
   };
 
+  const createMessageId = () => {
+    const bytes = new Uint8Array(12);
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      bytes.forEach((_, index) => { bytes[index] = Math.floor(Math.random() * 256); });
+    }
+    return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+  };
+
   /* ---------------------------------------------------------
      تم روشن و تیره
      --------------------------------------------------------- */
@@ -132,14 +467,7 @@
   };
 
   const applyInitialTheme = () => {
-    const savedTheme = getSavedTheme();
-
-    const theme =
-      savedTheme === 'dark' || savedTheme === 'light'
-        ? savedTheme
-        : window.matchMedia('(prefers-color-scheme: dark)').matches
-          ? 'dark'
-          : 'light';
+    const theme = 'dark';
 
     root.dataset.theme = theme;
     root.style.colorScheme = theme;
@@ -149,48 +477,26 @@
     );
 
     if (themeMeta) {
-      themeMeta.setAttribute(
-        'content',
-        theme === 'dark' ? '#0f1621' : '#ffffff'
-      );
+      themeMeta.setAttribute('content', '#0f1621');
     }
   };
 
   applyInitialTheme();
 
   window.addEventListener('storage', (event) => {
-    if (
-      event.key === 'advisor24-theme' &&
-      (event.newValue === 'dark' || event.newValue === 'light')
-    ) {
-      root.dataset.theme = event.newValue;
-      root.style.colorScheme = event.newValue;
+    if (event.key === 'advisor24-theme') {
+      root.dataset.theme = 'dark';
+      root.style.colorScheme = 'dark';
 
       const themeMeta = document.querySelector(
         'meta[name="theme-color"]'
       );
 
       if (themeMeta) {
-        themeMeta.setAttribute(
-          'content',
-          event.newValue === 'dark' ? '#0f1621' : '#ffffff'
-        );
+        themeMeta.setAttribute('content', '#0f1621');
       }
     }
   });
-
-  /* ---------------------------------------------------------
-     نمایش لینک فرم نیازسنجی سازمان
-     --------------------------------------------------------- */
-
-  if (
-    organizationIntake &&
-    ['/ai-chat', '/ai-chat/organization'].includes(
-      location.pathname.replace(/\/$/, '')
-    )
-  ) {
-    organizationIntake.hidden = false;
-  }
 
   /* ---------------------------------------------------------
      رندر امن Markdown
@@ -505,17 +811,22 @@
       return;
     }
 
+    const textLocked = busy || actionOnlyInput;
+
     if (sendButton) {
       sendButton.disabled =
         !ready ||
         contactRequired ||
-        busy ||
+        textLocked ||
         !input.value.trim();
 
-      sendButton.hidden = busy;
+      sendButton.hidden = textLocked;
     }
 
-    input.disabled = !ready || contactRequired;
+    input.disabled = !ready || contactRequired || textLocked;
+    input.placeholder = actionOnlyInput && !busy ? ACTION_ONLY_PLACEHOLDER : DEFAULT_PLACEHOLDER;
+    input.setAttribute('aria-disabled', String(input.disabled));
+    if (composer) composer.classList.toggle('is-action-only', actionOnlyInput && !busy);
 
     if (stopButton) {
       stopButton.hidden = !controller;
@@ -530,6 +841,14 @@
       .forEach((button) => {
         button.disabled = !ready || busy;
       });
+
+    document.querySelectorAll('.flow-choice').forEach((button) => {
+      button.disabled = !ready || contactRequired || busy;
+    });
+
+    document.querySelectorAll('.region-selector button, .region-selector input, .budget-range-selector button, .budget-range-selector input').forEach((control) => {
+      control.disabled = !ready || contactRequired || busy || regionConfirming || budgetConfirming;
+    });
 
     for (const node of nodes.values()) {
       node
@@ -623,7 +942,8 @@
     );
 
     if (retryButton) {
-      retryButton.disabled = busy;
+      retryButton.hidden = scriptedFlowEnabled;
+      retryButton.disabled = busy || scriptedFlowEnabled;
     }
 
     const status = actions.querySelector(
@@ -659,6 +979,15 @@
     return [];
   }
 
+  function getCardThumbnails(card) {
+    // Cards render the provider thumbnail (Phase 11); the gallery/dialog
+    // keeps using the main images from getCardImages().
+    if (Array.isArray(card.thumbnails)) {
+      return card.thumbnails.filter(Boolean).slice(0, 8);
+    }
+    return [];
+  }
+
   function getCardText(card) {
     if (card.display_text) {
       return card.display_text;
@@ -675,104 +1004,2037 @@
     return parts.filter(Boolean).join(' · ');
   }
 
+  function cardPriceText(card) {
+    if (!card) return '';
+    if (card.price_text) return faDigits(card.price_text);
+    const price = Number(card.price);
+    return Number.isFinite(price) && price > 0 ? `${price.toLocaleString('fa-IR')} تومان` : '';
+  }
+
+  function cardLocation(card) {
+    if (!card) return '';
+    return String(card.area_name || card.area || '').trim();
+  }
+
+  function detailByName(card, name) {
+    if (!card || !Array.isArray(card.details)) return null;
+    const found = card.details.find((item) => item && item.name === name && item.value !== '' && item.value !== null && item.value !== undefined);
+    if (!found) return null;
+    const value = typeof found.value === 'number' ? faNum(found.value) : faDigits(found.value);
+    return `${found.label || name} ${value}${found.unit ? ` ${found.unit}` : ''}`;
+  }
+
+  function cardSpecs(card) {
+    if (!card) return [];
+    const specs = [];
+    const spaceText = faDigits(String(card.space_text || '').trim());
+    if (spaceText) specs.push(spaceText);
+    else if (card.space !== undefined && card.space !== null && card.space !== '') specs.push(`${faNum(card.space)} متر`);
+
+    // Category-dynamic specs: never impose apartment fields on land/shop.
+    const category = String(card.category_id || '');
+    const isLand = category === 'land_residential'
+      || (!category && (detailByName(card, 'build_percent') || detailByName(card, 'x_unit')));
+    const isShop = category === 'shop'
+      || (!category && (detailByName(card, 'front_length') || detailByName(card, 'shop_height')));
+    if (isLand) {
+      ['x_unit', 'direction', 'build_percent', 'passage_area', 'sanad'].forEach((name) => {
+        const text = detailByName(card, name);
+        if (text) specs.push(text);
+      });
+      if (card.doc_type) specs.push(String(card.doc_type));
+      return specs;
+    }
+    if (isShop) {
+      ['front_length', 'shop_height', 'floor_area', 'passage_area'].forEach((name) => {
+        const text = detailByName(card, name);
+        if (text) specs.push(text);
+      });
+      return specs;
+    }
+
+    if (card.rooms !== undefined && card.rooms !== null && card.rooms !== '') specs.push(`${faNum(card.rooms)} اتاق`);
+    const floorText = faDigits(String(card.floor_text || '').trim());
+    if (floorText) specs.push(floorText);
+    else if (card.floor !== undefined && card.floor !== null && card.floor !== '') specs.push(`طبقه ${faNum(card.floor)}`);
+    if (card.units_per_floor) specs.push(`${faNum(card.units_per_floor)} واحد در طبقه`);
+    if (card.year !== undefined && card.year !== null && card.year !== '') specs.push(`سال ساخت ${faNum(card.year)}`);
+    if (card.build_type) specs.push(String(card.build_type));
+    if (card.doc_type) specs.push(String(card.doc_type));
+    return specs;
+  }
+
+  function cardDetailChips(card) {
+    // Dialog: full dynamic provider attributes when the engine supplied them.
+    if (card && Array.isArray(card.details) && card.details.length) {
+      const chips = [];
+      card.details.forEach((item) => {
+        if (!item || item.value === '' || item.value === null || item.value === undefined) return;
+        const value = typeof item.value === 'number' ? faNum(item.value) : faDigits(item.value);
+        chips.push(`${item.label || item.name}: ${value}${item.unit ? ` ${item.unit}` : ''}`);
+      });
+      if (chips.length) return chips.slice(0, 12);
+    }
+    return cardSpecs(card);
+  }
+
+  function isCardSelected(card) {
+    return Boolean(card && card.code && visitSelections.some((selection) => String(selection.code) === String(card.code)));
+  }
+
+  function updateGalleryVisitButton() {
+    const btn = $('gallery-visit');
+    if (!btn || !lightboxCard) return;
+    const selected = isCardSelected(lightboxCard);
+    btn.textContent = selected ? '📅 در لیست بازدید ✓' : '📅 افزودن به لیست بازدید';
+    btn.classList.toggle('is-selected', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  }
+
+  function updateGalleryLikeButton() {
+    const btn = $('gallery-like');
+    if (!btn || !lightboxCard) return;
+    const liked = Boolean(lightboxCard.liked);
+    btn.textContent = liked ? '❤️ پسندیده شد' : '❤️ پسندیدم';
+    btn.disabled = false;
+    btn.classList.toggle('is-selected', liked);
+    btn.setAttribute('aria-pressed', String(liked));
+  }
+
+  function lightboxReducedMotion() {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  // Track-based gallery engine.
+  // Root cause of the old snap-back/jump: `.photo-stage img` carried an
+  // always-on `transition: transform .25s`, so positioning the incoming
+  // layer (with `.is-sliding` removed) still animated it away from center
+  // for 250ms before the real slide started — two opposite animations,
+  // plus a blank flash while the incoming CDN image decoded. The track
+  // model has exactly one transform; transition exists only while a
+  // programmatic slide is animating, and all slides are mounted up front.
+  const GALLERY_ANIMATION_MS = 300;
+
+  function galleryTracks() {
+    return [lightboxTrack, fullTrack].filter(Boolean);
+  }
+
+  function paintGalleryTracks(dx = 0, animate = false) {
+    const transform = `translate3d(calc(${-lightboxIndex * 100}% + ${dx}px), 0, 0)`;
+    galleryTracks().forEach((track) => {
+      track.style.transition = animate && !lightboxReducedMotion()
+        ? `transform ${GALLERY_ANIMATION_MS}ms cubic-bezier(.22,.61,.36,1)` : '';
+      track.style.transform = transform;
+    });
+  }
+
+  function cancelLightboxSlide() {
+    paintGalleryTracks(0, false);
+  }
+
+  function clampLightboxIndex(index) {
+    const total = lightboxImages.length;
+    if (!total) return 0;
+    return Math.max(0, Math.min(Number(index) || 0, total - 1));
+  }
+
+  function setLightboxIndex(index, animate = true) {
+    lightboxIndex = clampLightboxIndex(index);
+    paintGalleryTracks(0, animate);
+    updateLightboxChrome();
+    preloadLightboxNeighbors();
+  }
+
+  function buildGallerySlides(track, {full = false} = {}) {
+    if (!track) return;
+    track.replaceChildren();
+    const alt = lightboxCard && lightboxCard.title ? String(lightboxCard.title) : 'تصویر ملک';
+    lightboxImages.forEach((url, idx) => {
+      // Wrapper owns the slide box; the img is the Original (never a
+      // thumbnail). Eager for every slide: lazy off-screen track slides
+      // may never load and render as a blank stage. Shimmer shows until
+      // the Original is loaded; errors get an isolated Retry.
+      const slide = el('div', undefined, 'pd-slide is-loading');
+      slide.dataset.photo = idx;
+      slide.style.setProperty('--pd-slide-bg',
+        `url("${String(url).replace(/"/g, '%22')}")`);
+      const img = el('img', undefined, 'pd-slide-img');
+      img.src = String(url);
+      img.alt = idx === lightboxIndex ? alt : '';
+      img.loading = 'eager';
+      img.decoding = 'async';
+      img.draggable = false;
+      img.dataset.photo = idx;
+      const shimmer = el('div', undefined, 'pd-slide-shimmer');
+      shimmer.setAttribute('aria-hidden', 'true');
+      const errorBox = el('div', undefined, 'pd-slide-error');
+      errorBox.hidden = true;
+      const retryBtn = el('button', 'تلاش دوباره', 'pd-slide-retry');
+      retryBtn.type = 'button';
+      let retries = 0;
+      retryBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (retries >= 2) return;
+        retries += 1;
+        slide.classList.remove('is-error');
+        slide.classList.add('is-loading');
+        errorBox.hidden = true;
+        img.removeAttribute('src');
+        // Force a fresh network attempt without changing the URL contract.
+        requestAnimationFrame(() => { img.src = String(url); });
+      });
+      errorBox.append(el('span', 'این تصویر بارگذاری نشد.'), retryBtn);
+      img.addEventListener('load', () => {
+        slide.classList.remove('is-loading', 'is-error');
+        slide.classList.add('is-loaded');
+        errorBox.hidden = true;
+      });
+      img.addEventListener('error', () => {
+        slide.classList.remove('is-loading');
+        slide.classList.add('is-error');
+        errorBox.hidden = false;
+      });
+      if (img.complete && img.naturalWidth) {
+        slide.classList.remove('is-loading');
+        slide.classList.add('is-loaded');
+      }
+      slide.append(img, shimmer, errorBox);
+      track.append(slide);
+    });
+  }
+
+  function openFullscreenViewer() {
+    if (!fullDialog || !lightboxImages.length || fullDialog.open) return;
+    buildGallerySlides(fullTrack, {full: true});
+    buildLightboxDots($('pd-full-dots'));
+    paintGalleryTracks(0, false);
+    updateFullscreenChrome();
+    fullDialog.showModal();
+    $('pd-full-close')?.focus?.({preventScroll: true});
+  }
+
+  function closeFullscreenViewer() {
+    if (!fullDialog || !fullDialog.open) return;
+    fullDialog.close();
+    lightboxStage?.focus?.({preventScroll: true});
+  }
+
+  function onGalleryDotClick(event) {
+    const dot = event.target.closest('[data-photo]');
+    if (!dot) return;
+    const target = Number(dot.dataset.photo);
+    if (target !== lightboxIndex) slideLightboxTo(target, Math.sign(target - lightboxIndex) || 1);
+  }
+
+  function bindGalleryDrag(stage) {
+    if (!stage) return;
+    let drag = null;
+    const paint = () => {
+      if (!drag) return;
+      const total = lightboxImages.length;
+      const dir = drag.dx < 0 ? 1 : -1;
+      const atBound = (dir > 0 && lightboxIndex >= total - 1) || (dir < 0 && lightboxIndex <= 0);
+      paintGalleryTracks(atBound ? drag.dx * 0.3 : drag.dx, false);
+    };
+    const end = (event, commit) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const finished = drag;
+      drag = null;
+      if (Math.abs(finished.dx) > 8) {
+        lightboxJustDragged = true;
+        window.setTimeout(() => { lightboxJustDragged = false; }, 80);
+      }
+      const total = lightboxImages.length;
+      const threshold = Math.max(45, finished.width * 0.18);
+      const dir = finished.dx < 0 ? 1 : -1;
+      if (commit && total > 1 && Math.abs(finished.dx) > threshold) {
+        setLightboxIndex(lightboxIndex + dir, true);
+      } else {
+        paintGalleryTracks(0, true);
+      }
+    };
+    stage.addEventListener('pointerdown', (event) => {
+      if (event.target.closest('button') || lightboxImages.length < 2 || event.button > 0) return;
+      drag = {id: event.pointerId, startX: event.clientX, dx: 0, width: stage.clientWidth || 1};
+      stage.setPointerCapture?.(event.pointerId);
+      paintGalleryTracks(0, false);
+    });
+    stage.addEventListener('pointermove', (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      drag.dx = event.clientX - drag.startX;
+      paint();
+    });
+    stage.addEventListener('pointerup', (event) => end(event, true));
+    stage.addEventListener('pointercancel', (event) => end(event, false));
+  }
+
+  function preloadLightboxNeighbors() {
+    const total = lightboxImages.length;
+    if (total < 2) return;
+    [lightboxIndex - 1, lightboxIndex + 1].forEach((idx) => {
+      if (idx < 0 || idx >= total) return;
+      const preload = new Image();
+      preload.decoding = 'async';
+      preload.src = String(lightboxImages[idx]);
+    });
+  }
+
+  const GALLERY_DOT_LIMIT = 12;
+
+  function dotWindow(total, index) {
+    if (total <= GALLERY_DOT_LIMIT) return Array.from({length: total}, (_, i) => i);
+    const size = 9;
+    const start = Math.max(0, Math.min(index - Math.floor(size / 2), total - size));
+    return Array.from({length: size}, (_, i) => start + i);
+  }
+
+  function buildLightboxDots(container) {
+    if (!container) return;
+    container.replaceChildren();
+    const total = lightboxImages.length;
+    if (total < 2) return;
+    dotWindow(total, lightboxIndex).forEach((idx) => {
+      const dot = el('button', undefined, 'pd-dot');
+      dot.type = 'button';
+      dot.dataset.photo = idx;
+      dot.setAttribute('aria-label', `عکس ${faNum(idx + 1)}`);
+      dot.setAttribute('role', 'tab');
+      container.append(dot);
+    });
+    updateLightboxDots(container);
+  }
+
+  function updateLightboxDots(container) {
+    if (!container) return;
+    const total = lightboxImages.length;
+    const needsRebuild = total > GALLERY_DOT_LIMIT
+      && ![...container.children].some((dot) => Number(dot.dataset.photo) === lightboxIndex);
+    if (needsRebuild) {
+      buildLightboxDots(container);
+      return;
+    }
+    container.querySelectorAll('[data-photo]').forEach((dot) => {
+      const idx = Number(dot.dataset.photo);
+      const active = idx === lightboxIndex;
+      dot.classList.toggle('is-active', active);
+      dot.setAttribute('aria-selected', String(active));
+    });
+  }
+
+  function updateFullscreenChrome() {
+    const total = lightboxImages.length;
+    const prev = $('pd-full-prev');
+    const next = $('pd-full-next');
+    if (prev) prev.disabled = total < 2 || lightboxIndex <= 0;
+    if (next) next.disabled = total < 2 || lightboxIndex >= total - 1;
+    updateLightboxDots($('pd-full-dots'));
+  }
+
+  function updateLightboxChrome() {
+    const total = lightboxImages.length;
+    if (lightboxStage) lightboxStage.classList.toggle('is-empty', !total);
+    const prev = $('property-lightbox-prev');
+    const next = $('property-lightbox-next');
+    if (prev) prev.disabled = total < 2 || lightboxIndex <= 0;
+    if (next) next.disabled = total < 2 || lightboxIndex >= total - 1;
+    updateLightboxDots($('property-lightbox-dots'));
+    updateFullscreenChrome();
+    updateLightboxThumbs();
+  }
+
+  function buildLightboxThumbs() {
+    const thumbs = $('property-lightbox-thumbs');
+    if (!thumbs) return;
+    thumbs.replaceChildren();
+    const cardThumbs = getCardThumbnails(lightboxCard);
+    lightboxImages.forEach((url, index) => {
+      const btn = el('button', undefined, 'thumb-btn');
+      btn.type = 'button';
+      btn.dataset.photo = index;
+      btn.setAttribute('aria-label', `عکس ${faNum(index + 1)}`);
+      const thumb = el('img');
+      thumb.src = String(cardThumbs[index] || url);
+      thumb.alt = '';
+      thumb.loading = index === 0 ? 'eager' : 'lazy';
+      thumb.decoding = 'async';
+      thumb.addEventListener('error', () => btn.classList.add('is-empty'));
+      btn.append(thumb);
+      thumbs.append(btn);
+    });
+    updateLightboxThumbs();
+  }
+
+  function updateLightboxThumbs() {
+    const thumbs = $('property-lightbox-thumbs');
+    if (!thumbs) return;
+    thumbs.querySelectorAll('[data-photo]').forEach((btn) => {
+      const active = Number(btn.dataset.photo) === lightboxIndex;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-current', active ? 'true' : 'false');
+      if (active) btn.scrollIntoView?.({block: 'nearest', inline: 'nearest'});
+    });
+  }
+
+  function renderLightboxPhoto() {
+    lightboxIndex = clampLightboxIndex(lightboxIndex);
+    buildGallerySlides(lightboxTrack);
+    buildLightboxDots($('property-lightbox-dots'));
+    paintGalleryTracks(0, false);
+    updateLightboxChrome();
+    preloadLightboxNeighbors();
+  }
+
+  function slideLightboxTo(targetIndex, direction) {
+    const total = lightboxImages.length;
+    if (total < 2) {
+      setLightboxIndex(targetIndex, false);
+      return;
+    }
+    const clamped = clampLightboxIndex(targetIndex);
+    if (clamped === lightboxIndex) {
+      updateLightboxChrome();
+      return;
+    }
+    // Retargeting mid-transition is safe with the track model: the browser
+    // transitions from the currently rendered position, never from 0.
+    setLightboxIndex(clamped, true);
+  }
+
+  function shiftLightbox(delta) {
+    if (!lightboxImages.length) return;
+    slideLightboxTo(lightboxIndex + delta, Math.sign(delta) || 1);
+  }
+
+  function displayPropertyTitle(card) {
+    let title = card && card.title ? String(card.title).trim() : 'آگهی ملکی';
+    // Trade type stays internal metadata; never present it inside the title.
+    title = title.replace(/(^|\s)(فروش|اجاره)(\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    const area = cardLocation(card);
+    if (area && title !== 'آگهی ملکی' && !title.includes(`در ${area}`)) {
+      title = title.endsWith(area)
+        ? `${title.slice(0, -area.length).trim()} در ${area}`.trim()
+        : `${title} در ${area}`;
+    }
+    return faDigits(title) || 'آگهی ملکی';
+  }
+
+  // Defensive mirror of the backend amenity map (core/property_engine/
+  // normalizer.py) for cards stored before central Persianization. Only
+  // known tokens / pure ASCII token chains are split and translated;
+  // free seller text is never rewritten.
+  const FA_AMENITY_LABELS = {
+    elevator: 'آسانسور', parking: 'پارکینگ', warehouse: 'انباری', lobby: 'لابی',
+    security: 'سیستم امنیتی', balcony: 'بالکن', terrace: 'تراس', storage: 'انباری',
+    garden: 'حیاط', yard: 'حیاط', pool: 'استخر', swimming_pool: 'استخر',
+    gym: 'باشگاه ورزشی', fitness: 'باشگاه ورزشی', sauna: 'سونا', jacuzzi: 'جکوزی',
+    fireplace: 'شومینه', central_heating: 'گرمایش مرکزی', floor_heating: 'گرمایش از کف',
+    air_condition: 'تهویه مطبوع', air_conditioning: 'تهویه مطبوع', split: 'اسپلیت',
+    cooler: 'کولر', dishwasher: 'ماشین ظرفشویی', washing_machine: 'ماشین لباسشویی',
+    internet: 'اینترنت', cctv: 'دوربین مداربسته', guard: 'نگهبانی', reception: 'لابی',
+    visitor_parking: 'پارکینگ مهمان', covered_parking: 'پارکینگ مسقف',
+    open_parking: 'پارکینگ روباز', roof_garden: 'روف گاردن', view: 'چشم‌انداز',
+    furnished: 'مبله', kitchen: 'آشپزخانه', closet: 'کمد دیواری',
+    walk_in_closet: 'کلوزت', master_bedroom: 'اتاق مستر', masterRoom: 'اتاق مستر',
+    guest_room: 'اتاق مهمان', balconi: 'بالکن', installation: 'نصبیات',
+    reconstruct: 'بازسازی‌شده',
+    maid_room: 'اتاق سرایداری', fire_alarm: 'اعلام حریق', generator: 'ژنراتور برق',
+    backup_power: 'برق اضطراری', solar: 'پنل خورشیدی', smart_home: 'خانه هوشمند',
+    video_doorphone: 'درب‌صحبت تصویری', central_vacuum: 'جاروی مرکزی',
+    laundry: 'لاندری', pantry: 'پنتری', barbecue: 'باربیکیو', fire_pit: 'آتشدان',
+    green_space: 'فضای سبز', playground: 'زمین بازی کودکان',
+    pet_friendly: 'مناسب نگهداری حیوان خانگی',
+    wheelchair_accessible: 'دسترس‌پذیر برای ویلچر',
+  };
+
+  const amenityKey = (text) => text.toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[\s\u200c_-]+/g, ' ').trim();
+  const AMENITY_ALIASES = new Map(Object.entries(FA_AMENITY_LABELS)
+    .flatMap(([name, label]) => [[amenityKey(name), label], [amenityKey(label), label]]));
+  const AMENITY_PHRASES = [...AMENITY_ALIASES.keys()].sort((a, b) => b.length - a.length);
+
+  function expandAmenityText(raw) {
+    const text = String(raw || '').trim().replace(/^[✓✔]\s*/, '');
+    if (!text) return [];
+    return text.split(/[:،؛,;|\n]+/).map((part) => part.trim()).filter(Boolean).flatMap((part) => {
+      let remaining = amenityKey(part);
+      const labels = [];
+      while (remaining) {
+        const phrase = AMENITY_PHRASES.find((key) => remaining === key || remaining.startsWith(key + ' '));
+        if (!phrase) return [part];
+        labels.push(AMENITY_ALIASES.get(phrase));
+        remaining = remaining.slice(phrase.length).trim().replace(/^و\s+/, '');
+      }
+      return labels;
+    });
+  }
+
+  // One physical field under provider aliases (rooms/room_whole,
+  // «تعداد خواب»/«تعداد اتاق») must render once. Distinct fields are
+  // never merged: only these explicit aliases canonicalize.
+  const FACT_CANONICAL_NAMES = {rooms: 'rooms', room_whole: 'rooms', bedroom_count: 'rooms', bedrooms: 'rooms', room_count: 'rooms'};
+  const FACT_CANONICAL_LABELS = {'تعداد اتاق': 'rooms', 'تعداد خواب': 'rooms'};
+
+  function factCanonicalKey(name, label) {
+    return FACT_CANONICAL_NAMES[String(name || '')]
+      || FACT_CANONICAL_LABELS[String(label || '').trim()]
+      || String(name || '');
+  }
+
+  function detailFactItems(card) {
+    if (!card || !Array.isArray(card.details)) return [];
+    const seen = new Set();
+    const seenCanonical = new Set();
+    const out = [];
+    card.details.forEach((item) => {
+      if (!item || item.value === '' || item.value === null || item.value === undefined) return;
+      const name = String(item.name || '');
+      if (name && seen.has(name)) return;
+      if (name) seen.add(name);
+      const rawLabel = String(item.label || name);
+      const canonical = factCanonicalKey(name, rawLabel);
+      if (canonical === 'rooms' && seenCanonical.has(canonical)) return;
+      seenCanonical.add(canonical);
+      const faLabel = FA_AMENITY_LABELS[rawLabel.toLowerCase()]
+        || (rawLabel === name ? FA_AMENITY_LABELS[name.toLowerCase()] : null);
+      let value = typeof item.value === 'number' ? faNum(item.value) : faDigits(item.value);
+      const faValue = FA_AMENITY_LABELS[value.trim().toLowerCase()];
+      if (faValue) value = faValue;
+      out.push({
+        name,
+        label: faLabel || rawLabel,
+        value,
+        unit: item.unit ? String(item.unit) : '',
+      });
+    });
+    return out;
+  }
+
+  function buildGalleryFacts(card) {
+    const facts = detailFactItems(card);
+    const known = new Set(facts.map((fact) => factCanonicalKey(fact.name, fact.label)));
+    const knownNames = new Set(facts.map((fact) => fact.name));
+    const addScalar = (name, label, value) => {
+      const canonical = factCanonicalKey(name, label);
+      if (known.has(canonical) || knownNames.has(name) || value === undefined || value === null || value === '') return;
+      known.add(canonical);
+      knownNames.add(name);
+      facts.push({name, label, value: typeof value === 'number' ? faNum(value) : faDigits(value), unit: ''});
+    };
+    // Legacy cards without a details[] DTO still expose their scalar fields.
+    addScalar('rooms', 'تعداد اتاق', card && card.rooms);
+    addScalar('floor', 'طبقه', (card && card.floor_text) || (card && card.floor));
+    addScalar('total_floors', 'کل طبقات', card && card.total_floors);
+    addScalar('units_per_floor', 'تعداد واحد در طبقه', card && card.units_per_floor);
+    addScalar('year', 'سال ساخت', card && card.year);
+    addScalar('direction', 'موقعیت', card && card.direction);
+    addScalar('build_type', 'نوع سازه', card && card.build_type);
+    addScalar('doc_type', 'نوع سند', card && card.doc_type);
+    const hasSpace = facts.some((fact) => fact.name === 'space');
+    const spaceText = String((card && card.space_text) || '').trim();
+    if (!hasSpace && spaceText) facts.unshift({name: 'space', label: 'متراژ', value: faDigits(spaceText), unit: ''});
+    const perMeter = Number(card && card.price_per_meter);
+    if (Number.isFinite(perMeter) && perMeter > 0
+        && !facts.some((fact) => fact.label.includes('هر متر'))) {
+      facts.push({name: 'price_per_meter', label: 'قیمت هر متر', value: faNum(Math.round(perMeter)), unit: 'تومان'});
+    }
+    return facts;
+  }
+
+  function buildGalleryAmenities(card, includeLegacy = true) {
+    const seen = new Set();
+    const out = [];
+    const push = (raw) => {
+      expandAmenityText(raw).forEach((text) => {
+        const key = amenityKey(text);
+        if (!text || seen.has(key)) return;
+        seen.add(key);
+        out.push(text);
+      });
+    };
+    if (card && Array.isArray(card.amenity_items)) card.amenity_items.forEach(push);
+    if (includeLegacy && card && card.advantages) push(card.advantages);
+    return out;
+  }
+
+  // Lazy per-property details: fetched only when the dialog opens, cached
+  // client-side per code (concurrent opens share one promise), race-guarded
+  // by a token so a stale response never overwrites the current dialog.
+  const propertyDetailsCache = new Map();
+  let lightboxDetailsToken = 0;
+
+  async function fetchPropertyDetails(code, {force = false} = {}) {
+    if (!code) throw new Error('کد ملک موجود نیست.');
+    if (force) propertyDetailsCache.delete(code);
+    const cached = propertyDetailsCache.get(code);
+    if (cached) return cached;
+    const promise = (async () => {
+      // Bounded wait: without a timeout a slow/hung details endpoint
+      // leaves the dialog skeletons shimmering forever over content that
+      // already painted. On timeout the caller lands on the genuine
+      // failure path (loading cleared, error + Retry shown).
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 30000);
+      try {
+        const response = await api(`organization/cards/${encodeURIComponent(code)}/details`, {signal: controller.signal});
+        if (!response.ok) throw new Error('جزئیات کامل ملک دریافت نشد.');
+        const data = await response.json();
+        if (!data || !data.code) throw new Error('جزئیات کامل ملک دریافت نشد.');
+        return data;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    })();
+    propertyDetailsCache.set(code, promise);
+    promise.catch(() => {
+      if (propertyDetailsCache.get(code) === promise) propertyDetailsCache.delete(code);
+    });
+    return promise;
+  }
+
+  // Header: main title + total price (when display is allowed) + close only.
+  function fillGalleryHeader(card) {
+    const titleEl = $('gallery-title');
+    const priceEl = $('gallery-price');
+    const priceBlockEl = $('gallery-price-block');
+    if (titleEl) titleEl.textContent = displayPropertyTitle(card);
+    const priceText = cardPriceText(card);
+    if (priceEl) priceEl.textContent = priceText;
+    if (priceBlockEl) priceBlockEl.hidden = !priceText;
+  }
+
+  function parseDisplayNumber(value) {
+    const latin = String(value ?? '')
+      .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+      .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+    const cleaned = String(latin).replace(/[^0-9.]/g, '');
+    if (!cleaned) return null;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function currentPersianYear() {
+    try {
+      const formatted = new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', {year: 'numeric'}).format(new Date());
+      return parseDisplayNumber(formatted);
+    } catch {
+      return null;
+    }
+  }
+
+  function buildYearSegment(fact) {
+    if (!fact) return '';
+    const raw = String(fact.value).trim();
+    const n = parseDisplayNumber(raw);
+    if (n === null) return /سال/.test(raw) ? raw : `سال ساخت ${raw}`;
+    // Completed this year: نوساز, never "۰ سال ساخت".
+    if (n === 0) return 'نوساز';
+    if (n > 0 && n < 100) return `${faNum(n)} سال ساخت`;
+    const jalaliNow = currentPersianYear();
+    if (jalaliNow && n >= 1300 && n <= jalaliNow + 1) {
+      const age = jalaliNow - n;
+      if (age === 0) return 'نوساز';
+      return age >= 0 && age < 100 ? `${faNum(age)} سال ساخت` : `سال ساخت ${raw}`;
+    }
+    if (n >= 1900 && n <= 2100) {
+      const age = new Date().getFullYear() - n;
+      if (age === 0) return 'نوساز';
+      return age >= 0 && age < 100 ? `${faNum(age)} سال ساخت` : `سال ساخت ${raw}`;
+    }
+    return `سال ساخت ${raw}`;
+  }
+
+  function introFact(facts, names, labelHints) {
+    return facts.find((fact) => {
+      if (names.includes(factCanonicalKey(fact.name, fact.label)) || names.includes(fact.name)) return true;
+      return Boolean(labelHints && labelHints.some((hint) => String(fact.label || '').includes(hint)));
+    }) || null;
+  }
+
+  // STRICT introduction allowlists. Only these canonical fields may enter
+  // the intro text, in exactly this order. The builder never iterates
+  // details[]/inputs as a whole: code, prices, exchange status,
+  // amenities (elevator/parking/...), descriptions and every other DTO
+  // field are excluded by construction. Raw DTO data stays untouched;
+  // only this display is limited. Each field is consumed at most once,
+  // so synonym aliases can never duplicate a segment.
+  const INTRO_ALLOWLISTS = {
+    apartment: ['title', 'rooms', 'build_type', 'direction', 'floor', 'units_per_floor', 'year', 'doc_type'],
+    house: ['title', 'land_area', 'rooms', 'build_type', 'direction', 'floor', 'units_per_floor', 'year', 'doc_type'],
+    land: ['title', 'direction', 'x_unit', 'build_percent', 'passage_area', 'doc_type', 'year'],
+    shop: ['title', 'front_length', 'shop_height', 'floor_area', 'passage_area', 'direction', 'doc_type', 'year'],
+  };
+  const INTRO_FIELD_ALIASES = {
+    rooms: ['rooms'],
+    build_type: ['build_type', 'construct_type'],
+    direction: ['direction', 'side'],
+    floor: ['floor'],
+    units_per_floor: ['units_per_floor', 'unit'],
+    year: ['year'],
+    doc_type: ['doc_type', 'sanad'],
+    land_area: ['land_area'],
+    x_unit: ['x_unit'],
+    build_percent: ['build_percent'],
+    passage_area: ['passage_area'],
+    front_length: ['front_length'],
+    shop_height: ['shop_height'],
+    floor_area: ['floor_area'],
+  };
+  const INTRO_LABELLED_FIELDS = new Set(
+    ['land_area', 'x_unit', 'build_percent', 'passage_area', 'front_length', 'shop_height', 'floor_area']);
+
+  function introAllowlistKey(card, facts) {
+    const category = String((card && card.category_id) || '');
+    if (category.startsWith('land')) return 'land';
+    if (category === 'shop') return 'shop';
+    if (category === 'house_courtyard' || category === 'villa_residential') return 'house';
+    if (category) return 'apartment';
+    const hasFact = (...names) => facts.some((fact) =>
+      names.includes(factCanonicalKey(fact.name, fact.label)) || names.includes(fact.name));
+    if (hasFact('build_percent') || hasFact('x_unit')) return 'land';
+    if (hasFact('front_length') || hasFact('shop_height')) return 'shop';
+    return 'apartment';
+  }
+
+  // Continuous intro text from an explicit per-category allowlist only,
+  // joined with " / ". Missing fields are omitted; nothing is invented.
+  function buildGalleryIntro(card, facts) {
+    try {
+      return buildGalleryIntroStrict(card, facts);
+    } catch {
+      // The intro is additive: a formatting surprise must never break
+      // the dialog or masquerade as a details-fetch failure.
+      return [];
+    }
+  }
+
+  function buildGalleryIntroStrict(card, facts) {
+    const parts = [];
+    const push = (text) => {
+      const clean = text ? String(text).trim().replace(/\s+/g, ' ') : '';
+      if (clean && !parts.includes(clean)) parts.push(clean);
+    };
+    const valueOf = (fact) => `${fact.value}${fact.unit ? ` ${fact.unit}` : ''}`;
+    const findField = (field) => introFact(facts, INTRO_FIELD_ALIASES[field] || [field], {
+      build_type: ['نوع سازه', 'نوع ساخت'],
+      direction: ['موقعیت', 'جهت'],
+      doc_type: ['سند'],
+    }[field]);
+
+    // 'title' segment: property type + space + area (trade prefix kept).
+    let titleSegment = faDigits(String((card && card.title) || '').trim().replace(/\s+/g, ' '));
+    if (!titleSegment) titleSegment = displayPropertyTitle(card);
+    const spaceKnown = card && card.space !== undefined && card.space !== null && card.space !== ''
+      ? faNum(card.space) : null;
+    if (spaceKnown && !titleSegment.includes(String(spaceKnown))) {
+      titleSegment = `${titleSegment} ${spaceKnown} متری`;
+    }
+    const area = cardLocation(card);
+    if (area && !titleSegment.includes(String(area))) {
+      titleSegment = `${titleSegment} ${faDigits(area)}`;
+    }
+
+    const formatField = (field) => {
+      if (INTRO_LABELLED_FIELDS.has(field)) {
+        const fact = findField(field);
+        return fact ? `${fact.label} ${valueOf(fact)}` : '';
+      }
+      switch (field) {
+        case 'rooms': {
+          const fact = findField('rooms');
+          if (!fact || /خواب/.test(titleSegment)) return '';
+          const value = String(fact.value).trim();
+          return /خواب/.test(value) ? value : `${value} خواب`;
+        }
+        case 'build_type': {
+          const fact = findField('build_type');
+          return fact ? String(fact.value).trim() : '';
+        }
+        case 'direction': {
+          const fact = findField('direction');
+          if (!fact) return '';
+          const value = String(fact.value).trim();
+          return titleSegment.includes(value) ? '' : value;
+        }
+        case 'floor': {
+          const floor = findField('floor');
+          if (!floor) return '';
+          const total = introFact(facts, ['total_floors', 'floor_whole']);
+          // Legacy instant cards carry floor_text ("طبقه ۴") as the scalar
+          // value; never repeat the word when prefixing it here.
+          const floorValue = String(floor.value).trim().replace(/^طبقه\s*/, '');
+          return total ? `طبقه ${floorValue} از ${total.value}` : `طبقه ${floorValue}`;
+        }
+        case 'units_per_floor': {
+          const fact = findField('units_per_floor');
+          if (!fact) return '';
+          const value = String(fact.value).trim();
+          return /واحد/.test(value) ? value : `${value} واحدی`;
+        }
+        case 'year':
+          return buildYearSegment(findField('year'));
+        case 'doc_type': {
+          const fact = findField('doc_type');
+          if (!fact) return '';
+          const value = String(fact.value).trim();
+          return value.startsWith('سند') ? value : `سند ${value}`;
+        }
+        default:
+          return '';
+      }
+    };
+
+    const allowlist = INTRO_ALLOWLISTS[introAllowlistKey(card, facts)] || INTRO_ALLOWLISTS.apartment;
+    allowlist.forEach((field) => push(field === 'title' ? titleSegment : formatField(field)));
+    return parts;
+  }
+
+  function fillGallerySections(card) {
+    const facts = buildGalleryFacts(card);
+    fillGalleryHeader(card);
+    const introParts = buildGalleryIntro(card, facts);
+    const introText = introParts.join(' / ');
+    const introEl = $('gallery-intro');
+    const factsSection = $('gallery-facts-section');
+    if (introEl && factsSection) {
+      introEl.textContent = introText;
+      factsSection.hidden = !introParts.length;
+    }
+    const descEl = $('gallery-description');
+    if (descEl) {
+      descEl.replaceChildren();
+      let paragraphs = [];
+      if (card && Array.isArray(card.descriptions) && card.descriptions.length) {
+        paragraphs = card.descriptions.map((part) => String(part).trim()).filter(Boolean);
+      } else {
+        const raw = card ? (card.description || card.display_text || getCardText(card) || '') : '';
+        paragraphs = String(raw).split(/\n+/).map((part) => part.trim()).filter(Boolean);
+      }
+      // Avoid repeating the intro lead inside the seller description.
+      const titleCore = introParts[0] || '';
+      if (titleCore) {
+        paragraphs = paragraphs.filter((part) =>
+          !(part.length <= 160 && (part === introText || part === titleCore || part.includes(titleCore))));
+      }
+      paragraphs.forEach((part) => descEl.append(el('p', part)));
+      if (!descEl.children.length) descEl.append(el('p', 'برای این ملک توضیحات بیشتری ثبت نشده است.', 'pd-desc-empty'));
+    }
+    const amenitiesEl = $('gallery-amenities');
+    const amenitiesSection = $('gallery-amenities-section');
+    if (amenitiesEl && amenitiesSection) {
+      amenitiesEl.replaceChildren();
+      const amenities = buildGalleryAmenities(card);
+      amenities.forEach((item) => amenitiesEl.append(el('span', item, 'pd-amenity')));
+      amenitiesSection.hidden = !amenities.length;
+    }
+    return facts;
+  }
+
+  function setGalleryDetailsLoading(loading) {
+    ['gallery-description-skeleton', 'gallery-facts-skeleton', 'gallery-amenities-skeleton']
+      .forEach((id) => {
+        const skeleton = $(id);
+        if (skeleton) skeleton.hidden = !loading;
+      });
+    if (loading) {
+      const factsSection = $('gallery-facts-section');
+      if (factsSection) factsSection.hidden = false;
+      const amenitiesSection = $('gallery-amenities-section');
+      if (amenitiesSection) amenitiesSection.hidden = false;
+    }
+    const errorEl = $('gallery-details-error');
+    if (errorEl && loading) errorEl.hidden = true;
+  }
+
+  async function loadLightboxDetails(code, token, {force = false} = {}) {
+    let details;
+    try {
+      details = await fetchPropertyDetails(code, {force});
+    } catch (error) {
+      // Genuine fetch failure only (endpoint/network/invalid payload):
+      // this is the single path allowed to surface the details error.
+      if (token !== lightboxDetailsToken || !lightboxCard
+          || String(lightboxCard.code) !== String(code)) return;
+      propertyDetailsCache.delete(code);
+      setGalleryDetailsLoading(false);
+      const errorEl = $('gallery-details-error');
+      if (errorEl) errorEl.hidden = false;
+      return;
+    }
+    if (token !== lightboxDetailsToken || !lightboxCard || String(lightboxCard.code) !== String(code)) return;
+    // Fetch succeeded: end the loading state immediately, before any
+    // merging/rendering, so nothing downstream can leave skeletons on.
+    setGalleryDetailsLoading(false);
+    // The details payload always carries every DTO key, with null/""/[]
+    // for fields the provider omitted. Never let those empty values wipe
+    // a present instant-card value (title/space/floor_text/...): merging
+    // blindly made already-visible specs disappear after a good fetch.
+    const merged = {...lightboxCard};
+    Object.entries(details).forEach(([key, value]) => {
+      if (value === undefined) return;
+      if ((value === null || value === '') && merged[key] !== undefined) return;
+      if (Array.isArray(value) && !value.length && Array.isArray(merged[key]) && merged[key].length) return;
+      merged[key] = value;
+    });
+    merged.liked = Boolean(lightboxCard.liked);
+    lightboxCard = merged;
+    const successErrorEl = $('gallery-details-error');
+    if (successErrorEl) successErrorEl.hidden = true;
+    try {
+      // Rendering happens after a successful fetch: a render failure in
+      // an optional section must never be reported as "details not
+      // received" while the property data is already on screen.
+      fillGallerySections(merged);
+      const originals = (Array.isArray(details.images) && details.images.length)
+        ? details.images.filter(Boolean)
+        : lightboxImages;
+      if (originals.length && originals.join('|') !== lightboxImages.join('|')) {
+        lightboxImages = originals;
+        lightboxIndex = clampLightboxIndex(lightboxIndex);
+        buildGallerySlides(lightboxTrack);
+        buildLightboxDots($('property-lightbox-dots'));
+        paintGalleryTracks(0, false);
+        buildLightboxThumbs();
+        updateLightboxChrome();
+        preloadLightboxNeighbors();
+      }
+      updateGalleryVisitButton();
+      updateGalleryLikeButton();
+    } catch (renderError) {
+      console.warn('gallery render failed after successful details fetch', renderError);
+    }
+  }
+
+  function showLightbox(images, index, card, opener) {
+    if (fullDialog?.open) fullDialog.close();
+    cancelLightboxSlide();
+    const token = ++lightboxDetailsToken;
+    lightboxImages = (images || []).filter(Boolean);
+    lightboxCard = card || null;
+    lightboxOpener = opener || null;
+    lightboxIndex = lightboxImages.length
+      ? Math.max(0, Math.min(Number(index) || 0, lightboxImages.length - 1))
+      : 0;
+    const errorEl = $('gallery-details-error');
+    if (errorEl) errorEl.hidden = true;
+    // Instant fill from the lightweight card, then lazy full details.
+    // A render hiccup here must never block the dialog from opening;
+    // the details fetch below re-fills every section on success.
+    try {
+      fillGallerySections(lightboxCard);
+    } catch (renderError) {
+      console.warn('gallery instant fill failed', renderError);
+    }
+    setGalleryDetailsLoading(true);
+    const scrollEl = $('gallery-info-scroll');
+    if (scrollEl) scrollEl.scrollTop = 0;
+    updateGalleryVisitButton();
+    updateGalleryLikeButton();
+    buildLightboxThumbs();
+    renderLightboxPhoto();
+    if (imageLightbox && !imageLightbox.open) imageLightbox.showModal();
+    if (lightboxCard && lightboxCard.code) loadLightboxDetails(String(lightboxCard.code), token);
+  }
+
+  function paintLikeButton(button, card) {
+    button.textContent = card.liked ? '❤️ پسندیده شد' : '❤️ پسندیدم';
+    button.classList.toggle('is-liked', Boolean(card.liked));
+    button.setAttribute('aria-pressed', String(Boolean(card.liked)));
+  }
+
+  function syncCardLikeUI(card) {
+    document.querySelectorAll('.property-card').forEach((node) => {
+      if (node.dataset.cardCode !== String(card.code)) return;
+      const btn = node.querySelector('.like-card-btn');
+      if (btn) paintLikeButton(btn, card);
+      const feedback = node.querySelector('.like-feedback');
+      if (feedback) {
+        feedback.hidden = !card.liked;
+        if (card.liked) {
+          feedback.classList.remove('just-liked');
+          void feedback.offsetWidth;
+          feedback.classList.add('just-liked');
+        }
+      }
+    });
+  }
+
+  async function toggleCardLike(card, button) {
+    if (!card || !card.code || (button && button.disabled)) return;
+    const desired = !card.liked;
+    if (button) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    }
+    try {
+      const response = await api(`organization/cards/${encodeURIComponent(card.code)}/like`, {
+        method: 'POST', body: JSON.stringify({liked: desired})
+      });
+      if (!response.ok) throw new Error('ثبت پسندیدن انجام نشد.');
+      const data = await response.json();
+      card.liked = Boolean(data.liked);
+      syncCardLikeUI(card);
+      if (button && button.classList.contains('like-card-btn')) {
+        paintLikeButton(button, card);
+        button.classList.add('pop');
+        window.setTimeout(() => button.classList.remove('pop'), 400);
+      }
+      if (lightboxCard === card) updateGalleryLikeButton();
+      announce(card.liked ? 'به موارد پسندیده‌شده اضافه شد.' : 'پسندیدن لغو شد.');
+    } catch (error) {
+      notice('پسندیدن ثبت نشد؛ دوباره تلاش کن.');
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        if (button.id === 'gallery-like') updateGalleryLikeButton();
+      }
+    }
+  }
+
+  async function changeVisitSelection(card, selected) {    const response = await api(`organization/visit-selections/selection/${encodeURIComponent(card.code)}`, {
+      method: 'POST', body: JSON.stringify({selected})
+    });
+    const payload = await response.json();
+    visitSelections = Array.isArray(payload.selections) ? payload.selections : [];
+    if (!visitSelections.length) visitReviewOpen = false;
+    syncVisitPanel();
+    announce(selected ? 'به لیست بازدید اضافه شد.' : 'از لیست بازدید حذف شد.');
+  }
+
+  async function confirmVisitRequest() {
+    const checked = Array.from(document.querySelectorAll('[data-visit-consent]:checked'))
+      .map((item) => item.dataset.visitConsent);
+    if (checked.length !== 3) {
+      notice('برای ارسال درخواست بازدید، رضایت‌های لازم را بررسی و تأیید کنید.');
+      return;
+    }
+    let confirmationStarted = false;
+    const activeButton = document.querySelector('.visit-confirm-button');
+    const originalLabel = activeButton ? activeButton.textContent : '';
+    if (activeButton) {
+      activeButton.disabled = true;
+      activeButton.textContent = 'در حال ثبت درخواست…';
+    }
+    try {
+      for (const purpose of checked) {
+        await api('organization/consent', {method:'POST', body:JSON.stringify({purpose, version:'melketabriz-visit-v1', grant:true})});
+      }
+      confirmationStarted = true;
+      const response = await api('organization/visit-selections/confirm', {method:'POST', body:JSON.stringify({})});
+      const payload = await response.json();
+      showConfirmedVisit(payload.id);
+    } catch (error) {
+      if (confirmationStarted) {
+        try {
+          const response = await api('organization/visit-selections/request-status');
+          const result = await response.json();
+          if (result.request && ['pending_assignment','assigned','completed'].includes(result.request.status)) {
+            showConfirmedVisit(result.request.id);
+            return;
+          }
+        } catch (_) { /* status check can be retried after reconnect */ }
+        notice('وضعیت درخواست هنوز قابل بررسی نیست؛ پس از اتصال دوباره تلاش کنید. درخواست تکراری ثبت نخواهد شد.');
+      } else {
+        notice(error.message || 'ثبت رضایت درخواست بازدید انجام نشد.');
+      }
+    } finally {
+      const button = document.querySelector('.visit-confirm-button');
+      if (button) {
+        button.disabled = false;
+        if (originalLabel) button.textContent = originalLabel;
+      }
+    }
+  }
+
+  function showConfirmedVisit(visitId) {
+    visitSelections = [];
+    visitReviewOpen = false;
+    const messageId = `visit-confirm-${visitId}`;
+    if (!messages.some((item) => item.id === messageId)) {
+      messages.push({id:messageId, role:'assistant', content:'عالی شد! 🤍🌷\n\nدرخواست بازدید فایل‌هایی که انتخاب کردی ثبت شد.\n\nهمکاران ملک تبریز درخواستت رو بررسی می‌کنن و برای هماهنگی مراحل بعدی باهات در ارتباط خواهند بود. 🤝', status:'complete'});
+    }
+    sync({messages, visit_selections:[], flow_enabled:true, contact_required:false});
+    notice('درخواست بازدید ثبت شد؛ تحویل گزارش به Reporter جداگانه پیگیری می‌شود.');
+  }
+
+  function syncVisitPanel() {
+    const prior = document.querySelector('.visit-selection-panel');
+    if (prior) prior.remove();
+    if (!scriptedFlowEnabled || !Array.isArray(visitSelections) || !visitSelections.length) return;
+    const panel = el('section', undefined, 'visit-selection-panel');
+    panel.setAttribute('aria-label', 'لیست بازدید');
+    panel.append(el('h3', 'فایل‌های انتخاب‌شده برای بازدید'));
+    if (!visitReviewOpen) {
+      const review = el('button', 'ثبت درخواست‌های بازدید', 'visit-confirm-button');
+      review.type = 'button';
+      review.addEventListener('click', () => { visitReviewOpen = true; syncVisitPanel(); });
+      panel.append(review);
+      list.append(panel);
+      return;
+    }
+    visitSelections.forEach((selection) => {
+      const summary = selection.summary || {};
+      const row = el('div', undefined, 'visit-selection-row');
+      const image = Array.isArray(summary.images) ? summary.images[0] : '';
+      if (image) { const thumb = el('img'); thumb.src = image; thumb.alt = ''; thumb.loading = 'lazy'; row.append(thumb); }
+      row.append(el('span', `کد ${selection.code} · ${summary.area_name || summary.area || ''} · ${summary.space_text || summary.space || ''} · ${summary.price_text || summary.display_text || ''}`));
+      const remove = el('button', 'حذف از لیست');
+      remove.type = 'button';
+      remove.addEventListener('click', async () => {
+        try { await changeVisitSelection({code:selection.code}, false); } catch (error) { notice(error.message); }
+      });
+      row.append(remove); panel.append(row);
+    });
+    panel.append(el('p', 'این فایل‌ها رو انتخاب کردی. اگه آماده‌ای، درخواست بازدیدت رو براشون ثبت کنیم.', 'visit-summary-note'));
+    const consent = el('div', undefined, 'visit-consents');
+    const statements = [
+      ['advisor_share', visitConsentText.advisor_share || 'اجازه می‌دهم نیازهای ثبت‌شده برای بررسی درخواست در اختیار تیم مجاز ملک تبریز قرار گیرد.'],
+      ['phone_contact', visitConsentText.phone_contact || 'اجازه می‌دهم شمارهٔ تأییدشده‌ام برای پیگیری همین درخواست استفاده شود.'],
+      ['viewing', visitConsentText.viewing || 'درخواست بازدید صریح خود را برای فایل‌های انتخابی ثبت می‌کنم.']
+    ];
+    statements.forEach(([purpose, label]) => {
+      const wrapper = el('label', undefined, 'visit-consent');
+      const checkbox = el('input'); checkbox.type = 'checkbox'; checkbox.dataset.visitConsent = purpose;
+      checkbox.checked = Boolean(visitConsents[purpose]);
+      wrapper.append(checkbox, el('span', label)); consent.append(wrapper);
+    });
+    panel.append(consent);
+    const actions = el('div', undefined, 'visit-confirm-actions');
+    const confirm = el('button', 'تأیید و ثبت درخواست بازدید', 'visit-confirm-button');
+    confirm.type = 'button'; confirm.addEventListener('click', confirmVisitRequest);
+    actions.append(confirm); panel.append(actions);
+    list.append(panel);
+    if (follow) bottom();
+  }
+
+  function focusVisitPanel() {
+    const panel = document.querySelector('.visit-selection-panel');
+    if (panel) {
+      panel.scrollIntoView({behavior: 'smooth', block: 'center'});
+      const confirmButton = panel.querySelector('.visit-confirm-button');
+      if (confirmButton) confirmButton.focus({preventScroll: true});
+      return;
+    }
+    notice('هنوز فایلی برای بازدید انتخاب نکردی؛ روی «می‌خوام بازدید کنم» هر کارت بزن.');
+    const firstCard = document.querySelector('.property-cards .property-card');
+    if (firstCard) firstCard.scrollIntoView({behavior: 'smooth', block: 'start'});
+  }
+
+  function makeBatchButton(label, isPrimary) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'flow-choice batch-action-btn'
+      + (isPrimary ? ' is-wide is-next-page batch-primary' : ' batch-secondary');
+    const icon = document.createElement('span');
+    icon.className = 'flow-choice-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = choiceIcon(label);
+    const text = document.createElement('span');
+    text.className = 'flow-choice-label';
+    text.textContent = label;
+    const check = document.createElement('span');
+    check.className = 'flow-choice-check';
+    check.textContent = '✓';
+    check.setAttribute('aria-hidden', 'true');
+    button.append(icon, text, check);
+    button.disabled = busy;
+    button.addEventListener('click', () => {
+      if (label === VISIT_CHECK_LABEL) {
+        focusVisitPanel();
+        return;
+      }
+      if (isSearchTrigger(label) && !isNextPageLabel(label)) {
+        button.classList.add('is-loading');
+        text.textContent = 'در حال جست‌وجو…';
+      } else {
+        button.classList.add('is-selected');
+        button.setAttribute('aria-pressed', 'true');
+      }
+      button.disabled = true;
+      send(label);
+    });
+    return button;
+  }
+
+  function buildBatchActions(buttons) {
+    const wrap = el('div', undefined, 'batch-actions');
+    const labels = (buttons || []).map((item) => String(item).replace(/^✓\s*/, '')).filter(Boolean);
+    const primary = labels.find((label) => isNextPageLabel(label) || label === VISIT_CHECK_LABEL) || '';
+    const rest = labels.filter((label) => label !== primary);
+    if (primary) {
+      wrap.append(el('p', 'اگه خونه‌ای به دلت نشست، روی «پسندیدم» بزن ❤️', 'batch-actions-hint'));
+      wrap.append(makeBatchButton(primary, true));
+    }
+    if (rest.length) {
+      const row = el('div', undefined, 'batch-secondary-row');
+      rest.forEach((label) => row.append(makeBatchButton(label, false)));
+      wrap.append(row);
+    }
+    return wrap;
+  }
+
   function renderPropertyCards(article, message) {
-    const oldCards = article.querySelector(
-      '.property-cards'
-    );
+    const oldCards = article.querySelector('.property-cards');
+    const oldLoading = article.querySelector('.next-page-loading');
+    const oldEnd = article.querySelector('.results-end-note');
+    const oldActions = article.querySelector('.batch-actions');
 
     if (!Array.isArray(message.cards) || !message.cards.length) {
-      if (oldCards) {
-        oldCards.remove();
-      }
-
+      if (oldCards) oldCards.remove();
+      if (oldLoading) oldLoading.remove();
+      if (oldEnd) oldEnd.remove();
+      if (oldActions) oldActions.remove();
       return;
     }
 
-    if (oldCards) {
-      oldCards.remove();
-    }
+    if (oldCards) oldCards.remove();
+    if (oldLoading) oldLoading.remove();
+    if (oldEnd) oldEnd.remove();
+    if (oldActions) oldActions.remove();
 
-    const cards = el(
-      'div',
-      undefined,
-      'property-cards'
-    );
+    const cards = el('div', undefined, 'property-cards');
+    const noteByFirstCode = new Map();
+    (message._segments || []).forEach((segment, index) => {
+      if (index === 0 || !segment.note || !segment.codes || !segment.codes.length) return;
+      noteByFirstCode.set(String(segment.codes[0]), segment.note);
+    });
+    const seen = new Set();
+    let newIndex = 0;
+    let renderedIndex = 0;
 
-    message.cards.slice(0, 3).forEach((card) => {
-      const item = el(
-        'article',
-        undefined,
-        'property-card'
-      );
+    message.cards.forEach((card) => {
+      const key = String(card.code || '');
+      if (key) {
+        if (seen.has(key)) return;
+        seen.add(key);
+      }
+      const item = el('article', undefined, 'property-card');
+      item.tabIndex = 0;
+      item.setAttribute('role', 'button');
+      item.setAttribute('aria-label', `نمایش تصاویر و جزئیات ${card.title || 'آگهی ملکی'}`);
+      if (key) item.dataset.cardCode = key;
+      if (!key || !animatedResultCodes.has(key)) {
+        item.classList.add('is-new');
+        item.style.animationDelay = `${newIndex * 90}ms`;
+        newIndex += 1;
+        if (key) animatedResultCodes.add(key);
+      }
 
-      getCardImages(card).forEach((url, index) => {
+      const images = getCardImages(card);
+      const isFirstCard = renderedIndex === 0;
+      renderedIndex += 1;
+      const media = el('div', undefined, 'property-card-media');
+      if (images.length) media.classList.add('is-media-loading');
+      if (images.length) {
         const image = el('img');
-
-        image.src = String(url);
-        image.alt = index
-          ? `تصویر ${index + 1} ملک`
-          : card.title || 'تصویر آگهی ملک';
-
-        image.loading = 'lazy';
+        image.alt = card.title || 'تصویر آگهی ملک';
         image.decoding = 'async';
-
-        item.append(image);
-      });
-
-      const text = el(
-        'p',
-        getCardText(card),
-        'property-card-text'
-      );
-
-      const likeButton = el(
-        'button',
-        card.liked ? 'پسندیده شد' : 'پسندیدم'
-      );
-
-      likeButton.type = 'button';
-      likeButton.disabled = Boolean(card.liked);
-
-      likeButton.addEventListener('click', async () => {
-        if (!card.code) {
-          notice('کد این آگهی در دسترس نیست.');
-          return;
+        if (isFirstCard) {
+          image.loading = 'eager';
+          image.fetchPriority = 'high';
+          image.setAttribute('fetchpriority', 'high');
+        } else {
+          image.loading = 'lazy';
         }
-
-        likeButton.disabled = true;
-
-        try {
-          const response = await fetch(
-            `/ai-chat/organization/cards/${encodeURIComponent(card.code)}/like`,
-            {
-              method: 'POST',
-              headers,
-              credentials: 'same-origin'
-            }
-          );
-
-          if (!response.ok) {
-            throw new Error(
-              'ثبت پسندیدن انجام نشد.'
-            );
+        image.addEventListener('load', () => {
+          image.classList.add('is-loaded');
+          media.classList.remove('is-media-loading');
+        });
+        const coverUrl = String(getCardThumbnails(card)[0] || images[0]);
+        image.addEventListener('error', () => {
+          if (image.src !== String(images[0]) && coverUrl !== String(images[0])) {
+            image.src = String(images[0]);
+            return;
           }
+          media.classList.add('is-empty');
+          media.classList.remove('is-media-loading');
+          image.hidden = true;
+          if (!media.querySelector('.no-image-label')) {
+            media.append(el('span', 'تصویر در دسترس نیست', 'no-image-label'));
+          }
+        });
+        image.src = coverUrl;
+        if (image.complete && image.naturalWidth) {
+          image.classList.add('is-loaded');
+          media.classList.remove('is-media-loading');
+        }
+        const badge = el('span', undefined, 'photo-count');
+        const badgeIcon = el('span', undefined, 'photo-count-icon');
+        badgeIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>';
+        badge.append(badgeIcon, el('span', `${faNum(images.length)} عکس`));
+        media.append(image, badge);
+      } else {
+        media.classList.add('is-empty');
+        media.append(el('span', 'بدون تصویر', 'no-image-label'));
+      }
 
-          card.liked = true;
-          likeButton.textContent = 'پسندیده شد';
-          announce('ملک به موارد پسندیده‌شده اضافه شد.');
+      const body = el('div', undefined, 'property-card-body');
+      const titleRow = el('div');
+      titleRow.append(el('div', faDigits(card.title || 'آگهی ملکی'), 'property-card-title'));
+      const location = cardLocation(card);
+      if (location) titleRow.append(el('div', location, 'property-card-loc'));
+      body.append(titleRow);
+
+      const specs = cardSpecs(card);
+      const amenities = buildGalleryAmenities(card, false);
+      if (specs.length || amenities.length) {
+        const row = el('div', undefined, 'property-card-specs');
+        [...specs, ...amenities].forEach((value) => row.append(el('span', value, 'spec-chip')));
+        body.append(row);
+      }
+
+      const feedbackEl = el('p', 'عالی! ❤️ این انتخاب رو برای پیشنهادهای بعدی در نظر می‌گیرم.', 'like-feedback');
+      feedbackEl.hidden = !card.liked;
+      body.append(feedbackEl);
+
+      const actions = el('div', undefined, 'property-card-actions');
+      const likeBtn = el('button', undefined, 'like-card-btn');
+      likeBtn.type = 'button';
+      paintLikeButton(likeBtn, card);
+      likeBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleCardLike(card, likeBtn);
+      });
+      const visitBtn = el('button', undefined, 'visit-card-btn');
+      visitBtn.type = 'button';
+      const paintVisit = () => {
+        const selected = isCardSelected(card);
+        visitBtn.textContent = selected ? '✓ در لیست بازدید' : 'می‌خوام بازدید کنم';
+        visitBtn.classList.toggle('is-selected', selected);
+        visitBtn.setAttribute('aria-pressed', String(selected));
+      };
+      paintVisit();
+      visitBtn.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        if (visitBtn.disabled) return;
+        visitBtn.disabled = true;
+        try {
+          await changeVisitSelection(card, !isCardSelected(card));
+          paintVisit();
+          if (lightboxCard === card) updateGalleryVisitButton();
         } catch (error) {
-          likeButton.disabled = false;
-          notice(
-            error.message || 'ثبت پسندیدن انجام نشد.'
-          );
+          notice('تغییر لیست بازدید انجام نشد.');
+        } finally {
+          visitBtn.disabled = false;
         }
       });
+      actions.append(likeBtn, visitBtn);
+      body.append(actions);
 
-      item.append(text, likeButton);
+      const bottomRow = el('div', undefined, 'property-card-bottom');
+      const price = cardPriceText(card);
+      if (price) bottomRow.append(el('span', price, 'property-card-price'));
+      bottomRow.append(el('span', 'جزئیات و تصاویر ←', 'property-card-open'));
+      body.append(bottomRow);
+
+      item.append(media, body);
+      const openGallery = () => showLightbox(images, 0, card, item);
+      item.addEventListener('click', openGallery);
+      item.addEventListener('keydown', (event) => {
+        if (event.target.closest('button')) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openGallery();
+        }
+      });
+      const segmentNote = key ? noteByFirstCode.get(key) : '';
+      if (segmentNote) {
+        const noteEl = el('div', undefined, 'batch-note');
+        noteEl.append(markdown(segmentNote));
+        cards.append(noteEl);
+      }
       cards.append(item);
     });
 
     article.append(cards);
+
+    if (message._pageLoading) article.append(createNextPageLoading());
+    if (message._exhausted) {
+      article.append(el('p', message._endText || 'فعلاً همه فایل‌های متناسب با شرایطت رو دیدی.', 'results-end-note'));
+    }
+    if (!message._pageLoading && Array.isArray(message._buttons) && message._buttons.length) {
+      article.append(buildBatchActions(message._buttons));
+    }
+
+    const justCode = String(message._justAppendedCode || '');
+    if (justCode && !revealedResultCodes.has(justCode)) {
+      revealedResultCodes.add(justCode);
+      const target = Array.from(cards.querySelectorAll('[data-card-code]'))
+        .find((node) => node.dataset.cardCode === justCode);
+      if (target && follow) {
+        suppressNextBottom = true;
+        window.requestAnimationFrame(() => target.scrollIntoView({block: 'nearest'}));
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------
+     انتخاب مناطق (Accordion پنج‌دسته‌ای داخل پیام منطقه)
+     --------------------------------------------------------- */
+
+  function applyRegionPayload(payload) {
+    if (!payload || !Array.isArray(payload.categories) || !payload.categories.length) return;
+    regionCategories = payload.categories;
+    if (Array.isArray(payload.selected)) {
+      regionSelected = payload.selected.filter((name) => regionCategories.some((cat) => cat.regions.includes(name)));
+    }
+    regionAnywhere = Boolean(payload.anywhere);
+    regionStep = payload.step || null;
+    if (Number.isInteger(payload.draft_seq)) {
+      regionSyncToken = Math.max(regionSyncToken, payload.draft_seq);
+    }
+    if (!regionOpen) {
+      const withSelection = regionCategories.find((cat) => cat.regions.some((name) => regionSelected.includes(name)));
+      regionOpen = (withSelection || regionCategories[0]).name;
+    }
+  }
+
+  async function refreshRegionState() {
+    try {
+      const response = await api('session');
+      const data = await response.json();
+      if (!data.region_selector) return;
+      applyRegionPayload(data.region_selector);
+      const box = document.querySelector('.region-selector:not(.is-static)');
+      if (box) {
+        for (const [id, node] of nodes) {
+          if (node.contains(box)) {
+            const message = messages.find((item) => item.id === id);
+            if (message) renderRegionSelectorInto(box, message);
+            break;
+          }
+        }
+      }
+    } catch (error) { /* local draft stays intact */ }
+  }
+
+  function syncRegionDraft() {
+    const token = ++regionSyncToken;
+    const snapshot = {regions: [...regionSelected], anywhere: regionAnywhere, seq: token};
+    regionSyncPromise = (async () => {
+      try {
+        const response = await api('region-selection', {
+          method: 'POST',
+          body: JSON.stringify(snapshot)
+        });
+        const data = await response.json();
+        if (token === regionSyncToken && Array.isArray(data.selected)) {
+          regionSelected = data.selected;
+          regionAnywhere = Boolean(data.anywhere);
+        }
+        return true;
+      } catch (error) {
+        return false;
+      }
+    })();
+    return regionSyncPromise;
+  }
+
+  function regionCategoryNames() {
+    return regionCategories
+      ? regionCategories.map((cat) => cat.name)
+      : Object.keys(REGION_UI_META);
+  }
+
+  function isRegionMessage(message) {
+    if (!message || message.role !== 'assistant' || !Array.isArray(message.buttons) || !message.buttons.length) return false;
+    const names = regionCategoryNames();
+    return names.length >= 5 && names.every((name) => message.buttons.includes(name));
+  }
+
+  function isLastAssistantMessage(message) {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'assistant') return messages[i].id === message.id;
+    }
+    return false;
+  }
+
+  function renderRegionStaticInto(box, message) {
+    box.classList.add('is-static');
+    box.replaceChildren();
+    const head = el('div', undefined, 'region-selector-title-row');
+    head.append(el('span', '📍 انتخاب مناطق', 'region-static-title'));
+    box.append(head);
+    const chosen = (message.buttons || []).filter((label) => label.startsWith('✓ ')).map((label) => label.slice(2));
+    if (chosen.length) {
+      const chips = el('div', undefined, 'region-selection-chips');
+      chosen.forEach((name) => chips.append(el('span', name, 'region-static-chip')));
+      box.append(chips);
+    } else {
+      box.append(el('p', 'انتخاب مناطق در این مرحله انجام شد.', 'region-selection-empty'));
+    }
+  }
+
+  function renderRegionSelectorInto(box, message) {
+    if (!regionCategories || !regionCategories.length) return;
+    box.classList.remove('is-static');
+    box.setAttribute('aria-label', 'انتخاب مناطق');
+    box.replaceChildren();
+    const controlsDisabled = busy || contactRequired || regionConfirming;
+
+    const title = el('h3', '📍 کدوم محله‌ها رو دوست داری؟', 'region-selector-title');
+    const sub = el('p', 'دسته‌ها رو باز کن و محله‌ها رو تیک بزن. هر تعداد خواستی انتخاب کن.', 'region-selector-sub');
+    const hint = el('p', undefined, 'region-hint');
+    hint.innerHTML = '✓ با زدن روی هر محله <strong>پیام جدید ارسال نمی‌شود</strong>؛ همه انتخاب‌ها در همین کارت می‌مانند تا در آخر تأییدشان کنی.';
+    box.append(title, sub, hint);
+
+    const categoriesBox = el('div', undefined, 'region-categories');
+    regionCategories.forEach((cat) => {
+      const meta = REGION_UI_META[cat.name] || {icon: '◆', description: ''};
+      const open = regionOpen === cat.name;
+      const count = cat.regions.filter((name) => regionSelected.includes(name)).length;
+      const categoryBox = el('div', undefined, `region-category${open ? ' is-active' : ''}`);
+
+      const trigger = el('button', undefined, 'region-category-trigger');
+      trigger.type = 'button';
+      trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      trigger.disabled = controlsDisabled;
+      const icon = el('span', meta.icon, 'region-cat-icon');
+      icon.setAttribute('aria-hidden', 'true');
+      const main = el('span', undefined, 'region-cat-main');
+      const nameRow = el('span', undefined, 'region-cat-name');
+      nameRow.append(document.createTextNode(cat.name));
+      const total = el('span', `${faNum(cat.regions.length)} محله`, 'region-cat-total');
+      nameRow.append(total);
+      if (count) nameRow.append(el('span', `${faNum(count)} انتخاب`, 'region-cat-count'));
+      const desc = el('span', meta.description, 'region-cat-desc');
+      main.append(nameRow, desc);
+      const chevron = el('span', '⌄', 'region-chevron');
+      chevron.setAttribute('aria-hidden', 'true');
+      trigger.append(icon, main, chevron);
+      trigger.addEventListener('click', () => {
+        regionOpen = regionOpen === cat.name ? null : cat.name;
+        renderRegionSelectorInto(box, message);
+      });
+      categoryBox.append(trigger);
+
+      if (open) {
+        const listBox = el('div', undefined, 'region-list');
+        cat.regions.forEach((name) => {
+          const selected = regionSelected.includes(name);
+          const button = el('button', undefined, `region-btn${selected ? ' is-selected' : ''}`);
+          button.type = 'button';
+          button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+          button.disabled = controlsDisabled;
+          button.append(el('span', selected ? '✓' : '+', 'region-check'), document.createTextNode(name));
+          button.addEventListener('click', () => {
+            regionAnywhere = false;
+            if (selected) regionSelected = regionSelected.filter((item) => item !== name);
+            else regionSelected = [...regionSelected, name];
+            renderRegionSelectorInto(box, message);
+            syncRegionDraft();
+          });
+          listBox.append(button);
+        });
+        categoryBox.append(listBox);
+      }
+      categoriesBox.append(categoryBox);
+    });
+    box.append(categoriesBox);
+
+    const selection = el('div', undefined, 'region-selection');
+    const selectionTop = el('div', undefined, 'region-selection-top');
+    selectionTop.append(el('span', 'محله‌های انتخاب‌شده'));
+    selectionTop.append(el('span', regionAnywhere ? 'بدون محدودیت' : `${faNum(regionSelected.length)} محله`, 'region-selection-count'));
+    const chips = el('div', undefined, 'region-selection-chips');
+    if (regionAnywhere) {
+      chips.append(el('span', 'جست‌وجو بدون محدودیت محله', 'region-selection-empty'));
+    } else if (regionSelected.length) {
+      regionSelected.forEach((name) => {
+        const chip = el('button', undefined, 'region-selected-chip');
+        chip.type = 'button';
+        chip.setAttribute('aria-label', `حذف ${name}`);
+        chip.disabled = controlsDisabled;
+        chip.append(document.createTextNode(name), el('span', '×'));
+        chip.addEventListener('click', () => {
+          regionSelected = regionSelected.filter((item) => item !== name);
+          renderRegionSelectorInto(box, message);
+          syncRegionDraft();
+        });
+        chips.append(chip);
+      });
+    } else {
+      chips.append(el('span', 'هنوز محله‌ای انتخاب نکردی.', 'region-selection-empty'));
+    }
+    selection.append(selectionTop, chips);
+    box.append(selection);
+
+    const anywhereLabel = el('label', undefined, 'region-anywhere');
+    const anywhereInput = el('input');
+    anywhereInput.type = 'checkbox';
+    anywhereInput.checked = regionAnywhere;
+    anywhereInput.disabled = controlsDisabled;
+    anywhereInput.addEventListener('change', () => {
+      regionAnywhere = anywhereInput.checked;
+      if (regionAnywhere) regionSelected = [];
+      renderRegionSelectorInto(box, message);
+      syncRegionDraft();
+    });
+    anywhereLabel.append(anywhereInput, el('span', 'فرقی نمی‌کنه؛ خودت از همه محله‌ها پیشنهاد بده'));
+    box.append(anywhereLabel);
+
+    const actions = el('div', undefined, 'region-selector-actions');
+    const confirmButton = el('button', 'تأیید مناطق و مشاهده آگهی‌ها', 'region-btn-primary');
+    confirmButton.type = 'button';
+    confirmButton.disabled = controlsDisabled;
+    confirmButton.addEventListener('click', async () => {
+      if (regionConfirming) return;
+      const feedbackEl = box.querySelector('.region-feedback');
+      if (!regionAnywhere && !regionSelected.length) {
+        if (feedbackEl) feedbackEl.textContent = 'حداقل یک محله انتخاب کن یا گزینه «فرقی نمی‌کنه» رو بزن.';
+        return;
+      }
+      if (feedbackEl) feedbackEl.textContent = '';
+      regionConfirming = true;
+      renderRegionSelectorInto(box, message);
+      const synced = await syncRegionDraft();
+      if (!synced) {
+        regionConfirming = false;
+        renderRegionSelectorInto(box, message);
+        notice('انتخاب مناطق ثبت نشد؛ اتصال را بررسی کن و دوباره تلاش کن.');
+        return;
+      }
+      if (!regionAnywhere && !regionSelected.length) {
+        regionConfirming = false;
+        renderRegionSelectorInto(box, message);
+        return;
+      }
+      const label = regionAnywhere ? REGION_ANYWHERE_SEND_TEXT : REGION_CONFIRM_TEXT;
+      await send(label);
+      regionConfirming = false;
+      regionSelected = [];
+      regionAnywhere = false;
+      regionOpen = null;
+    });
+    const clearButton = el('button', 'پاک کردن', 'region-btn-ghost');
+    clearButton.type = 'button';
+    clearButton.disabled = controlsDisabled;
+    clearButton.addEventListener('click', () => {
+      regionSelected = [];
+      regionAnywhere = false;
+      renderRegionSelectorInto(box, message);
+      syncRegionDraft();
+    });
+    actions.append(confirmButton, clearButton);
+    if ((message.buttons || []).includes('بازگشت')) {
+      const backButton = el('button', 'بازگشت', 'region-btn-ghost');
+      backButton.type = 'button';
+      backButton.disabled = controlsDisabled;
+      backButton.addEventListener('click', () => send('بازگشت'));
+      actions.append(backButton);
+    }
+    box.append(actions);
+    box.append(el('div', '', 'region-feedback'));
+    box.querySelector('.region-feedback').setAttribute('role', 'status');
+    box.querySelector('.region-feedback').setAttribute('aria-live', 'polite');
+  }
+
+  /* ---------------------------------------------------------
+     انتخاب محدوده بودجه و متراژ (دو اسلایدر دوطرفه داخل پیام بودجه)
+     --------------------------------------------------------- */
+
+  const budgetClamp = (n, ceiling) => Math.max(0, Math.min(ceiling, Math.round(n)));
+  const budgetParse = (s) => {
+    const clean = String(s ?? '').replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 1776))
+      .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 1632)).replace(/[\s,٬،]/g, '');
+    return /^\d+$/.test(clean) ? Number(clean) : null;
+  };
+
+  function applyBudgetPayload(payload) {
+    if (!payload || typeof payload !== 'object') return;
+    budgetRangeState = payload;
+    if (Number.isInteger(payload.draft_seq)) {
+      budgetSyncToken = Math.max(budgetSyncToken, payload.draft_seq);
+    }
+    if (payload.step === 'budget' && budgetDirty) return;
+    const seed = (value, fallback, ceiling) => (Number.isInteger(value) ? budgetClamp(value, ceiling) : fallback);
+    budgetValues = {
+      priceMin: seed(payload.price_min_billion, budgetValues.priceMin, 300),
+      priceMax: seed(payload.price_max_billion, budgetValues.priceMax, 300),
+      areaMin: seed(payload.area_min, budgetValues.areaMin, 600),
+      areaMax: seed(payload.area_max, budgetValues.areaMax, 600)
+    };
+    if (budgetValues.priceMin > budgetValues.priceMax) budgetValues.priceMax = budgetValues.priceMin;
+    if (budgetValues.areaMin > budgetValues.areaMax) budgetValues.areaMax = budgetValues.areaMin;
+  }
+
+  async function refreshBudgetState() {
+    try {
+      const response = await api('session');
+      const data = await response.json();
+      if (!data.budget_range) return;
+      applyBudgetPayload(data.budget_range);
+      const box = document.querySelector('.budget-range-selector:not(.is-static)');
+      if (box) {
+        for (const [id, node] of nodes) {
+          if (node.contains(box)) {
+            const message = messages.find((item) => item.id === id);
+            if (message) { drawBudgetRange(box); }
+            return;
+          }
+        }
+      }
+      const last = [...messages].reverse().find((item) => item.role === 'assistant');
+      if (last && nodes.has(last.id)) render(last);
+    } catch (error) { /* local values stay intact */ }
+  }
+
+  function syncBudgetDraft() {
+    const token = ++budgetSyncToken;
+    const snapshot = {
+      price_min_billion: budgetValues.priceMin,
+      price_max_billion: budgetValues.priceMax,
+      area_min: budgetValues.areaMin,
+      area_max: budgetValues.areaMax,
+      seq: token
+    };
+    budgetSyncPromise = (async () => {
+      try {
+        const response = await api('budget-range', {
+          method: 'POST',
+          body: JSON.stringify(snapshot)
+        });
+        const data = await response.json();
+        if (token === budgetSyncToken) {
+          applyBudgetPayload({...data, draft_seq: token});
+        }
+        return true;
+      } catch (error) {
+        return false;
+      }
+    })();
+    return budgetSyncPromise;
+  }
+
+  function isBudgetMessage(message) {
+    return Boolean(message && message.role === 'assistant' && Array.isArray(message.buttons)
+      && message.buttons.includes('هنوز مشخص نیست')
+      && budgetRangeState && budgetRangeState.step === 'budget');
+  }
+
+  function budgetDraw(box, skipFocusedText = false) {
+    Object.entries(BUDGET_KIND_META).forEach(([kind, meta]) => {
+      const min = budgetValues[meta.minKey];
+      const max = budgetValues[meta.maxKey];
+      const minInput = box.querySelector(`#br-${kind}-min`);
+      const maxInput = box.querySelector(`#br-${kind}-max`);
+      const fill = box.querySelector(`#br-${kind}-fill`);
+      if (minInput) minInput.value = min;
+      if (maxInput) maxInput.value = max;
+      if (fill) {
+        fill.style.right = `${min / meta.ceiling * 100}%`;
+        fill.style.width = `${(max - min) / meta.ceiling * 100}%`;
+      }
+      ['min', 'max'].forEach((side) => {
+        const textInput = box.querySelector(`#br-${kind}-${side}-text`);
+        if (textInput && (!skipFocusedText || document.activeElement !== textInput)) {
+          textInput.value = faNum(side === 'min' ? min : max);
+        }
+      });
+      if (minInput) minInput.style.zIndex = min === max ? '5' : '4';
+      if (maxInput) maxInput.style.zIndex = min === max ? '4' : '5';
+      const summary = box.querySelector(`#br-${kind}-summary`);
+      if (summary) summary.textContent = `${faNum(min)} تا ${faNum(max)} ${meta.unit}`;
+    });
+  }
+
+  function budgetUpdateRange(box, kind, side, value) {
+    const meta = BUDGET_KIND_META[kind];
+    const n = budgetClamp(value, meta.ceiling);
+    if (side === 'min') budgetValues[meta.minKey] = Math.min(n, budgetValues[meta.maxKey]);
+    else budgetValues[meta.maxKey] = Math.max(n, budgetValues[meta.minKey]);
+    budgetDirty = true;
+    budgetDraw(box);
+  }
+
+  function budgetCommitText(box, kind, side, finalize = false) {
+    const meta = BUDGET_KIND_META[kind];
+    const input = box.querySelector(`#br-${kind}-${side}-text`);
+    if (!input) return;
+    const parsed = budgetParse(input.value);
+    if (parsed === null) {
+      if (finalize) budgetDraw(box);
+      return;
+    }
+    const value = budgetClamp(parsed, meta.ceiling);
+    if (side === 'min') {
+      if (finalize && value > budgetValues[meta.maxKey]) budgetValues[meta.maxKey] = value;
+      if (value <= budgetValues[meta.maxKey] || finalize) budgetValues[meta.minKey] = value;
+    } else {
+      if (finalize && value < budgetValues[meta.minKey]) budgetValues[meta.minKey] = value;
+      if (value >= budgetValues[meta.minKey] || finalize) budgetValues[meta.maxKey] = value;
+    }
+    budgetDirty = true;
+    budgetDraw(box, !finalize);
+    if (finalize) syncBudgetDraft();
+  }
+
+  function renderBudgetStaticInto(box) {
+    box.classList.add('is-static');
+    box.replaceChildren();
+    box.append(el('h3', '💰 محدوده بودجه و متراژ', 'br-static-title'));
+    const line = el('p', undefined, 'br-static-summary');
+    line.textContent = `بودجه: ${faNum(budgetValues.priceMin)} تا ${faNum(budgetValues.priceMax)} میلیارد تومان · متراژ: ${faNum(budgetValues.areaMin)} تا ${faNum(budgetValues.areaMax)} مترمربع`;
+    box.append(line);
+  }
+
+  function renderBudgetSelectorInto(box, message) {
+    box.classList.remove('is-static');
+    box.setAttribute('aria-label', 'انتخاب محدوده بودجه و متراژ');
+    box.replaceChildren();
+    const controlsDisabled = busy || contactRequired || budgetConfirming;
+
+    box.append(el('h3', 'چه محدوده‌ای مدنظرت هست؟', 'br-heading'));
+    box.append(el('p', 'برای هر بخش، حداقل و حداکثر رو مشخص کن؛ نوار سبز محدوده انتخابی تو رو نشون می‌ده.', 'br-sub'));
+
+    const grid = el('div', undefined, 'br-grid');
+    Object.entries(BUDGET_KIND_META).forEach(([kind, meta]) => {
+      const card = el('section', undefined, 'br-card');
+      card.setAttribute('aria-label', kind === 'price' ? 'بازه بودجه' : 'بازه متراژ');
+      const head = el('div', undefined, 'br-cardhead');
+      const label = el('div', undefined, 'br-label');
+      label.append(el('span', meta.icon, 'br-ico'), document.createTextNode(meta.title));
+      label.querySelector('.br-ico').setAttribute('aria-hidden', 'true');
+      head.append(label, el('span', meta.pill, 'br-pill'));
+      card.append(head);
+
+      const fields = el('div', undefined, 'br-fields');
+      ['min', 'max'].forEach((side) => {
+        const isMin = side === 'min';
+        const wrap = el('label', undefined, `br-numberbox ${isMin ? 'br-minimum' : 'br-maximum'}`);
+        const fieldLabel = el('span', undefined, 'br-field-label');
+        const marker = el('span', undefined, 'br-marker');
+        marker.setAttribute('aria-hidden', 'true');
+        fieldLabel.append(marker, document.createTextNode(isMin ? meta.minLabel : meta.maxLabel));
+        const input = el('input');
+        input.id = `br-${kind}-${side}-text`;
+        input.type = 'text';
+        input.setAttribute('inputmode', 'numeric');
+        input.setAttribute('autocomplete', 'off');
+        input.setAttribute('enterkeyhint', 'done');
+        input.setAttribute('aria-label', isMin ? meta.minAria : meta.maxAria);
+        input.disabled = controlsDisabled;
+        input.addEventListener('focus', () => input.select());
+        input.addEventListener('input', () => budgetCommitText(box, kind, side, false));
+        input.addEventListener('blur', () => budgetCommitText(box, kind, side, true));
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') input.blur();
+          if (event.key === 'Escape') { budgetDraw(box); input.blur(); }
+        });
+        const unit = el('span', meta.unit, 'br-unit');
+        wrap.append(fieldLabel, input, unit);
+        fields.append(wrap);
+      });
+      card.append(fields);
+
+      const hint = el('div', undefined, 'br-edit-hint');
+      const pencil = el('span', '✎', 'br-pencil');
+      pencil.setAttribute('aria-hidden', 'true');
+      hint.append(pencil, document.createTextNode(' برای واردکردن عدد دقیق، روی عدد بزن.'));
+      card.append(hint);
+
+      const rangeWrap = el('div', undefined, 'br-range-wrap');
+      const track = el('div', undefined, 'br-range-track');
+      track.id = `br-${kind}-track`;
+      track.setAttribute('aria-label', meta.rangeAria);
+      track.append(el('div', undefined, 'br-track-line'));
+      const fill = el('div', undefined, 'br-track-fill');
+      fill.id = `br-${kind}-fill`;
+      track.append(fill);
+      ['min', 'max'].forEach((side) => {
+        const range = el('input');
+        range.id = `br-${kind}-${side}`;
+        range.type = 'range';
+        range.min = '0';
+        range.max = String(meta.ceiling);
+        range.step = '1';
+        range.setAttribute('aria-label', side === 'min' ? meta.minThumbAria : meta.maxThumbAria);
+        range.disabled = controlsDisabled;
+        range.addEventListener('input', () => budgetUpdateRange(box, kind, side, Number(range.value)));
+        range.addEventListener('change', () => syncBudgetDraft());
+        range.addEventListener('pointerdown', () => {
+          const minEl = box.querySelector(`#br-${kind}-min`);
+          const maxEl = box.querySelector(`#br-${kind}-max`);
+          if (minEl) minEl.style.zIndex = side === 'min' ? '6' : '4';
+          if (maxEl) maxEl.style.zIndex = side === 'max' ? '6' : '4';
+        });
+        track.append(range);
+      });
+      track.addEventListener('pointerdown', (event) => {
+        if (event.target.tagName === 'INPUT') return;
+        const rect = track.getBoundingClientRect();
+        if (!rect.width) return;
+        const n = budgetClamp((rect.right - event.clientX) / rect.width * meta.ceiling, meta.ceiling);
+        const current = budgetValues;
+        const side = Math.abs(n - current[meta.minKey]) <= Math.abs(n - current[meta.maxKey]) ? 'min' : 'max';
+        budgetUpdateRange(box, kind, side, n);
+        syncBudgetDraft();
+      });
+      const ends = el('div', undefined, 'br-ends');
+      ends.append(el('span', meta.endLow), el('span', meta.endHigh));
+      rangeWrap.append(track, ends);
+      card.append(rangeWrap);
+      card.append(el('div', meta.note, 'br-range-note'));
+      grid.append(card);
+    });
+    box.append(grid);
+
+    const summary = el('div', undefined, 'br-summary');
+    summary.setAttribute('aria-live', 'polite');
+    const summaryTitle = el('div', '✓ خلاصه انتخاب شما', 'br-summary-title');
+    const details = el('div', undefined, 'br-summary-details');
+    const priceLine = el('span');
+    priceLine.append(document.createTextNode('بودجه: '), el('strong'));
+    priceLine.querySelector('strong').id = 'br-price-summary';
+    const areaLine = el('span');
+    areaLine.append(document.createTextNode('متراژ: '), el('strong'));
+    areaLine.querySelector('strong').id = 'br-area-summary';
+    details.append(priceLine, areaLine);
+    summary.append(summaryTitle, details);
+    box.append(summary);
+
+    const footer = el('div', undefined, 'br-footer');
+    footer.append(el('div', 'صفر یک مقدار معتبر برای حداقل بازه است؛ هیچ محدودیتی به‌صورت خودکار حذف نمی‌شود.', 'br-note'));
+    footer.append(el('div', 'بعد از تأیید، وارد مرحله انتخاب منطقه می‌شیم.', 'br-note br-next-note'));
+    const actions = el('div', undefined, 'br-actions');
+    if ((message.buttons || []).includes('بازگشت')) {
+      const back = el('button', 'بازگشت', 'br-btn-ghost');
+      back.type = 'button';
+      back.disabled = controlsDisabled;
+      back.addEventListener('click', () => send('بازگشت'));
+      actions.append(back);
+    }
+    const confirm = el('button', 'تأیید متراژ و بودجه', 'br-submit');
+    confirm.type = 'button';
+    confirm.disabled = controlsDisabled;
+    confirm.addEventListener('click', async () => {
+      if (budgetConfirming) return;
+      budgetConfirming = true;
+      box.querySelectorAll('button, input').forEach((control) => { control.disabled = true; });
+      const feedback = box.querySelector('.br-feedback');
+      if (feedback) feedback.textContent = '';
+      const synced = await syncBudgetDraft();
+      if (!synced) {
+        budgetConfirming = false;
+        box.querySelectorAll('button, input').forEach((control) => { control.disabled = busy || contactRequired; });
+        if (feedback) feedback.textContent = 'محدوده ثبت نشد؛ اتصال را بررسی کن و دوباره تلاش کن.';
+        notice('محدوده بودجه ثبت نشد؛ اتصال را بررسی کن و دوباره تلاش کن.');
+        return;
+      }
+      await send(BUDGET_RANGE_CONFIRM_TEXT);
+      budgetConfirming = false;
+      budgetDirty = false;
+    });
+    actions.append(confirm);
+    footer.append(actions);
+    box.append(footer);
+    const feedbackEl = el('div', '', 'br-feedback');
+    feedbackEl.setAttribute('role', 'status');
+    feedbackEl.setAttribute('aria-live', 'polite');
+    box.append(feedbackEl);
+
+    budgetDraw(box);
+  }
+
+  function welcomeLeaderAndHidden() {
+    const hidden = new Set();
+    let leader = null;
+    for (let i = 0; i + 2 < messages.length; i += 1) {
+      if (
+        messages[i].role === 'assistant' &&
+        String(messages[i].content || '').trim() === LEGACY_WELCOME_PARTS[0] &&
+        messages[i + 1].role === 'assistant' &&
+        String(messages[i + 1].content || '').trim() === LEGACY_WELCOME_PARTS[1] &&
+        messages[i + 2].role === 'assistant' &&
+        String(messages[i + 2].content || '').trim() === LEGACY_WELCOME_PARTS[2]
+      ) {
+        leader = messages[i].id;
+        hidden.add(messages[i + 1].id);
+        hidden.add(messages[i + 2].id);
+        break;
+      }
+    }
+    return {hidden, leader};
+  }
+
+  function resultsGroup() {
+    const hidden = new Set();
+    const merged = new Map();
+    let anchor = null;
+    const mergePage = (anchorMessage, pageMessage) => {
+      const entry = merged.get(anchorMessage.id) || {
+        cards: [...(anchorMessage.cards || [])],
+        buttons: anchorMessage.buttons || [],
+        exhausted: false,
+        endText: '',
+        pageLoading: false,
+        justAppendedCode: '',
+        prevCount: 0,
+        segments: [{note: '', codes: (anchorMessage.cards || []).map((card) => String(card.code || '')).filter(Boolean)}]
+      };
+      const existing = new Set(entry.cards.map((card) => String(card.code || '')).filter(Boolean));
+      let hasNew = false;
+      const newCodes = [];
+      (pageMessage.cards || []).forEach((card) => {
+        const key = String(card.code || '');
+        if (key && existing.has(key)) return;
+        if (key) existing.add(key);
+        hasNew = true;
+        if (key) newCodes.push(key);
+        entry.cards.push(card);
+      });
+      if (newCodes.length) entry.segments.push({note: String(pageMessage.content || ''), codes: newCodes});
+      if (Array.isArray(pageMessage.buttons) && pageMessage.buttons.length) entry.buttons = pageMessage.buttons;
+      entry.pageLoading = pageMessage.status === 'generating';
+      if (pageMessage.status === 'complete' && !(pageMessage.cards || []).length && pageMessage.content) {
+        entry.exhausted = true;
+        entry.endText = String(pageMessage.content);
+      } else if (pageMessage.status === 'complete' && (pageMessage.cards || []).length && !hasNew) {
+        entry.exhausted = true;
+        entry.endText = 'فعلاً همه فایل‌های متناسب با شرایطت رو دیدی.';
+      }
+      merged.set(anchorMessage.id, entry);
+    };
+    for (let i = 0; i < messages.length; i += 1) {
+      const message = messages[i];
+      if (message.role === 'user') {
+        const text = String(message.content || '').replace(/^✓\s*/, '');
+        if (anchor && isNextPageLabel(text)) {
+          hidden.add(message.id);
+          const page = messages[i + 1];
+          if (page && page.role === 'assistant') {
+            hidden.add(page.id);
+            mergePage(anchor, page);
+            i += 1;
+          }
+          continue;
+        }
+        anchor = null;
+        continue;
+      }
+      if (message.role !== 'assistant') continue;
+      if (Array.isArray(message.cards) && message.cards.length && !anchor) anchor = message;
+    }
+    for (const [anchorId, entry] of merged) {
+      const seenSet = resultsSeenCards.get(anchorId);
+      entry.prevCount = seenSet ? seenSet.size : 0;
+      entry.justAppendedCode = '';
+      if (seenSet && seenSet.size) {
+        const firstNew = entry.cards.find((card) => {
+          const key = String(card.code || '');
+          return key && !seenSet.has(key);
+        });
+        if (firstNew) entry.justAppendedCode = String(firstNew.code);
+      }
+    }
+    return {hidden, merged};
+  }
+
+  function renderGroupAnchors() {
+    resultsGroup().merged.forEach((entry, anchorId) => {
+      const anchor = messages.find((item) => item.id === anchorId);
+      if (anchor) render(anchor);
+    });
   }
 
   /* ---------------------------------------------------------
@@ -780,6 +3042,18 @@
      --------------------------------------------------------- */
 
   function render(message) {
+    const group = resultsGroup();
+    const welcomeGroupInfo = welcomeLeaderAndHidden();
+    if (group.hidden.has(message.id) || welcomeGroupInfo.hidden.has(message.id)) {
+      const hiddenNode = nodes.get(message.id);
+      if (hiddenNode) {
+        hiddenNode.remove();
+        nodes.delete(message.id);
+      }
+      return;
+    }
+    const mergedEntry = group.merged.get(message.id) || null;
+    const welcomeLeader = isWelcomeMessage(message) || welcomeGroupInfo.leader === message.id;
     let article = nodes.get(message.id);
 
     if (!article) {
@@ -790,6 +3064,10 @@
       );
 
       article.dataset.id = message.id;
+
+      if (message.role === 'assistant' && !welcomeLeader && messages.find((item) => item.role === 'assistant')?.id === message.id) {
+        article.append(createHero());
+      }
 
       if (message.role === 'assistant') {
         const author = el(
@@ -819,27 +3097,27 @@
     if (message.role === 'user') {
       content.textContent = message.content || '';
     } else {
-      if (message.content) {
+      if (welcomeLeader) {
+        content.querySelector('.search-loading')?.remove();
+        content.querySelector('.typing')?.remove();
+        if (!content.querySelector('.welcome-bubble')) {
+          content.replaceChildren(createWelcomeBubble());
+        }
+      } else if (message.content) {
+        content.querySelector('.search-loading')?.remove();
+        content.querySelector('.typing')?.remove();
         reconcile(
           content,
           markdown(message.content)
         );
       } else if (message.status === 'generating') {
-        if (!content.querySelector('.typing')) {
-          const dots = el(
-            'div',
-            undefined,
-            'typing'
-          );
-
-          dots.setAttribute(
-            'aria-label',
-            'در انتظار پاسخ دستیار مهندس احمدی'
-          );
-
-          dots.append(el('i'), el('i'), el('i'));
-          content.replaceChildren(dots);
+        if (!content.querySelector('.typing') && !content.querySelector('.search-loading')) {
+          content.replaceChildren(isSearchPending(message) ? createSearchLoading() : createTyping());
         }
+      } else if ((Array.isArray(message.cards) && message.cards.length) || mergedEntry) {
+        content.querySelector('.search-loading')?.remove();
+        content.querySelector('.typing')?.remove();
+        if (!mergedEntry) content.textContent = '';
       } else {
         content.textContent = 'پاسخی دریافت نشد.';
       }
@@ -847,7 +3125,113 @@
       updateActions(article, message);
     }
 
-    renderPropertyCards(article, message);
+    article.classList.toggle('is-responding', message.role === 'assistant' && message.status === 'generating');
+
+    const effectiveButtons = mergedEntry ? mergedEntry.buttons : message.buttons;
+    if (mergedEntry) {
+      renderPropertyCards(article, {
+        ...message,
+        cards: mergedEntry.cards,
+        _buttons: effectiveButtons,
+        _pageLoading: mergedEntry.pageLoading,
+        _exhausted: mergedEntry.exhausted,
+        _endText: mergedEntry.endText,
+        _justAppendedCode: mergedEntry.justAppendedCode,
+        _segments: mergedEntry.segments
+      });
+    } else if (Array.isArray(message.cards) && message.cards.length) {
+      renderPropertyCards(article, {...message, _buttons: effectiveButtons});
+    } else {
+      renderPropertyCards(article, message);
+    }
+
+    let choices = article.querySelector('.flow-choices');
+    let regionBox = article.querySelector('.region-selector');
+    let budgetBox = article.querySelector('.budget-range-selector');
+    if (message.role === 'assistant' && isRegionMessage(message)) {
+      if (choices) choices.remove();
+      if (budgetBox) budgetBox.remove();
+      if (!regionBox) {
+        regionBox = el('section', undefined, 'region-selector');
+        regionBox.setAttribute('aria-label', 'انتخاب مناطق');
+        article.append(regionBox);
+      }
+      if (isLastAssistantMessage(message)) {
+        renderRegionSelectorInto(regionBox, message);
+      } else {
+        renderRegionStaticInto(regionBox, message);
+      }
+    } else if (message.role === 'assistant' && isBudgetMessage(message)) {
+      if (choices) choices.remove();
+      if (regionBox) regionBox.remove();
+      if (!budgetBox) {
+        budgetBox = el('section', undefined, 'budget-range-selector');
+        budgetBox.setAttribute('aria-label', 'انتخاب محدوده بودجه و متراژ');
+        article.append(budgetBox);
+      }
+      if (isLastAssistantMessage(message)) {
+        renderBudgetSelectorInto(budgetBox, message);
+      } else {
+        renderBudgetStaticInto(budgetBox);
+      }
+    } else if (message.role === 'assistant' && (mergedEntry || (Array.isArray(message.cards) && message.cards.length))) {
+      if (choices) choices.remove();
+      if (regionBox) regionBox.remove();
+      if (budgetBox) budgetBox.remove();
+    } else if (message.role === 'assistant' && Array.isArray(effectiveButtons) && effectiveButtons.length) {
+      if (regionBox) regionBox.remove();
+      if (budgetBox) budgetBox.remove();
+      if (!choices) {
+        choices = el('div', undefined, 'flow-choices');
+        article.append(choices);
+      }
+      choices.replaceChildren();
+      const messageIndex = messages.findIndex((item) => item.id === message.id);
+      const picked = new Set(
+        messages.slice(messageIndex + 1)
+          .filter((item) => item.role === 'user' && !isNextPageLabel(item.content))
+          .map((item) => String(item.content || '').replace(/^✓\s*/, ''))
+      );
+      effectiveButtons.forEach((label) => {
+        const cleanLabel = String(label).replace(/^✓\s*/, '');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'flow-choice' + ((effectiveButtons.length === 1 || cleanLabel.includes('همزمان') || isNextPageLabel(cleanLabel)) ? ' is-wide' : '') + (isNextPageLabel(cleanLabel) ? ' is-next-page' : '');
+        const icon = document.createElement('span');
+        icon.className = 'flow-choice-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = choiceIcon(cleanLabel);
+        const text = document.createElement('span');
+        text.className = 'flow-choice-label';
+        text.textContent = cleanLabel;
+        const check = document.createElement('span');
+        check.className = 'flow-choice-check';
+        check.textContent = '✓';
+        check.setAttribute('aria-hidden', 'true');
+        button.append(icon, text, check);
+        if (String(label).startsWith('✓ ') || picked.has(cleanLabel)) {
+          button.classList.add('is-selected');
+          button.setAttribute('aria-pressed', 'true');
+        }
+        button.disabled = busy;
+        button.addEventListener('click', () => {
+          if (isSearchTrigger(cleanLabel) && !isNextPageLabel(cleanLabel)) {
+            button.classList.add('is-loading');
+            text.textContent = 'در حال جست‌وجو…';
+            button.disabled = true;
+          } else {
+            button.classList.add('is-selected');
+            button.setAttribute('aria-pressed', 'true');
+          }
+          send(label);
+        });
+        choices.append(button);
+      });
+    } else {
+      if (choices) choices.remove();
+      if (regionBox && !(message.role === 'assistant' && isRegionMessage(message))) regionBox.remove();
+      if (budgetBox && !(message.role === 'assistant' && isBudgetMessage(message))) budgetBox.remove();
+    }
 
     if (welcome) {
       welcome.hidden = messages.length > 0;
@@ -859,8 +3243,14 @@
      --------------------------------------------------------- */
 
   function sync(state) {
+    if (Object.prototype.hasOwnProperty.call(state, 'flow_enabled')) {
+      scriptedFlowEnabled = Boolean(state.flow_enabled);
+    }
+    if (Object.prototype.hasOwnProperty.call(state, 'input_mode')) {
+      actionOnlyInput = state.input_mode === 'action_only';
+    }
     contactRequired = Boolean(state.contact_required);
-    if (contactRequired) openContactDialog();
+    if (contactRequired && !(scriptedFlowEnabled && state.intro_pending)) openContactDialog();
     else closeContactDialog();
     messages = Array.isArray(state.messages)
       ? state.messages
@@ -877,13 +3267,29 @@
       }
     }
 
+    visitSelections = Array.isArray(state.visit_selections) ? state.visit_selections : visitSelections;
+    visitConsents = state.visit_consents || visitConsents;
+    visitConsentText = state.visit_consent_text || visitConsentText;
+    if (state.region_selector) applyRegionPayload(state.region_selector);
+    if (state.budget_range) applyBudgetPayload(state.budget_range);
+    const groupAtSync = resultsGroup();
+    const willReveal = [...groupAtSync.merged.values()]
+      .some((entry) => entry.justAppendedCode && !revealedResultCodes.has(entry.justAppendedCode));
     messages.forEach(render);
+    messages.forEach((item) => {
+      if (item.role === 'assistant' && Array.isArray(item.cards) && item.cards.length) {
+        const entry = groupAtSync.merged.get(item.id);
+        const list = entry ? entry.cards : item.cards;
+        resultsSeenCards.set(item.id, new Set(list.map((card) => String(card.code || '')).filter(Boolean)));
+      }
+    });
+    syncVisitPanel();
 
     if (welcome) {
       welcome.hidden = messages.length > 0;
     }
 
-    if (follow) {
+    if (follow && !willReveal) {
       bottom();
     }
   }
@@ -931,6 +3337,19 @@
   /* ---------------------------------------------------------
      دریافت نشست فعلی
      --------------------------------------------------------- */
+
+  async function refreshInputMode() {
+    try {
+      const response = await api('session');
+      const data = await response.json();
+      if (Object.prototype.hasOwnProperty.call(data, 'input_mode')) {
+        actionOnlyInput = data.input_mode === 'action_only';
+        updateControls();
+      }
+    } catch (error) {
+      /* وضعیت قبلی حفظ می‌شود؛ قفل سرور همچنان برقرار است. */
+    }
+  }
 
   async function load() {
     window.clearTimeout(poll);
@@ -1072,10 +3491,23 @@
     const activeController = controller;
 
     follow = true;
-    notice('');
+    if (isNextPageLabel(normalizedText)) {
+      notice('در حال آماده‌سازی پیشنهادهای بعدی…');
+    } else if (isSearchTrigger(normalizedText)) {
+      notice('در حال جست‌وجوی فایل‌های مناسب…');
+    } else {
+      notice('در حال بررسی درخواست شما…');
+    }
     announce('در حال دریافت پاسخ دستیار مهندس احمدی.');
 
     const previousMessages = messages.slice();
+
+    const isNextPage = isNextPageLabel(normalizedText);
+    if (isNextPage && !pendingBatchToken) {
+      pendingBatchToken = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `batch-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+    }
 
     let started = false;
     let done = false;
@@ -1095,8 +3527,9 @@
 
       messages = messages.slice(0, retryIndex);
     } else {
+      var clientMessageId = createMessageId();
       messages.push({
-        id: createId(),
+        id: clientMessageId,
         role: 'user',
         content: normalizedText
       });
@@ -1122,7 +3555,8 @@
         body: JSON.stringify(
           retry
             ? {retry}
-            : {message: normalizedText}
+            : {message: normalizedText, message_id: clientMessageId,
+               ...(isNextPage && pendingBatchToken ? {batch_token: pendingBatchToken} : {})}
         ),
         signal: activeController.signal
       });
@@ -1182,6 +3616,20 @@
             });
           }
 
+          return;
+        }
+
+        if (kind === 'buttons') {
+          answer.buttons = Array.isArray(data.buttons) ? data.buttons : [];
+          render(answer);
+          renderGroupAnchors();
+          return;
+        }
+
+        if (kind === 'cards') {
+          answer.cards = Array.isArray(data.cards) ? data.cards : [];
+          render(answer);
+          renderGroupAnchors();
           return;
         }
 
@@ -1285,14 +3733,27 @@
 
       if (started) {
         render(answer);
+        renderGroupAnchors();
       }
 
       controller = null;
       busy = false;
 
+      if (started && done) notice('');
       updateControls();
 
-      if (follow) {
+      if (started && scriptedFlowEnabled) {
+        refreshRegionState();
+        refreshBudgetState();
+        refreshInputMode();
+      }
+
+      if (isNextPage && started && done) {
+        pendingBatchToken = '';
+      }
+      if (follow && suppressNextBottom) {
+        suppressNextBottom = false;
+      } else if (follow) {
         bottom();
       }
 
@@ -1307,6 +3768,12 @@
   if (composer) {
     composer.addEventListener('submit', (event) => {
       event.preventDefault();
+      if (busy || actionOnlyInput) {
+        notice(actionOnlyInput && !busy
+          ? 'برای ادامه، یکی از گزینه‌های نمایش‌داده‌شده را انتخاب کن.'
+          : 'یک لحظه صبر کن؛ پاسخ در حال آماده‌شدن است…');
+        return;
+      }
       send(input.value);
     });
   }
@@ -1321,6 +3788,7 @@
         !event.isComposing
       ) {
         event.preventDefault();
+        if (busy || actionOnlyInput) return;
         send(input.value);
       }
     });

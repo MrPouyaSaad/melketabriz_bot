@@ -67,7 +67,23 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
         needs = json.loads(visit["requirements"])
         crm._requirements(needs)
         created = datetime.fromtimestamp(visit["created_at"], timezone.utc).isoformat()
-        text = (f"درخواست بازدید: {visit_id}\nپرونده: {visit['conversation_id']}\nفایل: {visit['property_code']}\n"
+        visit_items = []
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "chat_central_visit_items" in tables:
+            visit_items = [json.loads(row[0]) for row in db.execute(
+                "SELECT summary_json FROM chat_central_visit_items WHERE visit_id=? ORDER BY selected_at,property_code",
+                (visit_id,),
+            ).fetchall()]
+        if not visit_items:
+            visit_items = [{"code": visit["property_code"]}]
+        item_lines = [
+            f"{i}. {item.get('code','')} — {item.get('area_name') or item.get('area') or 'منطقه ثبت نشده'} — "
+            f"{item.get('space_text') or item.get('space') or 'متراژ ثبت نشده'} — "
+            f"{item.get('price_text') or item.get('price') or item.get('display_text') or 'قیمت ثبت نشده'}"
+            for i, item in enumerate(visit_items, 1)
+        ]
+        text = ("فایل‌های درخواستی:\n" + "\n".join(item_lines) + "\n"
+                f"درخواست بازدید: {visit_id}\nپرونده: {visit['conversation_id']}\n"
                 f"زمان ثبت: {created}\nوضعیت: {visit['status']}\n"
                 f"خلاصه نیاز: {json.dumps(summarize_visit_needs(needs), ensure_ascii=False, sort_keys=True)}")
     # The owner-only report is assembled from the persisted case snapshot.
@@ -80,6 +96,16 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
     phone = "ثبت نشده"
     contact_key = os.getenv("ADVISOR24_CENTRAL_CONTACT_KEY", "").strip()
     with crm.transaction(write=False) as db:
+        table_names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        name_key = os.getenv("AI_CHAT_CONTACT_ENCRYPTION_KEY", "").strip()
+        if name_key and "chat_customer_intake" in table_names:
+            name_row = db.execute("SELECT name_ciphertext FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
+                                  ("org:melketabriz", visit["customer_id"])).fetchone()
+            if name_row and name_row[0]:
+                try:
+                    customer_name = Fernet(name_key.encode()).decrypt(name_row[0].encode()).decode()
+                except (ValueError, InvalidToken):
+                    customer_name = "ثبت نشده"
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_property_likes'").fetchone():
             liked = [row[0] for row in db.execute(
                 "SELECT property_code FROM chat_property_likes WHERE workspace=? AND conversation_id=? ORDER BY liked_at",
@@ -97,7 +123,7 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
                     phone = "ثبت نشده"
     text = ("🏠 درخواست جدید بازدید\n\n"
             f"👤 نام مشتری: {customer_name}\n📞 شماره تماس: {phone if include_contact else 'ثبت نشده'}\n"
-            f"📄 کد فایل: {visit['property_code']}\n"
+            f"ðŸ“„ کد آگهی‌ها: {', '.join(str(item.get('code')) for item in visit_items if item.get('code'))}\n🏘 تعداد فایل‌های انتخابی: {len(visit_items)}\n📍 نیاز مشتری: {json.dumps(summarize_visit_needs(needs), ensure_ascii=False, sort_keys=True)}\n"
             f"📍 نیاز مشتری: {json.dumps(summarize_visit_needs(needs), ensure_ascii=False, sort_keys=True)}\n"
             f"💰 بودجه: {needs.get('budget_min', 'ثبت نشده')} تا {needs.get('budget_max', 'ثبت نشده')}\n"
             f"❤️ فایل‌های پسندیده: {', '.join(liked) if liked else 'ثبت نشده'}\n"

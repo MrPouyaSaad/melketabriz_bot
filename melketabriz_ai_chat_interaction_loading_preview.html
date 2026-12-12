@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>پیش‌نمایش تعاملات و لودینگ AI Chat ملک تبریز</title>
+<style>
+:root{
+ --bg:#080f1a;--surface:#0e1928;--panel:#142338;--panel2:#182a40;
+ --line:#293e56;--line2:#354b64;--text:#edf4fb;--muted:#9aadc2;
+ --mint:#6be0b2;--mint2:#3ebd91;--blue:#76b5f6;--user:#1b3048;
+ --danger:#f08d8d;--gold:#e7c77b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font-family:Tahoma,"Segoe UI",sans-serif;background:#070c14;color:var(--text)}
+body{background:radial-gradient(ellipse at 50% 10%,rgba(44,91,112,.2),transparent 42%),linear-gradient(145deg,#070c14,#0b1421 55%,#080f19)}
+button,input{font:inherit}
+button{touch-action:manipulation}
+.layout{min-height:100vh;display:flex;align-items:center;justify-content:center;gap:26px;padding:24px}
+.phone{
+ width:393px;height:min(852px,calc(100vh - 48px));min-height:700px;background:var(--bg);
+ border:1px solid #31445a;border-radius:27px;overflow:hidden;display:flex;flex-direction:column;
+ position:relative;box-shadow:0 28px 90px rgba(0,0,0,.52),0 0 0 5px rgba(255,255,255,.025)
+}
+.header{flex:0 0 auto;min-height:76px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(15,26,42,.98);border-bottom:1px solid rgba(115,145,176,.17);z-index:2}
+.identity{display:flex;align-items:center;gap:10px;min-width:0}
+.avatar{width:39px;height:39px;flex:0 0 39px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(145deg,#80baf4,#4d91dc);color:#071321;font-weight:900;font-size:19px;box-shadow:0 5px 16px rgba(77,145,220,.2);position:relative}
+.avatar:after{content:"";position:absolute;inset:-4px;border:1px solid rgba(118,181,246,.32);border-radius:15px;animation:avatarPulse 3.2s ease-out infinite}
+.identity-copy{min-width:0;display:flex;flex-direction:column;gap:4px}
+.identity-title{font-size:13px;font-weight:800;line-height:1.55;white-space:nowrap}
+.identity-sub{font-size:10px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.online{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 8px rgba(107,224,178,.6);animation:onlinePulse 2.2s infinite}
+.new-chat{flex:0 0 auto;border:1px solid #2b415a;background:#14243a;color:#cfe0f2;height:38px;border-radius:12px;padding:0 10px;display:flex;align-items:center;gap:7px;font:600 11px Tahoma,sans-serif;cursor:pointer;white-space:nowrap;transition:.2s}
+.new-chat:hover{border-color:#5b819d;background:#1a3049}
+.new-chat svg{width:15px;height:15px;color:var(--mint)}
+.chat-scroll{flex:1;overflow:auto;padding:17px 15px 18px;scrollbar-width:thin;scrollbar-color:#31465d transparent;scroll-behavior:smooth}
+.msg{display:flex;flex-direction:column;gap:7px;margin-bottom:17px;animation:messageIn .42s cubic-bezier(.2,.75,.25,1) both}
+.msg-meta{display:flex;align-items:center;gap:7px;color:#91a6bd;font-size:10px}
+.mini-avatar{width:19px;height:19px;border-radius:7px;background:#1a3551;color:#9ac8f7;display:grid;place-items:center;font-size:10px;font-weight:bold}
+.bubble{max-width:96%;padding:12px 13px;border:1px solid #263b52;border-radius:15px 5px 15px 15px;background:linear-gradient(145deg,#142338,#111e30);font-size:12px;line-height:2;color:#e7eff8;box-shadow:0 5px 15px rgba(0,0,0,.1)}
+.bubble strong{color:#fff;font-weight:800}.accent{color:var(--mint);font-weight:700}
+.hero{height:106px;margin:0 0 10px;position:relative;overflow:hidden;border:1px solid rgba(112,164,190,.22);border-radius:15px;background:radial-gradient(ellipse at 50% 100%,rgba(70,190,157,.16),transparent 58%),linear-gradient(135deg,#142940,#102035 55%,#12283a)}
+.hero svg{width:100%;height:100%;display:block}
+.hero .tower{transform-origin:50% 100%;animation:float 5s ease-in-out infinite}
+.hero .spark{animation:sparkle 2.5s ease-in-out infinite}
+.hero .spark.d2{animation-delay:1s}
+.hero small{position:absolute;right:12px;bottom:7px;font-size:9px;color:#b9d1df}
+.question{margin-top:13px}
+.choices-title{font-size:10px;color:#8fa4ba;margin:1px 2px 8px}
+.choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.choice,.action-btn,.primary-btn,.secondary-btn{
+ border:1px solid #2a4058;border-radius:13px;background:linear-gradient(145deg,#172940,#132238);
+ color:#e8f1fa;cursor:pointer;position:relative;overflow:hidden;
+ transition:transform .16s,border-color .2s,background .2s,box-shadow .2s,filter .2s;
+}
+.choice{min-height:49px;display:flex;align-items:center;gap:8px;padding:8px 9px;text-align:right;font:600 10.5px/1.65 Tahoma,sans-serif}
+.choice:active,.action-btn:active,.primary-btn:active,.secondary-btn:active{transform:scale(.975)}
+.choice:focus-visible,.action-btn:focus-visible,.primary-btn:focus-visible,.secondary-btn:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.choice:before,.action-btn:before,.primary-btn:before{content:"";position:absolute;top:-50%;left:-80%;width:35%;height:200%;transform:rotate(22deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.11),transparent);transition:left .6s}
+.choice:hover:before,.action-btn:hover:before,.primary-btn:hover:before{left:145%}
+.choice:hover{border-color:#5a9e8d;transform:translateY(-1px)}
+.choice.selected{border-color:var(--mint);background:linear-gradient(145deg,#193c3a,#183346);box-shadow:0 0 0 2px rgba(107,224,178,.09),inset 0 0 18px rgba(107,224,178,.04)}
+.choice.selected:after{content:"✓";position:absolute;top:5px;left:6px;width:16px;height:16px;display:grid;place-items:center;border-radius:50%;font:700 10px Tahoma,sans-serif;color:#071a17;background:var(--mint);box-shadow:0 0 12px rgba(107,224,178,.3);animation:checkPop .28s ease both}
+.choice-icon{width:27px;height:27px;flex:0 0 27px;border-radius:9px;display:grid;place-items:center;color:var(--mint);background:rgba(107,224,178,.09);border:1px solid rgba(107,224,178,.14)}
+.choice-icon svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.choice-label{flex:1;min-width:0}.choice-arrow{width:12px;height:12px;flex:0 0 12px;color:#71869c}
+.choice:nth-child(3){grid-column:1/-1}.choice:nth-child(3) .choice-label{font-size:11.5px}
+.user-msg{display:flex;justify-content:flex-start;margin:14px 0;animation:messageIn .35s ease both}
+.user-bubble{max-width:84%;background:linear-gradient(135deg,#1c344d,#1a2e45);border:1px solid #304963;border-radius:14px 14px 5px 14px;padding:9px 12px;color:#e8f2fc;font-size:11.5px;line-height:1.8}
+.hidden{display:none!important}
+.followup{animation:messageIn .4s ease both}
+.quick-goals{display:grid;grid-template-columns:1fr;gap:7px;margin-top:8px}
+.goal{border:1px solid #2b455e;background:#14263a;color:#dceaf7;border-radius:11px;padding:10px;text-align:right;font-size:11px;cursor:pointer;transition:.2s}
+.goal:hover,.goal.active{border-color:var(--mint);background:#193b3a}
+.typing{display:flex;align-items:center;gap:9px;min-height:43px;padding:10px 13px;border:1px solid #263b52;border-radius:14px 5px 14px 14px;background:#122137;width:max-content;max-width:100%;animation:messageIn .3s ease both}
+.typing-dots{display:flex;align-items:center;gap:4px;height:15px}
+.typing-dots i{width:5px;height:5px;border-radius:50%;background:var(--mint);animation:dotWave 1.05s ease-in-out infinite}
+.typing-dots i:nth-child(2){animation-delay:.14s}.typing-dots i:nth-child(3){animation-delay:.28s}
+.typing-label{font-size:10px;color:#a9bdcf}
+.status-card{border:1px solid #29415a;border-radius:14px;background:linear-gradient(145deg,#122238,#0f1c2d);padding:12px;margin-top:2px;animation:messageIn .35s ease both}
+.status-head{display:flex;align-items:center;gap:9px}
+.status-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:rgba(107,224,178,.1);border:1px solid rgba(107,224,178,.18);color:var(--mint);position:relative}
+.status-icon svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.status-copy{flex:1;min-width:0}.status-title{font-size:11px;font-weight:700;color:#eaf3fb}.status-sub{font-size:9px;color:#8ea4ba;margin-top:4px}
+.orbit-loader{position:absolute;inset:-4px;border:1px dashed rgba(107,224,178,.6);border-radius:13px;animation:spin 5s linear infinite}
+.status-steps{display:flex;gap:5px;margin-top:12px}
+.status-step{flex:1;display:flex;align-items:center;gap:5px;color:#8196ab;font-size:8px;white-space:nowrap}
+.status-step:before{content:"";width:5px;height:5px;border-radius:50%;background:#40566c;flex:0 0 5px}
+.status-step.done{color:#a7dcca}.status-step.done:before{background:var(--mint);box-shadow:0 0 8px rgba(107,224,178,.45)}
+.status-step.current:before{background:var(--gold);box-shadow:0 0 8px rgba(231,199,123,.4);animation:onlinePulse 1s infinite}
+.skeleton-list{display:grid;gap:8px;margin-top:10px}
+.skeleton-card{height:78px;border:1px solid #293d53;border-radius:12px;background:#142338;display:flex;gap:10px;padding:8px;overflow:hidden;position:relative}
+.skeleton-card:after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(100deg,transparent 15%,rgba(176,207,229,.07) 45%,rgba(176,207,229,.13) 50%,rgba(176,207,229,.07) 55%,transparent 85%);animation:shimmer 1.45s ease-in-out infinite}
+.skeleton-image{width:70px;flex:0 0 70px;border-radius:8px;background:linear-gradient(135deg,#263d55,#1a2d42)}
+.skeleton-lines{flex:1;display:flex;flex-direction:column;gap:8px;padding-top:3px}
+.skeleton-line{height:7px;border-radius:99px;background:#263b51}.skeleton-line.wide{width:82%}.skeleton-line.mid{width:61%}.skeleton-line.short{width:38%}
+.skeleton-foot{display:flex;justify-content:space-between;margin-top:auto}.skeleton-foot span{height:6px;width:25%;border-radius:99px;background:#29465a}
+.property-card{border:1px solid #2c435b;border-radius:13px;overflow:hidden;background:#122137;margin-top:9px;animation:cardIn .45s cubic-bezier(.2,.75,.25,1) both}
+.property-top{display:flex;gap:10px;padding:9px}
+.property-thumb{width:82px;height:72px;flex:0 0 82px;border-radius:9px;background:linear-gradient(145deg,#365d72,#183348);position:relative;overflow:hidden;display:grid;place-items:center}
+.property-thumb svg{width:35px;height:35px;stroke:#9dd6cc;fill:none;stroke-width:1.2}
+.property-thumb:after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.1),transparent 70%);transform:translateX(-100%);animation:shimmer 2s infinite}
+.property-info{min-width:0;flex:1}.property-name{font-size:10px;font-weight:700;line-height:1.8}.property-detail{font-size:9px;color:#9cb0c4;line-height:1.8}.property-price{font-size:10px;color:var(--mint);font-weight:700;margin-top:4px}
+.visit-action{width:100%;display:flex;align-items:center;justify-content:center;gap:7px;padding:10px;border:0;border-top:1px solid #2b4056;background:#14283d;color:#dbe9f5;font-size:10px;cursor:pointer;transition:.22s}
+.visit-action svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.visit-action.added{background:rgba(54,151,117,.16);color:#8ce5bd}
+.visit-action.added svg{animation:checkPop .3s ease both}
+.visit-counter{font-size:9px;color:#a8c1d5;margin-top:8px}
+.primary-btn,.secondary-btn{width:100%;padding:11px 12px;font-size:10px;font-weight:700}
+.primary-btn{border-color:rgba(107,224,178,.35);background:linear-gradient(110deg,#3dba91,#69dfb4);color:#08231d;box-shadow:0 7px 18px rgba(59,184,143,.12)}
+.secondary-btn{background:#14243a;color:#d3e2f1;margin-top:7px}
+.primary-btn.loading{pointer-events:none;filter:saturate(.75);opacity:.9}
+.btn-spinner{width:13px;height:13px;border:2px solid rgba(5,35,27,.25);border-top-color:#08231d;border-radius:50%;display:inline-block;vertical-align:middle;animation:spin .7s linear infinite;margin-left:6px}
+.success-wrap{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid rgba(107,224,178,.25);background:rgba(39,118,92,.12);border-radius:13px;animation:messageIn .4s ease both}
+.success-mark{width:35px;height:35px;border-radius:50%;display:grid;place-items:center;background:rgba(107,224,178,.14);border:1px solid rgba(107,224,178,.4);color:var(--mint);flex:0 0 35px}
+.success-mark svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:30;stroke-dashoffset:30;animation:drawCheck .55s .1s ease forwards}
+.success-title{font-size:11px;font-weight:800;color:#b7f1d8}.success-sub{font-size:9px;color:#9eb8b3;margin-top:4px;line-height:1.7}
+.composer-wrap{flex:0 0 auto;padding:10px 12px max(11px,env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(8,15,26,.92),#0b1421);border-top:1px solid rgba(115,145,176,.13)}
+.composer{min-height:53px;border:1px solid #2a3e55;border-radius:14px;background:#101c2c;display:flex;align-items:center;gap:9px;padding:7px 9px 7px 7px;transition:border-color .2s,box-shadow .2s}
+.composer:focus-within{border-color:#5c9d91;box-shadow:0 0 0 3px rgba(107,224,178,.07)}
+.composer input{min-width:0;flex:1;background:transparent;border:0;outline:0;color:#eaf2fa;font:11px Tahoma,sans-serif}
+.composer input::placeholder{color:#8094aa}
+.send{width:36px;height:36px;border:0;border-radius:11px;background:linear-gradient(145deg,#75b7f5,#5598df);color:#071522;display:grid;place-items:center;cursor:pointer;transition:.2s}
+.send svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+.send:active{transform:scale(.92)}
+.hint{text-align:center;color:#71869b;font-size:9px;margin-top:7px}
+.lab{width:310px;max-width:calc(100vw - 30px);border:1px solid #263b52;border-radius:20px;background:linear-gradient(145deg,#101d2d,#0c1725);padding:18px;box-shadow:0 18px 55px rgba(0,0,0,.28)}
+.lab-kicker{font-size:9px;color:var(--mint);letter-spacing:.5px;margin-bottom:7px}
+.lab h2{font-size:16px;margin:0 0 8px}.lab p{font-size:10px;color:#9db0c4;line-height:1.9;margin:0 0 15px}
+.lab-group{border-top:1px solid #263b52;padding-top:12px;margin-top:12px}
+.lab-group h3{font-size:10px;color:#c6d6e5;margin:0 0 8px}
+.lab-actions{display:grid;gap:7px}
+.action-btn{padding:10px;text-align:right;font-size:10px;color:#dce9f5;background:#14263b}
+.action-btn:hover{border-color:#5d9b8d;background:#193348}
+.action-btn .num{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:7px;background:#203d53;color:#9ed8ca;margin-left:7px;font-size:9px}
+.lab-note{font-size:9px;color:#8298ad;line-height:1.8;margin-top:12px}
+.preview-tag{position:fixed;top:16px;left:18px;color:#9eb2c8;font-size:10px;background:rgba(18,31,48,.8);border:1px solid #263a51;border-radius:999px;padding:8px 12px}
+.toast{position:absolute;left:50%;bottom:91px;transform:translate(-50%,12px);opacity:0;pointer-events:none;background:#1b3d3b;border:1px solid rgba(107,224,178,.4);color:#bff4dc;border-radius:999px;padding:8px 13px;font-size:9px;white-space:nowrap;z-index:5;transition:.25s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@keyframes messageIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@keyframes cardIn{from{opacity:0;transform:translateY(13px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes dotWave{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-5px);opacity:1}}
+@keyframes shimmer{100%{transform:translateX(100%)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes checkPop{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.2)}100%{transform:scale(1);opacity:1}}
+@keyframes drawCheck{to{stroke-dashoffset:0}}
+@keyframes avatarPulse{0%{transform:scale(.94);opacity:.65}80%,100%{transform:scale(1.26);opacity:0}}
+@keyframes onlinePulse{0%,100%{box-shadow:0 0 0 0 rgba(107,224,178,.3)}50%{box-shadow:0 0 0 4px rgba(107,224,178,0)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes sparkle{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.2)}}
+@media(max-width:780px){
+ .layout{display:flex;flex-direction:column;align-items:center;padding:0;gap:16px}
+ .preview-tag{display:none}
+ .phone{width:100%;max-width:430px;height: min(850px,100dvh);min-height:650px;border:0;border-radius:0}
+ .lab{width:100%;max-width:430px;border-radius:18px;margin:0 12px 18px}
+}
+@media(max-width:355px){.identity-title{font-size:12px}.new-chat{font-size:10px;padding:0 7px}.choice{font-size:9.5px;padding:7px}}
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="preview-tag">پیش‌نمایش تعاملی · تست انیمیشن‌ها</div>
+<main class="layout">
+ <section class="phone" aria-label="پیش‌نمایش چت هوشمند ملک تبریز">
+  <header class="header">
+   <div class="identity">
+    <div class="avatar">م</div>
+    <div class="identity-copy">
+     <div class="identity-title">دستیار هوشمند مهندس احمدی</div>
+     <div class="identity-sub"><span class="online"></span> ملک تبریز · آنلاین</div>
+    </div>
+   </div>
+   <button class="new-chat" id="resetBtn" type="button">↻ گفتگوی جدید</button>
+  </header>
+  <div class="chat-scroll" id="chat">
+   <section class="msg">
+    <div class="msg-meta"><span class="mini-avatar">م</span> دستیار هوشمند مهندس احمدی</div>
+    <div class="hero">
+     <svg viewBox="0 0 360 130" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <g class="tower" opacity=".72"><path d="M37 110V51l28-15 28 15v59Z" fill="#315773" stroke="#83b6c8"/><path d="M49 58h9v12h-9zm18 0h9v12h-9zm-18 21h9v12h-9zm18 0h9v12h-9z" fill="#a5d9d4" opacity=".6"/></g>
+      <g class="tower" style="animation-delay:-2s" opacity=".72"><path d="M267 110V48l25-14 25 14v62Z" fill="#315773" stroke="#83b6c8"/><path d="M279 55h8v11h-8zm16 0h8v11h-8zm-16 20h8v11h-8zm16 0h8v11h-8z" fill="#a5d9d4" opacity=".6"/></g>
+      <g><path d="M130 111V34l50-24 50 24v77Z" fill="#4c9692" stroke="#b3e8d9"/><path d="m122 35 58-29 58 29" fill="none" stroke="#c1eee0" stroke-width="2"/><g fill="#b9eedc"><rect x="143" y="46" width="12" height="14" rx="2"/><rect x="174" y="46" width="12" height="14" rx="2"/><rect x="205" y="46" width="12" height="14" rx="2"/><rect x="143" y="72" width="12" height="14" rx="2"/><rect x="205" y="72" width="12" height="14" rx="2"/></g><path d="M169 111V92q11-15 22 0v19" fill="#17384b" stroke="#b4e8d9"/></g>
+      <circle class="spark" cx="105" cy="27" r="2" fill="#a8e8d7"/><circle class="spark d2" cx="251" cy="23" r="2" fill="#a8e8d7"/>
+      <path d="M18 113Q90 96 128 115T342 113" stroke="#71d5b3" stroke-opacity=".5" stroke-dasharray="4 7" fill="none"/>
+     </svg>
+     <small>از پیدا کردن ملک مناسب شروع کنیم</small>
+    </div>
+    <div class="bubble">من <strong>دستیار هوشمند مهندس احمدی در ملک تبریز</strong> هستم.<br>برای اینکه بهتر بتونم <span class="accent">کنارت باشم</span> و راهنماییت کنم، چند تا سؤال کوتاه ازت می‌پرسم.</div>
+   </section>
+   <section class="msg question" id="intentSection">
+    <div class="msg-meta"><span class="mini-avatar">م</span> دستیار هوشمند مهندس احمدی</div>
+    <div class="bubble">خب، بریم ببینیم دنبال چه کاری هستی؟ 🌱</div>
+    <div class="choices-title">یکی از گزینه‌ها رو انتخاب کن</div>
+    <div class="choice-grid" id="choices">
+     <button class="choice" data-choice="می‌خوام خرید انجام بدم"><span class="choice-icon">⌂</span><span class="choice-label">می‌خوام خرید انجام بدم</span><span class="choice-arrow">‹</span></button>
+     <button class="choice" data-choice="می‌خوام فروش انجام بدم"><span class="choice-icon">◇</span><span class="choice-label">می‌خوام فروش انجام بدم</span><span class="choice-arrow">‹</span></button>
+     <button class="choice" data-choice="خرید و فروش رو همزمان می‌خوام انجام بدم"><span class="choice-icon">⇄</span><span class="choice-label">خرید و فروش رو همزمان می‌خوام انجام بدم</span><span class="choice-arrow">‹</span></button>
+     <button class="choice" data-choice="می‌خوام اجاره کنم"><span class="choice-icon">⌑</span><span class="choice-label">می‌خوام اجاره کنم</span><span class="choice-arrow">‹</span></button>
+     <button class="choice" data-choice="می‌خوام اجاره بدم"><span class="choice-icon">⌂</span><span class="choice-label">می‌خوام اجاره بدم</span><span class="choice-arrow">‹</span></button>
+    </div>
+   </section>
+   <div class="user-msg hidden" id="userMsg"><div class="user-bubble" id="userText"></div></div>
+   <section class="msg followup hidden" id="followup">
+    <div class="msg-meta"><span class="mini-avatar">م</span> دستیار هوشمند مهندس احمدی</div>
+    <div class="bubble"><strong>چه عالی! 🤍</strong><br>حالا بهم بگو با چه هدفی می‌خوای خرید کنی</div>
+    <div class="quick-goals">
+     <button class="goal">برای سکونت خودم</button>
+     <button class="goal">برای سرمایه‌گذاری</button>
+     <button class="goal">برای تبدیل به احسن</button>
+    </div>
+   </section>
+   <section class="msg hidden" id="demoOutput">
+    <div class="msg-meta"><span class="mini-avatar">م</span> دستیار هوشمند مهندس احمدی</div>
+    <div id="outputContent"></div>
+   </section>
+  </div>
+  <footer class="composer-wrap">
+   <div class="composer">
+    <input id="chatInput" placeholder="درباره خانه بعدیتان بپرسید..." aria-label="متن پیام">
+    <button class="send" id="sendBtn" type="button" aria-label="ارسال پیام"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+   </div>
+   <div class="hint">برای ارسال پیام، Enter را بزنید · Shift + Enter برای خط جدید</div>
+  </footer>
+  <div class="toast" id="toast">با موفقیت انجام شد</div>
+ </section>
+
+ <aside class="lab">
+  <div class="lab-kicker">INTERACTION & LOADING LAB</div>
+  <h2>آزمایش انیمیشن‌ها</h2>
+  <p>هر دکمه را بزن تا رفتار همان مرحله را داخل چت ببینی. این بخش فقط پیش‌نمایش تعاملی است و به سرور یا CRM وصل نیست.</p>
+  <div class="lab-group">
+   <h3>لودینگ و پاسخ دستیار</h3>
+   <div class="lab-actions">
+    <button class="action-btn" data-demo="typing"><span class="num">۱</span>تایپ طبیعی دستیار</button>
+    <button class="action-btn" data-demo="search"><span class="num">۲</span>جست‌وجوی فایل‌های ملکی</button>
+    <button class="action-btn" data-demo="three"><span class="num">۳</span>بارگذاری سه آگهی</button>
+    <button class="action-btn" data-demo="next"><span class="num">۴</span>دریافت سه آگهی بعدی</button>
+   </div>
+  </div>
+  <div class="lab-group">
+   <h3>اکشن‌های مشتری</h3>
+   <div class="lab-actions">
+    <button class="action-btn" data-demo="visit"><span class="num">۵</span>افزودن ملک به لیست بازدید</button>
+    <button class="action-btn" data-demo="confirm"><span class="num">۶</span>ثبت نهایی درخواست بازدید</button>
+    <button class="action-btn" data-demo="send"><span class="num">۷</span>ارسال پیام از کادر گفتگو</button>
+   </div>
+  </div>
+  <div class="lab-note">قاعده طراحی: انیمیشن کوتاه و هدفمند، بدون تأخیر مصنوعی. در نسخه واقعی، پایان لودینگ باید با پاسخ واقعی API کنترل شود. حرکت‌ها با تنظیم کاهش حرکت سیستم نیز سازگار هستند.</div>
+ </aside>
+</main>
+
+<script>
+const chat=document.getElementById('chat');
+const output=document.getElementById('demoOutput');
+const outputContent=document.getElementById('outputContent');
+const toast=document.getElementById('toast');
+let toastTimer;
+function scrollDown(){requestAnimationFrame(()=>chat.scrollTo({top:chat.scrollHeight,behavior:'smooth'}))}
+function showToast(text){toast.textContent=text;toast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove('show'),1900)}
+function resetOutput(){output.classList.add('hidden');outputContent.innerHTML=''}
+function showOutput(html){outputContent.innerHTML=html;output.classList.remove('hidden');scrollDown()}
+function typingHTML(label='دستیار در حال آماده‌سازی پاسخ...'){return `<div class="typing"><span class="typing-dots"><i></i><i></i><i></i></span><span class="typing-label">${label}</span></div>`}
+function statusHTML(title,sub,steps=['دریافت درخواست','بررسی اطلاعات','آماده‌سازی نتیجه']){return `<div class="status-card"><div class="status-head"><span class="status-icon"><span class="orbit-loader"></span><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg></span><span class="status-copy"><span class="status-title">${title}</span><span class="status-sub">${sub}</span></span></div><div class="status-steps">${steps.map((s,i)=>`<span class="status-step ${i===0?'done':i===1?'current':''}">${s}</span>`).join('')}</div></div>`}
+function skeletons(n=3){return `<div class="skeleton-list">${Array.from({length:n},()=>`<div class="skeleton-card"><div class="skeleton-image"></div><div class="skeleton-lines"><div class="skeleton-line wide"></div><div class="skeleton-line mid"></div><div class="skeleton-foot"><span></span><span></span></div></div></div>`).join('')}</div>`}
+function propertyCard(i){return `<div class="property-card" style="animation-delay:${i*.09}s"><div class="property-top"><div class="property-thumb"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7"/></svg></div><div class="property-info"><div class="property-name">آپارتمان نمونه ${i} · ولیعصر</div><div class="property-detail">۱۲۵ متر · ۳ خواب · طبقه ۴</div><div class="property-price">۲۱ میلیارد تومان</div></div></div><button class="visit-action" data-visit><svg viewBox="0 0 24 24"><path d="M8 3v3m8-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z"/></svg>افزودن به لیست بازدید</button></div>`}
+function runDemo(type){
+ resetOutput();
+ if(type==='typing'){
+  showOutput(typingHTML());
+  setTimeout(()=>{if(!output.classList.contains('hidden'))showOutput(`<div class="bubble">ممنون، دارم اطلاعاتت رو بررسی می‌کنم تا پیشنهاد دقیق‌تری بدم. 🤍</div>`)},2300);
+ }
+ if(type==='search'){
+  showOutput(statusHTML('در حال جست‌وجوی فایل‌های مناسب','داریم فایل‌ها رو بر اساس شرایطی که گفتی بررسی می‌کنیم.',['دریافت نیاز','جست‌وجوی فایل','آماده‌سازی کارت‌ها'])+skeletons(2));
+  setTimeout(()=>{if(!output.classList.contains('hidden'))showOutput(`<div class="bubble">جست‌وجو انجام شد. فایل‌های متناسب با شرایطت آماده‌ان:</div>${propertyCard(1)}${propertyCard(2)}${propertyCard(3)}`)},3200);
+ }
+ if(type==='three'){
+  showOutput(statusHTML('در حال آماده‌سازی فایل‌ها','سه فایل اول در حال آماده‌سازی برای نمایش هستند.',['انتخاب فایل','آماده‌سازی عکس','نمایش آگهی'])+skeletons(3));
+  setTimeout(()=>{if(!output.classList.contains('hidden'))showOutput(`<div class="bubble">این سه فایل رو برات آماده کردم:</div>${propertyCard(1)}${propertyCard(2)}${propertyCard(3)}<div class="visit-counter">برای بازدید، زیر هر آگهی «افزودن به لیست بازدید» رو بزن.</div>`)},2900);
+ }
+ if(type==='next'){
+  showOutput(`<div class="typing"><span class="btn-spinner" style="border-color:#496178;border-top-color:var(--mint)"></span><span class="typing-label">در حال دریافت ۳ آگهی بعدی...</span></div>${skeletons(3)}`);
+  setTimeout(()=>{if(!output.classList.contains('hidden'))showOutput(`<div class="bubble">سه فایل بعدی هم آماده شد:</div>${propertyCard(4)}${propertyCard(5)}${propertyCard(6)}`)},2700);
+ }
+ if(type==='visit'){
+  showOutput(`<div class="bubble">این نمونه آگهی رو به لیست بازدید اضافه کن:</div>${propertyCard(1)}<div class="visit-counter" id="visitCounter">۰ ملک به لیست بازدید اضافه شده</div>`);
+ }
+ if(type==='confirm'){
+  showOutput(`<div class="bubble">درخواست بازدید برای این فایل‌ها ثبت بشه؟</div><div class="status-card"><div class="status-title">خلاصه لیست بازدید</div><div class="status-sub" style="margin-top:7px;line-height:2">۱. آپارتمان ۱۲۵ متری · ولیعصر<br>۲. آپارتمان ۱۴۰ متری · رشدیه</div><button class="primary-btn" id="confirmVisit" style="margin-top:12px">تأیید و ثبت درخواست بازدید</button><button class="secondary-btn" id="editVisit">بازبینی لیست</button></div>`);
+ }
+ if(type==='send'){
+  showOutput(typingHTML('پیام شما در حال ارسال است...'));
+  setTimeout(()=>{if(!output.classList.contains('hidden'))showOutput(`<div class="success-wrap"><span class="success-mark"><svg viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg></span><span><div class="success-title">پیام ارسال شد</div><div class="success-sub">پیامت با موفقیت به دستیار رسید.</div></span></div>`)},1250);
+ }
+}
+document.querySelectorAll('[data-demo]').forEach(btn=>btn.addEventListener('click',()=>runDemo(btn.dataset.demo)));
+document.getElementById('choices').addEventListener('click',e=>{
+ const b=e.target.closest('.choice');if(!b)return;
+ document.querySelectorAll('.choice').forEach(x=>{x.classList.remove('selected');x.setAttribute('aria-pressed','false')});
+ b.classList.add('selected');b.setAttribute('aria-pressed','true');
+ document.getElementById('userText').textContent=b.dataset.choice;
+ document.getElementById('userMsg').classList.remove('hidden');
+ document.getElementById('followup').classList.toggle('hidden',b.dataset.choice!=='می‌خوام خرید انجام بدم');
+ scrollDown();
+});
+document.addEventListener('click',e=>{
+ const visit=e.target.closest('[data-visit]');
+ if(visit){
+  if(visit.classList.contains('added'))return;
+  visit.classList.add('added');
+  visit.innerHTML=`<svg viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg>به لیست بازدید اضافه شد`;
+  const c=document.getElementById('visitCounter');if(c)c.textContent='۱ ملک به لیست بازدید اضافه شده';
+  showToast('ملک به لیست بازدید اضافه شد');
+ }
+ if(e.target.id==='confirmVisit'){
+  const btn=e.target;btn.classList.add('loading');btn.innerHTML='<span class="btn-spinner"></span>در حال ثبت درخواست...';
+  setTimeout(()=>{if(!btn.isConnected)return;btn.closest('.status-card').innerHTML=`<div class="success-wrap"><span class="success-mark"><svg viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg></span><span><div class="success-title">درخواست بازدید ثبت شد</div><div class="success-sub">خلاصه درخواست برای بررسی و هماهنگی ارسال شد.</div></span></div>`;scrollDown()},1800);
+ }
+ if(e.target.id==='editVisit')showToast('امکان بازبینی در مرحله بعدی جریان قرار می‌گیرد');
+ const goal=e.target.closest('.goal');if(goal){document.querySelectorAll('.goal').forEach(x=>x.classList.remove('active'));goal.classList.add('active');showToast('انتخابت ثبت شد')}
+});
+document.getElementById('sendBtn').addEventListener('click',()=>{
+ const input=document.getElementById('chatInput');if(!input.value.trim()){showToast('اول پیامت رو بنویس');return}
+ const text=input.value.trim();input.value='';
+ const row=document.createElement('div');row.className='user-msg';row.innerHTML=`<div class="user-bubble"></div>`;row.querySelector('.user-bubble').textContent=text;
+ chat.insertBefore(row,output);runDemo('send');scrollDown();
+});
+document.getElementById('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();document.getElementById('sendBtn').click()}});
+document.getElementById('resetBtn').addEventListener('click',()=>{
+ document.querySelectorAll('.choice').forEach(x=>x.classList.remove('selected'));
+ document.getElementById('userMsg').classList.add('hidden');document.getElementById('followup').classList.add('hidden');resetOutput();scrollDown();showToast('پیش‌نمایش گفتگو بازنشانی شد');
+});
+</script>
+</body>
+</html>

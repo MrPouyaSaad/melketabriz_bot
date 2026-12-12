@@ -1,0 +1,51 @@
+/* Price-distribution analysis page. Tokens come from design.css/app.css. */
+.pa-toolbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:start}
+.pa-toolbar label{display:grid;gap:8px;font-size:13px;min-width:0}
+.pa-toolbar select,.pa-toolbar input{width:100%;min-height:44px;box-sizing:border-box;font:inherit}
+.pa-toolbar select[multiple]{min-height:96px}
+.pa-toolbar-actions{display:flex;flex-wrap:wrap;gap:8px;grid-column:1/-1}
+.pa-hint{grid-column:1/-1;margin:0;color:var(--muted);font-size:12px;line-height:1.9}
+.pa-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-block:16px;font-size:13px}
+.pa-meta b{font-variant-numeric:tabular-nums}
+.pa-cache{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--muted)}
+.pa-cache.fresh{color:var(--brand);border-color:var(--brand)}
+.pa-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-block:20px}
+.pa-metric{padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);display:grid;gap:6px;min-width:0}
+.pa-metric strong{font-size:26px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pa-metric span{color:var(--muted);font-size:12px}
+.pa-card{margin-block:20px;position:relative}
+.pa-card-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:start;gap:12px;margin-bottom:16px}
+.pa-card h2{font-size:18px;margin:0 0 6px}
+.pa-card p{margin:0;color:var(--muted);font-size:13px}
+.pa-chart-scroll{overflow-x:auto;padding-bottom:6px}
+.pa-chart{display:flex;align-items:stretch;gap:10px;min-width:760px;height:320px;padding:8px 4px 0;border-bottom:1px solid var(--line)}
+.pa-bar-col{flex:1;min-width:48px;display:grid;grid-template-rows:20px minmax(0,1fr) 40px;gap:4px;height:100%}
+.pa-bar-value{font-size:12px;color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}
+.pa-bar-track{height:100%;display:flex;align-items:flex-end;justify-content:center}
+.pa-bar{width:100%;max-width:64px;border-radius:8px 8px 0 0;background:linear-gradient(180deg,var(--brand,#059669),var(--brand-soft,#d1fae5));min-height:2px;height:var(--pa-h,0%);transition:height .55s cubic-bezier(.2,.7,.2,1);cursor:pointer;outline-offset:3px}
+.pa-bar:hover,.pa-bar:focus-visible{filter:brightness(1.08)}
+.pa-bar-col.is-empty .pa-bar{background:var(--surface-2,#f1f5f9);border:1px dashed var(--line,#e2e8f0);min-height:4px}
+.pa-bar-label{font-size:11px;color:var(--muted,#64748b);text-align:center;line-height:1.6;overflow-wrap:anywhere}
+.pa-tooltip{position:absolute;z-index:5;pointer-events:none;background:var(--surface-elevated,var(--surface));color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;box-shadow:0 10px 24px rgba(15,23,42,.18);max-width:220px;line-height:1.7}
+.pa-table-wrap{margin-top:18px;overflow-x:auto}
+.pa-table{width:100%;border-collapse:collapse;font-size:13px}
+.pa-table caption{text-align:start;color:var(--muted);font-size:12px;padding-bottom:8px}
+.pa-table th,.pa-table td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:start;white-space:nowrap}
+.pa-table td{font-variant-numeric:tabular-nums}
+.pa-table tbody tr[data-max="1"]{background:var(--brand-soft)}
+.pa-report{display:grid;gap:10px;line-height:2;font-size:14px}
+.pa-report p{margin:0;color:var(--text);font-size:14px}
+.pa-warnings{margin:14px 0 0;padding-inline-start:20px;display:grid;gap:8px;color:var(--amber,var(--muted));font-size:13px;line-height:1.9}
+.pa-loading{display:grid;gap:16px;margin-block:20px}
+.pa-skeleton{border-radius:var(--radius);background:linear-gradient(90deg,var(--surface-2) 25%,var(--surface) 50%,var(--surface-2) 75%);background-size:200% 100%;animation:pa-shimmer 1.2s linear infinite}
+.pa-skeleton-chart{height:300px}
+.pa-skeleton-lines{height:140px}
+@keyframes pa-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+.pa-error{border-color:var(--red,#c0392b)}
+.pa-error h2{margin-top:0}
+.pa-empty{padding:28px;text-align:center;color:var(--muted)}
+.pa-badge-preview{display:inline-block;border:1px solid var(--amber,#b7791f);color:var(--amber,#b7791f);border-radius:999px;padding:2px 10px;font-size:12px}
+#price-analysis [hidden]{display:none!important}
+@media(max-width:1100px){.pa-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}.pa-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.pa-toolbar{grid-template-columns:1fr}.pa-metrics{grid-template-columns:1fr}.pa-toolbar-actions .button{flex:1}.pa-meta{gap:8px}.pa-chart{min-width:680px;height:260px}}
+@media(prefers-reduced-motion:reduce){.pa-bar,.pa-skeleton{transition:none;animation:none}}

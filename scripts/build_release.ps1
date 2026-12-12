@@ -81,7 +81,7 @@ $featureModules = @{
 }
 
 $excludedDirectories = @(
-    ".git", ".venv", ".vscode", ".ui-work", ".ssh", ".gnupg", ".aws", "__pycache__", "runtime_data", "private_receipts",
+    ".git", ".venv", ".vscode", ".ui-work", ".freebuff", ".ssh", ".gnupg", ".aws", "__pycache__", "runtime_data", "private_receipts",
     "private_media", "downloaded_images", "images", "build", "dist", ".pytest_cache",
     "private_catalogs", "private_backups", "stories", "shared", "cache", "locks", "logs", "artifacts",
     "credentials", "secrets"
@@ -91,7 +91,7 @@ $excludedFiles = @(
     "leads.jsonl", "share_cache.json", "property_image_cache.json", "runtime.worker.lock",
     "publish.config.psd1",
     "bot.lock",
-    "miniapp-auth-release-readiness.md"
+    "miniapp-auth-release-readiness.md", "chk2.py"
 )
 
 function Test-ExcludedFile {
@@ -140,7 +140,8 @@ try {
             "deploy\org-sandbox\central-visit-worker.service.example",
             "deploy\org-sandbox\reporter-worker.service.example",
             "deploy\migrations\20261204_0001_org_core.sql", "deploy\migrations\20261206_0002_ai_chat_reporter.sql",
-            "core\ai_chat_migrations\010_visit_report_routes.sql"
+            "core\ai_chat_migrations\010_visit_report_routes.sql", "core\ai_chat_migrations\012_central_chat_state.sql",
+            "core\ai_chat_migrations\013_central_visit_selection_groups.sql"
         )) {
             if (-not (Test-Path -LiteralPath (Join-Path $stage $required))) {
                 throw "Required release file is missing: $required"

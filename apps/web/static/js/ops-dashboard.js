@@ -59,7 +59,9 @@
     if (!bots.children.length) { const row = document.createElement('tr'); const cell = text('td', 'باتی ثبت نشده است.'); cell.colSpan = 5; row.append(cell); bots.append(row); }
   };
   const loadEvents = async () => {
-    const params = new URLSearchParams(new FormData(filters)); params.set('page', page); params.set('page_size', '25');
+    const params = new URLSearchParams();
+    for (const [key, value] of new FormData(filters)) { const clean = String(value).trim(); if (clean) params.set(key, clean); }
+    params.set('page', page); params.set('page_size', '25');
     const state = $('[data-state]'); state.classList.remove('is-error'); state.textContent = 'در حال دریافت رویدادها…';
     try {
       const response = await fetch(`${root.dataset.events}?${params}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });

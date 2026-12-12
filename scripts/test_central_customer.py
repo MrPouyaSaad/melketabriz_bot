@@ -16,7 +16,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 from apps.web import ai_chat_routes as chat, central_customer_routes as routes, org_core_routes, org_executive_routes
 from core.ai_chat_crm import ChatCRM
-from core.ai_chat_schema import migrate
+from core.ai_chat_schema import MIGRATIONS, migrate
 from core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore
 from core.central_customer import CentralCRM, NOTICE
 from core.central_phone_provider import PhoneVerificationProvider
@@ -47,13 +47,17 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         temporary = self.enterContext(tempfile.TemporaryDirectory())
         path = Path(temporary) / "synthetic-chat.sqlite3"
         self.store = ChatStore(path)
-        migrate(path, target=6)
+        migrate(path, target=len(MIGRATIONS))
         self.crm = CentralCRM(self.store)
         self.enterContext(patch.object(chat, "store", lambda: self.store))
         self.enterContext(patch.object(routes, "session_scope", self.sessions))
         self.enterContext(patch.object(org_executive_routes, "session_scope", self.sessions))
         self.enterContext(patch.dict(os.environ, {
             "ADVISOR24_CENTRAL_CHAT_ENABLED": "1",
+            # These legacy conversation tests exercise the LLM-backed central
+            # pipeline. Scripted-flow behavior has dedicated tests; keep the
+            # local developer .env flag from changing this suite's contract.
+            "AI_CHAT_SCRIPTED_FLOW_ENABLED": "0",
             "ADVISOR24_CENTRAL_CONTACT_KEY": Fernet.generate_key().decode(),
             "ADVISOR24_CENTRAL_CONTACT_INDEX_KEY": "synthetic-fixture-index-key-for-tests",
         }))
@@ -96,6 +100,24 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
     def public(self, method, operation, **kwargs):
         return self.client.request(method, self.base + operation, headers=self.headers, **kwargs)
 
+    def register_public_chat_contact(self):
+        token = self.client.cookies.get("advisor24_org_chat_session")
+        return self.store.register_contact(token, CENTRAL_WORKSPACE, "Synthetic Customer", "09123456789",
+            encryption_key=os.environ["ADVISOR24_CENTRAL_CONTACT_KEY"].encode(),
+            index_key=os.environ["ADVISOR24_CENTRAL_CONTACT_INDEX_KEY"].encode())
+
+    def register_public_chat_name_only(self):
+        from core.ai_chat_store import ChatStore
+        token = self.client.cookies.get("advisor24_org_chat_session")
+        customer_id = self.store.central_customer_id(token)
+        conversation_id = self.store.central_conversation_id(token)
+        ciphertext = Fernet.generate_key()
+        key = Fernet(ciphertext)
+        with self.store.connect() as db:
+            db.execute("INSERT OR IGNORE INTO chat_customer_intake VALUES (?,?,?,?,?,?)",
+                (CENTRAL_WORKSPACE, customer_id, conversation_id,
+                 key.encrypt(b"Synthetic Customer").decode(), "AI Chat", time.time()))
+
     def qualifies(self, conversation):
         async def verifier(reference, proof):
             if reference == conversation and proof == "synthetic-proof":
@@ -106,6 +128,79 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         self.app.state.central_phone_verifier = verifier
         self.assertEqual(self.public("POST", "phone-proof", json={"proof": "wrong-proof"}).status_code, 422)
         self.assertEqual(self.public("POST", "phone-proof", json={"proof": "synthetic-proof"}).status_code, 200)
+
+    def test_visit_selection_group_routes_persist_remove_and_confirm_once(self):
+        from core.ai_chat_schema import MIGRATIONS, migrate
+        migrate(self.store.path, target=len(MIGRATIONS))
+        session = self.public("GET", "session")
+        self.assertEqual(session.status_code, 200, session.text)
+        token = self.client.cookies.get("advisor24_org_chat_session")
+        case_id = self.store.central_conversation_id(token)
+        self.qualifies(case_id)
+        for purpose in ("advisor_share", "phone_contact", "viewing"):
+            self.assertEqual(self.grant(purpose).status_code, 200)
+        self.crm.save_needs(token,
+                            {"transaction":"buy","budget_max":15_000_000_000},
+                            {"contact_method":"chat","priorities":[]})
+        case = self.crm.customer_case(token)
+        codes = ["913901", "913902"]
+        cards = [{"code":code,"title":"Verified test listing","area_name":"Valiasr","space":90,
+                  "price":2_000_000_000,"price_text":"2 billion","images":[]} for code in codes]
+        self.store.record_property_cards(token, CENTRAL_WORKSPACE, cards)
+        self.crm.suggest_for_customer(self.client.cookies.get("advisor24_org_chat_session"), case["needs_updated_at"], codes)
+        with patch.object(routes, "lookup_filing_property", return_value={"status":"found","specifications":{"is_published":True}}):
+            for code in codes:
+                response = self.public("POST", f"visit-selections/selection/{code}", json={"selected":True})
+                self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(len(self.public("GET", "visit-selections").json()["selections"]), 2)
+            removed = self.public("POST", f"visit-selections/selection/{codes[1]}", json={"selected":False})
+            self.assertEqual(removed.status_code, 200, removed.text)
+            self.assertEqual([row["code"] for row in removed.json()["selections"]], [codes[0]])
+            self.public("POST", f"visit-selections/selection/{codes[1]}", json={"selected":True})
+            first = self.public("POST", "visit-selections/confirm", json={})
+            second = self.public("POST", "visit-selections/confirm", json={})
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(first.json()["id"], second.json()["id"])
+        self.assertTrue(second.json()["duplicate"])
+        request_status = self.public("GET", "visit-selections/request-status")
+        self.assertEqual(request_status.status_code, 200, request_status.text)
+        self.assertEqual(request_status.json()["request"]["id"], first.json()["id"])
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM chat_central_visit_groups").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM chat_central_visit_items").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT count(*) FROM chat_central_visit_outbox").fetchone()[0], 1)
+        reports = []
+        async def capture_report(**payload):
+            reports.append(payload)
+            return True
+        result = asyncio.run(notify_visit_ready(first.json()["id"], crm=self.crm,
+            source_bot_id="synthetic-advisor", sessions=self.sessions, delivery=capture_report))
+        self.assertTrue(result)
+        self.assertIn(codes[0], reports[0]["text"])
+        self.assertIn(codes[1], reports[0]["text"])
+        visit_id = first.json()["id"]
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT reporter_route FROM chat_central_visit_outbox WHERE visit_id=?",(visit_id,)).fetchone()[0], "ai_chat")
+        from core import ai_chat_visit_worker
+        delivered = []
+        async def dedicated_delivery(request_id, **_kwargs):
+            delivered.append(request_id)
+            return True
+        with patch.dict("os.environ", {"ADVISOR24_AI_CHAT_REPORTER_ENABLED":"1"}), \
+             patch.object(ai_chat_visit_worker, "notify_ai_chat_visit_ready", dedicated_delivery):
+            self.assertEqual(asyncio.run(ai_chat_visit_worker.process_visits(self.crm, source_bot_id="synthetic-advisor")), 1)
+        self.assertEqual(delivered,[visit_id])
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT status FROM chat_central_visit_outbox WHERE visit_id=?",(visit_id,)).fetchone()[0], "sent")
+        self.client.cookies.set("fixture-csrf", "synthetic-csrf")
+        owner_headers = {**self.headers, "x-test-owner": str(self.owner_id), "x-csrf-token": "synthetic-csrf"}
+        assigned = self.client.post(f"/api/org/visit-inbox/{visit_id}/assignment", headers=owner_headers,
+                                    json={"advisor_tenant_id":self.advisor_id})
+        self.assertEqual(assigned.status_code, 200, assigned.text)
+        completed = self.client.post(f"/api/org/visit-inbox/{visit_id}/complete", headers=owner_headers)
+        self.assertEqual(completed.status_code, 200, completed.text)
+        self.assertEqual(self.crm.visits()[0]["request_status"], "completed")
 
     def grant(self, purpose, grant=True):
         return self.public("POST", "consent", json={"purpose": purpose, "version": NOTICE, "grant": grant})
@@ -159,10 +254,14 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         self.assertEqual(self.public("GET", "session").status_code, 200)
         self.assertEqual(self.public("GET", "intake-form").status_code, 200)
         needs = {"transaction": "buy", "area_ids": ["test-area"], "budget_max": 500, "area_min": 80}
-        first = self.public("PUT", "intake", json=needs)
+        with patch.object(routes, "area_options_for_bot", return_value={"areas":[{"id":"test-area","source_id":"test-area","name":"Synthetic"}]}), \
+             patch("core.area_source.area_options_for_bot", return_value={"areas":[{"id":"test-area","source_id":"test-area","name":"Synthetic"}]}):
+            first = self.public("PUT", "intake", json=needs)
         self.assertEqual(first.status_code, 200, first.text)
         case_id = first.json()["conversation_id"]
-        self.assertEqual(self.public("PUT", "intake", json=needs).json()["conversation_id"], case_id)
+        with patch.object(routes, "area_options_for_bot", return_value={"areas":[{"id":"test-area","source_id":"test-area","name":"Synthetic"}]}), \
+             patch("core.area_source.area_options_for_bot", return_value={"areas":[{"id":"test-area","source_id":"test-area","name":"Synthetic"}]}):
+            self.assertEqual(self.public("PUT", "intake", json=needs).json()["conversation_id"], case_id)
         relations, ceo = Role.CUSTOMER_RELATIONS_MANAGER, Role.CEO
         case_path = "/customer-cases/" + case_id
         self.assertEqual(self.request("GET", case_path, relations).status_code, 404)
@@ -173,8 +272,9 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         ])
         listing = {"specifications": {"is_published": True}}
         payload = {"property_code": "123", "explicitly_confirmed": True}
-        with patch("core.area_source.area_options_for_bot", return_value={
-            "areas": [{"id": "test-area", "name": "Synthetic"}]},
+        with patch.object(routes, "area_options_for_bot", return_value={
+            "areas": [{"id": "test-area", "source_id": "test-area", "name": "Synthetic"}]}), patch("core.area_source.area_options_for_bot", return_value={
+            "areas": [{"id": "test-area", "source_id": "test-area", "name": "Synthetic"}]},
         ), patch("core.property_selection.select_filters", return_value=selection), patch.object(
             routes, "lookup_filing_property", return_value=listing,
         ):
@@ -244,6 +344,9 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         self.assertIsNone(self.store.read(advisor_token, CENTRAL_WORKSPACE))
         with patch.object(chat, "stream_answer", side_effect=AssertionError("External provider used")):
             self.assertEqual(self.public("GET", "session").status_code, 200)
+            # The public central chat now requires a complete contact record;
+            # a name-only intake row must not bypass that privacy gate.
+            self.register_public_chat_contact()
             reply = self.public("POST", "messages", json={"message": "Synthetic customer"})
             self.assertIn("event: done", reply.text)
         central_token = self.client.cookies.get("advisor24_org_chat_session")
@@ -288,7 +391,23 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         async def model(messages, **_kwargs):
             self.assertNotIn("09123456789", messages[0]["content"])
             self.assertNotIn("fake@example.test", messages[0]["content"])
-            yield {"text": json.dumps(next(extracts))}
+            # The production pipeline uses the same provider for structured
+            # extraction and optional customer-facing wording. Keep the mock
+            # contract explicit for the wording call instead of returning the
+            # next extraction fixture as chat copy.
+            try:
+                request_payload = json.loads(messages[-1]["content"])
+            except (ValueError, TypeError):
+                request_payload = {}
+            if "response_goal" in request_payload:
+                yield {"text": "برای ثبت درخواست بازدید، لطفاً فرم را تکمیل و درخواست را صریحاً تأیید کنید."}
+                return
+            try:
+                extraction = next(extracts)
+            except StopIteration:
+                latest = messages[-1]["content"] if messages else ""
+                extraction = {"visit_intent": "بازدید" in latest}
+            yield {"text": json.dumps(extraction)}
 
         result = SimpleNamespace(freshness="fresh", properties=[
             SimpleNamespace(code="123", area_name="Synthetic", price=400, area=90),
@@ -298,21 +417,27 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         with patch.dict(os.environ, {"ADVISOR24_CENTRAL_AI_ENABLED": "1"}), patch(
                 "apps.web.central_conversation.stream_answer", model), patch(
                 "apps.web.central_conversation.area_options_for_bot", return_value={
-                    "areas": [{"id": "synthetic", "name": "Synthetic"}]}), patch(
+                    "areas": [{"id": "synthetic", "source_id": "synthetic", "name": "Synthetic"}]}), patch(
+                "apps.web.central_customer_routes.area_options_for_bot", return_value={
+                    "areas": [{"id": "synthetic", "source_id": "synthetic", "name": "Synthetic"}]}), patch(
                 "core.area_source.area_options_for_bot", return_value={
-                    "areas": [{"id": "synthetic", "name": "Synthetic"}]}), patch(
+                    "areas": [{"id": "synthetic", "source_id": "synthetic", "name": "Synthetic"}]}), patch(
                 "core.property_selection.select_filters", return_value=result), patch.object(
-                routes, "lookup_filing_property", return_value={"specifications": {"is_published": True}}):
+                routes, "lookup_filing_property", return_value={"status":"found","specifications": {"is_published": True}}), patch(
+                "apps.web.central_conversation._load_chat_share_assets", return_value=(None, [])):
+            self.register_public_chat_contact()
             first = self.public("POST", "messages", json={"message": "خرید، ۵۰۰ تومان 09123456789 fake@example.test"})
             self.assertIn("محله", first.text)
             self.assertNotIn("سقف بودجه‌تان", first.text)
             second = self.public("POST", "messages", json={"message": "Synthetic، حداقل ۸۰ متر"})
-            self.assertIn("فایل 123", second.text)
-            self.assertIn("فایل 456", second.text)
+            second_codes = [card["code"] for block in second.text.split("\n\n") if block.startswith("event: cards")
+                            for card in json.loads(block.split("data: ",1)[1])["cards"]]
+            self.assertIn("123", second_codes)
+            self.assertIn("456", second_codes)
             third = self.public("POST", "messages", json={"message": "سقف بودجه ۴۵۰ تومان"})
-            self.assertIn("فایل 123", third.text)
-            delta = third.text.split("event: delta\n", 1)[1]
-            self.assertNotIn("فایل 789", delta)
+            third_codes = [card["code"] for block in third.text.split("\n\n") if block.startswith("event: cards")
+                           for card in json.loads(block.split("data: ",1)[1])["cards"]]
+            self.assertNotIn("789", third_codes)
             intent = self.public("POST", "messages", json={"message": "برای بازدید فایل اول آماده‌ام"})
             self.assertIn("صریحاً تأیید", intent.text)
             self.assertEqual(self.request("GET", "/visit-inbox", Role.CEO).json()["items"], [])

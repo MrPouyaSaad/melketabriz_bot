@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import sqlite3
 import time
@@ -128,7 +129,136 @@ class ChatStore:
             for message in messages:
                 if message.get("status") == "generating":
                     message["status"] = "interrupted"
-        return {"messages": messages, "active": active}
+        result = {"messages": messages, "active": active}
+        if workspace == CENTRAL_WORKSPACE:
+            result["conversation"] = self.read_central_state(token)
+        return result
+
+    def read_central_state(self, token):
+        """Load central scripted-flow state; callers must already own the session."""
+        session_id = self.digest(token)
+        with self.connect() as db:
+            if not self._central_flow_schema(db):
+                return None
+            row = db.execute("SELECT state_json FROM central_chat_state WHERE session_id=?", (session_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def advance_scripted_intro(self, token):
+        """Atomically create/deliver scheduled welcome messages exactly once."""
+        session_id = self.digest(token)
+        from core.ai_chat_flow import intro_queue, new_state
+        now = time.time()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._central_flow_schema(db):
+                return False
+            row = db.execute(
+                "SELECT s.messages,c.id,c.customer_id FROM sessions s JOIN chat_conversations c ON c.session_id=s.id "
+                "WHERE s.id=? AND s.expires>? AND c.workspace=?",
+                (session_id, now, CENTRAL_WORKSPACE),
+            ).fetchone()
+            if not row:
+                raise ChatConflict()
+            messages = json.loads(row[0])
+            conversation_id, customer_id = row[1], row[2]
+            state_row = db.execute("SELECT state_json FROM central_chat_state WHERE session_id=?", (session_id,)).fetchone()
+            state = json.loads(state_row[0]) if state_row else None
+            if state is None:
+                state = new_state(conversation_id, customer_id)
+                if not messages:
+                    state["intro_queue"] = intro_queue(now)
+            elif customer_id and not state.get("customer_id"):
+                state["customer_id"] = customer_id
+            queue = list(state.get("intro_queue") or [])
+            delivered = {item.get("id") for item in messages}
+            while queue and float(queue[0].get("due_at", now + 99)) <= now:
+                item = queue.pop(0)
+                message = item.get("message") or {}
+                if message.get("id") not in delivered:
+                    messages.append(message)
+                    delivered.add(message.get("id"))
+            state["intro_queue"] = queue
+            state["intro_started"] = bool(state.get("intro_started") or messages)
+            state["last_activity"] = now
+            db.execute(
+                "INSERT INTO central_chat_state VALUES (?,?,?,?) "
+                "ON CONFLICT(session_id) DO UPDATE SET conversation_id=excluded.conversation_id, "
+                "state_json=excluded.state_json, updated_at=excluded.updated_at",
+                (session_id, conversation_id, json.dumps(state, ensure_ascii=False, separators=(",", ":")), now),
+            )
+            next_due = float(queue[0]["due_at"]) if queue else 0
+            db.execute("UPDATE sessions SET messages=?,active=?,lease=? WHERE id=?",
+                       (json.dumps(messages, ensure_ascii=False), "scripted-intro" if queue else None, next_due, session_id))
+            return bool(queue)
+
+    def save_central_state(self, token, conversation_id, state):
+        """Atomically persist the central flow checkpoint and idempotency data."""
+        session_id = self.digest(token)
+        payload = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._central_flow_schema(db):
+                raise ChatConflict("central_flow_migration_required")
+            if not db.execute(
+                "SELECT 1 FROM sessions s JOIN chat_conversations c ON c.session_id=s.id "
+                "WHERE s.id=? AND s.expires>? AND c.workspace=? AND c.id=?",
+                (session_id, time.time(), CENTRAL_WORKSPACE, conversation_id),
+            ).fetchone():
+                raise ChatConflict()
+            db.execute(
+                "INSERT INTO central_chat_state VALUES (?,?,?,?) "
+                "ON CONFLICT(session_id) DO UPDATE SET conversation_id=excluded.conversation_id, "
+                "state_json=excluded.state_json, updated_at=excluded.updated_at",
+                (session_id, conversation_id, payload, time.time()),
+            )
+
+    def append_central_message(self, token, message):
+        """Append an idempotent scripted/system message to a central session."""
+        session_id = self.digest(token)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._can_use(db, token, CENTRAL_WORKSPACE):
+                raise ChatConflict()
+            row = db.execute("SELECT messages FROM sessions WHERE id=? AND expires>?",
+                             (session_id, time.time())).fetchone()
+            if not row:
+                raise ChatConflict()
+            messages = json.loads(row[0])
+            if not any(item.get("id") == message.get("id") for item in messages):
+                messages = (messages + [message])[-40:]
+                db.execute("UPDATE sessions SET messages=? WHERE id=?",
+                           (json.dumps(messages, ensure_ascii=False), session_id))
+            return messages
+
+    def delete_central_state(self, token):
+        with self.connect() as db:
+            if self._central_flow_schema(db):
+                db.execute("DELETE FROM central_chat_state WHERE session_id=?", (self.digest(token),))
+
+    @staticmethod
+    def _central_flow_schema(db):
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='central_chat_state'").fetchone() is not None
+
+    def central_flow_ready(self):
+        with self.connect() as db:
+            return self._central_flow_schema(db)
+
+    def central_visit_schema_ready(self):
+        with self.connect() as db:
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            return {"chat_central_visit_groups", "chat_central_visit_items", "chat_central_visit_selections"} <= tables
+
+    def central_conversation_id(self, token):
+        with self.connect() as db:
+            row = db.execute("SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?",
+                             (self.digest(token), CENTRAL_WORKSPACE)).fetchone()
+        return row[0] if row else None
+
+    def central_customer_id(self, token):
+        with self.connect() as db:
+            row = db.execute("SELECT customer_id FROM chat_conversations WHERE session_id=? AND workspace=?",
+                             (self.digest(token), CENTRAL_WORKSPACE)).fetchone()
+        return row[0] if row else None
 
     def contact_status(self, token, workspace):
         with self.connect() as db:
@@ -146,7 +276,7 @@ class ChatStore:
         return ChatCRM(self).register_chat_contact(workspace, token, name, mobile,
                                                    encryption_key=encryption_key, index_key=index_key)
 
-    def begin(self, token, text, retry, workspace=None):
+    def begin(self, token, text, retry, workspace=None, client_message_id=None):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if not self._can_use(db, token, workspace):
@@ -163,13 +293,18 @@ class ChatStore:
             if not row or row[1] and row[2] > time.time():
                 raise ChatConflict()
             messages = json.loads(row[0])
+            if not retry and client_message_id:
+                if not isinstance(client_message_id, str) or not re.fullmatch(r"[a-f0-9]{24}", client_message_id):
+                    raise ChatConflict("invalid_message_id")
+                if any(item.get("id") == client_message_id for item in messages):
+                    raise ChatConflict("duplicate_message")
             if retry:
                 index = next((i for i, m in enumerate(messages) if m["id"] == retry and m["role"] == "assistant"), -1)
                 if index < 1:
                     raise ChatConflict()
                 messages = messages[:index]
             else:
-                messages.append({"id": secrets.token_hex(12), "role": "user", "content": text})
+                messages.append({"id": client_message_id or secrets.token_hex(12), "role": "user", "content": text})
             answer = {"id": secrets.token_hex(12), "role": "assistant", "content": "", "status": "generating"}
             messages.append(answer)
             messages = messages[-40:]
@@ -198,6 +333,8 @@ class ChatStore:
             if not self._can_use(db, token, workspace):
                 raise ChatConflict()
             db.execute("DELETE FROM sessions WHERE id=?", (self.digest(token),))
+            if workspace == CENTRAL_WORKSPACE and self._central_flow_schema(db):
+                db.execute("DELETE FROM central_chat_state WHERE session_id=?", (self.digest(token),))
 
     def ownership_enabled(self):
         from core.ai_chat_crm import available
@@ -230,7 +367,7 @@ class ChatStore:
         now = time.time()
         with self.connect() as db:
             conversation_id = self._conversation_id(db, token, workspace)
-            for card in cards[:3]:
+            for card in cards[:24]:
                 code = str(card.get("code", ""))
                 if code:
                     db.execute("INSERT OR IGNORE INTO chat_property_cards VALUES (?,?,?,?,?)",
@@ -239,6 +376,9 @@ class ChatStore:
             return conversation_id
 
     def like_property(self, token, workspace, code):
+        return self.set_property_like(token, workspace, code, True)
+
+    def set_property_like(self, token, workspace, code, liked):
         code = str(code).strip()
         if not code or len(code) > 32:
             raise ChatConflict()
@@ -248,9 +388,42 @@ class ChatStore:
                                (workspace, conversation_id, code)).fetchone()
             if not exists:
                 raise ChatConflict()
-            db.execute("INSERT OR IGNORE INTO chat_property_likes VALUES (?,?,?,?)",
-                       (workspace, conversation_id, code, time.time()))
-            return {"conversation_id": conversation_id, "property_code": code, "liked": True}
+            if liked:
+                db.execute("INSERT OR IGNORE INTO chat_property_likes VALUES (?,?,?,?)",
+                           (workspace, conversation_id, code, time.time()))
+            else:
+                db.execute("DELETE FROM chat_property_likes WHERE workspace=? AND conversation_id=? AND property_code=?",
+                           (workspace, conversation_id, code))
+            count = db.execute("SELECT COUNT(*) FROM chat_property_likes WHERE workspace=? AND conversation_id=?",
+                               (workspace, conversation_id)).fetchone()[0]
+            return {"conversation_id": conversation_id, "property_code": code,
+                    "liked": bool(liked), "liked_count": int(count)}
+
+    def liked_property_codes(self, token, workspace):
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT property_code FROM chat_property_likes WHERE workspace=? AND conversation_id="
+                "(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?) ORDER BY liked_at",
+                (workspace, self.digest(token), workspace)).fetchall()
+        return [row[0] for row in rows]
+
+    def property_cards_by_codes(self, token, workspace, codes):
+        wanted = [str(code) for code in (codes or []) if str(code)]
+        if not wanted:
+            return {}
+        placeholders = ",".join("?" * len(wanted))
+        with self.connect() as db:
+            rows = db.execute(
+                f"SELECT property_code, card_json FROM chat_property_cards WHERE workspace=? AND conversation_id="
+                f"(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?) AND property_code IN ({placeholders})",
+                (workspace, self.digest(token), workspace, *wanted)).fetchall()
+        found = {}
+        for code, card_json in rows:
+            try:
+                found[str(code)] = json.loads(card_json)
+            except (TypeError, ValueError):
+                continue
+        return found
 
     @staticmethod
     def _workspace_open(db, workspace):

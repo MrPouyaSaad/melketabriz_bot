@@ -895,16 +895,18 @@ async def _apply_fallback_needs(crm, token, state, latest):
     return needs, state, visit_intent, area_needs_clarification, area_resolution, True
 
 
-def _load_chat_share_assets(code: str) -> tuple[str | None, list[str]]:
-    """Load the bot-formatted Share text and published gallery for one code."""
+def _chat_delivery_source():
     try:
         from core.property_selection import delivery_source
 
-        source = delivery_source("tenant_001")
+        return delivery_source("tenant_001")
     except Exception:
-        source = None
+        return None
 
-    template = None
+
+def _load_share_template(code: str):
+    """Bot-formatted Share template for one code, or None. No gallery work."""
+    source = _chat_delivery_source()
     try:
         from bot.share_api import fetch_share_template_result
 
@@ -915,11 +917,15 @@ def _load_chat_share_assets(code: str) -> tuple[str | None, list[str]]:
             and str(result.get("code") or "").strip() == code
             and isinstance(result.get("template"), str)
         ):
-            template = result["template"]
+            return result["template"]
     except Exception:
-        template = None
+        return None
+    return None
 
-    images = []
+
+def _load_gallery_images(code: str) -> list[str]:
+    """Published gallery URLs via the bot gallery fetcher (fallback path only)."""
+    source = _chat_delivery_source()
     try:
         from apps.web.property_api_routes import _public_images
         from bot.api_client import fetch_images_by_code
@@ -929,11 +935,40 @@ def _load_chat_share_assets(code: str) -> tuple[str | None, list[str]]:
             source=source,
             return_status=True,
         )
-        images = [item["image"] for item in _public_images(gallery) if item.get("image")]
+        return [item["image"] for item in _public_images(gallery) if item.get("image")]
     except Exception:
-        images = []
+        return []
 
-    return template, images
+
+def _load_chat_share_assets(code: str) -> tuple[str | None, list[str]]:
+    """Load the bot-formatted Share text and published gallery for one code."""
+    return _load_share_template(code), _load_gallery_images(code)
+
+
+def _build_concurrency() -> int:
+    try:
+        return max(1, min(24, int(os.getenv("AI_CHAT_BUILD_CONCURRENCY") or 16)))
+    except (TypeError, ValueError):
+        return 16
+
+
+# Supplementary per-card fetches (Share template / fallback gallery) are
+# awaited at most this long; the exact-code lookup keeps its own 8s budget.
+_CARD_ASSET_TIMEOUT = 10.0
+
+
+async def _build_card_assets(code: str, candidate):
+    """Build one display card from already-fetched search/verification data.
+
+    Zero upstream detail requests: ``candidate_properties`` stage-2 detailed
+    rows (fetched for hard-filter verification — that dependency stays) now
+    also carry title/media/short specs, so list rendering never triggers a
+    per-card Info-by-code or Share request. Full details load lazily when
+    the details dialog opens (``GET .../cards/{code}/details``).
+    """
+    return _build_ui_card(
+        {}, candidate,
+        display_text=_format_chat_property_text(code, candidate, {}, None))
 
 
 def _sanitize_chat_property_text(value: str) -> str:
@@ -1024,15 +1059,63 @@ def _format_chat_property_text(code, candidate, specs, share_template):
     return _sanitize_chat_property_text(text) or _card_text(specs, candidate)
 
 
+def _card_detail_text(value):
+    """Sanitized public detail text (description/advantages) or None."""
+    detail = value.strip() if isinstance(value, str) else ""
+    if not detail:
+        return None
+    try:
+        from property_mcp_impl.descriptions import _public_description
+
+        detail, _redacted = _public_description(detail)
+    except Exception:
+        pass
+    detail = str(detail or "").strip()
+    return detail[:4000] or None
+
+
+def _card_number(value):
+    if value in (None, ""):
+        return None
+    try:
+        return float(str(value).replace(",", "").replace("٬", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _card_price_per_meter(price, space, specs):
+    stated = _card_number((specs or {}).get("price_per_meter"))
+    if stated is not None and stated > 0:
+        return round(stated)
+    total, area = _card_number(price), _card_number(space)
+    if total is not None and area is not None and total > 0 and area > 0:
+        return round(total / area)
+    return None
+
+
+def _abs_media_url(value):
+    """Absolute media URL (CDN-joined once) or None; data/blob pass through."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    url = value.strip()
+    if url.startswith(("data:", "blob:")):
+        return url
+    from core.property_engine.normalizer import _absolute
+
+    return _absolute(url)
+
+
 def _build_ui_card(specs, candidate, *, display_text=None, images=None):
+    specs = specs or {}
+    candidate = candidate or {}
     price = _first_value(specs.get("price"), candidate.get("price"))
     space = _first_value(specs.get("space"), candidate.get("area"))
     floor = _first_value(specs.get("floor"), candidate.get("floor"))
 
     card = {
         "code": candidate.get("code"),
-        "title": specs.get("title") or "آگهی ملکی",
-        "area_name": specs.get("area") or candidate.get("area_name"),
+        "title": specs.get("title") or candidate.get("title") or "آگهی ملکی",
+        "area_name": specs.get("area") or candidate.get("area_name") or candidate.get("area"),
         "price": price,
         "price_text": _compact_price(price),
         "space": space,
@@ -1043,23 +1126,73 @@ def _build_ui_card(specs, candidate, *, display_text=None, images=None):
         "units_per_floor": _first_value(specs.get("units_per_floor"), candidate.get("units_per_floor")),
         "build_type": _first_value(specs.get("build_type"), candidate.get("build_type")),
         "doc_type": _first_value(specs.get("doc_type"), candidate.get("doc_type")),
+        "direction": _first_value(specs.get("direction"), candidate.get("direction")),
+        "total_floors": _first_value(specs.get("total_floors"), candidate.get("total_floors")),
+        "year": _first_value(specs.get("year"), candidate.get("year")),
+        "price_per_meter": _card_price_per_meter(price, space, specs if specs.get("price_per_meter") is not None else candidate),
+        "description": _card_detail_text(specs.get("description") or candidate.get("description")),
+        "advantages": _card_detail_text(specs.get("advantages") or candidate.get("amenities")),
         "unverified": candidate.get("unverified") or [],
         "display_text": display_text or _card_text(specs, candidate),
         "sent": True,
         "liked": False,
     }
 
-    image_items = images if isinstance(images, list) else []
+    image_items = images if isinstance(images, list) and images else []
     if not image_items:
         image_items = specs.get("images") if isinstance(specs.get("images"), list) else []
+    if not image_items and isinstance(candidate.get("images"), list) and candidate.get("images"):
+        image_items = candidate["images"]
+    if not image_items and candidate.get("primary_image"):
+        image_items = [candidate["primary_image"]]
+    candidate_thumbs = candidate.get("thumbnails") if isinstance(candidate.get("thumbnails"), list) else []
     image_urls = []
-    for item in image_items:
-        image_url = item.get("image") if isinstance(item, dict) else item
-        if isinstance(image_url, str) and image_url.startswith("https://") and image_url not in image_urls:
-            image_urls.append(image_url)
+    thumbnail_urls = []
+    for index, item in enumerate(image_items):
+        raw_image = item.get("image") if isinstance(item, dict) else item
+        image_url = _abs_media_url(raw_image)
+        if not image_url or image_url in image_urls:
+            continue
+        image_urls.append(image_url)
+        raw_thumb = item.get("thumbnail") if isinstance(item, dict) else None
+        if index < len(candidate_thumbs):
+            raw_thumb = raw_thumb or candidate_thumbs[index]
+        thumb = _abs_media_url(raw_thumb)
+        if not thumb and "/images/" in image_url:
+            thumb = image_url.replace("/images/", "/thumbnail/", 1)
+        thumbnail_urls.append(thumb or image_url)
 
     if image_urls:
         card["images"] = image_urls[:8]
+        # Cards render thumbnails; Dialog/Gallery renders main images (Phase 11).
+        card["thumbnails"] = thumbnail_urls[:8]
+
+    # Additive unified-engine dimensions (never merged into one another).
+    for key in ("building_type", "category_id", "trade_type_code"):
+        if specs.get(key) not in (None, ""):
+            card[key] = specs[key]
+    if isinstance(specs.get("details"), list) and specs["details"]:
+        # Full normalized display list (details[] + inputs-only), already
+        # filtered/deduped by the DTO builder; re-clean defensively here.
+        try:
+            from core.filing_review import clean_display_items
+            cleaned = clean_display_items(specs["details"])
+        except Exception:
+            cleaned = [item for item in specs["details"] if isinstance(item, dict)]
+        if cleaned:
+            card["details"] = cleaned[:60]
+    amenity_source = specs.get("amenity_items") or candidate.get("amenities")
+    if isinstance(amenity_source, list) and amenity_source:
+        card["amenity_items"] = [str(item) for item in amenity_source if str(item).strip()][:24]
+    elif isinstance(amenity_source, str) and amenity_source.strip():
+        card["amenity_items"] = [part.strip() for part in amenity_source.split("،") if part.strip()][:24]
+    if isinstance(specs.get("descriptions"), list) and specs["descriptions"]:
+        paragraphs = [str(p).strip() for p in specs["descriptions"] if str(p).strip()][:20]
+        if paragraphs:
+            card["descriptions"] = paragraphs
+            joined = _card_detail_text("\n\n".join(paragraphs))
+            if joined:
+                card["description"] = joined
 
     return card
 
@@ -1134,6 +1267,70 @@ async def _customer_reply(history, goal, server_context, fallback):
 
     answer = "".join(chunks).strip()
     return answer or fallback
+
+
+async def scripted_search_page(token, store, flow_state):
+    """Search one stable source page and build existing verified Advisor24 cards."""
+    from apps.web.central_customer_routes import candidate_properties
+    from core.area_source import resolve_source_area_names
+
+    answers = flow_state.get("collected_answers") or {}
+    selected = flow_state.get("selected_path")
+    if selected not in {"buy", "buy_sell"}:
+        return [], "جست‌وجوی خودکار فایل فعلاً برای مسیر خرید در دسترس است؛ اطلاعات درخواستت ثبت شده تا همکاران بررسی کنند."
+    requirements = {"transaction": "buy"}
+    flow_answers = {**answers, "selected_path": selected}
+    if selected == "buy_sell":
+        flow_answers["related_requests"] = {
+            "purchase": {"transaction": "buy", "status": "needs_assessment"},
+            "sale": {"transaction": "sell", "status": "needs_assessment"},
+        }
+    for key in ("property_type", "budget_min", "budget_max", "area_min", "area_max", "whole_city"):
+        if key in answers:
+            requirements[key] = answers[key]
+    requested_areas = answers.get("area_names") or ([answers["area_name"]] if answers.get("area_name") else [])
+    if requested_areas and not answers.get("whole_city"):
+        resolution = await run_in_threadpool(resolve_source_area_names, "tenant_001", requested_areas)
+        if not resolution.get("area_ids") or resolution.get("unknown") or resolution.get("ambiguous"):
+            return [], "نام محله در فهرست فعال مناطق تأیید نشد. لطفاً منطقه را تغییر بده یا «فرقی نمی‌کنه، خودت پیشنهاد بده» را انتخاب کن."
+        requirements["area_ids"] = resolution["area_ids"]
+    if not requirements.get("whole_city") and not requirements.get("area_ids"):
+        return [], "برای جست‌وجو منطقه لازم است؛ لطفاً فیلتر منطقه را تکمیل کن."
+    if not requirements.get("budget_max"):
+        return [], "برای جست‌وجوی فایل، لطفاً بودجه را با واحد تومان، میلیون یا میلیارد مشخص کن."
+    if requirements.get("property_type") == "commercial":
+        return [], "جست‌وجوی این نوع ملک نیازمند بررسی همکاران است؛ اطلاعاتت ثبت می‌شود."
+    if requirements.get("property_type") == "land":
+        # Registry-driven: residential land is auto-searched only while the
+        # Unified Property Engine registry marks it provider-supported.
+        from core.property_engine.registry import is_provider_supported
+        if not is_provider_supported("land_residential"):
+            return [], "جست‌وجوی زمین و کلنگی از این فهرست پشتیبانی نمی‌شود؛ درخواستت برای بررسی ثبت می‌شود."
+
+    crm = CentralCRM(store)
+    crm.save_needs(token, requirements, {"contact_method": "chat", "priorities": [], "flow_answers": flow_answers})
+    case = await run_in_threadpool(crm.customer_case, token)
+    page_no = max(1, int(flow_state.get("source_page") or 1))
+    candidates = await run_in_threadpool(candidate_properties, requirements, page=page_no, shortlist_size=24)
+    sent = set(map(str, flow_state.get("sent_property_ids") or []))
+    candidates = [candidate for candidate in (candidates or []) if str(candidate.get("code") or "") not in sent]
+    if not candidates:
+        return [], "فعلاً فایل منطبق دیگری پیدا نشد. می‌تونی منطقه یا ویژگی‌ها را تغییر بدهی یا از همکار مشاور راهنمایی بخواهی."
+
+    build_semaphore = asyncio.Semaphore(_build_concurrency())
+
+    async def build(candidate):
+        code = str(candidate.get("code") or "").strip()
+        async with build_semaphore:
+            return await _build_card_assets(code, candidate)
+
+    cards = await asyncio.gather(*(build(candidate) for candidate in candidates))
+    cards = [card for card in cards if card.get("code")]
+    if not cards:
+        return [], "فایل قابل‌نمایشی پیدا نشد؛ شرایط جست‌وجو را می‌توانی تغییر بدهی."
+    await run_in_threadpool(store.record_property_cards, token, CENTRAL_WORKSPACE, cards)
+    await run_in_threadpool(crm.suggest_for_customer, token, case["needs_updated_at"], [card["code"] for card in cards])
+    return cards, None
 
 
 async def central_answer(history, token, store):
@@ -1325,36 +1522,12 @@ async def central_answer(history, token, store):
             [item["code"] for item in candidates if item.get("code")],
         )
 
+        build_semaphore = asyncio.Semaphore(_build_concurrency())
+
         async def build_candidate_card(candidate):
             code = str(candidate.get("code") or "").strip()
-            detail_result, share_result = await asyncio.gather(
-                asyncio.wait_for(
-                    run_in_threadpool(
-                        lookup_filing_property,
-                        code,
-                        include_images=True,
-                    ),
-                    timeout=8.0,
-                ),
-                asyncio.wait_for(
-                    run_in_threadpool(_load_chat_share_assets, code),
-                    timeout=30.0,
-                ),
-                return_exceptions=True,
-            )
-
-            verified = detail_result if isinstance(detail_result, dict) else {}
-            specs = verified.get("specifications", {}) if verified.get("status") == "found" else {}
-            share_template, gallery = share_result if (
-                isinstance(share_result, tuple) and len(share_result) == 2
-            ) else (None, [])
-
-            return _build_ui_card(
-                specs,
-                candidate,
-                display_text=_format_chat_property_text(code, candidate, specs, share_template),
-                images=gallery,
-            )
+            async with build_semaphore:
+                return await _build_card_assets(code, candidate)
 
         cards = await asyncio.gather(*(build_candidate_card(item) for item in candidates))
 

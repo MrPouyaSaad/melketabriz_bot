@@ -45,6 +45,52 @@ def _log(tag: str, msg: str):
 # ============================================================
 
 def build_api_params(state: UserState) -> dict:
+    # Unified Property Engine path (Phase 6/13): identical provider params
+    # for the supported categories; unknown free-text ptypes keep the exact
+    # legacy mapping below so no existing Bale search changes behaviour.
+    try:
+        from core.property_engine import (
+            PropertyQuery, TradeType, build_provider_params, engine_enabled,
+            resolve_category_id,
+        )
+        if engine_enabled():
+            legacy_ptype = state.ptype if state.ptype and state.ptype != "any" else None
+            resolved = resolve_category_id(legacy_ptype) if legacy_ptype else None
+            if legacy_ptype is None or resolved in {"apartment", "house_courtyard", "shop", "land_residential"}:
+                rental = is_rental(state)
+                query = PropertyQuery(
+                    trade_type=(TradeType.RENT_AND_MORTGAGE if rental else TradeType.SALE) if state.trade else None,
+                    property_types=[resolved] if resolved else [],
+                    area_ids=list(state.area_ids or []),
+                    price_min=None if rental else state.price_min,
+                    price_max=None if rental else state.price_max,
+                    deposit_min=state.price_min if rental else None,
+                    deposit_max=state.price_max if rental else None,
+                    space_min=state.space_min, space_max=state.space_max,
+                    floor_min=state.floor_min, floor_max=state.floor_max,
+                    rooms_min=state.rooms_min, rooms_max=state.rooms_max,
+                    total_floors_min=state.total_floors_min,
+                    total_floors_max=state.total_floors_max,
+                    units_min=state.units_min, units_max=state.units_max,
+                    construct_types=list(getattr(state, "construct_types", None) or []),
+                    deed_types=list(getattr(state, "deed_types", None) or []),
+                    elevator=getattr(state, "elevator", None),
+                    parking=getattr(state, "parking", None),
+                    warehouse=getattr(state, "warehouse", None),
+                    installation=getattr(state, "installation", None),
+                    luxury=getattr(state, "luxury", None),
+                    ocasion=getattr(state, "ocasion", None),
+                    urgent=getattr(state, "urgent", None),
+                )
+                params, _unsupported = build_provider_params(query)
+                if rental and state.trade:
+                    params["tradeTypeName"] = "رهن و اجاره"
+                elif state.trade and not rental:
+                    params["tradeTypeName"] = {"خرید": "فروش", "رهن و اجاره": "رهن و اجاره"}.get(state.trade, "فروش")
+                return params
+    except Exception:
+        pass
+
     params = {}
     if state.trade:
         mapping = {"خرید": "فروش", "رهن و اجاره": "رهن و اجاره"}

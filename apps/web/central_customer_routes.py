@@ -107,6 +107,10 @@ class Visit(Input):
     explicitly_confirmed: bool = Field(strict=True)
 
 
+class VisitSelection(Input):
+    selected: bool = Field(strict=True)
+
+
 class Disposition(Input):
     next_action: Literal["await_details", "review_options", "await_customer", "closed"]
 
@@ -368,6 +372,49 @@ def customer_suggestions(token: str = Depends(customer_session)):
     }
 
 
+@public.get("/visit-selections")
+def get_visit_selections(token: str = Depends(customer_session)):
+    return {"selections": invoke(service().visit_selections, token)}
+
+
+@public.get("/visit-selections/request-status")
+def get_visit_request_status(token: str = Depends(customer_session)):
+    return {"request": invoke(service().latest_visit_request, token)}
+
+
+@public.post("/visit-selections/selection/{property_code}")
+def toggle_visit_selection(property_code: str, payload: VisitSelection, token: str = Depends(customer_session)):
+    if not re.fullmatch(r"[0-9]{3,32}", property_code):
+        raise HTTPException(422, "Invalid property code")
+    if payload.selected:
+        try:
+            listing = lookup_filing_property(property_code, include_images=True)
+        except Exception:
+            raise HTTPException(503, "Property verification unavailable") from None
+        specs = listing.get("specifications", {}) if isinstance(listing, dict) else {}
+        if listing.get("status") != "found" or not specs.get("is_published"):
+            raise HTTPException(409, "Property not currently available")
+    return {"selections": invoke(service().toggle_visit_selection, token, property_code, payload.selected)}
+
+
+@public.post("/visit-selections/confirm")
+def confirm_visit_selections(token: str = Depends(customer_session)):
+    crm = service()
+    selections = invoke(crm.visit_selections, token)
+    if not selections and not invoke(crm.has_confirmed_visit_request, token):
+        raise HTTPException(409, "visit_selection_empty")
+    for selected in selections:
+        try:
+            detail = lookup_filing_property(selected["code"], include_images=False)
+        except Exception:
+            raise HTTPException(503, "Property verification unavailable") from None
+        specs = detail.get("specifications", {}) if isinstance(detail, dict) else {}
+        if detail.get("status") != "found" or not specs.get("is_published"):
+            raise HTTPException(409, "property_not_available")
+    result = invoke(crm.confirm_visit_selections, token)
+    return {**result, "selections": []}
+
+
 # ---------------------------------------------------------------------------
 # Internal customer-relations routes
 # ---------------------------------------------------------------------------
@@ -583,6 +630,18 @@ def _verify_against_needs(row, needs):
     return list(dict.fromkeys(conflicts)), list(dict.fromkeys(unverified))
 
 
+def _absolute_media(url):
+    """Absolute CDN URL for a provider media value, or None when unusable."""
+    if not isinstance(url, str) or not url.strip():
+        return None
+    value = url.strip()
+    if value.startswith(("data:", "blob:")):
+        return value
+    from core.property_engine.normalizer import _absolute
+
+    return _absolute(value)
+
+
 def _row_dict(row, needs):
     conflicts, unverified = _verify_against_needs(row, needs)
     area = _as_number(getattr(row, "area", None))
@@ -591,14 +650,26 @@ def _row_dict(row, needs):
 
     return {
         "code": row.code,
+        "title": _clean_text(getattr(row, "title", None)) or None,
         "area_name": getattr(row, "area_name", None),
         "price": getattr(row, "price", None),
+        "price_per_meter": getattr(row, "price_per_square_meter", None),
         "area": area if area and area > 1 else None,
         "floor": _as_floor(getattr(row, "floor", None)),
         "rooms": rooms,
         "units_per_floor": units,
         "build_type": _clean_text(getattr(row, "build_type", None)) or None,
         "doc_type": _clean_text(getattr(row, "doc_type", None)) or None,
+        "direction": _clean_text(getattr(row, "direction", None)) or None,
+        "total_floors": _as_number(getattr(row, "total_floors", None)),
+        "year": _as_number(getattr(row, "construction_year", None)),
+        "description": _clean_text(getattr(row, "description", None)) or None,
+        "amenities": _clean_text(getattr(row, "amenities", None)) or None,
+        # Media already present on the verification row — carrying it here
+        # lets card rendering run with zero extra upstream detail requests.
+        "images": [url for url in (_absolute_media(u) for u in (getattr(row, "images", ()) or ())) if url],
+        "thumbnails": [url for url in (_absolute_media(u) for u in (getattr(row, "thumbnails", ()) or ())) if url],
+        "primary_image": _absolute_media(getattr(row, "primary_image", None)),
         "conflicts": conflicts,
         "unverified": unverified,
     }
@@ -644,7 +715,7 @@ def _detailed_rows(codes):
     }
 
 
-def candidate_properties(needs):
+def candidate_properties(needs, *, page=1, shortlist_size=SHORTLIST_SIZE):
     """
     Search purchase listings for a customer's needs.
 
@@ -720,9 +791,23 @@ def candidate_properties(needs):
     property_types = {"apartment": "آپارتمان", "house": "خانه", "shop": "مغازه"}
     property_type = search_needs.get("property_type")
     if property_type:
-        if property_type not in property_types:
+        if property_type == "land":
+            # Registry-driven (Unified Property Engine): residential land is
+            # searched only while the registry marks it provider-supported;
+            # the provider property-type name is taken from the registry so
+            # both the engine and legacy param paths send the exact string.
+            from core.property_engine.registry import (
+                is_provider_supported, provider_params_for,
+            )
+            land_params = provider_params_for("land_residential")
+            if not (is_provider_supported("land_residential")
+                    and land_params.get("propertyTypeName")):
+                raise HTTPException(422, "Property type requires manual review")
+            filters["ptype"] = land_params["propertyTypeName"]
+        elif property_type not in property_types:
             raise HTTPException(422, "Property type requires manual review")
-        filters["ptype"] = property_types[property_type]
+        else:
+            filters["ptype"] = property_types[property_type]
 
     for origin, target in (
         ("budget_min", "price_min"),
@@ -744,7 +829,7 @@ def candidate_properties(needs):
 
     # Stage 1: one cheap filtered page.
     try:
-        result = select_filters(BOT_ID, filters, page_size=SEARCH_PAGE_SIZE)
+        result = select_filters(BOT_ID, filters, page=page, page_size=SEARCH_PAGE_SIZE)
     except Exception:
         raise HTTPException(503, "Property source unavailable") from None
 
@@ -760,7 +845,7 @@ def candidate_properties(needs):
             continue
         seen.add(row.code)
         shortlist.append(row)
-        if len(shortlist) >= SHORTLIST_SIZE:
+        if len(shortlist) >= max(1, min(int(shortlist_size), SEARCH_PAGE_SIZE)):
             break
 
     if not shortlist:
@@ -893,6 +978,13 @@ def owner_router(platform):
                 raise HTTPException(404)
 
             return invoke(service().assign, visit_id, owner.id, advisor.id)
+
+    @router.post("/api/org/visit-inbox/{visit_id}/complete")
+    def complete(visit_id: str, request: Request, response: Response,
+                 session: dict = Depends(platform.current_session)):
+        with session_scope() as db:
+            owner = require_owner(request, response, session, db)
+            return invoke(service().complete_visit, visit_id, owner.id)
 
     @router.post("/api/org/visit-inbox/{visit_id}/contact")
     def contact(

@@ -63,7 +63,11 @@ def _normalize_code(value: str) -> str:
 
 
 def _public_images(value) -> list[dict[str, str]]:
-    """Expose only HTTPS gallery URLs already normalized by the source client."""
+    """Expose only HTTPS gallery URLs already normalized by the source client.
+
+    Preserves provider thumbnails (Phase 11): cards use ``thumbnail``,
+    dialogs use ``image``. Legacy consumers reading ``image`` are unaffected.
+    """
     if not isinstance(value, list):
         return []
     result = []
@@ -79,7 +83,18 @@ def _public_images(value) -> list[dict[str, str]]:
         parsed = urlsplit(raw_url)
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
             continue
-        result.append({"image": raw_url.strip()})
+        entry = {"image": raw_url.strip()}
+        thumb = item.get("thumbnail") if isinstance(item, dict) else None
+        if isinstance(thumb, str) and thumb.strip():
+            thumb_url = thumb.strip()
+            if thumb_url.startswith("/"):
+                thumb_url = "https://cdn.obizim.ir" + thumb_url
+            elif not thumb_url.startswith("http"):
+                thumb_url = "https://cdn.obizim.ir/" + thumb_url.lstrip("/")
+            tparsed = urlsplit(thumb_url)
+            if tparsed.scheme == "https" and tparsed.hostname and not tparsed.username and not tparsed.password:
+                entry["thumbnail"] = thumb_url
+        result.append(entry)
     return result
 
 
@@ -87,6 +102,7 @@ def _public_property(prop: dict) -> dict:
     """Return the explicit public listing contract; never serialize raw source data."""
     result = {key: prop[key] for key in _PUBLIC_PROPERTY_FIELDS if key in prop}
     result["images"] = _public_images(prop.get("images"))
+    result.update({key: prop.get(key) for key in ("published_at", "updated_at")})
     return result
 
 

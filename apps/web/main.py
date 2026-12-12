@@ -4623,6 +4623,10 @@ register_catalog_routes(app, _catalog_sys.modules[__name__])
 from .golden_routes import register_golden_routes
 register_golden_routes(app, _catalog_sys.modules[__name__])
 
+# Independent price-distribution analysis for owners (read-only, management only).
+from .price_analysis_routes import register_price_analysis_routes
+register_price_analysis_routes(app, _catalog_sys.modules[__name__])
+
 from .analytics_routes import register_analytics_routes
 register_analytics_routes(app, _catalog_sys.modules[__name__])
 

@@ -2,12 +2,13 @@
 {% block content %}
 <div class="page-heading"><h1>صندوق بازدید</h1></div>
 <p id="visit-status" role="status"></p>
-{% for state, caption in (("pending_assignment", "در انتظار تخصیص"), ("assigned", "تخصیص‌یافته")) %}
+{% for state, caption in (("pending_assignment", "در انتظار تخصیص"), ("assigned", "تخصیص‌یافته"), ("completed", "تعیین‌تکلیف‌شده")) %}
 <section class="panel">
   <h2>{{ caption }}</h2>
-  {% for visit in visits if visit.status == state %}
+  {% for visit in visits if (visit.request_status or visit.status) == state %}
   <details>
     <summary>ملک {{ visit.property_code }} — {{ visit.created_at }}</summary>
+    {% if visit.properties %}<ul class="visit-request-items">{% for property in visit.properties %}<li>کد {{ property.code }} · {{ property.area_name or property.area or 'منطقه ثبت نشده' }} · {{ property.space_text or property.space or 'متراژ ثبت نشده' }} · {{ property.price_text or property.price or 'قیمت ثبت نشده' }}</li>{% endfor %}</ul>{% endif %}
     <p>درخواست: {{ visit.id }} · پرونده مشتری: {{ visit.conversation_id }}</p>
     <p>وضعیت گزارش: {{ {"sent":"ارسال شد","processing":"در حال ارسال","failed":"ناموفق","pending":"در انتظار ارسال"}.get(visit.report_status, "ثبت نشده") }}</p>
     {% set needs = visit.requirements_summary %}
@@ -23,7 +24,7 @@
     <p>کارشناس: {{ advisors.get(visit.advisor_tenant_id, "شناسه " ~ visit.advisor_tenant_id) }} · زمان تخصیص: {{ visit.assigned_at }} · شناسه مالک: {{ visit.assigned_by }}</p>
     <button type="button" class="button" data-contact="{{ visit.id }}">مشاهدهٔ شماره با رضایت معتبر</button>
     <output></output>
-    {% elif advisors %}
+    {% elif state == "assigned" and advisors %}
     <form data-visit="{{ visit.id }}">
       <label>کارشناس <select name="advisor" required><option value="">انتخاب کنید</option>{% for id, name in advisors.items() %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select></label>
       <button class="button primary" type="submit">انتخاب مشاور</button>

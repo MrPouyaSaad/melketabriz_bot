@@ -3,7 +3,6 @@ import importlib.util
 import json
 import os
 import sys
-import types
 import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -17,26 +16,6 @@ sys.path.insert(0, str(MCP_DIR))
 # property_images reads this setting at import time; it is a dummy test value
 # and no property API call is made by these tests.
 os.environ["PROPERTY_LOOKUP_API_KEY"] = "test-placeholder-not-a-credential"
-
-if "mcp.server.fastmcp" not in sys.modules:
-    mcp_package = types.ModuleType("mcp")
-    mcp_server = types.ModuleType("mcp.server")
-    fastmcp_module = types.ModuleType("mcp.server.fastmcp")
-
-    class _FastMCP:
-        def __init__(self, name):
-            self.name = name
-            self.settings = types.SimpleNamespace()
-
-        def tool(self):
-            return lambda function: function
-
-    fastmcp_module.FastMCP = _FastMCP
-    sys.modules.update({
-        "mcp": mcp_package,
-        "mcp.server": mcp_server,
-        "mcp.server.fastmcp": fastmcp_module,
-    })
 
 spec = importlib.util.spec_from_file_location("advisor24_mcp_price_preview", MCP_DIR / "main.py")
 advisor24_mcp = importlib.util.module_from_spec(spec)

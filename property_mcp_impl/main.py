@@ -1,8 +1,8 @@
-import os, json, subprocess, urllib.request
+import asyncio, os, json, re, sqlite3, subprocess, urllib.request
 from pathlib import Path
 from datetime import datetime, timezone
-from mcp.server.fastmcp import FastMCP
-import property_images
+from mcp.server.fastmcp import Context, FastMCP
+from property_mcp_impl import property_images
 
 PROPERTY_API = "https://advisor24.ir/property-test/api/v1/properties"
 PROPERTY_KEY = os.environ.get("PROPERTY_LOOKUP_API_KEY", "")
@@ -11,7 +11,51 @@ SSH_KEY = "/root/.ssh/advisor24_publisher"
 FOREIGN_HOST = "91.107.245.198"
 LINK_STATE = Path("/opt/advisor24/property-mcp/telegram_links.json")
 
-mcp = FastMCP("advisor24-property")
+def _require_marketing(context):
+    from fastapi import Response
+    from fastapi.security import HTTPAuthorizationCredentials
+    from apps.web.org_core_routes import principal
+    from core.org_core import Role
+
+    request = context.request_context.request
+    if request is None:
+        raise PermissionError("marketing identity required")
+    scheme, _, credential = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not credential:
+        raise PermissionError("marketing identity required")
+    try:
+        role = principal(request, Response(), HTTPAuthorizationCredentials(scheme=scheme, credentials=credential))
+    except Exception:
+        raise PermissionError("marketing authorization denied") from None
+    if role != Role.MARKETING_MANAGER:
+        raise PermissionError("marketing authorization denied")
+
+
+class PropertyMCP(FastMCP):
+    async def call_tool(self, name, arguments):
+        allowed = {
+            "preview_property_channel_post": {"code"},
+            "publish_property_to_bale": {"code", "dry_run"},
+            "get_filing_price_band_counts": set(),
+            "preview_private_filing_report": {"report_id"},
+            "send_private_filing_report": {"report_id"},
+        }
+        if name in allowed and arguments.keys() - allowed[name]:
+            raise ValueError("unexpected tool argument")
+        # Keep the established Telegram publisher and preview implementation.
+        # This transport-level gate prevents read-only roles from invoking writes.
+        if name == "publish_property_to_telegram" and arguments.get("dry_run") is not True:
+            _require_marketing(self.get_context())
+            code = arguments.get("code")
+            if isinstance(code, str) and re.fullmatch(r"[0-9]{3,32}", code):
+                if "dry_run" not in arguments or arguments["dry_run"] is False:
+                    return await asyncio.to_thread(_record_telegram_delivery, code)
+            # Do not let a coercible dry_run value bypass durable tracking.
+            raise ValueError("invalid code or dry_run")
+        return await super().call_tool(name, arguments)
+
+
+mcp = PropertyMCP("advisor24-property")
 
 
 def _synthetic_search_enabled():
@@ -26,7 +70,7 @@ if os.getenv("ADVISOR24_PROPERTY_PUBLISHED_CATALOG") == "1":
     from typing import Annotated
     from pydantic import Field
     from mcp.types import ToolAnnotations
-    import published_catalog
+    from property_mcp_impl import published_catalog
 
     readonly = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
@@ -38,14 +82,28 @@ if os.getenv("ADVISOR24_PROPERTY_PUBLISHED_CATALOG") == "1":
     @mcp.tool(annotations=readonly)
     def search_properties(query: published_catalog.Query | None = None,
                           page: Annotated[int, Field(ge=1)] = 1,
-                          limit: Annotated[int, Field(ge=1, le=50)] = 20) -> dict:
-        """Search published listings. Pass the identical query and limit with next_page."""
-        return published_catalog.search(query or published_catalog.Query(), page, limit)
+                          limit: Annotated[int, Field(ge=1, le=50)] = 20,
+                          snapshot: Annotated[str, Field(pattern="^[0-9a-f]{32}$")] | None = None) -> dict:
+        """Search published listings; forward next_request unchanged, including its snapshot."""
+        return published_catalog.search(query or published_catalog.Query(), page, limit, snapshot)
 
     @mcp.tool(annotations=readonly)
     def get_property_share_details(code: str) -> dict:
         """Read structured facts available in the existing Share representation."""
         return published_catalog.share_details(code)
+
+    @mcp.tool(annotations=readonly)
+    def get_filing_price_band_counts() -> dict:
+        """Count unique published Tabriz apartment sales; incomplete counts are null."""
+        from property_mcp_impl.delivery import server_ledger
+        from property_mcp_impl.filing_report import count_report, scan_catalog
+
+        report = count_report(scan_catalog)
+        try:
+            server_ledger().save_report(report)
+        except (ValueError, OSError, sqlite3.Error):
+            return {**report, "report_stored": False}
+        return {**report, "report_stored": True}
 
 from property_mcp_impl.descriptions import add_description_fields, fetch_descriptions, normalize_code
 
@@ -103,6 +161,69 @@ def _publisher_preview(code):
         return {"ok": False, "error": "publisher preview validation failed"}
     return result
 
+
+def _prepare_channel_post(code):
+    from property_mcp_impl.channel_posts import prepare_post, publisher_payload
+
+    return prepare_post(code, _publisher_preview, publisher_payload)
+
+
+@mcp.tool()
+def preview_property_channel_post(code: str, ctx: Context) -> dict:
+    """Marketing-only preview for public Bale and manual WhatsApp; never sends."""
+    _require_marketing(ctx)
+    return _prepare_channel_post(code)
+
+
+@mcp.tool()
+def publish_property_to_bale(code: str, ctx: Context, dry_run: bool = True) -> dict:
+    """Post an approved listing to the single verified public Bale channel."""
+    from property_mcp_impl.channel_posts import deliver_public, public_target
+    from property_mcp_impl.delivery import server_ledger
+
+    _require_marketing(ctx)
+    if dry_run:
+        return {"dry_run": True, **_prepare_channel_post(code)}
+    target = public_target()
+    if not target:
+        return {"code": code, "channel": "bale_public", "status": "destination_unverified"}
+    post = _prepare_channel_post(code)
+    return {"code": code, "channel": "bale_public",
+            "status": deliver_public(post, server_ledger(), target)}
+
+
+@mcp.tool()
+def preview_private_filing_report(report_id: str, ctx: Context) -> dict:
+    """Render a stored report without accessing a destination or making a delivery."""
+    import base64
+    from property_mcp_impl.delivery import server_ledger
+    from property_mcp_impl.filing_report import render_report
+
+    _require_marketing(ctx)
+    report = server_ledger().report(report_id)
+    if not report or report["status"] != "complete":
+        return {"status": "report_unavailable_or_incomplete"}
+    caption, png = render_report(report)
+    return {"report_id": report_id, "dry_run": True, "text": caption,
+            "image": {"mime_type": "image/png", "base64": base64.b64encode(png).decode()}}
+
+
+@mcp.tool()
+def send_private_filing_report(report_id: str, ctx: Context) -> dict:
+    """Send only this stored complete report to the verified private reporter chat."""
+    from property_mcp_impl.delivery import server_ledger
+    from property_mcp_impl.private_filing import deliver_report, verified_target
+
+    _require_marketing(ctx)
+    try:
+        target = verified_target()
+    except Exception:
+        target = None
+    if not target:
+        return {"status": "destination_unverified"}
+    ledger = server_ledger()
+    return deliver_report(ledger.report(report_id), ledger, target)
+
 def _call(path, method="GET", data=None):
     url = f"{PROPERTY_API}{path}"
     req = urllib.request.Request(url, method=method)
@@ -127,7 +248,14 @@ def get_property(code: str) -> dict:
         "description_status": "fetch_error",
         "description_status_label": "خطا در دریافت",
     })
-    return {**result, "data": add_description_fields(property_data, description)}
+    return {**result, "data": _with_public_times(add_description_fields(property_data, description))}
+
+
+def _with_public_times(data):
+    from core.property_timestamps import aware_datetime
+
+    times = {key: aware_datetime(data.get(key)) for key in ("published_at", "updated_at")}
+    return {**data, **{key: value.isoformat() if value else None for key, value in times.items()}}
 
 @mcp.tool()
 def get_properties_batch(codes: list[str]) -> dict:
@@ -163,7 +291,7 @@ def get_properties_batch(codes: list[str]) -> dict:
             "description_status": "fetch_error",
             "description_status_label": "خطا در دریافت",
         }
-        enriched.append({**item, "data": add_description_fields(item["data"], description)})
+        enriched.append({**item, "data": _with_public_times(add_description_fields(item["data"], description))})
     return {**result, "results": enriched}
 
 @mcp.tool()
@@ -249,6 +377,37 @@ def publish_property_to_telegram(code: str, dry_run: bool = False) -> dict:
         return res
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "timeout"}
+
+
+def _record_telegram_delivery(code):
+    """Observe the legacy publisher result; don't replace its send or format."""
+    from property_mcp_impl.delivery import Rejected, server_ledger
+
+    # Preserve the existing response for a previously recorded confirmation.
+    existing = _load_links().get(code, {})
+    if existing.get("telegram_post_url"):
+        return publish_property_to_telegram(code)
+    try:
+        ledger = server_ledger()
+    except (ValueError, OSError, sqlite3.Error):
+        return {"ok": False, "code": code, "status": "delivery_storage_unavailable"}
+    result = None
+
+    def send():
+        nonlocal result
+        result = publish_property_to_telegram(code)
+        if result.get("dry_run") is True:
+            raise Rejected()
+        receipt = _load_links().get(code, {})
+        if receipt.get("telegram_post_url"):
+            return {"link": receipt["telegram_post_url"], "message_ids": receipt.get("message_ids", [])}
+        raise RuntimeError("legacy Telegram receipt not confirmed")
+
+    status = ledger.deliver(code, "telegram", "post", [code], send)
+    if result is not None and status in {"sent", "failed"}:
+        return result
+    return {"ok": status == "already_sent", "code": code, "channel": "telegram", "status": status}
+
 
 @mcp.tool()
 def get_telegram_post_link(code: str) -> dict:

@@ -1,13 +1,13 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#0f1621">
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
-  <title>دستیار هوشمند مهندس احمدی | مشاور اختصاصی تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=20261208-contact-dialog">
-  <script defer src="/static/js/ai-chat.js?v=20261208-central-advisor"></script>
+  <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=20261212-card-alignment-v21">
+  <script defer src="/static/js/ai-chat.js?v=20261212-amenities-v20"></script>
 </head>
 <body>
   <a class="skip" href="#prompt">رفتن به نوشتن پیام</a>
@@ -15,16 +15,15 @@
 
     <header class="header">
       <div class="identity">
-        <span class="brand-mark" aria-hidden="true">م</span>
+        <span class="brand-mark" aria-hidden="true">م<i class="online-dot"></i></span>
         <div>
-          <strong>دستیار مهندس احمدی <span class="ai-label">AI</span></strong>
-          <span class="availability"><i></i> مشاور اختصاصی تبریز</span>
+          <strong>دستیار هوشمند مهندس احمدی</strong>
+          <span class="availability"><i></i>ملک تبریز</span>
         </div>
       </div>
-      <button id="new-chat" class="new-chat" title="شروع گفت‌وگوی جدید">
-        <span aria-hidden="true">＋</span><span>گفت‌وگوی جدید</span>
+      <button id="new-chat" class="new-chat" title="شروع گفت‌وگوی جدید" aria-label="شروع گفت‌وگوی جدید">
+        <span aria-hidden="true">＋</span><span class="new-chat-label">گفت‌وگوی جدید</span>
       </button>
-      <a id="organization-intake" href="/ai-chat/organization/intake-form" hidden>نیازسنجی و درخواست بازدید</a>
     </header>
 
     <main id="scroll-area" tabindex="0" aria-label="گفت‌وگو">
@@ -115,6 +114,74 @@
       <button type="submit">ثبت و شروع چت</button>
       <div id="contact-error" class="contact-error" role="alert"></div>
     </form>
+  </dialog>
+  <dialog id="property-lightbox" class="property-lightbox" aria-label="جزئیات ملک">
+    <div class="pd-topbar">
+      <div class="pd-title-zone">
+        <h2 id="gallery-title" class="pd-title"></h2>
+      </div>
+      <div class="pd-head-end">
+        <div id="gallery-price-block" class="pd-price-block">
+          <div id="gallery-price" class="pd-price"></div>
+        </div>
+        <button id="property-lightbox-close" type="button" aria-label="بستن جزئیات" title="بستن">×</button>
+      </div>
+    </div>
+    <div class="pd-content">
+      <div class="pd-gallery">
+        <div class="photo-stage" id="property-lightbox-stage" role="region" aria-label="گالری تصاویر ملک" aria-roledescription="carousel">
+          <div class="pd-track" id="property-lightbox-track" dir="ltr"></div>
+          <button id="property-lightbox-prev" type="button" class="gallery-arrow prev" aria-label="تصویر قبلی" title="عکس قبلی"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button id="property-lightbox-next" type="button" class="gallery-arrow next" aria-label="تصویر بعدی" title="عکس بعدی"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <div id="property-lightbox-dots" class="pd-dots" role="tablist" aria-label="انتخاب تصویر"></div>
+        </div>
+        <div id="property-lightbox-thumbs" class="thumbs" aria-label="تصاویر ملک"></div>
+        <div class="pd-gallery-foot">
+          <span class="pd-gallery-identity"><i aria-hidden="true"></i>تصاویر ملک</span>
+          <span class="pd-gallery-hint">برای تغییر عکس بکشید یا از فلش‌ها استفاده کنید</span>
+        </div>
+      </div>
+      <div class="pd-info">
+        <div class="pd-info-scroll" id="gallery-info-scroll">
+          <div id="gallery-details-error" class="pd-details-error" hidden>
+            <p>جزئیات کامل این ملک دریافت نشد.</p>
+            <button id="gallery-details-retry" type="button" class="pd-details-retry">
+              <svg class="pd-retry-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+              <span class="pd-retry-label">تلاش دوباره</span>
+            </button>
+          </div>
+          <section class="pd-section" id="gallery-facts-section" hidden>
+            <div class="pd-section-head"><h3>مشخصات ملک</h3><span class="pd-rule" aria-hidden="true"></span></div>
+            <div id="gallery-facts-skeleton" class="pd-skeleton-lines" aria-hidden="true"><i></i><i></i><i class="short"></i></div>
+            <p id="gallery-intro" class="pd-intro"></p>
+          </section>
+          <section class="pd-section" id="gallery-amenities-section" hidden>
+            <div class="pd-section-head"><h3>امکانات و ویژگی‌ها</h3><span class="pd-rule" aria-hidden="true"></span></div>
+            <div id="gallery-amenities-skeleton" class="pd-skeleton-chips" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div id="gallery-amenities" class="pd-amenities"></div>
+          </section>
+          <section class="pd-section" id="gallery-description-section">
+            <div class="pd-section-head"><h3>توضیحات ملک</h3><span class="pd-rule" aria-hidden="true"></span></div>
+            <div id="gallery-description-skeleton" class="pd-skeleton-lines" aria-hidden="true"><i></i><i></i><i class="short"></i></div>
+            <div id="gallery-description" class="pd-description"></div>
+          </section>
+        </div>
+        <div class="pd-actions">
+          <button id="gallery-like" type="button" class="pd-action like-btn" aria-pressed="false">❤️ پسندیدم</button>
+          <button id="gallery-visit" type="button" class="pd-action visit-btn" aria-pressed="false">📅 افزودن به لیست بازدید</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="pd-fullscreen" class="pd-full" aria-label="نمایش تمام‌صفحه تصویر ملک">
+    <div class="pd-full-stage" id="pd-full-stage" role="region" aria-label="تصویر در اندازه کامل" aria-roledescription="carousel">
+      <div class="pd-track" id="pd-full-track" dir="ltr"></div>
+      <button id="pd-full-close" type="button" class="pd-full-close" aria-label="بستن نمایش تمام‌صفحه" title="بستن">×</button>
+      <button id="pd-full-prev" type="button" class="gallery-arrow pd-full-arrow prev" aria-label="تصویر قبلی" title="عکس قبلی"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button id="pd-full-next" type="button" class="gallery-arrow pd-full-arrow next" aria-label="تصویر بعدی" title="عکس بعدی"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div id="pd-full-dots" class="pd-dots pd-full-dots" role="tablist" aria-label="انتخاب تصویر"></div>
+    </div>
   </dialog>
 </body>
 </html>

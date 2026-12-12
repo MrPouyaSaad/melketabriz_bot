@@ -36,7 +36,8 @@
   ('/admin/bot-features', 'امکانات بات', 'settings'),
   ('/admin/users', 'کاربران بات‌ها', 'users'),
   ('/panel/ai-chat', 'گفت‌وگوی هوشمند', 'message'),
-  ('/panel/ai-chat-dashboard', 'داشبورد گفت‌وگو', 'chart')
+  ('/panel/ai-chat-dashboard', 'داشبورد گفت‌وگو', 'chart'),
+  ('/panel/price-analysis', 'تحلیل قیمت فایل‌ها', 'chart')
 ] -%}
 
 {%- set admin_sales = [
@@ -80,7 +81,8 @@
   ('/panel/publishing', 'انتشار زمان‌بندی‌شده', 'calendar'),
   ('/panel/share', 'اشتراک‌گذاری دستیار', 'message'),
   ('/panel/ai-chat', 'گفت‌وگوی هوشمند', 'message'),
-  ('/panel/ai-chat-dashboard', 'داشبورد گفت‌وگو', 'chart')
+  ('/panel/ai-chat-dashboard', 'داشبورد گفت‌وگو', 'chart'),
+  ('/panel/price-analysis', 'تحلیل قیمت فایل‌ها', 'chart')
 ] -%}
 
 <!doctype html>
@@ -122,6 +124,7 @@
 <link rel="stylesheet" href="/static/css/design.css?v=20261207">
 <link rel="stylesheet" href="/static/css/app.css?v=20261207">
 <link rel="stylesheet" href="/static/css/brand.css?v=20261207-2">
+<link rel="stylesheet" href="/static/css/panel.css?v=20261213">
 <link rel="stylesheet" href="/static/css/link-builder.css?v=20261207">
 <link rel="stylesheet" href="/static/css/reporter-recipients.css?v=20261207">
 
@@ -144,7 +147,7 @@
       </span>
     </a>
 
-    <button class="sidebar-collapse" type="button" data-sidebar-collapse aria-label="جمع‌کردن منو" title="جمع‌کردن منو">
+    <button class="sidebar-collapse" type="button" data-sidebar-collapse aria-label="جمع‌کردن منو" title="جمع‌کردن منو" aria-pressed="false">
       <span aria-hidden="true">‹</span>
     </button>
 
@@ -253,6 +256,11 @@
     </nav>
 
     <div class="top-actions">
+      <div class="top-profile" title="{{ user.display_name }}">
+        <span class="avatar" aria-hidden="true">{{ (user.display_name or 'م')[:1] }}</span>
+        <span class="top-profile-copy"><b>{{ user.display_name or 'کاربر' }}</b><small>{{ 'مدیر پلتفرم' if is_superadmin else 'صاحب بات' }}</small></span>
+      </div>
+
       <button class="icon-button" type="button" data-theme-toggle aria-label="تغییر پوسته">☾</button>
 
       <label class="environment-control">
@@ -277,10 +285,11 @@
     <a href="/dashboard"{% if cp == '/dashboard' %} class="active" aria-current="page"{% endif %}><span data-icon="home" aria-hidden="true"></span>خانه</a>
     <a href="/admin/bots"{% if cp.startswith('/admin/bots') %} class="active" aria-current="page"{% endif %}><span data-icon="bot" aria-hidden="true"></span>بات‌ها</a>
     <a href="/admin/orders"{% if cp.startswith('/admin/orders') %} class="active" aria-current="page"{% endif %}><span data-icon="receipt" aria-hidden="true"></span>سفارش‌ها</a>
-    <button type="button" data-sidebar-open aria-controls="sidebar" aria-expanded="false"><span data-icon="menu" aria-hidden="true"></span>بیشتر</button>
+    <button type="button" data-sidebar-open aria-controls="sidebar" aria-expanded="false"><span data-icon="menu" aria-hidden="true"></span>منو</button>
   {% else %}
     <a href="/panel"{% if cp == '/panel' %} class="active" aria-current="page"{% endif %}><span data-icon="bot" aria-hidden="true"></span>بات‌های من</a>
-    <a href="/panel/share"{% if cp == '/panel/share' %} class="active" aria-current="page"{% endif %}><span data-icon="message" aria-hidden="true"></span>اشتراک‌گذاری</a>
+    <a href="/panel/share"{% if cp == '/panel/share' %} class="active" aria-current="page"{% endif %}><span data-icon="message" aria-hidden="true"></span>اشتراک</a>
+    <a href="/panel/price-analysis"{% if cp == '/panel/price-analysis' %} class="active" aria-current="page"{% endif %}><span data-icon="chart" aria-hidden="true"></span>تحلیل قیمت</a>
     <button type="button" data-sidebar-open aria-controls="sidebar" aria-expanded="false"><span data-icon="menu" aria-hidden="true"></span>منو</button>
   {% endif %}
 </nav>
@@ -289,6 +298,7 @@
 
 <script src="/static/js/app.js?v=20261207"></script>
 <script src="/static/js/interface.js?v=20261207"></script>
+<script src="/static/js/panel-shell.js?v=20261212" defer></script>
 {% block scripts_extra %}{% endblock %}
 </body>
 </html>

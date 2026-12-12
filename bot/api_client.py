@@ -91,7 +91,12 @@ def _is_property_image(source: object, metadata: object = "") -> bool:
 
 
 def _normalize_property_images(items: object) -> list:
-    """Normalize gallery entries while preserving only property photos."""
+    """Normalize gallery entries while preserving only property photos.
+
+    Preserves the provider ``thumbnail`` alongside ``image`` (Unified Engine
+    Phase 11): cards use thumbnails, dialogs use the main image. Legacy
+    consumers reading only ``image`` are unaffected.
+    """
     if not isinstance(items, list):
         return []
     normalized = []
@@ -105,6 +110,9 @@ def _normalize_property_images(items: object) -> list:
         if source and _is_property_image(source, metadata):
             normalized_item = {"image": str(source)}
             if isinstance(item, dict):
+                thumb = item.get("thumbnail") or item.get("thumb")
+                if isinstance(thumb, str) and thumb and _is_property_image(thumb, metadata):
+                    normalized_item["thumbnail"] = thumb
                 for key in ("version", "updatedAt", "etag", "hash", "id", "imageId", "file_id",
                             "propertyCode", "advertisementCode", "code"):
                     if item.get(key) is not None:
@@ -1809,6 +1817,50 @@ def fetch_property_from_share(code: str, source: dict | None = None) -> Optional
     return prop
 
 
+def _try_info_property(code_str: str, current: dict) -> Optional[dict]:
+    """Unified Engine public-info details (Phase 3/15), legacy-shaped.
+
+    Returns None on any miss/error so the established list/Share path below
+    remains the fallback; a found result is converted to the exact legacy
+    ``parse_property`` shape plus additive unified fields.
+    """
+    try:
+        from core.property_engine import (
+            AccessContext, get_default_engine, to_legacy_dict,
+        )
+        engine = get_default_engine()
+        if not engine.enabled:
+            return None
+        result = engine.get_details(
+            code_str, AccessContext(consumer="bale_bot",
+                                    bot_id=str(current.get("__cache_bot_id") or _runtime_bot_id() or "unbound")),
+            source=current)
+        if result.status != "found" or result.property is None:
+            return None
+        # Only structured provider payloads replace the legacy path here;
+        # a Share-template-only result keeps the established template parser.
+        if result.property.source_kind not in {"info", "list"}:
+            return None
+        legacy = to_legacy_dict(result.property)
+        legacy["raw"] = result.property.raw
+        legacy["link"] = f"/p/{code_str}"
+        legacy["full_link"] = f"{str(current.get('site_base') or SITE_BASE).rstrip('/')}/p/{code_str}"
+        legacy["__source_id"] = current.get("source_id")
+        legacy["__source_version"] = current.get("source_version")
+        legacy["__source_config"] = {
+            "source_id": current.get("source_id"),
+            "source_version": current.get("source_version"),
+            "api_base_url": current.get("api_base_url"),
+            "site_base": current.get("site_base"),
+            "share_api": current.get("share_api"),
+            "image_ttl_seconds": current.get("image_ttl_seconds"),
+            "cache_generation": current.get("cache_generation", "0"),
+        }
+        return legacy
+    except Exception:
+        return None
+
+
 def fetch_property_by_code(code: str, source: dict | None = None, *, force_refresh: bool = False) -> Optional[dict]:
     current = source or _source_snapshot()
     code_str = str(code).strip()
@@ -1834,6 +1886,9 @@ def fetch_property_by_code(code: str, source: dict | None = None, *, force_refre
                 return parse_property(raw)
         _property_cache_set(cache_key, [])
         return None
+    info_prop = None if force_refresh else _try_info_property(code_str, current)
+    if info_prop is not None:
+        return info_prop
     _record_metric(current, "code", miss=1, source_call=1)
     data = _property_api_get({"code": code_str, "limit": 100}, source=current)
     if data.get("status"):
@@ -1877,7 +1932,10 @@ _legacy_parse_property = parse_property
 
 
 def parse_property(raw: dict) -> dict:
+    from core.property_timestamps import source_timestamps
+
     result = _legacy_parse_property(raw)
+    result.update(source_timestamps(raw if isinstance(raw, dict) else {}))
     if isinstance(raw, dict):
         source = _source_snapshot()
         result["__source_id"] = raw.get("__source_id") or source.get("source_id")
@@ -1894,4 +1952,29 @@ def parse_property(raw: dict) -> dict:
         code = str(result.get("code") or raw.get("code") or "").strip()
         if code:
             result["full_link"] = f"{str(source.get('site_base') or SITE_BASE).rstrip('/')}/p/{code}"
+        # Unified Property Engine (additive only): dynamic attributes,
+        # independent building/trade dimensions and description. Legacy keys
+        # above are unchanged; failures here never break the Bale/MCP shape.
+        try:
+            from core.property_engine import (
+                get_default_engine, normalize_property, to_legacy_dict,
+            )
+            if get_default_engine().enabled:
+                unified = to_legacy_dict(normalize_property(raw, source_kind="list"))
+                for key in ("building_type", "category_id", "trade_type_code",
+                            "details", "description", "hide_price"):
+                    if key not in result and unified.get(key) not in (None, "", []):
+                        result[key] = unified[key]
+                if not result.get("amenities") and unified.get("amenities"):
+                    result["amenities"] = unified["amenities"]
+                # Legacy scalar keys use camelCase input names the provider
+                # does not send (direction/totalFloors/...); fill only empty
+                # legacy values from the normalized attributes (side,
+                # floor_whole, unit, construct_type, sanad, ...).
+                for key in ("floor", "rooms", "total_floors", "units_per_floor",
+                            "year", "direction", "build_type", "doc_type"):
+                    if not result.get(key) and unified.get(key) not in (None, ""):
+                        result[key] = unified[key]
+        except Exception:
+            pass
     return result

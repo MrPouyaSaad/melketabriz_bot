@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090e17">
+<title>نمونه انتخاب بازه قیمت و متراژ | ملک تبریز</title>
+<style>
+:root{color-scheme:dark;--bg:#090e17;--panel:#111a29;--panel2:#172335;--card:#1b2a3e;--border:#2a3b50;--text:#f1f5fb;--muted:#a3b3c6;--green:#70e1b4;--green2:#39b88e;--track:#34465b}
+*{box-sizing:border-box}
+html{font-family:Tahoma,"Segoe UI",Arial,sans-serif}
+body{margin:0;background:radial-gradient(ellipse at 50% -20%,#1b3042 0%,var(--bg) 58%);color:var(--text);min-height:100vh;display:grid;place-items:center;padding:22px}
+button,input{font:inherit}
+.shell{width:min(960px,100%)}
+.topline{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin:0 0 14px 4px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 14px #70e1b477}
+.chat{background:rgba(17,26,41,.97);border:1px solid var(--border);border-radius:24px;padding:clamp(17px,3vw,30px);box-shadow:0 24px 80px #0008}
+.intro{display:flex;align-items:flex-start;gap:13px;margin-bottom:21px}
+.avatar{width:43px;height:43px;flex:0 0 43px;border-radius:15px;background:linear-gradient(145deg,#244b48,#18352f);display:grid;place-items:center;color:var(--green);font-size:21px;border:1px solid #3c7968}
+.intro p{margin:0;color:#e8eef6;line-height:1.95;font-size:14px}
+.intro small{display:block;color:var(--muted);font-size:12px;margin-top:3px;line-height:1.8}
+.heading{font-size:19px;font-weight:800;margin:0 0 7px}
+.sub{font-size:12px;color:var(--muted);line-height:1.9;margin:0 0 19px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.card{background:linear-gradient(160deg,#1a293d,#142033);border:1px solid var(--border);border-radius:19px;padding:19px 17px 16px;min-width:0}
+.cardhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:19px}
+.label{font-size:14px;font-weight:750;display:flex;align-items:center;gap:8px}
+.ico{width:30px;height:30px;border-radius:10px;background:#244438;color:var(--green);display:grid;place-items:center;font-size:16px}
+.pill{font-size:11px;color:#b8c8d8;background:#243348;border:1px solid #34485e;padding:5px 9px;border-radius:99px;white-space:nowrap}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.numberbox{display:block;min-width:0;background:#111d2e;border:1px solid #34465b;border-radius:13px;padding:10px 10px 9px;transition:border-color .15s,box-shadow .15s}
+.numberbox:focus-within{border-color:var(--green2);box-shadow:0 0 0 3px #39b88e20}
+.numberbox .field-label{display:flex;align-items:center;gap:5px;color:#a6b8cc;font-size:11px;margin-bottom:7px}
+.numberbox .field-label .marker{width:7px;height:7px;border-radius:50%;background:#79a7d7}
+.numberbox.maximum .field-label .marker{background:var(--green)}
+.numberbox input{display:block;width:100%;min-width:0;background:transparent;border:0;outline:0;color:var(--green);font-weight:850;font-size:clamp(24px,3vw,31px);line-height:1.5;direction:ltr;text-align:right;font-variant-numeric:tabular-nums;caret-color:var(--green);padding:0}
+.numberbox input::selection{background:#3b8c77;color:#fff}
+.numberbox .unit{font-size:10px;color:#9eb0c5;display:block;margin-top:2px}
+.edit-hint{display:flex;align-items:center;gap:6px;color:#a9bfd2;font-size:11px;margin:12px 0 19px}
+.edit-hint .pencil{color:var(--green)}
+.range-wrap{padding:12px 8px 0}
+.range-track{position:relative;height:38px;touch-action:pan-y;cursor:pointer}
+.track-line{position:absolute;left:0;right:0;top:15px;height:9px;border-radius:999px;background:var(--track);pointer-events:none}
+.track-fill{position:absolute;top:15px;right:0;height:9px;border-radius:999px;background:linear-gradient(90deg,var(--green2),var(--green));box-shadow:0 0 12px #39b88e35;pointer-events:none}
+.range-track input[type=range]{-webkit-appearance:none;appearance:none;position:absolute;inset:0;margin:0;width:100%;height:38px;background:transparent;outline:0;pointer-events:none;direction:rtl;touch-action:pan-y}
+.range-track input[type=range]::-webkit-slider-runnable-track{height:9px;background:transparent;border:0}
+.range-track input[type=range]::-moz-range-track{height:9px;background:transparent;border:0}
+.range-track input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:28px;height:28px;margin-top:-10px;border-radius:50%;background:#eafff6;border:7px solid var(--green2);box-shadow:0 0 0 4px #70e1b421,0 3px 12px #0008;cursor:grab;pointer-events:auto}
+.range-track input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#eafff6;border:7px solid var(--green2);box-shadow:0 0 0 4px #70e1b421,0 3px 12px #0008;cursor:grab;pointer-events:auto}
+.range-track input[type=range]:active::-webkit-slider-thumb{cursor:grabbing}
+.range-track input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 5px #b7ffe8,0 3px 12px #0008}
+.range-track input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 5px #b7ffe8,0 3px 12px #0008}
+.ends{display:flex;justify-content:space-between;color:#91a4b9;font-size:11px;margin-top:7px}
+.range-note{font-size:11px;color:#8fa3b8;margin-top:17px;line-height:1.8}
+.summary{margin-top:17px;background:#142e2b;border:1px solid #2b6557;border-radius:15px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.summary-title{font-size:12px;font-weight:800;color:var(--green)}
+.summary-details{display:flex;gap:11px 20px;flex-wrap:wrap;font-size:12px;color:#e1fff4;line-height:1.8}
+.summary-details strong{color:#fff;font-weight:750}
+.footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px;flex-wrap:wrap}
+.note{font-size:11px;color:var(--muted);line-height:1.9;max-width:480px}
+button{border:0;cursor:pointer}
+.submit{background:linear-gradient(135deg,#70e1b4,#39b88e);color:#08251c;font-size:14px;font-weight:850;padding:14px 23px;border-radius:13px;box-shadow:0 7px 22px #39b88e35;transition:transform .15s,filter .15s}
+.submit:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.submit:focus-visible{outline:3px solid #d5fff0;outline-offset:4px}
+.result{display:none;margin-top:14px;padding:13px 15px;border:1px solid #2d705c;background:#143329;color:#d9fff0;border-radius:12px;font-size:12px;line-height:2}
+.result.show{display:block}
+@media(max-width:740px){body{padding:12px}.chat{border-radius:19px;padding:17px}.grid{grid-template-columns:1fr;gap:12px}.card{padding:16px}.numberbox input{font-size:31px}.footer{align-items:stretch}.submit{width:100%}.note{max-width:none}.summary{align-items:flex-start;flex-direction:column}}
+@media(max-width:360px){.numberbox input{font-size:25px}.pill{font-size:10px}.cardhead{gap:5px}}
+@media(prefers-reduced-motion:reduce){.submit{transition:none}}
+</style>
+</head>
+<body>
+<main class="shell">
+  <div class="topline"><span class="dot"></span><span>پیش‌نمایش تعاملی • انتخاب بازه قیمت و متراژ</span></div>
+  <section class="chat" aria-label="انتخاب محدوده بودجه و متراژ">
+    <div class="intro">
+      <div class="avatar" aria-hidden="true">✦</div>
+      <div><p>عالیه! حالا محدوده بودجه و متراژی که مدنظرت هست رو مشخص کن. 😊</p><small>می‌تونی نشانگرها رو بکشی یا روی هر عدد بزنی و با کیبورد گوشی مقدار دقیق رو وارد کنی.</small></div>
+    </div>
+    <h1 class="heading">چه محدوده‌ای مدنظرت هست؟</h1>
+    <p class="sub">برای هر بخش، حداقل و حداکثر رو مشخص کن؛ نوار سبز محدوده انتخابی تو رو نشون می‌ده.</p>
+    <div class="grid">
+      <section class="card" data-kind="price" aria-label="بازه بودجه">
+        <div class="cardhead"><div class="label"><span class="ico" aria-hidden="true">₮</span> بودجه خرید</div><span class="pill">گام ۱ میلیارد</span></div>
+        <div class="fields">
+          <label class="numberbox minimum"><span class="field-label"><span class="marker"></span> از قیمت</span><input id="price-min-text" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="حداقل قیمت به میلیارد تومان" value="۱۰"><span class="unit">میلیارد تومان</span></label>
+          <label class="numberbox maximum"><span class="field-label"><span class="marker"></span> تا قیمت</span><input id="price-max-text" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="حداکثر قیمت به میلیارد تومان" value="۵۰"><span class="unit">میلیارد تومان</span></label>
+        </div>
+        <div class="edit-hint"><span class="pencil">✎</span> برای واردکردن عدد دقیق، روی عدد بزن.</div>
+        <div class="range-wrap">
+          <div class="range-track" id="price-track" aria-label="تنظیم بازه قیمت با دو نشانگر">
+            <div class="track-line"></div><div class="track-fill" id="price-fill"></div>
+            <input id="price-min" type="range" min="0" max="300" step="1" value="10" aria-label="نشانگر حداقل قیمت">
+            <input id="price-max" type="range" min="0" max="300" step="1" value="50" aria-label="نشانگر حداکثر قیمت">
+          </div>
+          <div class="ends"><span>۰ میلیارد</span><span>۳۰۰ میلیارد</span></div>
+        </div>
+        <div class="range-note">محدوده مجاز: ۰ تا ۳۰۰ میلیارد تومان، با دقت ۱ میلیارد.</div>
+      </section>
+      <section class="card" data-kind="area" aria-label="بازه متراژ">
+        <div class="cardhead"><div class="label"><span class="ico" aria-hidden="true">⌂</span> متراژ ملک</div><span class="pill">گام ۱ متر</span></div>
+        <div class="fields">
+          <label class="numberbox minimum"><span class="field-label"><span class="marker"></span> از متراژ</span><input id="area-min-text" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="حداقل متراژ به مترمربع" value="۹۰"><span class="unit">مترمربع</span></label>
+          <label class="numberbox maximum"><span class="field-label"><span class="marker"></span> تا متراژ</span><input id="area-max-text" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="حداکثر متراژ به مترمربع" value="۱۶۰"><span class="unit">مترمربع</span></label>
+        </div>
+        <div class="edit-hint"><span class="pencil">✎</span> برای واردکردن عدد دقیق، روی عدد بزن.</div>
+        <div class="range-wrap">
+          <div class="range-track" id="area-track" aria-label="تنظیم بازه متراژ با دو نشانگر">
+            <div class="track-line"></div><div class="track-fill" id="area-fill"></div>
+            <input id="area-min" type="range" min="0" max="600" step="1" value="90" aria-label="نشانگر حداقل متراژ">
+            <input id="area-max" type="range" min="0" max="600" step="1" value="160" aria-label="نشانگر حداکثر متراژ">
+          </div>
+          <div class="ends"><span>۰ متر</span><span>۶۰۰ متر</span></div>
+        </div>
+        <div class="range-note">محدوده مجاز: ۰ تا ۶۰۰ مترمربع، با دقت ۱ متر.</div>
+      </section>
+    </div>
+    <div class="summary" aria-live="polite">
+      <div class="summary-title">✓ خلاصه انتخاب شما</div>
+      <div class="summary-details"><span>بودجه: <strong id="price-summary">۱۰ تا ۵۰ میلیارد تومان</strong></span><span>متراژ: <strong id="area-summary">۹۰ تا ۱۶۰ مترمربع</strong></span></div>
+    </div>
+    <div class="footer"><div class="note">این یک نمونه آزمایشی است. صفر یک مقدار معتبر برای حداقل بازه است؛ هیچ محدودیتی به‌صورت خودکار حذف نمی‌شود.</div><button class="submit" id="confirm" type="button">تأیید محدوده و مشاهده فایل‌ها ←</button></div>
+    <div class="result" id="result" role="status" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+(() => {
+  const fa = new Intl.NumberFormat('fa-IR');
+  const configs = {
+    price: { ceiling:300, min:10, max:50, unit:'میلیارد تومان' },
+    area: { ceiling:600, min:90, max:160, unit:'مترمربع' }
+  };
+  const el = id => document.getElementById(id);
+  const digitsToLatin = s => String(s).replace(/[۰-۹]/g, c => String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g, c => String(c.charCodeAt(0)-1632));
+  const parseNumber = s => { const clean=digitsToLatin(s).replace(/[\s,٬،]/g,''); return /^\d+$/.test(clean) ? Number(clean) : null; };
+  const clamp = (n,limit) => Math.max(0,Math.min(limit,Math.round(n)));
+  function draw(kind,skipFocusedText=false) {
+    const s=configs[kind], minPct=s.min/s.ceiling*100, maxPct=s.max/s.ceiling*100;
+    el(`${kind}-min`).value=s.min; el(`${kind}-max`).value=s.max;
+    el(`${kind}-fill`).style.right=`${minPct}%`;
+    el(`${kind}-fill`).style.width=`${maxPct-minPct}%`;
+    for (const side of ['min','max']) {
+      const input=el(`${kind}-${side}-text`);
+      if (!skipFocusedText || document.activeElement!==input) input.value=fa.format(s[side]);
+    }
+    el(`${kind}-summary`).textContent=`${fa.format(s.min)} تا ${fa.format(s.max)} ${s.unit}`;
+    // When handles overlap, keep the last actively edited one reachable.
+    el(`${kind}-min`).style.zIndex=s.min===s.max ? '5' : '4';
+    el(`${kind}-max`).style.zIndex=s.min===s.max ? '4' : '5';
+    el('result').classList.remove('show');
+  }
+  function updateRange(kind,side,value) {
+    const s=configs[kind]; const n=clamp(value,s.ceiling);
+    if(side==='min') s.min=Math.min(n,s.max);
+    else s.max=Math.max(n,s.min);
+    draw(kind);
+  }
+  function commitText(kind,side,finalize=false) {
+    const s=configs[kind], input=el(`${kind}-${side}-text`), n=parseNumber(input.value);
+    if(n===null) { if(finalize) draw(kind); return; }
+    const value=clamp(n,s.ceiling);
+    if(side==='min') {
+      if(finalize && value>s.max) s.max=value;
+      if(value<=s.max || finalize) s.min=value;
+    } else {
+      if(finalize && value<s.min) s.min=value;
+      if(value>=s.min || finalize) s.max=value;
+    }
+    draw(kind,!finalize);
+  }
+  for(const kind of Object.keys(configs)) {
+    for(const side of ['min','max']) {
+      const range=el(`${kind}-${side}`), textInput=el(`${kind}-${side}-text`);
+      range.addEventListener('input',()=>updateRange(kind,side,Number(range.value)));
+      range.addEventListener('pointerdown',()=>{
+        el(`${kind}-min`).style.zIndex=side==='min'?'6':'4';
+        el(`${kind}-max`).style.zIndex=side==='max'?'6':'4';
+      });
+      textInput.addEventListener('focus',()=>textInput.select());
+      textInput.addEventListener('input',()=>commitText(kind,side,false));
+      textInput.addEventListener('blur',()=>commitText(kind,side,true));
+      textInput.addEventListener('keydown',e=>{
+        if(e.key==='Enter') textInput.blur();
+        if(e.key==='Escape') {draw(kind);textInput.blur();}
+      });
+    }
+    const track=el(`${kind}-track`);
+    track.addEventListener('pointerdown',e=>{
+      if(e.target.tagName==='INPUT') return;
+      const r=track.getBoundingClientRect();
+      const n=clamp((r.right-e.clientX)/r.width*configs[kind].ceiling,configs[kind].ceiling);
+      const side=Math.abs(n-configs[kind].min)<=Math.abs(n-configs[kind].max)?'min':'max';
+      updateRange(kind,side,n);
+    });
+    draw(kind);
+  }
+  el('confirm').addEventListener('click',()=>{
+    const p=configs.price,a=configs.area;
+    const result=el('result');
+    result.textContent=`✓ انتخاب آزمایشی ثبت شد: بودجه از ${fa.format(p.min)} تا ${fa.format(p.max)} میلیارد تومان و متراژ از ${fa.format(a.min)} تا ${fa.format(a.max)} مترمربع. این نمونه به سرور وصل نیست.`;
+    result.classList.add('show');
+  });
+})();
+</script>
+</body>
+</html>

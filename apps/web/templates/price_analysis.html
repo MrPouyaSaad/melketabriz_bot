@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/price-analysis.css?v=20261212">{% endblock %}
+{% block content %}
+<div id="price-analysis" data-bot="{{ selected_bot }}" data-csrf="{{ csrf_token }}">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">تحلیل مدیریتی فایل‌ها</span>
+      <h1>تحلیل قیمت فایل‌ها</h1>
+      <p>توزیع قیمت پیشنهادی فایل‌های فروش در بازه‌های میلیارد تومانی؛ یک داده برای نمودار، جدول و گزارش متنی.</p>
+    </div>
+    <span class="status-pill neutral">فقط مدیریت · بدون تغییر فایل</span>
+  </div>
+
+  <section class="panel pa-toolbar" aria-label="فیلترهای تحلیل">
+    <label>بات مشاور
+      <select id="pa-bot">
+        <option value="">انتخاب بات</option>
+        {% for bot in bots %}<option value="{{ bot.bot_id }}" {% if bot.bot_id == selected_bot %}selected{% endif %}>{{ bot.title }} — {{ bot.bot_id }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>نوع معامله
+      <select id="pa-trade">
+        <option value="sale" selected>فروش</option>
+        <option value="rent">رهن و اجاره</option>
+      </select>
+    </label>
+    <label>نوع ملک
+      <select id="pa-type">
+        <option value="">همه انواع</option>
+        {% for category in categories %}<option value="{{ category.id }}">{{ category.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>محله
+      <select id="pa-area" multiple size="4" aria-describedby="pa-area-note">
+      </select>
+    </label>
+    <label>وضعیت انتشار
+      <select id="pa-publication">
+        <option value="published" selected>فقط منتشرشده</option>
+        <option value="all">همه وضعیت‌ها</option>
+      </select>
+    </label>
+    <label>کمینه قیمت (میلیون تومان)
+      <input id="pa-price-min" type="number" min="0" step="50" inputmode="numeric" placeholder="مثلاً ۱۰۰۰۰">
+    </label>
+    <label>بیشینه قیمت (میلیون تومان)
+      <input id="pa-price-max" type="number" min="0" step="50" inputmode="numeric" placeholder="مثلاً ۴۰۰۰۰">
+    </label>
+    <label>تاریخ از
+      <input id="pa-date-from" type="date">
+    </label>
+    <label>تاریخ تا
+      <input id="pa-date-to" type="date">
+    </label>
+    <div class="pa-toolbar-actions">
+      <button class="button primary" id="pa-apply" type="button">اعمال فیلتر</button>
+      <button class="button ghost" id="pa-reset" type="button">پاک‌کردن فیلترها</button>
+    </div>
+    <p class="pa-hint" id="pa-area-note">فیلتر تاریخ فقط روی داده‌ای اعمال می‌شود که منبع تاریخ معتبر داشته باشد؛ برچسب آن در گزارش می‌آید.</p>
+  </section>
+
+  <p id="pa-status" class="notice info" role="status" aria-live="polite">بات را انتخاب کنید و گزارش را بگیرید.</p>
+
+  <div class="pa-meta" id="pa-meta" hidden>
+    <span>زمان محاسبه: <b id="pa-duration">—</b></span>
+    <span>آخرین به‌روزرسانی: <b id="pa-computed">—</b></span>
+    <span id="pa-cache" class="pa-cache">—</span>
+    <button class="button secondary" id="pa-refresh" type="button">به‌روزرسانی دوباره</button>
+  </div>
+
+  <div id="pa-loading" class="pa-loading" hidden aria-hidden="true">
+    <div class="pa-skeleton pa-skeleton-chart"></div>
+    <div class="pa-skeleton pa-skeleton-lines"></div>
+  </div>
+
+  <section id="pa-error" class="panel pa-error" hidden aria-live="assertive">
+    <h2>گزارش دریافت نشد</h2>
+    <p id="pa-error-text">—</p>
+    <button class="button primary" id="pa-retry" type="button">تلاش دوباره</button>
+  </section>
+
+  <div id="pa-results" hidden>
+    <section id="pa-metrics" class="pa-metrics" aria-label="خلاصه گزارش"></section>
+
+    <section class="panel pa-card" aria-labelledby="pa-chart-title">
+      <div class="pa-card-head">
+        <div>
+          <h2 id="pa-chart-title">نمودار توزیع قیمت</h2>
+          <p>ارتفاع هر ستون نسبت به پرتراکم‌ترین بازه است. واحد: میلیارد تومان.</p>
+        </div>
+        <button class="button secondary" id="pa-table-toggle" type="button" aria-expanded="false" aria-controls="pa-table-wrap">نمایش جدول کامل</button>
+      </div>
+      <div class="pa-chart-scroll">
+        <div class="pa-chart" id="pa-chart" role="img" aria-label="نمودار ستونی توزیع قیمت فایل‌ها" tabindex="0"></div>
+      </div>
+      <div class="pa-tooltip" id="pa-tooltip" hidden></div>
+      <div id="pa-table-wrap" class="pa-table-wrap" hidden>
+        <table class="pa-table">
+          <caption>توزیع تعداد فایل در بازه‌های قیمت</caption>
+          <thead><tr><th scope="col">بازه قیمت</th><th scope="col">تعداد فایل</th><th scope="col">سهم از فایل‌های قیمت‌دار</th></tr></thead>
+          <tbody id="pa-table-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel pa-card" aria-labelledby="pa-report-title">
+      <h2 id="pa-report-title">گزارش متنی</h2>
+      <div id="pa-report" class="pa-report"></div>
+      <ul id="pa-warnings" class="pa-warnings" aria-label="هشدارهای داده"></ul>
+      <p class="pa-hint">این گزارش از همان داده نمودار و جدول ساخته می‌شود. هیچ نتیجه‌گیری درباره ارزش معامله، مالیات یا روند بازار ندارد.</p>
+    </section>
+  </div>
+
+  <p class="pa-hint" id="pa-bands-source">{% if band_meta.source == 'custom' %}بازه‌ها از پیکربندی سفارشی خوانده شده‌اند.{% else %}بازه‌ها از پیکربندی پیش‌فرض مدیریت خوانده می‌شوند.{% endif %}{% if band_meta.override_error %} خطای فایل سفارشی: {{ band_meta.override_error }}{% endif %}</p>
+</div>
+<script type="application/json" id="pa-bands">{{ bands|tojson }}</script>
+<script src="/static/js/price-analysis.js?v=20261212" defer></script>
+{% endblock %}

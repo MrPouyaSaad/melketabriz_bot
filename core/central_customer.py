@@ -1,5 +1,6 @@
 """Organization-only intake using the existing AI Chat identity and consent store."""
 import json
+import hashlib
 import os
 import re
 import time
@@ -1041,6 +1042,185 @@ class CentralCRM(ChatCRM):
 
             return dict(result)
 
+    def visit_selections(self, token):
+        """Return this customer's selected, server-validated visit-card snapshots."""
+        with self.transaction(write=False) as db:
+            conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visit_selections'").fetchone():
+                raise CRMError("migration_required")
+            rows = db.execute(
+                "SELECT property_code,summary_json,selected_at FROM chat_central_visit_selections "
+                "WHERE workspace=? AND conversation_id=? ORDER BY selected_at,property_code",
+                (CENTRAL_WORKSPACE, conversation["id"]),
+            ).fetchall()
+            return [{"code": row[0], "summary": json.loads(row[1]), "selected_at": row[2]}
+                    for row in rows]
+
+    def toggle_visit_selection(self, token, property_code, selected):
+        property_code = str(property_code or "").strip()
+        if not re.fullmatch(r"[0-9]{1,32}", property_code) or type(selected) is not bool:
+            raise CRMError("invalid_property_code")
+        with self.transaction() as db:
+            conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
+            case = self._load_case(db, conversation["id"])
+            if not case:
+                raise CRMError("requirements_required")
+            suggestion = db.execute(
+                "SELECT needs_updated_at FROM chat_central_suggestions WHERE conversation_id=? AND property_code=?",
+                (conversation["id"], property_code),
+            ).fetchone()
+            card = db.execute(
+                "SELECT card_json FROM chat_property_cards WHERE workspace=? AND conversation_id=? AND property_code=?",
+                (CENTRAL_WORKSPACE, conversation["id"], property_code),
+            ).fetchone()
+            if not suggestion or suggestion[0] != case["updated_at"] or not card:
+                raise CRMError("property_not_suggested")
+            if selected and db.execute("SELECT 1 FROM chat_central_visits WHERE customer_id=? AND property_code=?",
+                                        (conversation["customer_id"], property_code)).fetchone():
+                raise CRMError("visit_already_registered")
+            now = time.time()
+            if selected:
+                db.execute(
+                    "INSERT INTO chat_central_visit_selections VALUES (?,?,?,?,?,?) "
+                    "ON CONFLICT(workspace,conversation_id,property_code) DO NOTHING",
+                    (CENTRAL_WORKSPACE, conversation["id"], conversation["customer_id"], property_code, card[0], now),
+                )
+            else:
+                db.execute("DELETE FROM chat_central_visit_selections WHERE workspace=? AND conversation_id=? AND property_code=?",
+                           (CENTRAL_WORKSPACE, conversation["id"], property_code))
+            self._activity(db, CENTRAL_WORKSPACE, "customer", "visit_selection_added" if selected else "visit_selection_removed",
+                           customer=conversation["customer_id"], conversation=conversation["id"], property_code=property_code)
+            rows = db.execute(
+                "SELECT property_code,summary_json,selected_at FROM chat_central_visit_selections "
+                "WHERE workspace=? AND conversation_id=? ORDER BY selected_at,property_code",
+                (CENTRAL_WORKSPACE, conversation["id"]),
+            ).fetchall()
+            return [{"code": row[0], "summary": json.loads(row[1]), "selected_at": row[2]} for row in rows]
+
+    def confirm_visit_selections(self, token):
+        """Create one idempotent visit parent, all selected items, and one outbox report."""
+        with self.transaction() as db:
+            conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
+            customer_id, conversation_id = conversation["customer_id"], conversation["id"]
+            if not self._qualified(db, customer_id):
+                raise CRMError("visit_not_qualified")
+            if not {"chat_central_visit_groups", "chat_central_visit_items", "chat_central_visit_selections"} <= {
+                row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }:
+                raise CRMError("migration_required")
+            selections = db.execute(
+                "SELECT property_code,summary_json,selected_at FROM chat_central_visit_selections "
+                "WHERE workspace=? AND conversation_id=? ORDER BY selected_at,property_code",
+                (CENTRAL_WORKSPACE, conversation_id),
+            ).fetchall()
+            if not selections:
+                prior = db.execute(
+                    "SELECT g.visit_id,g.status,count(i.property_code) FROM chat_central_visit_groups g "
+                    "LEFT JOIN chat_central_visit_items i ON i.visit_id=g.visit_id "
+                    "WHERE g.workspace=? AND g.conversation_id=? GROUP BY g.visit_id,g.status ORDER BY g.created_at DESC LIMIT 1",
+                    (CENTRAL_WORKSPACE, conversation_id),
+                ).fetchone()
+                if prior:
+                    self._append_visit_confirmation(db, conversation["session_id"], prior[0], prior[1])
+                    return {"id": prior[0], "status": prior[1], "registered": True, "duplicate": True,
+                            "items": prior[2]}
+                raise CRMError("visit_selection_empty")
+            codes = [row[0] for row in selections]
+            key = hashlib.sha256("\n".join(sorted(codes)).encode()).hexdigest()
+            existing = db.execute(
+                "SELECT visit_id,status FROM chat_central_visit_groups WHERE workspace=? AND conversation_id=? AND selection_key=?",
+                (CENTRAL_WORKSPACE, conversation_id, key),
+            ).fetchone()
+            if existing:
+                self._append_visit_confirmation(db, conversation["session_id"], existing[0], existing[1])
+                return {"id": existing[0], "status": existing[1], "registered": True, "duplicate": True,
+                        "items": len(selections)}
+            if not visit_outbox_available(db):
+                raise CRMError("migration_required")
+            suggestions = {row[0] for row in db.execute(
+                "SELECT property_code FROM chat_central_suggestions WHERE conversation_id=? AND needs_updated_at=(SELECT updated_at FROM chat_central_cases WHERE conversation_id=?)",
+                (conversation_id, conversation_id),
+            ).fetchall()}
+            if not set(codes) <= suggestions:
+                raise CRMError("property_not_suggested")
+            already_requested = db.execute(
+                "SELECT property_code FROM chat_central_visits WHERE customer_id=? AND property_code IN (" +
+                ",".join("?" for _ in codes) + ")",
+                (customer_id, *codes),
+            ).fetchall()
+            if already_requested:
+                raise CRMError("visit_already_registered")
+            now = time.time()
+            parent_code = codes[0]
+            visit_id = uuid4().hex
+            self._insert_pending_visit(db, visit_id, conversation_id, customer_id, parent_code, now)
+            db.execute("INSERT INTO chat_central_visit_groups VALUES (?,?,?,?,?,?,?,NULL)",
+                       (visit_id, CENTRAL_WORKSPACE, conversation_id, customer_id, key, "pending_assignment", now))
+            db.executemany("INSERT INTO chat_central_visit_items VALUES (?,?,?,?,?)", [
+                (visit_id, conversation_id, row[0], row[1], row[2]) for row in selections
+            ])
+            case = db.execute("SELECT requirements FROM chat_central_cases WHERE conversation_id=?", (conversation_id,)).fetchone()
+            has_route = any(col[1] == "reporter_route" for col in db.execute("PRAGMA table_info(chat_central_visit_outbox)"))
+            # Requests originating from the dedicated scripted AI Chat always
+            # use its isolated reporter route; the central reporter is not a fallback.
+            route = "ai_chat" if has_route else "central"
+            if route == "ai_chat":
+                db.execute("INSERT INTO chat_central_visit_outbox(visit_id,requirements,next_attempt_at,updated_at,reporter_route) VALUES (?,?,?,?,?)",
+                           (visit_id, case[0], now, now, route))
+            else:
+                db.execute("INSERT INTO chat_central_visit_outbox(visit_id,requirements,next_attempt_at,updated_at) VALUES (?,?,?,?)",
+                           (visit_id, case[0], now, now))
+            db.executemany("DELETE FROM chat_central_visit_selections WHERE workspace=? AND conversation_id=? AND property_code=?",
+                           [(CENTRAL_WORKSPACE, conversation_id, code) for code in codes])
+            self._activity(db, CENTRAL_WORKSPACE, "customer", "visit_request_confirmed", customer=customer_id,
+                           conversation=conversation_id, visit_id=visit_id, property_count=len(codes))
+            self._append_visit_confirmation(db, conversation["session_id"], visit_id, "pending_assignment")
+            return {"id": visit_id, "status": "pending_assignment", "registered": True,
+                    "duplicate": False, "items": len(codes)}
+
+    @staticmethod
+    def _append_visit_confirmation(db, session_id, visit_id, status):
+        row = db.execute("SELECT messages FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not row:
+            raise CRMError("conversation_unavailable")
+        try:
+            messages = json.loads(row[0])
+        except (TypeError, ValueError):
+            raise CRMError("conversation_unavailable") from None
+        message_id = "visit-confirm-" + str(visit_id)
+        if any(isinstance(item, dict) and item.get("id") == message_id for item in messages):
+            return
+        messages = (messages + [{
+            "id": message_id,
+            "role": "assistant",
+            "content": "عالی شد! 🤍🌷\n\nدرخواست بازدید فایل‌هایی که انتخاب کردی ثبت شد.\n\nهمکاران ملک تبریز درخواستت رو بررسی می‌کنن و برای هماهنگی مراحل بعدی باهات در ارتباط خواهند بود. 🤝",
+            "status": "complete",
+            "visit_request_id": visit_id,
+            "visit_status": status,
+        }])[-40:]
+        db.execute("UPDATE sessions SET messages=? WHERE id=?", (json.dumps(messages, ensure_ascii=False), session_id))
+
+    def has_confirmed_visit_request(self, token):
+        with self.transaction(write=False) as db:
+            conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visit_groups'").fetchone():
+                return False
+            return db.execute("SELECT 1 FROM chat_central_visit_groups WHERE workspace=? AND conversation_id=? LIMIT 1",
+                              (CENTRAL_WORKSPACE, conversation["id"])).fetchone() is not None
+
+    def latest_visit_request(self, token):
+        with self.transaction(write=False) as db:
+            conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visit_groups'").fetchone():
+                raise CRMError("migration_required")
+            row = db.execute(
+                "SELECT g.visit_id,g.status,g.created_at,count(i.property_code) "
+                "FROM chat_central_visit_groups g LEFT JOIN chat_central_visit_items i ON i.visit_id=g.visit_id "
+                "WHERE g.workspace=? AND g.conversation_id=? GROUP BY g.visit_id,g.status,g.created_at "
+                "ORDER BY g.created_at DESC LIMIT 1", (CENTRAL_WORKSPACE, conversation["id"]),
+            ).fetchone()
+            return ({"id":row[0],"status":row[1],"created_at":row[2],"items":row[3]} if row else None)
+
     @staticmethod
     def _insert_pending_visit(
         db,
@@ -1275,6 +1455,21 @@ class CentralCRM(ChatCRM):
             for row in rows:
                 item = dict(row)
 
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visit_groups'").fetchone():
+                    group = db.execute("SELECT status,completed_at FROM chat_central_visit_groups WHERE visit_id=?", (row["id"],)).fetchone()
+                    if group:
+                        item["request_status"] = group[0]
+                        item["completed_at"] = group[1]
+                item.setdefault("request_status", item["status"])
+
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visit_items'").fetchone():
+                    item["properties"] = [json.loads(child[0]) for child in db.execute(
+                        "SELECT summary_json FROM chat_central_visit_items WHERE visit_id=? ORDER BY selected_at,property_code",
+                        (row["id"],),
+                    ).fetchall()]
+                else:
+                    item["properties"] = [{"code": row["property_code"]}]
+
                 if include_assignment:
                     assignment = db.execute(
                         """
@@ -1336,6 +1531,24 @@ class CentralCRM(ChatCRM):
                 results.append(item)
 
             return results
+
+    def complete_visit(self, visit_id, owner_id):
+        """Record manager resolution for an assigned grouped visit request."""
+        with self.transaction() as db:
+            row = db.execute(
+                "SELECT v.status,g.status FROM chat_central_visits v JOIN chat_central_visit_groups g ON g.visit_id=v.id "
+                "JOIN chat_central_assignments a ON a.visit_id=v.id WHERE v.id=? AND a.owner_id=?",
+                (visit_id, owner_id),
+            ).fetchone()
+            if not row:
+                raise CRMError("visit_not_found")
+            if row[0] != "assigned" or row[1] == "completed":
+                raise CRMError("visit_not_completable")
+            now = time.time()
+            db.execute("UPDATE chat_central_visit_groups SET status='completed',completed_at=? WHERE visit_id=?",
+                       (now, visit_id))
+            self._activity(db, CENTRAL_WORKSPACE, f"owner:{owner_id}", "visit_completed", visit_id=visit_id)
+            return {"id":visit_id,"status":"completed","completed_at":now}
 
     def assign(
         self,

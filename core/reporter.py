@@ -633,9 +633,24 @@ async def deliver_ai_chat_visit_to_advisor(*, visit_id: str, advisor_id: int,
     import sqlite3
     try:
         with sqlite3.connect(database_path) as crm_db:
+            crm_db.row_factory = sqlite3.Row
             current = crm_db.execute(
-                "SELECT status, advisor_tenant_id FROM chat_central_visits WHERE id=?", (visit_id,)
+                "SELECT status, advisor_tenant_id,customer_id,conversation_id,property_code FROM chat_central_visits WHERE id=?", (visit_id,)
             ).fetchone()
+            if not current:
+                return False
+            tables={row[0] for row in crm_db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "chat_central_visit_items" in tables:
+                items=[json.loads(row[0]) for row in crm_db.execute(
+                    "SELECT summary_json FROM chat_central_visit_items WHERE visit_id=? ORDER BY selected_at,property_code",(visit_id,)).fetchall()]
+            else:
+                items=[{"code":current["property_code"]}]
+            intake=crm_db.execute("SELECT name_ciphertext FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
+                                  ("org:melketabriz",current["customer_id"])).fetchone() if "chat_customer_intake" in tables else None
+            phone_row=crm_db.execute("SELECT contact_ciphertext FROM chat_identities WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
+                                     ("org:melketabriz",current["customer_id"])).fetchone() if "chat_identities" in tables else None
+            phone_consent=bool(crm_db.execute("SELECT 1 FROM chat_consents WHERE workspace=? AND customer_id=? AND purpose='phone_contact' AND withdrawn_at IS NULL",
+                                              ("org:melketabriz",current["customer_id"])).fetchone()) if "chat_consents" in tables else False
     except Exception:
         return False
     with session_scope() as db:
@@ -647,6 +662,23 @@ async def deliver_ai_chat_visit_to_advisor(*, visit_id: str, advisor_id: int,
                 or not reporter.token_ciphertext or not advisor or not current
                 or current[0] != "assigned" or current[1] != advisor.tenant_id):
             return False
+        from cryptography.fernet import Fernet, InvalidToken
+        import os
+        customer_name="ثبت نشده"
+        name_key=os.getenv("AI_CHAT_CONTACT_ENCRYPTION_KEY","").strip()
+        if intake and intake[0] and name_key:
+            try: customer_name=Fernet(name_key.encode()).decrypt(intake[0].encode()).decode()
+            except (ValueError,InvalidToken): pass
+        phone="ثبت نشده"
+        contact_key=os.getenv("ADVISOR24_CENTRAL_CONTACT_KEY","").strip()
+        if phone_consent and phone_row and phone_row[0] and contact_key:
+            try: phone=Fernet(contact_key.encode()).decrypt(phone_row[0].encode()).decode()
+            except (ValueError,InvalidToken): pass
+        lines=[f"{index}. کد {item.get('code','')} — {item.get('area_name') or item.get('area') or 'منطقه ثبت نشده'} — "
+               f"{item.get('space_text') or item.get('space') or 'متراژ ثبت نشده'} — {item.get('price_text') or item.get('price') or 'قیمت ثبت نشده'}"
+               for index,item in enumerate(items,1)]
+        text=("سلام 🌷\n\nیک درخواست بازدید جدید از طرف ملک تبریز به شما تخصیص داده شد.\n\n"
+              f"مشتری: {customer_name}\nشماره تماس مجاز: {phone}\n\nفایل‌های مورد درخواست:\n"+"\n".join(lines)+"\n\nلطفاً برای هماهنگی بازدید اقدام کنید. 🤝")
         key = f"ai-chat-visit-advisor:{visit_id}:{advisor_id}"
         previous = db.scalar(select(ReporterDeliveryLog).where(ReporterDeliveryLog.idempotency_key == key))
         if previous and previous.status == "delivered":

@@ -68,6 +68,8 @@ class SelectedProperty:
     direction: Any = None
     build_type: Any = None
     doc_type: Any = None
+    images: tuple = ()
+    thumbnails: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -322,6 +324,40 @@ def _resolve_property_details(rows: list[dict[str, Any]], source: dict[str, Any]
     return [resolved.get(str(row.get("code") or ""), row) for row in rows]
 
 
+def _media_url_tuples(items) -> tuple[tuple, tuple]:
+    """Aligned absolute (original, thumbnail) URL tuples for a media list.
+
+    Relative provider paths are joined to the CDN origin exactly once;
+    already-absolute URLs pass through (path-encoded). Missing thumbnails
+    fall back to the evidenced CDN ``images/``→``thumbnail/`` pattern, then
+    to the original itself.
+    """
+    from core.property_engine.normalizer import _absolute
+
+    def _abs(value):
+        if isinstance(value, str) and value.strip().startswith(("data:", "blob:")):
+            return value.strip()
+        return _absolute(value) if isinstance(value, str) and value.strip() else None
+
+    def _derived(image):
+        if image and "/images/" in image:
+            return image.replace("/images/", "/thumbnail/", 1)
+        return image
+
+    images_out, thumbs_out = [], []
+    for item in items or []:
+        if isinstance(item, dict):
+            image = _abs(item.get("image") or item.get("src") or item.get("url"))
+            thumb = _abs(item.get("thumbnail") or item.get("thumb"))
+        else:
+            image, thumb = _abs(item), None
+        if not image or image in images_out:
+            continue
+        images_out.append(image)
+        thumbs_out.append(thumb or _derived(image))
+    return tuple(images_out), tuple(thumbs_out)
+
+
 def _property(raw: dict[str, Any], source: dict[str, Any]) -> SelectedProperty:
     from bot.api_client import parse_property
 
@@ -361,6 +397,7 @@ def _property(raw: dict[str, Any], source: dict[str, Any]) -> SelectedProperty:
     images = prop.get("images") if isinstance(prop.get("images"), list) else []
     first = images[0] if images else None
     primary = (first.get("image") if isinstance(first, dict) else first) if first else None
+    media_images, media_thumbnails = _media_url_tuples(images)
     space = prop.get("space")
     if not _valid_area(space):
         space = next((inputs.get(key) for key in ("space", "area", "metrage") if _valid_area(inputs.get(key))), None)
@@ -395,7 +432,7 @@ def _property(raw: dict[str, Any], source: dict[str, Any]) -> SelectedProperty:
                            original.get("amenities"), maximum=280)
     area = next((value for value in (space, inputs.get("space"), inputs.get("area"),
                                      inputs.get("metrage")) if _valid_area(value)), None)
-    rooms = first_preserved_value(prop.get("rooms"), inputs.get("rooms"), original.get("rooms"))
+    rooms = first_preserved_value(prop.get("rooms"), inputs.get("rooms"), original.get("rooms"), inputs.get("room_whole"), original.get("room_whole"))
     floor = first_preserved_value(prop.get("floor"), inputs.get("floor"), original.get("floor"))
     if isinstance(floor, str) and floor.strip().casefold() in {"طبقه", "floor", "level"}:
         floor = None
@@ -404,7 +441,8 @@ def _property(raw: dict[str, Any], source: dict[str, Any]) -> SelectedProperty:
     construction_year = first_preserved_value(prop.get("year"), inputs.get("year"),
                                               prop.get("construction_year"), original.get("year"))
     doc_type = first_text(prop.get("doc_type"), inputs.get("docType"),
-                          original.get("docType"), original.get("documentType"), maximum=100)
+                          original.get("docType"), original.get("documentType"),
+                          inputs.get("sanad"), original.get("sanad"), maximum=100)
     title = first_text(prop.get("title"), original.get("title"), maximum=120) or ""
     return SelectedProperty(
         code=code, title=title, city=city or "", area_name=area_name or "", price=price,
@@ -412,16 +450,18 @@ def _property(raw: dict[str, Any], source: dict[str, Any]) -> SelectedProperty:
         rooms=rooms, building_age=building_age, construction_year=construction_year,
         floor=floor, amenities=amenities,
         description=description,
-        primary_image=display_value(primary, max_length=1000),
+        primary_image=media_images[0] if media_images else display_value(primary, max_length=1000),
         advertisement_url=f"{str(source.get('site_base') or '').rstrip('/')}/p/{code}",
         deposit=prop.get("deposit"), rent=prop.get("rent"),
         parking=parking,
         elevator=elevator,
-        total_floors=first_preserved_value(prop.get("total_floors"), inputs.get("totalFloors"), original.get("totalFloors")),
-        units_per_floor=first_preserved_value(prop.get("units_per_floor"), inputs.get("unitsPerFloor"), original.get("unitsPerFloor")),
-        direction=first_text(prop.get("direction"), inputs.get("direction"), original.get("direction"), maximum=100),
-        build_type=first_text(prop.get("build_type"), inputs.get("buildType"), original.get("buildType"), maximum=100),
+        total_floors=first_preserved_value(prop.get("total_floors"), inputs.get("totalFloors"), original.get("totalFloors"), inputs.get("floor_whole"), original.get("floor_whole")),
+        units_per_floor=first_preserved_value(prop.get("units_per_floor"), inputs.get("unitsPerFloor"), original.get("unitsPerFloor"), inputs.get("unit"), original.get("unit")),
+        direction=first_text(prop.get("direction"), inputs.get("direction"), original.get("direction"), inputs.get("side"), original.get("side"), maximum=100),
+        build_type=first_text(prop.get("build_type"), inputs.get("buildType"), original.get("buildType"), inputs.get("construct_type"), original.get("construct_type"), maximum=100),
         doc_type=doc_type,
+        images=media_images,
+        thumbnails=media_thumbnails,
     )
 
 

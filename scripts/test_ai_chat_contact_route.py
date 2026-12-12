@@ -24,7 +24,13 @@ class ContactRouteTests(unittest.TestCase):
             patch.object(routes, "store", return_value=self.store),
             patch.object(routes, "AI_CHAT_CONTACT_ENCRYPTION_KEY", Fernet.generate_key().decode()),
             patch.object(routes, "AI_CHAT_CONTACT_INDEX_KEY", secrets.token_urlsafe(32)),
-            patch.dict("os.environ", {"ADVISOR24_CENTRAL_CHAT_ENABLED": "1"}),
+            # This suite covers contact intake on the legacy central flow;
+            # scripted auto-start has its own acceptance tests and must not
+            # leak in from the developer's local .env.
+            patch.dict("os.environ", {
+                "ADVISOR24_CENTRAL_CHAT_ENABLED": "1",
+                "AI_CHAT_SCRIPTED_FLOW_ENABLED": "0",
+            }),
         ]
         for item in self.patches:
             item.start()

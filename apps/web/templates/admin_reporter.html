@@ -1,42 +1,165 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/bot-management.css?v=1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/bot-pages.css?v=20261215">{% endblock %}
 {% block content %}
-<div class="page-heading"><div><span class="eyebrow">مرکز کنترل مشاور ۲۴</span><h1>مدیریت بات‌ها</h1><p>گزارشگر مرکزی، مستقل از بات‌های مشاور و فروش.</p></div></div>
-{% include "partials/bot_categories.html" %}
-{% if reporter.test_transport %}<div class="notice info" role="status">پیش‌نمایش ایزوله با کلاینت شبیه‌سازی‌شده؛ هیچ بررسی هویت یا تحویل پیام این محیط، تأیید واقعی بله نیست.</div>{% endif %}
-{% if error %}<div class="notice error" role="alert">{{ {'invalid_token':'توکن نامعتبر است یا هویت دریافت‌شده متعلق به بات نیست.','network_error':'ارتباط با بله برقرار نشد؛ تنظیم قبلی حفظ شد.','bale_unavailable':'بله موقتاً در دسترس نیست؛ دوباره تلاش کنید.','encryption_unavailable':'رمزگذاری یا خواندن امن توکن امکان‌پذیر نیست.','identity_mismatch':'هویت با رکورد فعلی متفاوت است؛ اطلاعات قبلی حفظ شد.'}.get(error,'عملیات انجام نشد؛ دوباره بررسی کنید.') }}</div>{% endif %}
-{% if saved %}<div class="notice {{ 'error' if saved == 'test_failed' else 'ok' }}" role="status">{{ {'reset':'تنظیم فعال گزارشگر بازنشانی شد؛ پشتیبان و سوابق محفوظ‌اند.','verified':'اتصال با getMe بررسی شد؛ این به معنی تحویل پیام نیست.','enabled':'ارسال اعلان فعال شد.','deactivated':'ارسال اعلان غیرفعال شد.','test_sent':'درخواست ارسال پیام آزمایشی با موفقیت انجام شد.','test_failed':'ارسال پیام آزمایشی ناموفق بود؛ مقصد مدیر بات و تاریخچه را بررسی کنید.'}.get(saved,'هویت بله تأیید و توکن رمزگذاری شد. تحویل پیام هنوز نیازمند اتصال مدیر بات است.') }}</div>{% endif %}
-{% if reporter.known_test_fixture %}<div class="notice error" role="alert"><b>پیکربندی آزمایشی شناسایی شد</b><p>این هویت دقیقاً متعلق به دادهٔ ساختگی تست داخلی است، نه گزارشگر عملیاتیِ تأییدشده. توکن و مسیر اجرا خودکار تغییر نکرده‌اند. از بخش بازنشانی امن استفاده کنید، سپس توکن بات واقعی‌تان را ثبت کنید.</p></div>{% endif %}
-{% if not reporter.configured %}<section class="reporter-card reporter-empty"><div class="reporter-symbol" style="margin:auto" aria-hidden="true">◉</div><h2>هنوز بات گزارشگر ثبت نشده است</h2><p>باتی را که قبلاً در بله ساخته‌اید با توکنش ثبت کنید. بات جدیدی ساخته نمی‌شود.</p><a class="button primary" href="#reporter-registration">ثبت بات گزارشگر</a></section>{% endif %}
-<div class="reporter-layout">
-<section class="reporter-card">
-{% if reporter.label %}<p class="eyebrow">{{ reporter.label }}</p>{% endif %}
-<div class="reporter-identity"><span class="reporter-symbol" aria-hidden="true">◉</span><div><span class="eyebrow">گزارش‌های مدیران بات‌ها</span><h2>بات گزارشگر مرکزی</h2>{% if reporter.configured %}<b>{{ reporter.display_name or 'نام ثبت نشده' }}</b><p dir="ltr">@{{ reporter.username }}</p>{% endif %}</div></div>
-{% if reporter.configured %}
-<dl class="detail-list"><div><dt>نوع ثبت</dt><dd>{{ 'ساختگی / تست داخلی' if reporter.known_test_fixture else 'هویت تأییدشده با بله' }}</dd></div><div><dt>شناسه بله</dt><dd dir="ltr">{{ reporter.bale_bot_id }}</dd></div><div><dt>اتصال</dt><dd>{{ 'تست ساختگی؛ اعتبار عملیاتی ندارد' if reporter.known_test_fixture else ('getMe تأیید شده' if reporter.connection_status == 'verified' else 'نیازمند بررسی') }}</dd></div><div><dt>اعلان‌ها</dt><dd>{{ 'فعال' if reporter.status == 'active' else 'غیرفعال' }}</dd></div><div><dt>آخرین بررسی هویت</dt><dd>{{ reporter.verified_at or 'بررسی نشده' }}</dd></div><div><dt>آخرین تحویل</dt><dd>{{ 'دادهٔ تست؛ تأیید واقعی نیست' if reporter.known_test_fixture else (reporter.last_delivery_at or 'تحویلی ثبت نشده') }}</dd></div><div><dt>وضعیت تحویل</dt><dd>{{ {'delivered':'درخواست ارسال موفق','failed':'خطای تحویل','never':'هنوز ارسال نشده'}.get(reporter.last_delivery_status,reporter.last_delivery_status) if not reporter.known_test_fixture else 'آزمایشی' }}</dd></div></dl>
-{% if reporter.last_error %}<p class="reporter-error">آخرین خطا: {{ reporter.last_error }}</p>{% endif %}
-<div class="reporter-actions"><form method="post" action="/api/admin/reporter/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button secondary">بررسی اتصال</button></form><form method="post" action="/api/admin/reporter/{{ 'deactivate' if reporter.status == 'active' else 'enable' }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button ghost">{{ 'غیرفعال‌کردن اعلان‌ها' if reporter.status == 'active' else 'فعال‌کردن اعلان‌ها' }}</button></form></div>
-{% else %}
-<form class="reporter-secure-form" id="reporter-registration" method="post" action="/api/admin/reporter/token"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><h3>ثبت بات گزارشگر</h3><p class="muted-text">توکن فقط برای بررسی هویت به بله فرستاده و سپس رمزگذاری می‌شود. در صفحه و تاریخچه نمایش داده نمی‌شود.</p><label>توکن بات موجود در بله<input name="token" type="password" required minlength="16" maxlength="500" autocomplete="new-password" spellcheck="false" dir="ltr"></label><label>برچسب داخلی (اختیاری)<input name="label" maxlength="200" placeholder="مثلاً گزارشگر اصلی مشاور ۲۴"></label><button class="button primary">بررسی هویت و ثبت امن</button></form>
-{% endif %}
-</section>
-<aside class="reporter-card"><h2>اتصال خودکار مدیران بات‌ها</h2><p>بعد از ثبت گزارشگر، مدیرِ دارای هویت Bale تأییدشده فقط یک‌بار در گفت‌وگوی خصوصی گزارشگر <code>/start</code> می‌فرستد؛ بات‌های فعالِ متصل به همان حساب خودکار پیوند می‌خورند. برای اتصال دوباره، تأیید سوپرادمین لازم نیست.</p><ol><li>توکن بات گزارشگر واقعی را ثبت و اتصال را تأیید کنید.</li><li>هویت مدیر و حساب Owner را در پنل مشاور ۲۴ تأیید کنید.</li><li>مدیر بات در گفت‌وگوی خصوصی گزارشگر <code>/start</code> بفرستد.</li><li>وضعیت اتصال مقصد را در جدول زیر بررسی کنید.</li></ol><p class="muted-text">شناسهٔ چت بات مشاور به‌تنهایی مقصد معتبر گزارشگر نیست؛ مقصد خصوصی گزارشگر جداگانه و امن ذخیره می‌شود.</p>
-{% if reporter.configured and not reporter.known_test_fixture %}<form class="reporter-secure-form" method="post" action="/api/admin/reporter/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>بات مشاور<select name="tenant_id" required><option value="">یک صاحب متصل انتخاب کنید</option>{% for target in reporter.targets if target.connected %}<option value="{{ target.id }}">{{ target.label }} — {{ 'تست' if target.environment == 'test' else 'عملیاتی' }}</option>{% endfor %}</select></label><button class="button secondary">ارسال اعلان آزمایشی</button></form>{% endif %}
-</aside></div>
-<section class="reporter-card reporter-owner-list"><h2>وضعیت اتصال مدیران</h2><div class="table-wrap"><table><thead><tr><th>بات مشاور</th><th>مدیر بات</th><th>محیط</th><th>هویت مدیر</th><th>مقصد اعلان</th></tr></thead><tbody>{% for target in reporter.targets %}<tr><td data-label="بات">{{ target.label }}</td><td data-label="مدیر">{{ target.owner }}</td><td data-label="محیط">{{ 'تست' if target.environment == 'test' else 'عملیاتی' }}</td><td data-label="هویت">{{ 'تأیید شده' if target.verified else 'نیازمند تأیید' }}</td><td data-label="مقصد">{{ target.destination_status }}</td></tr>{% else %}<tr><td colspan="5" class="empty-state">هنوز مدیری برای اتصال بات موجود نیست.</td></tr>{% endfor %}</tbody></table></div></section>
-<section class="reporter-card reporter-history"><h2>تاریخچهٔ تحویل (محفوظ)</h2>{% if reporter.known_test_fixture %}<p class="notice info">ارسال‌های موفقِ این پیکربندی آزمایشی، تحویل واقعی بله محسوب نمی‌شوند.</p>{% endif %}<div class="table-wrap"><table><thead><tr><th>رویداد</th><th>وضعیت / منبع سابقه</th><th>خطا</th><th>زمان ثبت</th><th>زمان ارسال</th></tr></thead><tbody>{% for row in logs %}<tr><td data-label="رویداد">{{ row.event_type }}</td><td data-label="وضعیت">{{ row.status }}<small class="muted-text"> · {{ row.origin }}</small></td><td data-label="خطا">{{ row.error or '—' }}</td><td data-label="ثبت" dir="ltr">{{ row.created_at }}</td><td data-label="ارسال" dir="ltr">{{ row.delivered_at }}</td></tr>{% else %}<tr><td colspan="5" class="empty-state">سابقهٔ تحویلی ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div><div class="pagination">{% if history_page > 1 %}<a href="/admin/reporter?history_page={{ history_page-1 }}">قبلی</a>{% endif %}<span>صفحه {{ history_page }} از {{ history_pages }}</span>{% if history_page < history_pages %}<a href="/admin/reporter?history_page={{ history_page+1 }}">بعدی</a>{% endif %}</div></section>
-<details class="reporter-danger"><summary>بازنشانی امن تنظیمات گزارشگر</summary><p>پیش از تغییر، پشتیبان کامل دیتابیس تهیه می‌شود. فقط تنظیم فعال گزارشگر پاک می‌شود؛ حساب‌ها، فروش، سفارش‌ها، هویت صاحبان و تاریخچهٔ تحویل حذف نمی‌شوند. رکوردهای قطعی تست گزارشگر بایگانی می‌شوند.</p><form method="post" action="/api/admin/reporter/reset"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label><input type="checkbox" name="confirmation" value="RESET_CENTRAL_REPORTER" required>تأیید می‌کنم تنظیم گزارشگر فعلی بازنشانی شود تا بات واقعی‌ام را مجدداً ثبت کنم.</label><button class="button secondary">تهیه پشتیبان و بازنشانی گزارشگر</button></form></details>
-<section class="reporter-card reporter-history"><h2>لاگ‌های فنی گزارشگر</h2><p class="muted-text">جدیدترین رویدادهای فنی؛ بدون متن پیام مشتری یا توکن.</p><div data-operational-logs data-endpoint="/api/admin/reporter/logs"></div></section>
-<section class="reporter-card" id="ai-chat-reporter">
-<p class="eyebrow">AI Chat</p><h2>گزارشگر AI Chat</h2>
-<p class="muted-text">بات مستقل بازدیدهای AI Chat؛ تا ثبت مقصد خصوصی و تأیید آن خاموش می‌ماند.</p>
-<div id="ai-chat-reporter-status" data-endpoint="/api/admin/ai-chat/reporter"></div>
-<form method="post" action="/api/admin/ai-chat/reporter/token" class="reporter-secure-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>توکن بات اختصاصی<input name="token" type="password" required minlength="16" maxlength="500" autocomplete="new-password" dir="ltr"></label><button class="button secondary">ثبت یا تعویض بات AI Chat</button></form>
-<form method="post" action="/api/admin/ai-chat/reporter/deactivate"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button ghost">خاموش‌کردن گزارشگر AI Chat</button></form>
-<form method="post" action="/api/admin/ai-chat/reporter/enable"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button primary">فعال‌کردن پس از تأیید مقصد</button></form>
-<h3>ادمین‌های مجاز و مقصد خصوصی</h3>
-<form method="post" action="/api/admin/ai-chat/admins" class="reporter-secure-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>شناسه حساب بله<input name="bale_user_id" required maxlength="100"></label><label>چت‌آیدی خصوصی بله<input name="bale_chat_id" required maxlength="100" dir="ltr"></label><button class="button primary">افزودن ادمین در انتظار تأیید</button></form>
-<p class="muted-text">ادمین باید در گفت‌وگوی خصوصی بات اختصاصی /start بزند؛ پیام آزمایشی و تأیید یک‌بارمصرف از همین مسیر انجام می‌شود.</p>
-</section>
-<script src="/static/js/reporter-admin.js?v=1" defer></script>
+<div class="reporter-page">
+  <header class="reporter-hero">
+    <div class="reporter-hero-main">
+      <span class="reporter-hero-symbol" aria-hidden="true">◉</span>
+      <div>
+        <span class="eyebrow">مرکز کنترل مشاور ۲۴</span>
+        <h1>بات گزارشگر</h1>
+        <p>گزارش‌های بات‌های مشاور و فروش، جدا از کاربران بات.</p>
+      </div>
+    </div>
+    <div class="reporter-hero-status">
+      <div><small>بات مرکزی</small><span class="status-pill {{ 'success' if reporter.configured else 'neutral' }}">{{ 'ثبت شده' if reporter.configured else 'ثبت نشده' }}</span></div>
+      <div><small>اعلان‌ها</small><span class="status-pill {{ 'success' if reporter.status == 'active' else 'neutral' }}">{{ 'فعال' if reporter.status == 'active' else 'غیرفعال' }}</span></div>
+    </div>
+  </header>
+
+  {% include "partials/bot_categories.html" %}
+
+  {% if reporter.test_transport %}<div class="notice info" role="status">پیش‌نمایش ایزوله با کلاینت شبیه‌سازی‌شده؛ هیچ بررسی هویت یا تحویل پیام این محیط، تأیید واقعی بله نیست.</div>{% endif %}
+  {% if error %}<div class="notice error" role="alert">{{ {'invalid_token':'توکن نامعتبر است یا هویت دریافت‌شده متعلق به بات نیست.','network_error':'ارتباط با بله برقرار نشد؛ تنظیم قبلی حفظ شد.','bale_unavailable':'بله موقتاً در دسترس نیست؛ دوباره تلاش کنید.','encryption_unavailable':'رمزگذاری یا خواندن امن توکن امکان‌پذیر نیست.','identity_mismatch':'هویت با رکورد فعلی متفاوت است؛ اطلاعات قبلی حفظ شد.'}.get(error,'عملیات انجام نشد؛ دوباره بررسی کنید.') }}</div>{% endif %}
+  {% if saved %}<div class="notice {{ 'error' if saved == 'test_failed' else 'ok' }}" role="status">{{ {'reset':'تنظیم فعال گزارشگر بازنشانی شد؛ پشتیبان و سوابق محفوظ‌اند.','verified':'اتصال با getMe بررسی شد؛ این به معنی تحویل پیام نیست.','enabled':'ارسال اعلان فعال شد.','deactivated':'ارسال اعلان غیرفعال شد.','test_sent':'درخواست ارسال پیام آزمایشی با موفقیت انجام شد.','test_failed':'ارسال پیام آزمایشی ناموفق بود؛ مقصد مدیر بات و تاریخچه را بررسی کنید.'}.get(saved,'هویت بله تأیید و توکن رمزگذاری شد. تحویل پیام هنوز نیازمند اتصال مدیر بات است.') }}</div>{% endif %}
+  {% if reporter.known_test_fixture %}<div class="notice error" role="alert"><b>پیکربندی آزمایشی شناسایی شد</b><p>این هویت دقیقاً متعلق به دادهٔ ساختگی تست داخلی است، نه گزارشگر عملیاتیِ تأییدشده. توکن و مسیر اجرا خودکار تغییر نکرده‌اند. از بخش بازنشانی امن استفاده کنید، سپس توکن بات واقعی‌تان را ثبت کنید.</p></div>{% endif %}
+
+  <div class="reporter-tabs" role="tablist" aria-label="بخش‌های بات گزارشگر">
+    <button type="button" role="tab" id="reporter-tab-central" aria-controls="reporter-panel-central" aria-selected="true" class="is-active" data-reporter-tab="central"><span aria-hidden="true">◉</span>بات مرکزی</button>
+    <button type="button" role="tab" id="reporter-tab-ai-chat" aria-controls="reporter-panel-ai-chat" aria-selected="false" data-reporter-tab="ai-chat"><span aria-hidden="true">✦</span>بات AI Chat</button>
+  </div>
+
+  <div class="reporter-panel is-active" id="reporter-panel-central" role="tabpanel" aria-labelledby="reporter-tab-central" data-reporter-panel="central">
+    {% if reporter.configured %}
+    <section class="reporter-card">
+      <div class="reporter-identity">
+        <span class="reporter-symbol" aria-hidden="true">◉</span>
+        <div>
+          <span class="eyebrow">{{ 'هویت آزمایشی' if reporter.known_test_fixture else 'گزارش‌های مدیران بات‌ها' }}</span>
+          <h2>بات گزارشگر مرکزی</h2>
+          <b>{{ reporter.display_name or 'نام ثبت نشده' }}</b><p dir="ltr">@{{ reporter.username }}</p>
+        </div>
+      </div>
+      <dl class="detail-list">
+        <div><dt>نوع ثبت</dt><dd>{{ 'ساختگی / تست داخلی' if reporter.known_test_fixture else 'هویت تأییدشده با بله' }}</dd></div>
+        <div><dt>شناسه بله</dt><dd dir="ltr">{{ reporter.bale_bot_id }}</dd></div>
+        <div><dt>اتصال</dt><dd>{{ 'تست ساختگی؛ اعتبار عملیاتی ندارد' if reporter.known_test_fixture else ('getMe تأیید شده' if reporter.connection_status == 'verified' else 'نیازمند بررسی') }}</dd></div>
+        <div><dt>اعلان‌ها</dt><dd>{{ 'فعال' if reporter.status == 'active' else 'غیرفعال' }}</dd></div>
+        <div><dt>آخرین بررسی هویت</dt><dd>{{ reporter.verified_at or 'بررسی نشده' }}</dd></div>
+        <div><dt>آخرین تحویل</dt><dd>{{ 'دادهٔ تست؛ تأیید واقعی نیست' if reporter.known_test_fixture else (reporter.last_delivery_at or 'تحویلی ثبت نشده') }}</dd></div>
+        <div><dt>وضعیت تحویل</dt><dd>{{ {'delivered':'درخواست ارسال موفق','failed':'خطای تحویل','never':'هنوز ارسال نشده'}.get(reporter.last_delivery_status,reporter.last_delivery_status) if not reporter.known_test_fixture else 'آزمایشی' }}</dd></div>
+      </dl>
+      {% if reporter.last_error %}<p class="reporter-error">آخرین خطا: {{ reporter.last_error }}</p>{% endif %}
+      <div class="reporter-actions">
+        <form method="post" action="/api/admin/reporter/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button secondary">بررسی اتصال</button></form>
+        <form method="post" action="/api/admin/reporter/{{ 'deactivate' if reporter.status == 'active' else 'enable' }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button ghost">{{ 'غیرفعال‌کردن اعلان‌ها' if reporter.status == 'active' else 'فعال‌کردن اعلان‌ها' }}</button></form>
+      </div>
+    </section>
+    {% else %}
+    <section class="reporter-card">
+      <div class="reporter-empty">
+        <div class="reporter-symbol" aria-hidden="true">◉</div>
+        <h2>هنوز بات گزارشگر ثبت نشده است</h2>
+        <p>باتی را که قبلاً در بله ساخته‌اید با توکنش ثبت کنید. بات جدیدی ساخته نمی‌شود.</p>
+      </div>
+      <form class="reporter-secure-form" id="reporter-registration" method="post" action="/api/admin/reporter/token">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <h3>ثبت بات گزارشگر</h3>
+        <p>توکن فقط برای بررسی هویت به بله فرستاده و سپس رمزگذاری می‌شود. در صفحه و تاریخچه نمایش داده نمی‌شود.</p>
+        <label>توکن بات موجود در بله<input name="token" type="password" required minlength="16" maxlength="500" autocomplete="new-password" spellcheck="false" dir="ltr"></label>
+        <label>برچسب داخلی (اختیاری)<input name="label" maxlength="200" placeholder="مثلاً گزارشگر اصلی مشاور ۲۴"></label>
+        <button class="button primary">بررسی هویت و ثبت امن</button>
+      </form>
+    </section>
+    {% endif %}
+
+    <div class="reporter-grid">
+      <section class="reporter-card">
+        <div class="reporter-card-head"><div><span class="eyebrow">تنظیم مقصد</span><h2>اتصال خودکار مدیران بات‌ها</h2></div></div>
+        <p>بعد از ثبت گزارشگر، مدیرِ دارای هویت Bale تأییدشده فقط یک‌بار در گفت‌وگوی خصوصی گزارشگر <code>/start</code> می‌فرستد؛ بات‌های فعالِ متصل به همان حساب خودکار پیوند می‌خورند.</p>
+        <ol class="reporter-steps">
+          <li>توکن بات گزارشگر واقعی را ثبت و اتصال را تأیید کنید.</li>
+          <li>هویت مدیر و حساب Owner را در پنل مشاور ۲۴ تأیید کنید.</li>
+          <li>مدیر بات در گفت‌وگوی خصوصی گزارشگر <code>/start</code> بفرستد.</li>
+          <li>وضعیت اتصال مقصد را در جدول همین صفحه بررسی کنید.</li>
+        </ol>
+        <p class="muted-text">شناسهٔ چت بات مشاور به‌تنهایی مقصد معتبر گزارشگر نیست؛ مقصد خصوصی گزارشگر جداگانه و امن ذخیره می‌شود.</p>
+      </section>
+
+      {% if reporter.configured and not reporter.known_test_fixture %}
+      <section class="reporter-card">
+        <div class="reporter-card-head"><div><span class="eyebrow">آزمایش مسیر</span><h2>ارسال اعلان آزمایشی</h2></div></div>
+        <p>یک پیام نمونه به مقصد خصوصی مدیرِ انتخاب‌شده می‌رود. نتیجه در تاریخچهٔ تحویل ثبت می‌شود.</p>
+        <form class="reporter-secure-form" method="post" action="/api/admin/reporter/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>بات مشاور<select name="tenant_id" required><option value="">یک صاحب متصل انتخاب کنید</option>{% for target in reporter.targets if target.connected %}<option value="{{ target.id }}">{{ target.label }} — {{ 'تست' if target.environment == 'test' else 'عملیاتی' }}</option>{% endfor %}</select></label><button class="button secondary">ارسال اعلان آزمایشی</button></form>
+      </section>
+      {% endif %}
+    </div>
+
+    <section class="reporter-card">
+      <div class="reporter-card-head"><div><span class="eyebrow">وضعیت مقصدها</span><h2>وضعیت اتصال مدیران</h2></div><small>{{ reporter.targets|length }} مدیر</small></div>
+      <div class="table-wrap"><table><thead><tr><th>بات مشاور</th><th>مدیر بات</th><th>محیط</th><th>هویت مدیر</th><th>مقصد اعلان</th></tr></thead><tbody>{% for target in reporter.targets %}<tr><td data-label="بات">{{ target.label }}</td><td data-label="مدیر">{{ target.owner }}</td><td data-label="محیط">{{ 'تست' if target.environment == 'test' else 'عملیاتی' }}</td><td data-label="هویت">{{ 'تأیید شده' if target.verified else 'نیازمند تأیید' }}</td><td data-label="مقصد">{{ target.destination_status }}</td></tr>{% else %}<tr><td colspan="5" class="empty-state">هنوز مدیری برای اتصال بات موجود نیست.</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+
+    <section class="reporter-card">
+      <div class="reporter-card-head"><div><span class="eyebrow">سوابق</span><h2>تاریخچهٔ تحویل</h2></div><small>صفحه {{ history_page }} از {{ history_pages }}</small></div>
+      {% if reporter.known_test_fixture %}<div class="notice info">ارسال‌های موفقِ این پیکربندی آزمایشی، تحویل واقعی بله محسوب نمی‌شوند.</div>{% endif %}
+      <div class="table-wrap"><table><thead><tr><th>رویداد</th><th>وضعیت / منبع سابقه</th><th>خطا</th><th>زمان ثبت</th><th>زمان ارسال</th></tr></thead><tbody>{% for row in logs %}<tr><td data-label="رویداد">{{ row.event_type }}</td><td data-label="وضعیت">{{ row.status }}<small class="muted-text"> · {{ row.origin }}</small></td><td data-label="خطا">{{ row.error or '—' }}</td><td data-label="ثبت" dir="ltr">{{ row.created_at }}</td><td data-label="ارسال" dir="ltr">{{ row.delivered_at }}</td></tr>{% else %}<tr><td colspan="5" class="empty-state">سابقهٔ تحویلی ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div>
+      <div class="pagination">{% if history_page > 1 %}<a href="/admin/reporter?history_page={{ history_page-1 }}">قبلی</a>{% endif %}<span>صفحه {{ history_page }} از {{ history_pages }}</span>{% if history_page < history_pages %}<a href="/admin/reporter?history_page={{ history_page+1 }}">بعدی</a>{% endif %}</div>
+    </section>
+
+    <section class="reporter-card">
+      <div class="reporter-card-head"><div><span class="eyebrow">عیب‌یابی</span><h2>لاگ‌های فنی گزارشگر</h2></div></div>
+      <p>جدیدترین رویدادهای فنی؛ بدون متن پیام مشتری یا توکن.</p>
+      <div data-operational-logs data-endpoint="/api/admin/reporter/logs"></div>
+    </section>
+
+    <details class="reporter-danger">
+      <summary>بازنشانی امن تنظیمات گزارشگر</summary>
+      <p>پیش از تغییر، پشتیبان کامل دیتابیس تهیه می‌شود. فقط تنظیم فعال گزارشگر پاک می‌شود؛ حساب‌ها، فروش، سفارش‌ها، هویت صاحبان و تاریخچهٔ تحویل حذف نمی‌شوند. رکوردهای قطعی تست گزارشگر بایگانی می‌شوند.</p>
+      <form method="post" action="/api/admin/reporter/reset"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label><input type="checkbox" name="confirmation" value="RESET_CENTRAL_REPORTER" required>تأیید می‌کنم تنظیم گزارشگر فعلی بازنشانی شود تا بات واقعی‌ام را مجدداً ثبت کنم.</label><button class="button secondary">تهیه پشتیبان و بازنشانی گزارشگر</button></form>
+    </details>
+  </div>
+
+  <div class="reporter-panel" id="reporter-panel-ai-chat" role="tabpanel" aria-labelledby="reporter-tab-ai-chat" data-reporter-panel="ai-chat">
+    <section class="reporter-card">
+      <div class="reporter-identity">
+        <span class="reporter-symbol" aria-hidden="true">✦</span>
+        <div>
+          <span class="eyebrow">AI Chat</span>
+          <h2>بات گزارشگر AI Chat</h2>
+          <p>بات مستقل بازدیدهای AI Chat؛ تا ثبت مقصد خصوصی و تأیید آن خاموش می‌ماند.</p>
+        </div>
+      </div>
+      <div id="ai-chat-reporter-status" data-endpoint="/api/admin/ai-chat/reporter">
+        <div class="ai-status-grid"><div class="ai-status-card"><small>وضعیت</small><b>در حال دریافت…</b></div></div>
+      </div>
+    </section>
+
+    <div class="reporter-grid">
+      <section class="reporter-card">
+        <div class="reporter-card-head"><div><span class="eyebrow">هویت بات</span><h2>ثبت یا تعویض توکن</h2></div></div>
+        <p>توکن بات اختصاصی AI Chat را ثبت کنید. توکن رمزگذاری‌شده ذخیره می‌شود و در صفحه نمایش داده نمی‌شود.</p>
+        <form method="post" action="/api/admin/ai-chat/reporter/token" class="reporter-secure-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>توکن بات اختصاصی<input name="token" type="password" required minlength="16" maxlength="500" autocomplete="new-password" dir="ltr"></label><button class="button secondary">ثبت یا تعویض بات AI Chat</button></form>
+      </section>
+
+      <section class="reporter-card">
+        <div class="reporter-card-head"><div><span class="eyebrow">کنترل ارسال</span><h2>فعال یا خاموش‌کردن گزارشگر</h2></div></div>
+        <p>ارسال فقط پس از تأیید مقصد خصوصی فعال می‌شود. خاموش‌کردن، تنظیمات را پاک نمی‌کند.</p>
+        <div class="reporter-actions">
+          <form method="post" action="/api/admin/ai-chat/reporter/enable"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button primary">فعال‌کردن پس از تأیید مقصد</button></form>
+          <form method="post" action="/api/admin/ai-chat/reporter/deactivate"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button ghost">خاموش‌کردن گزارشگر AI Chat</button></form>
+        </div>
+      </section>
+    </div>
+
+    <section class="reporter-card">
+      <div class="reporter-card-head"><div><span class="eyebrow">مقصد خصوصی</span><h2>ادمین‌های مجاز</h2></div></div>
+      <p>ادمین باید در گفت‌وگوی خصوصی بات اختصاصی <code>/start</code> بزند؛ پیام آزمایشی و تأیید یک‌بارمصرف از همین مسیر انجام می‌شود.</p>
+      <form method="post" action="/api/admin/ai-chat/admins" class="reporter-secure-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>شناسه حساب بله<input name="bale_user_id" required maxlength="100" dir="ltr"></label><label>چت‌آیدی خصوصی بله<input name="bale_chat_id" required maxlength="100" dir="ltr"></label><button class="button primary">افزودن ادمین در انتظار تأیید</button></form>
+    </section>
+  </div>
+
+  <script src="/static/js/reporter-admin.js?v=1" defer></script>
+  <script src="/static/js/bot-pages.js?v=1" defer></script>
+</div>
 {% endblock %}

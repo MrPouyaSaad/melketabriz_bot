@@ -7,6 +7,7 @@ param(
     [string]$ArchivePath,
     [string]$MigrationApprovalReference,
     [string]$MigrationApprovalFingerprint,
+    [string]$ReviewedWebDropinSha256,
     [switch]$Follow,
     [ValidateRange(2, 60)][int]$PollSeconds = 5,
     [string]$ConfigFile = "",
@@ -76,7 +77,30 @@ function Read-OperatorInput([string]$Prompt) {
     }
 }
 
-function Get-RemoteEvidencePlan([string]$Remote, [int]$Port, [string]$Tool, [string]$Config, [string]$Scope = "FULL_RELEASE", [string]$FeatureModule = "") {
+function Update-RemoteAutomatedEvidence([string]$Remote, [int]$Port, [string]$Tool, [string]$Config, [string]$Scope, [string]$FeatureModule) {
+    # Use the installed controller's policy parser and official refresh helper.
+    # No controller upload, attestation, migration or service mutation occurs.
+    $program = @'
+import importlib.util, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("installed_release", sys.argv[1])
+controller = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(controller)
+config = controller.load_config(Path(sys.argv[2]))
+current = Path(controller.get_previous(config))
+version = json.loads((current / "release-manifest.json").read_text())["version"]
+controller.refresh_automated_evidence(config, current, version, scope=sys.argv[3], feature_module=sys.argv[4])
+'@
+    # Numeric bytes avoid Windows PowerShell's native-argument quote stripping.
+    $encodedProgram = 'exec(bytes([' + (([System.Text.Encoding]::UTF8.GetBytes($program)) -join ',') + ']))'
+    $command = 'python3 -B -c ' + (BashQuote $encodedProgram) + ' ' + (BashQuote $Tool) + ' ' + (BashQuote $Config) + ' ' + (BashQuote $Scope) + ' ' + (BashQuote $FeatureModule)
+    $result = Invoke-SshCapture $Port $Remote $command
+    if ($result.ExitCode -ne 0) {
+        throw ('Official automated Evidence refresh failed (exit ' + $result.ExitCode + '): ' + ((@($result.StdOut) + @($result.StdErr)) -join "`n"))
+    }
+}
+
+function Get-RemoteEvidencePlan([string]$Remote, [int]$Port, [string]$Tool, [string]$Config, [string]$Scope = "FULL_RELEASE", [string]$FeatureModule = "", [switch]$RefreshIfStale) {
     $command = 'python3 ' + (BashQuote $Tool) + ' evidence-plan --config ' + (BashQuote $Config)
     if ($Scope -eq "FEATURE_RELEASE") {
         $command += ' --release-scope ' + $Scope + ' --feature-module ' + (BashQuote $FeatureModule)
@@ -90,6 +114,11 @@ function Get-RemoteEvidencePlan([string]$Remote, [int]$Port, [string]$Tool, [str
         try {
             $report = Convert-RemoteJson $output 'remote evidence-plan'
             $report | Add-Member -NotePropertyName controller_exit_code -NotePropertyValue $code -Force
+            if ($RefreshIfStale -and @($report.checks | Where-Object { $_.check -eq 'automated_evidence' -and $_.status -eq 'BLOCK' }).Count -gt 0) {
+                Update-RemoteAutomatedEvidence $Remote $Port $Tool $Config $Scope $FeatureModule
+                # Exactly one refresh attempt. Recheck every gate; never mask a failure.
+                return (Get-RemoteEvidencePlan $Remote $Port $Tool $Config $Scope $FeatureModule)
+            }
             if ($report.ready -ne $true) {
                 [void](TryApply-StructuredHumanEvidence $report $Remote $Port $Config)
             }
@@ -250,14 +279,14 @@ try {
     $humanAttestationChecks = @()
     if (-not $CheckOnly) {
         # This gate runs before tests/package creation, upload and job
-        # registration. It cannot write Evidence or start a production job.
+        # registration. Only automated Evidence may be refreshed; no job starts.
         $remoteUser = Require-ConfigValue $Config 'RemoteUser'
         $remoteHost = Require-ConfigValue $Config 'RemoteHost'
         $remotePort = [int](Require-ConfigValue $Config 'RemotePort')
         $remoteTool = Require-ConfigValue $Config 'RemoteToolPath'
         $remoteConfig = Require-ConfigValue $Config 'RemoteConfig'
         $remote = "$remoteUser@$remoteHost"
-        $evidenceReport = Get-RemoteEvidencePlan $remote $remotePort $remoteTool $remoteConfig $Scope $FeatureModule
+        $evidenceReport = Get-RemoteEvidencePlan $remote $remotePort $remoteTool $remoteConfig $Scope $FeatureModule -RefreshIfStale
         $blockers = Show-EvidenceBlockers $evidenceReport
         if (@($blockers.Automatic).Count -gt 0) {
             throw 'read-only Evidence gate has automatic blockers; no package was built or uploaded'
@@ -338,6 +367,7 @@ try {
                 @('scripts/smoke_release_flow.py'),
                 @('scripts/deployment_preflight.py', '--self-test'),
                 @('-m', 'unittest', 'scripts.test_ai_chat'),
+                @('-m', 'unittest', 'scripts.test_ai_chat_flow', 'scripts.test_ai_chat_sequential'),
                 @('scripts/test_ai_chat_ui.py')
             )
         } else {
@@ -348,6 +378,9 @@ try {
     if ($SkipTests) {
         Write-Host 'Configured test commands were not rerun by explicit operator request.'
     } else {
+        Invoke-Step -File 'powershell.exe' -Arguments @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'test_publish_evidence_refresh.ps1')) -Name 'automated Evidence refresh regression'
+        Invoke-Step -File $Python -Arguments @('-B', 'scripts/smoke_release_flow.py') -Name 'release flow regression'
+        Invoke-Step -File $Python -Arguments @('-B', '-m', 'unittest', 'scripts.test_ai_chat_visit_report') -Name 'AI Chat visit worker regression'
         foreach ($command in $commands) {
             $stepArgs = @('-B') + [string[]]$command
             Invoke-Step -File $Python -Arguments $stepArgs -Name ("test " + ($command -join ' '))
@@ -448,6 +481,10 @@ try {
     if ($Scope -eq "FEATURE_RELEASE") {
         $planCommand += ' --release-scope ' + $Scope + ' --feature-module ' + (BashQuote $FeatureModule)
     }
+    if ($ReviewedWebDropinSha256) {
+        if ($Scope -ne 'FEATURE_RELEASE' -or $FeatureModule -ne 'ai_chat' -or $ReviewedWebDropinSha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Reviewed drop-in approval requires ai_chat feature scope and an exact lowercase SHA256' }
+        $planCommand += ' --reviewed-web-dropin-sha256 ' + (BashQuote $ReviewedWebDropinSha256)
+    }
     $planOutput = & ssh.exe -p $remotePort $remote $planCommand
     if ([int]$LASTEXITCODE -ne 0) { throw 'remote pre-stop migration/schema plan failed' }
     try {
@@ -500,6 +537,7 @@ try {
     Write-Host "برای پیگیری همین انتشار: .\scripts\publish.ps1 -JobId $jobId -Follow"
 
     $remoteArgs = 'deploy-job --job-id ' + (BashQuote $jobId) + ' --archive ' + (BashQuote $remoteArchive) + ' --sha256 ' + (BashQuote $remoteChecksum) + ' --config ' + (BashQuote $remoteConfig)
+    if ($ReviewedWebDropinSha256) { $remoteArgs += ' --reviewed-web-dropin-sha256 ' + (BashQuote $ReviewedWebDropinSha256) }
     if ($Scope -eq "FEATURE_RELEASE") {
         $remoteArgs += ' --release-scope ' + $Scope + ' --feature-module ' + (BashQuote $FeatureModule)
     }

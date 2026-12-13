@@ -1,13 +1,14 @@
 ﻿<!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#0f1621">
+  <meta name="theme-color" content="#f2f5f9">
+  <script>(function(){try{var t=localStorage.getItem("advisor24-ai-chat-theme-v1");if(t!=="dark"&&t!=="light")t="light";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#0f1621":"#f2f5f9");}catch(e){document.documentElement.dataset.theme="light";}})();</script>
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=20261212-card-alignment-v21">
-  <script defer src="/static/js/ai-chat.js?v=20261212-amenities-v20"></script>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=20261213-sequential-v3">
+  <script defer src="/static/js/ai-chat.js?v=20261213-sequential-v3"></script>
 </head>
 <body>
   <a class="skip" href="#prompt">رفتن به نوشتن پیام</a>
@@ -21,9 +22,15 @@
           <span class="availability"><i></i>ملک تبریز</span>
         </div>
       </div>
+      <div class="header-actions">
+        <button id="theme-toggle" type="button" class="theme-toggle" title="تغییر به تم تیره" aria-label="تغییر به تم تیره" aria-pressed="false">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>
+        </button>
       <button id="new-chat" class="new-chat" title="شروع گفت‌وگوی جدید" aria-label="شروع گفت‌وگوی جدید">
         <span aria-hidden="true">＋</span><span class="new-chat-label">گفت‌وگوی جدید</span>
       </button>
+      </div>
     </header>
 
     <main id="scroll-area" tabindex="0" aria-label="گفت‌وگو">

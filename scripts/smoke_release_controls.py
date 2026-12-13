@@ -68,6 +68,8 @@ def config(root: Path) -> dict[str, str]:
         "WEB_UNIT": "web.service",
         "WORKER_UNIT": "worker.service",
         "REPORTER_UNIT": "reporter.service",
+        "AI_CHAT_REPORTER_UNIT": "ai-chat-reporter.service",
+        "AI_CHAT_VISIT_UNIT": "ai-chat-visit.service",
         "REFRESH_TIMER": "refresh.timer",
         "REPORTER_REQUIRED": "1",
         "ENABLE_LINK_REFRESH": "1",

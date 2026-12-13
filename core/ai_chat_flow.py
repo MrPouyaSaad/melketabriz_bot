@@ -119,6 +119,12 @@ REGION_BACK = "بازگشت به دسته‌بندی مناطق"
 BUDGET_RANGE_CONFIRM = "تأیید متراژ و بودجه"
 BUDGET_PRICE_CEILING_BILLION = 300
 BUDGET_AREA_CEILING = 600
+# Sequential property delivery is active: results are served one card at a
+# time (the 6→4→2 pyramid in core.recommendation is bypassed in the route,
+# not removed). This label is the in-card «next property» action.
+NEXT_PROPERTY_LABEL = "مشاهده فایل بعدی ←"
+SEQUENTIAL_EXHAUSTED_TEXT = ("فعلاً فایل دیگری مطابق شرایط شما پیدا نکردم. "
+                           "می‌تونید بودجه یا متراژتون رو تغییر بدید تا گزینه‌های بیشتری بررسی کنیم.")
 BUDGET_RANGE_DEFAULTS = {"price_min_billion": 10, "price_max_billion": 50, "area_min": 90, "area_max": 160}
 
 def _budget_int(value, ceiling):
@@ -249,6 +255,13 @@ def parse_money(text):
     if s == "هنوز مشخص نیست": return {"unknown": True}
     unit = 1_000_000_000 if "میلیارد" in s else (1_000_000 if "میلیون" in s else None)
     if unit is None: return None
+    # Amounts tied to «متر» are a space, not money («۱۲ میلیارد تومان، ۱۲۰
+    # تا ۱۵۰ متر»): keep only the part before the first meter amount when
+    # a money unit is present.
+    meter_at = s.find("متر")
+    if meter_at > 0:
+        cut = s.rfind("،", 0, meter_at)
+        s = s[:cut] if cut >= 0 else s[:meter_at]
     # Common unambiguous Persian number words.
     words = {"یک": 1, "یه": 1, "دو": 2, "سه": 3, "چهار": 4, "پنج": 5, "شش": 6,
              "هفت": 7, "هشت": 8, "نه": 9, "ده": 10, "پانزده": 15, "بیست": 20}
@@ -258,6 +271,34 @@ def parse_money(text):
     if not nums: return None
     amounts = [int(float(n) * unit) for n in nums]
     return {"budget_min": min(amounts), "budget_max": max(amounts)} if len(amounts) > 1 else {"budget_min": amounts[0], "budget_max": amounts[0]}
+
+def parse_area_range(text):
+    """Parse an explicit typed space range (``۱۲۰ تا ۱۵۰ متر``) only.
+
+    Returns ``{"area_min": lo, "area_max": hi}`` clamped to the same ceiling
+    as the budget-range selector, or ``None`` when the text carries no
+    explicit متر/مترمربع amount. A single amount is read as «at least».
+    """
+    s = _digits(text or "").replace(",", "").replace("٬", "").strip().lower()
+    if "متر" not in s:
+        return None
+    # Drop the money part so «۸ تا ۱۲ میلیارد تومان، ۱۲۰ تا ۱۵۰ متر» does
+    # not leak budget amounts into the space range: keep only the text from
+    # the last range separator before «متر» onward.
+    if ("میلیارد" in s or "میلیون" in s) and "متر" in s:
+        meter_at = s.rindex("متر")
+        tail = s[:meter_at]
+        sep = max(tail.rfind("،"), tail.rfind(","))
+        s = s[sep + 1:] if sep >= 0 else s[meter_at - 40:]
+    nums = [int(float(n)) for n in re.findall(r"\d+(?:\.\d+)?", s)]
+    if not nums:
+        return None
+    lo, hi = min(nums), max(nums)
+    if len(nums) == 1:
+        lo = hi
+    lo = max(0, min(BUDGET_AREA_CEILING, lo))
+    hi = max(lo, min(BUDGET_AREA_CEILING, hi))
+    return {"area_min": lo, "area_max": hi}
 
 def greeting_message():
     return {"id": "flow-welcome", "role": "assistant", "content": WELCOME_ALL, "status": "complete",
@@ -307,6 +348,25 @@ def crm_flow_answers(state):
 
 def _parse_answer(step, answer):
     text = (answer or "").strip()
+    if step == "budget":
+        # Typed free-text budget and/or space range (see the ✍️ guides in the
+        # budget selector). Explicit money wins; an explicit متر range may
+        # ride along or stand alone. Draft values are only fallbacks for a
+        # missing part, never silently invented.
+        parsed = parse_money(text)
+        area_parsed = parse_area_range(text)
+        if parsed is None and area_parsed is None:
+            return None
+        if parsed is not None and parsed.get("unknown"):
+            return {"unknown": True}
+        if parsed is not None:
+            result = {"budget_min": parsed["budget_min"], "budget_max": parsed["budget_max"]}
+            if result["budget_min"] == result["budget_max"]:
+                # A single buyer amount is a ceiling, not an exact match.
+                result["budget_min"] = 0
+            result.update(area_parsed or {})
+            return result
+        return area_parsed
     if step in {"budget", "rent_budget", "sell_price", "owner_price"}:
         if step == "rent_budget" and text == "رهن کامل": return {"full_mortgage": True}
         parsed = parse_money(text)
@@ -506,11 +566,12 @@ def transition(previous, answer, *, input_id=None, action=None):
             text, buttons = prompt_for("sell_type")
             return state, {"text": text, "buttons": buttons + ["بازگشت"], "delay_ms": 1000}
         if step == "results" and (answer in {"جست‌وجوی فایل‌ها", "مشاهده ۳ آگهی بعدی", "مشاهده ۳ فایل بعدی"}
+                                  or answer == NEXT_PROPERTY_LABEL
                                   or (answer.startswith("مشاهده") and "پیشنهاد" in answer)):
             state["last_input_id"] = input_id
             state["last_activity"] = time.time()
             state["revision"] += 1
-            return state, {"search": True, "delay_ms": 1000, "buttons": ["مشاهده ۴ پیشنهاد نزدیک‌تر", "تغییر فیلترها"]}
+            return state, {"search": True, "delay_ms": 1000, "buttons": [NEXT_PROPERTY_LABEL, "تغییر فیلترها"]}
         if step == "results" and answer == "بررسی فایل‌ها برای بازدید":
             state["last_input_id"] = input_id
             state["last_activity"] = time.time()
@@ -603,7 +664,7 @@ def allowed_action_labels(state):
     elif step == "results":
         labels.update({
             "جست‌وجوی فایل‌ها", "مشاهده ۳ آگهی بعدی", "مشاهده ۳ فایل بعدی",
-            "مشاهده ۴ پیشنهاد نزدیک‌تر", "مشاهده پیشنهاد نهایی",
+            "مشاهده ۴ پیشنهاد نزدیک‌تر", "مشاهده پیشنهاد نهایی", NEXT_PROPERTY_LABEL,
             "تغییر فیلترها", "تغییر منطقه", "تغییر بودجه و متراژ", "تغییر بودجه",
             "بررسی فایل‌ها برای بازدید", "ادامه ثبت فروش", "درخواست راهنمایی مشاور",
         })
@@ -623,4 +684,4 @@ def text_allowed_for_action(text, state):
     if cleaned in allowed_action_labels(state):
         return True
     # Pyramid stage buttons are generated dynamically («مشاهده ۲ پیشنهاد دقیق‌تر»).
-    return cleaned.startswith("مشاهده") and "پیشنهاد" in cleaned
+    return cleaned.startswith("مشاهده") and ("پیشنهاد" in cleaned or cleaned == NEXT_PROPERTY_LABEL)

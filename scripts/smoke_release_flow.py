@@ -42,6 +42,8 @@ def config(root: Path) -> dict[str, str]:
         "SYSTEMD_UNIT_DIR": str(root / "units"), "BACKUP_DIR": str(root / "backups"),
         "WEB_UNIT": "web.service", "WORKER_UNIT": "worker.service",
         "REPORTER_UNIT": "reporter.service", "REFRESH_TIMER": "refresh.timer",
+        "AI_CHAT_REPORTER_UNIT": "ai-chat-reporter.service",
+        "AI_CHAT_VISIT_UNIT": "ai-chat-visit.service",
         "REFRESH_SERVICE": "refresh.service", "REPORTER_REQUIRED": "1",
         "ENABLE_LINK_REFRESH": "1", "PGSERVICE": "test-service",
         "LOG_FILE": str(root / "release.log"),
@@ -213,7 +215,9 @@ class FlowTests(unittest.TestCase):
              patch.object(release, "_systemd_properties", return_value={"MainPID": "0", "ActiveState": "inactive", "ControlGroup": ""}):
             release.stop_units(self.cfg)
         self.assertEqual(stopped[:2], ["stop-refresh.timer", "stop-refresh.service"])
-        self.assertEqual(len(stopped), 5)
+        self.assertEqual(len(stopped), 7)
+        self.assertIn("stop-ai-chat-reporter.service", stopped)
+        self.assertIn("stop-ai-chat-visit.service", stopped)
         with patch.object(release, "run_command"), patch.object(release.subprocess, "run", return_value=Mock(returncode=1)), \
              patch.object(release, "_systemd_properties", return_value={"MainPID": "9", "ActiveState": "deactivating"}):
             with self.assertRaises(release.ReleaseError):

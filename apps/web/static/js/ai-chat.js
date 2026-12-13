@@ -164,6 +164,7 @@
   const SEARCH_TRIGGER_TEXTS = ['جست‌وجوی فایل‌ها', 'مشاهده ۳ آگهی بعدی', 'مشاهده ۳ فایل بعدی'];
   const NEXT_PAGE_LABEL = 'مشاهده ۳ آگهی بعدی';
   const NEXT_PAGE_LABELS = ['مشاهده ۳ آگهی بعدی', 'مشاهده ۳ فایل بعدی'];
+  const NEXT_PROPERTY_LABEL = 'مشاهده فایل بعدی ←';
   const VISIT_CHECK_LABEL = 'بررسی فایل‌ها برای بازدید';
   const WELCOME_ALL_TEXT = 'به ملک تبریز خوش اومدی 👋\nخونه مناسب، از همین‌جا شروع می‌شه ✨\n\nمن دستیار هوشمند مهندس احمدی در ملک تبریز هستم.\nبرای اینکه بهتر بتونم کنارت باشم و راهنماییت کنم، چند تا سؤال کوتاه ازت می‌پرسم.\n\nخب، بریم ببینیم دنبال چه کاری هستی؟ 🌱';
   const LEGACY_WELCOME_PARTS = [
@@ -184,7 +185,17 @@
 
   function isNextPageLabel(text) {
     const clean = String(text || '').replace(/^✓\s*/, '');
-    return NEXT_PAGE_LABELS.includes(clean) || (clean.startsWith('مشاهده') && clean.includes('پیشنهاد'));
+    return NEXT_PAGE_LABELS.includes(clean) || clean === NEXT_PROPERTY_LABEL
+      || (clean.startsWith('مشاهده') && clean.includes('پیشنهاد'));
+  }
+
+  // The 6→4→2 pyramid is gone. Old conversations may still carry its
+  // buttons; hide them so only «مشاهده فایل بعدی ←» remains.
+  function isLegacyPyramidLabel(label) {
+    const clean = String(label || '').replace(/^✓\s*/, '').trim();
+    return clean === 'مشاهده پیشنهاد نهایی'
+      || clean === 'مشاهده پیشنهاد بعدی'
+      || /^مشاهده\s+[۰-۹0-9]+\s+پیشنهاد/.test(clean);
   }
 
   function isWelcomeMessage(message) {
@@ -458,43 +469,59 @@
      تم روشن و تیره
      --------------------------------------------------------- */
 
+  const THEME_STORAGE_KEY = 'advisor24-ai-chat-theme-v1';
+  const THEME_META_COLORS = { light: '#f2f5f9', dark: '#0f1621' };
+  const themeToggleButton = $('theme-toggle');
+
   const getSavedTheme = () => {
     try {
-      return localStorage.getItem('advisor24-theme');
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      return saved === 'dark' || saved === 'light' ? saved : null;
     } catch (error) {
       return null;
     }
   };
 
-  const applyInitialTheme = () => {
-    const theme = 'dark';
+  const currentTheme = () => (root.dataset.theme === 'dark' ? 'dark' : 'light');
 
-    root.dataset.theme = theme;
-    root.style.colorScheme = theme;
+  function applyTheme(theme, { persist = false } = {}) {
+    const next = theme === 'dark' ? 'dark' : 'light';
+    root.dataset.theme = next;
+    root.style.colorScheme = next;
 
-    const themeMeta = document.querySelector(
-      'meta[name="theme-color"]'
-    );
-
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute('content', '#0f1621');
+      themeMeta.setAttribute('content', THEME_META_COLORS[next]);
     }
-  };
 
-  applyInitialTheme();
+    if (themeToggleButton) {
+      const label = next === 'light' ? 'تغییر به تم تیره' : 'تغییر به تم روشن';
+      themeToggleButton.title = label;
+      themeToggleButton.setAttribute('aria-label', label);
+      themeToggleButton.setAttribute('aria-pressed', String(next === 'dark'));
+    }
+
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch (error) { /* ignore */ }
+    }
+
+    return next;
+  }
+
+  applyTheme(getSavedTheme() || 'light');
+
+  themeToggleButton?.addEventListener('click', () => {
+    root.classList.add('theme-anim');
+    window.setTimeout(() => root.classList.remove('theme-anim'), 280);
+    applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', { persist: true });
+  });
 
   window.addEventListener('storage', (event) => {
-    if (event.key === 'advisor24-theme') {
-      root.dataset.theme = 'dark';
-      root.style.colorScheme = 'dark';
-
-      const themeMeta = document.querySelector(
-        'meta[name="theme-color"]'
-      );
-
-      if (themeMeta) {
-        themeMeta.setAttribute('content', '#0f1621');
-      }
+    if (event.key === THEME_STORAGE_KEY
+      && (event.newValue === 'dark' || event.newValue === 'light')) {
+      applyTheme(event.newValue);
     }
   });
 
@@ -2229,6 +2256,7 @@
         const image = el('img');
         image.alt = card.title || 'تصویر آگهی ملک';
         image.decoding = 'async';
+        image.sizes = '(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw';
         if (isFirstCard) {
           image.loading = 'eager';
           image.fetchPriority = 'high';
@@ -2240,10 +2268,20 @@
           image.classList.add('is-loaded');
           media.classList.remove('is-media-loading');
         });
-        const coverUrl = String(getCardThumbnails(card)[0] || images[0]);
+        const mainUrl = String(images[0] || '');
+        const thumbUrl = String(getCardThumbnails(card)[0] || '');
+        const coverUrl = mainUrl || thumbUrl;
+        const tried = new Set();
         image.addEventListener('error', () => {
-          if (image.src !== String(images[0]) && coverUrl !== String(images[0])) {
-            image.src = String(images[0]);
+          tried.add(String(image.src || ''));
+          let next = '';
+          if (!tried.has(mainUrl) && mainUrl && mainUrl !== String(image.src || '')) {
+            next = mainUrl;
+          } else if (!tried.has(thumbUrl) && thumbUrl && thumbUrl !== String(image.src || '')) {
+            next = thumbUrl;
+          }
+          if (next) {
+            image.src = next;
             return;
           }
           media.classList.add('is-empty');
@@ -2319,6 +2357,22 @@
         }
       });
       actions.append(likeBtn, visitBtn);
+      const hasNextProperty = Array.isArray(message._buttons)
+        && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)
+        && renderedIndex === message.cards.length;
+      if (hasNextProperty) {
+        const nextBtn = el('button', NEXT_PROPERTY_LABEL, 'next-property-btn');
+        nextBtn.type = 'button';
+        nextBtn.disabled = busy;
+        nextBtn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (busy || nextBtn.disabled) return;
+          nextBtn.disabled = true;
+          nextBtn.classList.add('is-loading');
+          send(NEXT_PROPERTY_LABEL);
+        });
+        actions.append(nextBtn);
+      }
       body.append(actions);
 
       const bottomRow = el('div', undefined, 'property-card-bottom');
@@ -2833,6 +2887,12 @@
       hint.append(pencil, document.createTextNode(' برای واردکردن عدد دقیق، روی عدد بزن.'));
       card.append(hint);
 
+      const typeGuide = el('p', undefined, 'br-type-guide');
+      typeGuide.textContent = kind === 'price'
+        ? '✍️ روی همین عددها بزن و بودجه دلخواهت رو تایپ کن؛ مثلاً «۱۲ میلیارد تومان»'
+        : '✍️ روی همین عددها بزن و متراژ دلخواهت رو بنویس؛ مثلاً «۱۲۰ تا ۱۵۰ متر»';
+      card.append(typeGuide);
+
       const rangeWrap = el('div', undefined, 'br-range-wrap');
       const track = el('div', undefined, 'br-range-track');
       track.id = `br-${kind}-track`;
@@ -3013,6 +3073,9 @@
         continue;
       }
       if (message.role !== 'assistant') continue;
+      // First cards-bearing assistant message anchors the run; later
+      // sequential single-card messages merge into it via the user
+      // «مشاهده فایل بعدی» labels, so the anchor never moves.
       if (Array.isArray(message.cards) && message.cards.length && !anchor) anchor = message;
     }
     for (const [anchorId, entry] of merged) {
@@ -3031,10 +3094,20 @@
   }
 
   function renderGroupAnchors() {
+    // After a sequential «مشاهده فایل بعدی» reply, the previous card's
+    // next button must be re-enabled/disabled according to the merged
+    // run: re-render every cards-bearing assistant message in merge order.
     resultsGroup().merged.forEach((entry, anchorId) => {
       const anchor = messages.find((item) => item.id === anchorId);
       if (anchor) render(anchor);
     });
+    // Anchor left disabled while busy; also refresh plain single-card
+    // messages so their stale disabled buttons update once busy clears.
+    for (const message of messages) {
+      if (message.role === 'assistant' && Array.isArray(message.cards) && message.cards.length) {
+        render(message);
+      }
+    }
   }
 
   /* ---------------------------------------------------------
@@ -3127,7 +3200,10 @@
 
     article.classList.toggle('is-responding', message.role === 'assistant' && message.status === 'generating');
 
-    const effectiveButtons = mergedEntry ? mergedEntry.buttons : message.buttons;
+    const rawButtons = mergedEntry ? mergedEntry.buttons : message.buttons;
+    const effectiveButtons = Array.isArray(rawButtons)
+      ? rawButtons.filter((label) => !isLegacyPyramidLabel(label))
+      : rawButtons;
     if (mergedEntry) {
       renderPropertyCards(article, {
         ...message,
@@ -3738,6 +3814,25 @@
 
       controller = null;
       busy = false;
+
+      // Cards rendered while busy carry disabled next-buttons (the
+      // in-card «مشاهده فایل بعدی» button binds disabled=busy at render
+      // time); redraw the results run now that busy has cleared.
+      if (started) renderGroupAnchors();
+      // Only the NEWEST card may keep an actionable next button: remove
+      // stale buttons left on earlier cards by mid-stream renders so a
+      // later click can never re-request an already-shown card.
+      const cardNodes = [...document.querySelectorAll('.property-card')];
+      cardNodes.forEach((cardNode, index) => {
+        const stale = cardNode.querySelector('.next-property-btn');
+        if (!stale) return;
+        if (index === cardNodes.length - 1) {
+          stale.disabled = false;
+          stale.classList.remove('is-loading');
+        } else {
+          stale.remove();
+        }
+      });
 
       if (started && done) notice('');
       updateControls();

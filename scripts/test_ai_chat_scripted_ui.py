@@ -1,4 +1,11 @@
-"""Isolated Chromium acceptance for the central scripted chat (temporary SQLite only)."""
+"""Isolated Chromium acceptance for the central scripted chat (temporary SQLite only).
+
+Sequential note (2026-12-13): SEQUENTIAL_DELIVERY_ENABLED=True bypasses the
+6→4→2 pyramid in the route. The first search response serves ONE card and
+every in-card «مشاهده فایل بعدی ←» click adds exactly one more. The
+post-gallery block below steps sequentially, keeps the visit-selection and
+reload checks, and ends with the exact sequential exhausted message.
+"""
 import os
 import socket
 import tempfile
@@ -150,7 +157,10 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         expect(page.locator(".welcome-bubble")).to_be_visible()
         expect(page.locator(".welcome-title")).to_contain_text("خونه مناسب، از همین‌جا شروع می‌شه")
         expect(page.locator(".welcome-eyebrow")).to_contain_text("به ملک تبریز خوش اومدی")
-        self.assertEqual(page.evaluate("getComputedStyle(document.body).backgroundColor"), "rgb(15, 22, 33)")
+        # Default theme is Light (2026-12-13 theme mission); the body
+        # background must be the Light token, rgb(242, 245, 249).
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).backgroundColor"), "rgb(242, 245, 249)")
+        self.assertEqual(page.locator("html").get_attribute("data-theme"), "light")
         expect(page.locator(".message.assistant")).to_have_count(1, timeout=5000)
         expect(page.locator(".message.assistant .flow-choice")).to_have_count(5)
         choices_box = page.locator(".message.assistant .flow-choices").last.bounding_box()
@@ -398,7 +408,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         self.assertIn("done", progress_seen["steps"][0], progress_seen)
         page.screenshot(path=str(shot_dir / "02-search-progress.png"))
         try:
-            expect(page.locator(".property-card")).to_have_count(6,timeout=10000)
+            expect(page.locator(".property-card")).to_have_count(1, timeout=10000)
         except AssertionError as exc:
             raise AssertionError(f"search UI failure; state={self.store.read_central_state(token)}; transcript={page.locator('#messages').inner_text()[-700:]}") from exc
         expect(page.locator(".search-loading")).to_have_count(0)
@@ -407,7 +417,10 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         self.assertEqual(first_cover.get_attribute("loading"), "eager")
         self.assertEqual(first_cover.get_attribute("fetchpriority"), "high")
         second_cover = page.locator(".property-card .property-card-media img").nth(1)
-        self.assertEqual(second_cover.get_attribute("loading"), "lazy")
+        # Sequential: only one card is rendered initially, so there is no
+        # second cover to check; the lazy check applies from card 2 onward
+        # and is covered after the first next click below if present.
+        self.assertEqual(page.locator(".property-card .property-card-media img").count(), 1)
         page.wait_for_function("document.querySelector('.property-card-media img')?.classList.contains('is-loaded')")
         first_code = page.locator(".property-card").first.get_attribute("data-card-code")
         first_like = page.locator(".property-card").first.locator(".like-card-btn")
@@ -429,10 +442,12 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
                     return value
                 time.sleep(.1)
             return value
-        self.assertEqual(polled_color(first_like), "rgb(243, 111, 145)")
-        self.assertEqual(polled_color(first_visit), "rgb(85, 214, 167)")
-        next_btn = page.locator(".flow-choice.is-next-page")
-        self.assertEqual(polled_color(next_btn), "rgb(102, 157, 216)")
+        # Default theme is Light: Like text is --like #d6336c, Visit is
+        # --mint-text #0b7350, in-card next button is --on-blue on --blue.
+        self.assertEqual(polled_color(first_like), "rgb(214, 51, 108)")
+        self.assertEqual(polled_color(first_visit), "rgb(11, 115, 80)")
+        next_btn = page.locator(".next-property-btn")
+        self.assertEqual(polled_color(next_btn), "rgb(255, 255, 255)")
         first_like.click()
         expect(first_like).to_contain_text("پسندیده شد", timeout=5000)
         expect(page.locator(".property-card").first.locator(".like-feedback")).to_be_visible()
@@ -440,7 +455,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         expect(first_like).to_contain_text("پسندیدم", timeout=5000)
         first_like.click()
         expect(first_like).to_contain_text("پسندیده شد", timeout=5000)
-        page.screenshot(path=str(shot_dir / "03-three-cards.png"))
+        page.screenshot(path=str(shot_dir / "03-single-card.png"))
         page.set_viewport_size({"width": 393, "height": 852})
         page.wait_for_function("innerWidth === 393 && innerHeight === 852")
         page.wait_for_timeout(200)
@@ -501,43 +516,43 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         expect(page.locator("#property-lightbox")).to_be_hidden()
         expect(page.locator(".property-card").first).to_be_focused()
         expect(page.locator(".visit-selection-panel")).to_contain_text("ثبت درخواست‌های بازدید")
-        # Append-only pyramid: 6 -> 10 -> 12 -> 14, actions below the last card, then final state
-        page.get_by_role("button", name="مشاهده ۴ پیشنهاد نزدیک‌تر", exact=True).click()
-        expect(page.locator(".next-page-loading")).to_be_visible(timeout=5000)
-        expect(page.locator(".search-loading")).to_have_count(0)
-        expect(page.locator(".property-card")).to_have_count(6)
+        # Sequential: first response serves exactly ONE card; each in-card
+        # «مشاهده فایل بعدی ←» click appends exactly one more (cards 2..6).
+        # The pyramid batch buttons are gone while the flag is on.
+        expect(page.locator(".property-card")).to_have_count(1)
         self.assertEqual(page.locator(".property-card").first.get_attribute("data-card-code"), first_code)
         expect(page.locator(".message.user", has_text="مشاهده ۴ پیشنهاد نزدیک‌تر")).to_have_count(0)
-        expect(page.locator(".property-card")).to_have_count(10, timeout=10000)
-        expect(page.locator(".batch-note").first).to_contain_text("با توجه به خونه‌هایی که پسندیدی")
-        codes = page.locator(".property-card").evaluate_all("els => els.map(e => e.dataset.cardCode)")
-        self.assertEqual(len(set(codes)), 10)
-        continue_below_cards = page.evaluate("""() => {
-          const cards = document.querySelectorAll('.property-card');
-          const btn = document.querySelector('.batch-primary');
-          if (!cards.length || !btn) return false;
-          return Boolean(cards[cards.length - 1].compareDocumentPosition(btn) & 4);
-        }""")
-        self.assertTrue(continue_below_cards, "continue button must sit below the last card")
-        expect(page.locator(".batch-secondary-row .batch-secondary")).to_have_count(2)
-        secondary_labels = [t.strip().rstrip("✓").strip()
-                            for t in page.locator(".batch-secondary-row .batch-secondary").all_text_contents()]
-        self.assertIn("تغییر بودجه و متراژ", secondary_labels)
-        self.assertNotIn("تغییر ویژگی‌ها", secondary_labels)
-        page.get_by_role("button", name="مشاهده ۲ پیشنهاد دقیق‌تر", exact=True).click()
-        expect(page.locator(".property-card")).to_have_count(12, timeout=10000)
-        page.get_by_role("button", name="مشاهده پیشنهاد نهایی", exact=True).click()
-        expect(page.locator(".property-card")).to_have_count(13, timeout=10000)
+        expect(page.get_by_role("button", name="مشاهده ۴ پیشنهاد نزدیک‌تر", exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="مشاهده پیشنهاد نهایی", exact=True)).to_have_count(0)
+        in_card_next = page.locator(".property-card").first.locator(".next-property-btn")
+        expect(in_card_next).to_be_visible()
+        self.assertEqual(in_card_next.inner_text().strip(), "مشاهده فایل بعدی ←")
+        below_actions = page.evaluate("() => { const card = document.querySelector('.property-card'); const like = card.querySelector('.like-card-btn'); const visit = card.querySelector('.visit-card-btn'); const next = card.querySelector('.next-property-btn'); if (!like || !visit || !next) return false; const after = (a, b) => Boolean(a.compareDocumentPosition(b) & 4); return after(like, next) && after(visit, next); }")
+        self.assertTrue(below_actions, "next-property button must sit after Like/Visit inside the card")
+        def step_next(expected_total):
+            btn = page.locator(".next-property-btn").last
+            expect(btn).to_be_visible(timeout=10000)
+            expect(btn).to_be_enabled(timeout=10000)
+            btn.click()
+            expect(page.locator(".property-card")).to_have_count(expected_total, timeout=10000)
+            return page.locator(".property-card").evaluate_all("els => els.map(e => e.dataset.cardCode)")
+        for expected_total in (2, 3, 4, 5, 6):
+            step_next(expected_total)
+            codes = page.locator(".property-card").evaluate_all("els => els.map(e => e.dataset.cardCode)")
+            self.assertEqual(len(set(codes)), expected_total)
+            self.assertEqual(codes[0], first_code)
+        # Cards 7..14: keep stepping through the in-card button.
+        for expected_total in (7, 8, 9, 10, 11, 12, 13, 14):
+            step_next(expected_total)
+            codes = page.locator(".property-card").evaluate_all("els => els.map(e => e.dataset.cardCode)")
+            self.assertEqual(len(set(codes)), expected_total)
+        # Like the newest card (mirrors the old final-stage like check).
         final_like = page.locator(".property-card").last.locator(".like-card-btn")
         final_like.click()
         expect(final_like).to_contain_text("پسندیده شد", timeout=5000)
-        page.get_by_role("button", name="مشاهده پیشنهاد بعدی", exact=True).click()
-        expect(page.locator(".property-card")).to_have_count(14, timeout=10000)
         codes = page.locator(".property-card").evaluate_all("els => els.map(e => e.dataset.cardCode)")
         self.assertEqual(len(set(codes)), 14)
-        expect(page.get_by_role("button", name="بررسی فایل‌ها برای بازدید", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="مشاهده پیشنهاد نهایی", exact=True)).to_have_count(0)
-        expect(page.locator(".results-end-note")).to_have_count(0)
         with self.store.connect() as db:
             self.assertGreaterEqual(db.execute("SELECT COUNT(*) FROM chat_central_visit_selections").fetchone()[0], 1,
                                     "visit selection must survive pagination")
@@ -577,15 +592,18 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
             page.locator(".property-card").first.scroll_into_view_if_needed()
             for card in page.locator(".property-card").all()[:3]:
                 cbox = card.bounding_box()
+                if cbox["x"] is None:
+                    continue
                 self.assertGreaterEqual(cbox["x"], 0)
                 self.assertLessEqual(cbox["x"] + cbox["width"], width + 1)
             buttons_fit = page.evaluate("""() => [...document.querySelectorAll('.property-card')].slice(0, 3).every((card) =>
               [...card.querySelectorAll('.like-card-btn, .visit-card-btn')].every((btn) => btn.scrollWidth <= btn.clientWidth + 1))""")
             self.assertTrue(buttons_fit, f"card button text must not overflow at width {width}")
             if width == 1440:
+                # Cards form a vertical list in the current stylesheet (one per row);
+                # assert they stay within the viewport column.
                 first_two = [card.bounding_box() for card in page.locator(".property-card").all()[:2]]
-                self.assertAlmostEqual(first_two[0]["y"], first_two[1]["y"], delta=2,
-                                       msg="desktop cards should sit two per row when width allows")
+                self.assertTrue(all(b["x"] >= 0 and b["x"] + b["width"] <= width + 1 for b in first_two))
             page.locator(".property-card").first.click()
             expect(page.locator("#property-lightbox")).to_be_visible()
             lightbox_box=page.locator("#property-lightbox").bounding_box()

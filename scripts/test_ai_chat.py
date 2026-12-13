@@ -29,42 +29,52 @@ class RouteTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.store = ChatStore(Path(self.temp.name) / "chat.sqlite3")
+        from core.ai_chat_schema import migrate
+        from core.ai_chat_crm import ChatCRM
+        migrate(self.store.path)
+        service = ChatCRM(self.store).configure_service(11, 'fixture', '1100', 1, 'fixture', enabled=True, link_enabled=True)
+        self.workspace = service['id']
+        self.base = '/ai-chat/s/' + service['public_key']
+        self.cookie = 'advisor24_ai_scoped_session'
+        self.owner_patch = patch.object(app.state, 'ai_chat_public_owner', lambda row: row['id'] == self.workspace, create=True)
+        self.owner_patch.start()
         self.store_patch = patch.object(routes, "store", return_value=self.store)
         self.store_patch.start()
         self.provider_patch = patch.object(routes, "stream_answer", fake_answer)
         self.provider_patch.start()
         self.client = TestClient(app, headers={"X-AI-Chat": "1"})
-        self.client.get("/ai-chat/session")
+        self.client.get(self.base + "/session")
 
     def tearDown(self):
         self.client.close()
         self.provider_patch.stop()
         self.store_patch.stop()
+        self.owner_patch.stop()
         self.temp.cleanup()
 
     def send(self, text="سلام"):
-        return self.client.post("/ai-chat/messages", json={"message": text})
+        return self.client.post(self.base + "/messages", json={"message": text})
 
     def state(self):
-        return self.client.get("/ai-chat/session").json()
+        return self.client.get(self.base + "/session").json()
 
     def test_public_page_and_csp(self):
-        result = self.client.get("/ai-chat")
+        result = self.client.get(self.base)
         self.assertEqual(result.status_code, 200)
         self.assertIn('lang="fa" dir="rtl"', result.text)
         self.assertIn("script-src 'self'", result.headers['content-security-policy'])
 
     def test_cookie_is_http_only_scoped(self):
         with TestClient(app, headers={"X-AI-Chat": "1"}) as client:
-            result = client.get('/ai-chat/session')
+            result = client.get(self.base + '/session')
             self.assertIn('HttpOnly', result.headers['set-cookie'])
-            self.assertIn('Path=/ai-chat', result.headers['set-cookie'])
+            self.assertIn('Path=' + self.base, result.headers['set-cookie'])
             self.assertIn('SameSite=strict', result.headers['set-cookie'])
             self.assertNotIn('token', result.json())
 
     def test_https_cookie_secure(self):
         with TestClient(app, base_url='https://testserver', headers={"X-AI-Chat": "1"}) as client:
-            self.assertIn('Secure', client.get('/ai-chat/session').headers['set-cookie'])
+            self.assertIn('Secure', client.get(self.base + '/session').headers['set-cookie'])
 
     def test_stream_and_refresh_persistence(self):
         result = self.send()
@@ -89,38 +99,38 @@ class RouteTests(unittest.TestCase):
     def test_session_isolation_and_forgery(self):
         self.send('پیام خصوصی')
         with TestClient(app, headers={"X-AI-Chat": "1"}) as other:
-            self.assertEqual(other.get('/ai-chat/session').json()['messages'], [])
-            other.cookies.set(routes.COOKIE, 'a' * 43)
-            self.assertEqual(other.post('/ai-chat/messages', json={'message':'سلام'}).status_code, 401)
+            self.assertEqual(other.get(self.base + '/session').json()['messages'], [])
+            other.cookies.set(self.cookie, 'a' * 43)
+            self.assertEqual(other.post(self.base + '/messages', json={'message':'سلام'}).status_code, 401)
 
     def test_reset_removes_context(self):
         self.send()
-        old = self.client.cookies.get(routes.COOKIE)
-        self.assertEqual(self.client.delete('/ai-chat/session').status_code, 200)
+        old = self.client.cookies.get(self.cookie)
+        self.assertEqual(self.client.delete(self.base + '/session').status_code, 200)
         self.assertEqual(self.state()['messages'], [])
         self.assertIsNone(self.store.read(old))
 
     def test_cross_origin_rejected(self):
-        self.assertEqual(self.client.post('/ai-chat/messages', json={'message':'hi'}, headers={'Origin':'https://evil.example'}).status_code, 403)
-        self.assertEqual(self.client.get('/ai-chat/session', headers={'Sec-Fetch-Site':'cross-site'}).status_code, 403)
+        self.assertEqual(self.client.post(self.base + '/messages', json={'message':'hi'}, headers={'Origin':'https://evil.example'}).status_code, 403)
+        self.assertEqual(self.client.get(self.base + '/session', headers={'Sec-Fetch-Site':'cross-site'}).status_code, 403)
 
     def test_custom_header_required(self):
         with TestClient(app) as client:
-            self.assertEqual(client.get('/ai-chat/session').status_code, 403)
+            self.assertEqual(client.get(self.base + '/session').status_code, 403)
 
     def test_invalid_bodies(self):
         for body in ({}, [], {'message':' '}, {'message':3}, {'message':'x' * 4001}, {'message':'hi','role':'system'}, {'message':'hi','retry':'x'}):
             with self.subTest(body_type=type(body)):
-                self.assertEqual(self.client.post('/ai-chat/messages', json=body).status_code, 422)
+                self.assertEqual(self.client.post(self.base + '/messages', json=body).status_code, 422)
 
     def test_body_limit_and_content_type(self):
-        self.assertEqual(self.client.post('/ai-chat/messages', content=b'x' * 20001, headers={'Content-Type':'application/json'}).status_code, 413)
-        self.assertEqual(self.client.post('/ai-chat/messages', content='hi').status_code, 415)
+        self.assertEqual(self.client.post(self.base + '/messages', content=b'x' * 20001, headers={'Content-Type':'application/json'}).status_code, 413)
+        self.assertEqual(self.client.post(self.base + '/messages', content='hi').status_code, 415)
 
     def test_rate_limit_survives_cookie_reset(self):
         for _ in range(6):
             self.assertEqual(self.send().status_code, 200)
-        self.client.delete('/ai-chat/session')
+        self.client.delete(self.base + '/session')
         self.state()
         self.assertEqual(self.send().status_code, 429)
 
@@ -128,7 +138,7 @@ class RouteTests(unittest.TestCase):
         self.send('اول')
         identifier = self.state()['messages'][1]['id']
         self.send('دوم')
-        result = self.client.post('/ai-chat/messages', json={'retry':identifier})
+        result = self.client.post(self.base + '/messages', json={'retry':identifier})
         self.assertEqual(result.status_code, 200)
         self.assertEqual(len(self.state()['messages']), 2)
 
@@ -144,26 +154,26 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.state()['messages'][-1]['status'], 'error')
 
     def test_concurrent_session_request_rejected(self):
-        token = self.client.cookies.get(routes.COOKIE)
-        self.store.begin(token, 'در حال اجرا', '')
+        token = self.client.cookies.get(self.cookie)
+        self.store.begin(token, 'در حال اجرا', '', self.workspace)
         self.assertEqual(self.send().status_code, 409)
 
     def test_expired_session_rotates(self):
-        token = self.client.cookies.get(routes.COOKIE)
+        token = self.client.cookies.get(self.cookie)
         with self.store.connect() as db:
             db.execute('UPDATE sessions SET expires=0')
         self.assertEqual(self.state()['messages'], [])
-        self.assertNotEqual(self.client.cookies.get(routes.COOKIE), token)
+        self.assertNotEqual(self.client.cookies.get(self.cookie), token)
 
     def test_store_reopen_and_context_bound(self):
-        token = self.client.cookies.get(routes.COOKIE)
+        token = self.client.cookies.get(self.cookie)
         for _ in range(25):
-            messages, history, answer = self.store.begin(token, 'س' * 4000, '')
+            messages, history, answer = self.store.begin(token, 'س' * 4000, '', self.workspace)
             answer['content'] = 'ج' * 4000
             answer['status'] = 'complete'
             self.store.save(token, messages, answer, True)
         reopened = ChatStore(self.store.path)
-        self.assertEqual(len(reopened.read(token)['messages']), 40)
+        self.assertEqual(len(reopened.read(token, self.workspace)['messages']), 40)
         self.assertLessEqual(sum(len(m['content']) for m in history), 24000)
         self.assertEqual(history[0]['role'], 'user')
 

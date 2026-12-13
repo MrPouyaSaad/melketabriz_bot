@@ -27,13 +27,15 @@ from core.ai_chat_store import (
     TTL,
     central_available,
 )
-from core.ai_chat_flow import (apply_budget_draft, apply_region_draft, budget_range_payload,
+from core.ai_chat_flow import (NEXT_PROPERTY_LABEL, SEQUENTIAL_EXHAUSTED_TEXT,
+                               apply_budget_draft, apply_region_draft, budget_range_payload,
                                input_mode_for_step, new_state, region_selector_payload,
                                take_result_batch, text_allowed_for_action, transition)
-from core.recommendation import (PYRAMID_STAGES, build_taste_profile, cycle_fingerprint,
-                                   next_stage, select_stage, stage_target, top_similarity)
+from core.recommendation import PYRAMID_STAGES, build_taste_profile, cycle_fingerprint
 
 router = APIRouter()
+# Capability marker for clients/tests; the current delivery path is sequential-only.
+SEQUENTIAL_DELIVERY_ENABLED = True
 _budget_draft_locks = {}
 
 
@@ -235,7 +237,7 @@ async def page(request: Request):
         headers={
             **HEADERS,
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
+                "default-src 'none'; script-src 'self' 'sha256-SA+BA0G9J3NjOKduA5laXOOjlav627dFwjjWDh2hmdQ='; style-src 'self'; font-src 'self'; "
                 "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),
@@ -280,7 +282,7 @@ async def get_session(request: Request):
     if workspace == CENTRAL_WORKSPACE and state is not None:
         state = {**state, "contact_required": (await db_call("contact_status", token, workspace))["contact_required"]}
         state["flow_enabled"] = flow_enabled
-        if flow_enabled and await db_call("central_visit_schema_ready"):
+        if await db_call("central_visit_schema_ready"):
             from core.central_customer import CentralCRM, NOTICE_TEXT
             crm = CentralCRM(store())
             state["visit_selections"] = await run_in_threadpool(crm.visit_selections, token)
@@ -635,16 +637,6 @@ async def _record_taste_event(token, code, liked):
         logger.warning("taste event persist deferred code=%s", code)
 
 
-def _discovery_text(count):
-    return ("خب، بریم سراغ خونه‌ها! 🏡✨\n\n"
-            f"{_fa_num(count)} تا گزینه برای شروع بررسی آماده کردم.\n\n"
-            "❤️ هر خونه‌ای به دلت نشست، روی **«پسندیدم»** بزن.\n\n"
-            "با انتخاب‌هات کمک می‌کنی پیشنهادهای بعدی بیشتر به سلیقه‌ات نزدیک بشن.")
-
-
-_first_batch_text = _discovery_text
-
-
 def _refinement_text(count, liked_count):
     if liked_count:
         return ("عالیه! 😍\n\n"
@@ -668,37 +660,6 @@ def _final_text(count, liked_count, strong_match):
     if liked_count:
         return "این گزینه رو بر اساس شرایط و پسندیدن‌هات انتخاب کردم. 🏡"
     return "این گزینه رو بر اساس شرایطی که گفتی انتخاب کردم. 🏡"
-
-
-_STAGE_NEXT_TARGET = {"discovery": "refinement", "refinement": "precision", "precision": "final"}
-
-
-def _stage_buttons(stage, remaining_after):
-    """Primary continue button for the *next* pyramid stage plus change options."""
-    change = ["تغییر بودجه و متراژ", "تغییر منطقه"]
-    if stage == "final":
-        return ["مشاهده پیشنهاد بعدی", "بررسی فایل‌ها برای بازدید"] + change
-    if remaining_after <= 0:
-        return ["بررسی فایل‌ها برای بازدید"] + change
-    nxt = _STAGE_NEXT_TARGET.get(stage, "final")
-    target = stage_target(nxt)
-    count = min(target, remaining_after)
-    if nxt == "final":
-        label = "مشاهده پیشنهاد نهایی"
-    elif count >= 2:
-        label = f"مشاهده {_fa_num(count)} پیشنهاد {'نزدیک‌تر' if nxt == 'refinement' else 'دقیق‌تر'}"
-    else:
-        label = "مشاهده پیشنهاد نهایی"
-    return [label] + change
-
-
-def _end_results_text(liked_count):
-    if liked_count:
-        return ("همه فایل‌های متناسب با شرایطت رو دیدی. 🏡\n\n"
-                "اگه از بین پسندیده‌هات گزینه‌ای برای بازدید می‌خوای، انتخابش کن؛ "
-                "وگرنه می‌تونیم شرایط جست‌وجو رو تغییر بدیم.")
-    return ("فعلاً همه فایل‌های متناسب با شرایطت رو دیدی. 🏡\n\n"
-            "دوست داری شرایط جست‌وجو رو تغییر بدیم تا گزینه‌های بیشتری ببینیم؟")
 
 
 def event(kind, value):
@@ -839,6 +800,9 @@ async def message(request: Request):
                                     next_state["rec_stage"] = "discovery"
                                     next_state["rec_stage_index"] = 0
                                     next_state["rec_final_reached"] = False
+                                # The pyramid stage never advances now: one
+                                # card is served at a time.
+                                stage_before_seq = next_state.get("rec_stage")
                                 shown_before = [str(code) for code in (next_state.get("sent_property_ids") or []) if str(code)]
                                 shown_set = set(shown_before)
                                 liked_codes = [str(code) for code in
@@ -864,104 +828,65 @@ async def message(request: Request):
                                             by_code.setdefault(str(old_card.get("code")), old_card)
                                     batch = [by_code[code] for code in recorded["codes"] if code in by_code]
                                     batch_note = str(recorded.get("note") or "")
-                                    recorded_buttons = recorded.get("buttons")
-                                    if isinstance(recorded_buttons, list) and recorded_buttons:
-                                        served_buttons = [str(item) for item in recorded_buttons]
-                                    else:
-                                        served_buttons = _stage_buttons(
-                                            str(recorded.get("stage") or stage), 99)
+                                    # A retry of the same click returns the same
+                                    # single card, never a pyramid batch.
+                                    batch = batch[:1]
+                                    served_buttons = [NEXT_PROPERTY_LABEL,
+                                                      "تغییر بودجه و متراژ", "تغییر منطقه"]
                                     if not batch:
                                         recorded = None
                                         served_buttons = None
                                 if not recorded:
-                                    profile = next_state.get("taste_profile") or {}
-                                    previous_batches = profile.get("batches") or []
-                                    previous = previous_batches[-1] if previous_batches else {}
-                                    if (stage == "final" and previous.get("stage") == "final"
-                                            and len(previous.get("codes") or []) == 1
-                                            and not previous.get("reaction")):
-                                        previous["reaction"] = ("liked" if previous["codes"][0] in liked_set
-                                                                else "skipped")
+                                    # Serve exactly the next unshown cached card
+                                    # in source order; fetch the next source
+                                    # page only when this page is exhausted.
                                     no_result_text = ""
-                                    if not _unshown(cache):
+                                    while not _unshown(cache):
                                         page_no = int(next_state.get("source_page") or 1)
                                         next_state["source_page"] = page_no
                                         found, no_result_text = await scripted_search_page(token, store(), next_state)
-                                        if found:
-                                            cache = found
-                                            next_state["results"] = cache
-                                            next_state["results_cursor"] = 0
-                                            next_state["source_page"] = page_no + 1
-                                    if _unshown(cache):
-                                        cards_by_code = await db_call(
-                                            "property_cards_by_codes", token, CENTRAL_WORKSPACE, liked_codes)
-                                        liked_cards = [cards_by_code[code] for code in liked_codes if code in cards_by_code]
-                                        if len(liked_cards) < len(liked_codes):
-                                            snapshot = {}
-                                            for old_message in messages:
-                                                for old_card in old_message.get("cards") or []:
-                                                    snapshot[str(old_card.get("code"))] = old_card
-                                            liked_cards += [snapshot[code] for code in liked_codes
-                                                            if code in snapshot and code not in cards_by_code]
-                                        batch = select_stage(cache, liked_cards, needs, shown_before, stage)
-                                        if stage == "final":
-                                            batch = batch[:1]
-                                        if batch:
-                                            profile_before = next_state.get("taste_profile") or {}
-                                            batch_history = list(profile_before.get("batches") or [])
-                                            liked_count_now = len(liked_set)
-                                            if stage == "discovery":
-                                                batch_note = _discovery_text(len(batch))
-                                            elif stage == "refinement":
-                                                batch_note = _refinement_text(len(batch), liked_count_now)
-                                            elif stage == "precision":
-                                                batch_note = _precision_text(len(batch), liked_count_now)
-                                            else:
-                                                best_similarity = top_similarity(batch, liked_cards)
-                                                strong = liked_count_now >= 2 and best_similarity is not None and best_similarity >= 0.8
-                                                batch_note = (_final_text(len(batch), liked_count_now, strong)
-                                                              + "\n\nاگه این ملک به سلیقه‌ات می‌خوره، «پسندیدم» رو بزن؛ "
-                                                                "بعد «مشاهده پیشنهاد بعدی» رو انتخاب کن.")
-                                            await db_call("record_property_cards", token, CENTRAL_WORKSPACE, batch)
-                                            batch_codes = [str(card.get("code")) for card in batch if card.get("code")]
-                                            remaining_after = len([
-                                                card for card in cache
-                                                if str(card.get("code") or "") and str(card.get("code")) not in shown_set
-                                                and str(card.get("code")) not in batch_codes])
-                                            served_buttons = _stage_buttons(stage, remaining_after)
-                                            if batch_token:
-                                                batches_map[batch_token] = {
-                                                    "codes": batch_codes,
-                                                    "note": batch_note,
-                                                    "stage": stage,
-                                                    "buttons": served_buttons}
-                                                while len(batches_map) > 10:
-                                                    batches_map.pop(next(iter(batches_map)))
-                                                next_state["rec_batches"] = batches_map
-                                            batch_history.append({
-                                                "n": len(batch_history) + 1,
-                                                "stage": stage,
+                                        if not found:
+                                            break
+                                        cache = found
+                                        next_state["results"] = cache
+                                        next_state["results_cursor"] = 0
+                                        next_state["source_page"] = page_no + 1
+                                    unshown = _unshown(cache)
+                                    if unshown:
+                                        card = unshown[0]
+                                        batch = [card]
+                                        batch_note = ""
+                                        await db_call("record_property_cards", token, CENTRAL_WORKSPACE, [card])
+                                        batch_codes = [str(card.get("code"))]
+                                        served_buttons = [NEXT_PROPERTY_LABEL, "تغییر بودجه و متراژ", "تغییر منطقه"]
+                                        if batch_token:
+                                            batches_map[batch_token] = {
                                                 "codes": batch_codes,
-                                                "liked_count": liked_count_now,
-                                                "at": time.time()})
-                                            next_state["sent_property_ids"] = list(dict.fromkeys(
-                                                shown_before + batch_codes))
-                                            if stage == "final" or remaining_after <= 0:
-                                                next_state["rec_stage"] = "final"
-                                                next_state["rec_final_reached"] = True
-                                            else:
-                                                next_state["rec_stage"] = next_stage(stage) or "final"
-                                                next_state["rec_stage_index"] = int(
-                                                    next_state.get("rec_stage_index") or 0) + 1
-                                            next_state["taste_profile"] = build_taste_profile(
-                                                liked_cards, liked_codes, next_state["sent_property_ids"],
-                                                batch_history, profile_before.get("events") or [], time.time())
-                                        else:
-                                            end_content = _end_results_text(len(liked_set))
+                                                "note": batch_note,
+                                                "stage": stage,
+                                                "sequential": True,
+                                                "buttons": served_buttons}
+                                            while len(batches_map) > 10:
+                                                batches_map.pop(next(iter(batches_map)))
+                                            next_state["rec_batches"] = batches_map
+                                        profile_before = next_state.get("taste_profile") or {}
+                                        batch_history = list(profile_before.get("batches") or [])
+                                        batch_history.append({
+                                            "n": len(batch_history) + 1,
+                                            "stage": "sequential",
+                                            "codes": batch_codes,
+                                            "liked_count": len(liked_set),
+                                            "at": time.time()})
+                                        next_state["sent_property_ids"] = list(dict.fromkeys(
+                                            shown_before + batch_codes))
+                                        next_state["rec_stage"] = stage_before_seq or "discovery"
+                                        next_state["taste_profile"] = build_taste_profile(
+                                            [], [], next_state["sent_property_ids"],
+                                            batch_history, profile_before.get("events") or [], time.time())
                                     elif shown_before:
-                                        end_content = _end_results_text(len(liked_set))
+                                        end_content = SEQUENTIAL_EXHAUSTED_TEXT
                                     else:
-                                        end_content = no_result_text or "فعلاً فایلی پیدا نشد."
+                                        end_content = no_result_text or SEQUENTIAL_EXHAUSTED_TEXT
                                 if batch:
                                     public = public_cards(batch)
                                     for card in public:
@@ -971,7 +896,8 @@ async def message(request: Request):
                                     if batch_note:
                                         flow_events.append(event("delta", {"text": batch_note}))
                                     flow_events.append(event("cards", {"cards": answer["cards"]}))
-                                    answer["buttons"] = served_buttons or _stage_buttons(stage, 99)
+                                    answer["buttons"] = served_buttons or [
+                                        NEXT_PROPERTY_LABEL, "تغییر بودجه و متراژ", "تغییر منطقه"]
                                     flow_events.append(event("buttons", {"buttons": answer["buttons"]}))
                                 elif end_content is not None:
                                     answer["content"] = end_content

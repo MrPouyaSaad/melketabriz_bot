@@ -66,6 +66,7 @@ FEATURE_RELEASE_MODULES = {
             "apps/web/static/js/ai-chat.js",
             "core/ai_chat_provider.py",
             "core/ai_chat_store.py",
+            "core/ai_chat_flow.py",
             "core/ai_provider.py",
             "requirements-ai-chat.txt",
             "deploy/advisor24-web@.service",
@@ -210,6 +211,8 @@ def load_config(path: Path) -> dict[str, str]:
         "WEB_UNIT": "advisor24-web@production.service",
         "WORKER_UNIT": "advisor24-worker@production.service",
         "REPORTER_UNIT": "advisor24-reporter@production.service",
+        "AI_CHAT_REPORTER_UNIT": "advisor24-ai-chat-reporter@production.service",
+        "AI_CHAT_VISIT_UNIT": "advisor24-ai-chat-visit@production.service",
         "REFRESH_TIMER": "advisor24-link-refresh.timer",
         "REPORTER_REQUIRED": "1",
         "ENABLE_LINK_REFRESH": "1",
@@ -560,6 +563,8 @@ def _required_service_units(config: dict[str, str]) -> list[str]:
     units = [config["WEB_UNIT"], config["WORKER_UNIT"]]
     if config.get("REPORTER_REQUIRED", "1").lower() in TRUE:
         units.append(config["REPORTER_UNIT"])
+    if config.get("AI_CHAT_REPORTER_REQUIRED", "1").lower() in TRUE:
+        units.extend([config["AI_CHAT_REPORTER_UNIT"], config["AI_CHAT_VISIT_UNIT"]])
     return units
 
 
@@ -569,7 +574,8 @@ def _service_units(config: dict[str, str]) -> list[str]:
         feature_module = config.get("FEATURE_MODULE", "")
         if feature_module in FEATURE_RELEASE_MODULES:
             return [config[key] for key in FEATURE_RELEASE_MODULES[feature_module]["affected_services"]]
-    return [config[key] for key in ("WEB_UNIT", "WORKER_UNIT", "REPORTER_UNIT")]
+    return [config[key] for key in ("WEB_UNIT", "WORKER_UNIT", "REPORTER_UNIT",
+                                    "AI_CHAT_REPORTER_UNIT", "AI_CHAT_VISIT_UNIT")]
 
 
 def assert_legacy_units_stopped(config: dict[str, str]) -> None:
@@ -582,8 +588,21 @@ def assert_legacy_units_stopped(config: dict[str, str]) -> None:
 
 
 def assert_dropins_clear(config: dict[str, str]) -> None:
-    for unit in (config["REFRESH_SERVICE"], config["WEB_UNIT"], config["WORKER_UNIT"], config["REPORTER_UNIT"]):
-        if _systemd_properties(config, unit).get("DropInPaths", "").strip():
+    units = _service_units(config) if config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE else (
+        config["REFRESH_SERVICE"], config["WEB_UNIT"], config["WORKER_UNIT"],
+        config["REPORTER_UNIT"], config["AI_CHAT_REPORTER_UNIT"], config["AI_CHAT_VISIT_UNIT"])
+    for unit in units:
+        paths = _systemd_properties(config, unit).get("DropInPaths", "").split()
+        approved = config.get("REVIEWED_WEB_DROPIN_SHA256", "")
+        expected = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system")) / (config["WEB_UNIT"] + ".d") / "99-ai-chat-scripted.conf"
+        if (paths == [str(expected)] and config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE
+                and config.get("FEATURE_MODULE") == "ai_chat" and unit == config["WEB_UNIT"]
+                and re.fullmatch(r"[0-9a-f]{64}", approved) and expected.is_file()
+                and not expected.is_symlink() and sha256(expected) == approved
+                and expected.read_text().strip() == "[Service]\nEnvironment=AI_CHAT_SCRIPTED_FLOW_ENABLED=1"
+                and getattr(expected.stat(), "st_uid", 0) == 0 and not expected.stat().st_mode & 0o022):
+            continue  # Explicit owner review of these exact existing bytes only.
+        if paths:
             raise ReleaseError(f"systemd unit has unreviewed drop-ins: {unit}")
 
 
@@ -929,6 +948,8 @@ def unit_templates(config: dict[str, str]) -> dict[str, str]:
     return {"advisor24-web@.service": config["WEB_UNIT"],
             "advisor24-worker@.service": config["WORKER_UNIT"],
             "advisor24-reporter@.service": config["REPORTER_UNIT"],
+            "advisor24-ai-chat-reporter@.service": config["AI_CHAT_REPORTER_UNIT"],
+            "advisor24-ai-chat-visit@.service": config["AI_CHAT_VISIT_UNIT"],
             "advisor24-link-refresh.service": config["REFRESH_SERVICE"],
             "advisor24-link-refresh.timer": config["REFRESH_TIMER"]}
 
@@ -1427,6 +1448,7 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
     scope = getattr(args, "release_scope", config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL))
     feature_module = getattr(args, "feature_module", config.get("FEATURE_MODULE", ""))
     config = {**config, "RELEASE_SCOPE": scope, "FEATURE_MODULE": feature_module}
+    config["REVIEWED_WEB_DROPIN_SHA256"] = getattr(args, "reviewed_web_dropin_sha256", "")
     if scope == RELEASE_SCOPE_FEATURE:
         validate_archive(Path(args.archive), Path(args.sha256), scope, feature_module)
     
@@ -1622,6 +1644,7 @@ def run_deploy_job(args: argparse.Namespace) -> int:
             migration_approval=args.migration_approval,
             job_id=args.job_id,
             release_scope=getattr(args, "release_scope", RELEASE_SCOPE_FULL),
+            reviewed_web_dropin_sha256=getattr(args, "reviewed_web_dropin_sha256", ""),
             feature_module=getattr(args, "feature_module", ""),
         )
         code = int(deploy(deploy_args))
@@ -1837,6 +1860,8 @@ def plan_release(args: argparse.Namespace) -> int:
         raise ReleaseError("current release Python environment is unavailable for preflight planning")
     scope = getattr(args, "release_scope", RELEASE_SCOPE_FULL)
     feature_module = getattr(args, "feature_module", "")
+    assert_dropins_clear({**config, "RELEASE_SCOPE": scope, "FEATURE_MODULE": feature_module,
+                         "REVIEWED_WEB_DROPIN_SHA256": getattr(args, "reviewed_web_dropin_sha256", "")})
     with tempfile.TemporaryDirectory(prefix="advisor24-plan-") as folder:
         extracted = Path(folder) / "source"
         extracted.mkdir(mode=0o750)
@@ -2097,6 +2122,8 @@ def main(argv: list[str] | None = None) -> int:
         if name in {"deploy", "validate", "plan-release", "deploy-job"}:
             command.add_argument("--release-scope", choices=(RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE), default=RELEASE_SCOPE_FULL)
             command.add_argument("--feature-module", default="")
+        if name in {"deploy", "plan-release", "deploy-job"}:
+            command.add_argument("--reviewed-web-dropin-sha256", default="")
         if name == "evidence-plan":
             command.add_argument("--release-scope", choices=(RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE), default=RELEASE_SCOPE_FULL)
             command.add_argument("--feature-module", default="")

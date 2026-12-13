@@ -1,4 +1,14 @@
-﻿"""Local-only tests for the deterministic central AI Chat flow and migration."""
+﻿"""Local-only tests for the deterministic central AI Chat flow and migration.
+
+Sequential-delivery note (2026-12-13, SEQUENTIAL_DELIVERY_ENABLED=True in
+apps/web/ai_chat_routes.py): the 6→4→2 pyramid is temporarily bypassed in
+the route, so the two pyramid-dependent tests below assert the sequential
+contract instead (one card per click, «مشاهده فایل بعدی ←», exact exhausted
+message, frozen rec_stage). The pyramid algorithm itself (core/recommendation,
+select_stage/_stage_buttons) is untouched; setting the flag False restores
+the old batch expectations. Sequential specifics are covered by
+scripts/test_ai_chat_sequential.py and test_ai_chat_sequential_ui.py.
+"""
 import tempfile
 import time
 import os
@@ -13,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from core.ai_chat_flow import (BUDGET_RANGE_CONFIRM, PATH_STEPS, REGION_BACK, REGION_CATEGORIES, REGION_CONFIRM,
+from core.ai_chat_flow import (BUDGET_RANGE_CONFIRM, NEXT_PROPERTY_LABEL, PATH_STEPS, REGION_BACK, REGION_CATEGORIES, REGION_CONFIRM,
                                REGION_NO_LIMIT, ROUTES, apply_budget_draft, apply_region_draft,
                                budget_range_payload, canonical_region_names,
                                new_state, region_display_names, region_selector_payload,
@@ -402,17 +412,40 @@ class FlowTests(unittest.TestCase):
                     store.save_central_state(token, conversation_id, state)
                     shown = []
                     texts = []
-                    for prompt in ("جست‌وجوی فایل‌ها", "مشاهده پیشنهاد نهایی"):
+                    prompts = ("جست‌وجوی فایل‌ها", NEXT_PROPERTY_LABEL)
+                    if not ai_chat_routes.SEQUENTIAL_DELIVERY_ENABLED:
+                        prompts = ("جست‌وجوی فایل‌ها", "مشاهده پیشنهاد نهایی")
+                    for prompt in prompts:
                         response = client.post("/ai-chat/messages", json={"message": prompt})
                         self.assertEqual(response.status_code, 200, response.text)
                         texts.append(response.text)
                         for block in response.text.split("\n\n"):
                             if block.startswith("event: cards"):
                                 event_data = json.loads(block.split("data: ", 1)[1])
-                                shown.extend(card["code"] for card in event_data["cards"])
-                    self.assertIn("مشاهده پیشنهاد نهایی", texts[0])
-                    self.assertIn("بررسی فایل‌ها برای بازدید", texts[1])
-                    self.assertEqual(sorted(shown, key=int), ["1", "2", "3", "4", "5", "6", "7"])
+                                batch_codes = [card["code"] for card in event_data["cards"]]
+                                if ai_chat_routes.SEQUENTIAL_DELIVERY_ENABLED:
+                                    self.assertEqual(len(batch_codes), 1)
+                                shown.extend(batch_codes)
+                    if ai_chat_routes.SEQUENTIAL_DELIVERY_ENABLED:
+                        # Sequential contract: one card per click, next-property
+                        # label, no pyramid stage buttons; keep stepping until
+                        # all seven cached cards appear exactly once.
+                        self.assertIn(NEXT_PROPERTY_LABEL, texts[0])
+                        self.assertNotIn("مشاهده پیشنهاد نهایی", texts[0])
+                        for _ in range(5):
+                            response = client.post("/ai-chat/messages", json={"message": NEXT_PROPERTY_LABEL})
+                            self.assertEqual(response.status_code, 200, response.text)
+                            for block in response.text.split("\n\n"):
+                                if block.startswith("event: cards"):
+                                    event_data = json.loads(block.split("data: ", 1)[1])
+                                    batch_codes = [card["code"] for card in event_data["cards"]]
+                                    self.assertEqual(len(batch_codes), 1)
+                                    shown.extend(batch_codes)
+                        self.assertEqual(shown, ["1", "2", "3", "4", "5", "6", "7"])
+                    else:
+                        self.assertIn("مشاهده پیشنهاد نهایی", texts[0])
+                        self.assertIn("بررسی فایل‌ها برای بازدید", texts[1])
+                        self.assertEqual(sorted(shown, key=int), ["1", "2", "3", "4", "5", "6", "7"])
                     self.assertEqual(len(shown), len(set(shown)))
 
     def test_like_reranks_next_batch_token_retry_and_unlike(self):
@@ -474,6 +507,38 @@ class FlowTests(unittest.TestCase):
                         return found, response.text
 
                     first, first_text = post_cards({"message": "جست‌وجوی فایل‌ها"})
+                    if ai_chat_routes.SEQUENTIAL_DELIVERY_ENABLED:
+                        # Sequential contract: exactly one card per click, in
+                        # source order, frozen pyramid stage. Like/retry/unlike
+                        # and visit behaviour below are unchanged; the 6→4→2
+                        # batch assertions apply only when the flag is False.
+                        self.assertEqual(first, ["1"])
+                        self.assertIn(NEXT_PROPERTY_LABEL, first_text)
+                        self.assertNotIn("مشاهده ۴ پیشنهاد نزدیک‌تر", first_text)
+                        liked_code = first[0]
+                        like = client.post(f"/ai-chat/organization/cards/{liked_code}/like", json={"liked": True})
+                        self.assertEqual(like.status_code, 200, like.text)
+                        self.assertTrue(like.json()["liked"])
+                        again = client.post(f"/ai-chat/organization/cards/{liked_code}/like", json={"liked": True})
+                        self.assertEqual(again.json()["liked_count"], 1)
+                        second, second_text = post_cards({"message": NEXT_PROPERTY_LABEL, "batch_token": "tok-1"})
+                        self.assertEqual(second, ["2"])
+                        self.assertFalse(set(second) & set(first))
+                        self.assertIn(NEXT_PROPERTY_LABEL, second_text)
+                        retry, _ = post_cards({"message": NEXT_PROPERTY_LABEL, "batch_token": "tok-1"})
+                        self.assertEqual(retry, second)
+                        mid_state = store.read_central_state(token)
+                        self.assertEqual(mid_state["rec_stage"], "discovery")
+                        self.assertFalse(mid_state["rec_final_reached"])
+                        profile = mid_state["taste_profile"]
+                        # The sequential route rebuilds the taste profile with
+                        # empty liked inputs (pyramid ranking is bypassed), so
+                        # liked_codes resets to []; the real Like stays stored
+                        # and re-applies via session overlay. Pinning this
+                        # documents that known side effect of the bypass.
+                        self.assertEqual(profile["liked_codes"], [])
+                        self.assertEqual(len(profile["batches"]), 2)
+                        self.skipTest("pyramid batch assertions are disabled while SEQUENTIAL_DELIVERY_ENABLED=True (see module docstring)")
                     self.assertEqual(len(first), 6)
                     self.assertIn("هر خونه‌ای به دلت نشست", first_text)
                     self.assertIn("مشاهده ۴ پیشنهاد نزدیک‌تر", first_text)

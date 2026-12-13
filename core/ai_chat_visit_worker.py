@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import signal
 from pathlib import Path
 
 from core.ai_chat_store import ChatStore
@@ -13,7 +15,7 @@ from core.org_reporting import notify_ai_chat_visit_ready
 
 
 async def process_visits(crm, *, source_bot_id, sessions=session_scope, limit=10):
-    if os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED") != "1" or not source_bot_id:
+    if os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED", "").lower() not in {"1", "true", "yes", "on"} or not source_bot_id:
         return 0
     processed = 0
     for _ in range(max(0, min(limit, 100))):
@@ -38,12 +40,41 @@ async def process_visits(crm, *, source_bot_id, sessions=session_scope, limit=10
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("database", type=Path)
+    parser.add_argument("database", type=Path, nargs="?", default=Path(os.getenv(
+        "AI_CHAT_DB_PATH", str(Path(__file__).resolve().parents[1] / "runtime_data" / "ai_chat.sqlite3"))))
     args = parser.parse_args()
     source = os.getenv("ADVISOR24_AI_CHAT_VISIT_SOURCE_BOT_ID", "").strip()
+    if os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED", "").lower() not in {"1", "true", "yes", "on"} or not source:
+        parser.error("AI Chat Reporter and authorized source must be explicitly configured")
     if not args.database.is_file():
         parser.error("Use an existing AI Chat database")
-    asyncio.run(process_visits(CentralCRM(ChatStore(args.database)), source_bot_id=source))
+    crm = CentralCRM(ChatStore(args.database))
+    asyncio.run(run(crm, source_bot_id=source))
+
+
+async def supervise(crm, *, source_bot_id, stopping, poll_seconds=5):
+    while not stopping.is_set():
+        try:
+            await process_visits(crm, source_bot_id=source_bot_id)
+        except Exception as exc:
+            logging.getLogger(__name__).error("ai_chat_visit_iteration_failed type=%s", type(exc).__name__)
+        try:
+            await asyncio.wait_for(stopping.wait(), timeout=poll_seconds)
+        except TimeoutError:
+            pass
+
+
+async def run(crm, *, source_bot_id):
+    stopping = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    def request_stop(_signum, _frame):
+        loop.call_soon_threadsafe(stopping.set)
+    previous = {sig: signal.signal(sig, request_stop) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        await supervise(crm, source_bot_id=source_bot_id, stopping=stopping)
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 if __name__ == "__main__":

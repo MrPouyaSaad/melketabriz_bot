@@ -69,6 +69,34 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(list(r.unit_templates(self.cfg)),['advisor24-web@.service'])
         self.assertEqual(r._service_units(self.cfg),[self.cfg['WEB_UNIT']])
 
+    def test_feature_dropin_gate_is_web_only_and_still_rejects_web_override(self):
+        with patch.object(r, '_systemd_properties', return_value={}) as inspect:
+            r.assert_dropins_clear(self.cfg)
+        self.assertEqual([call.args[1] for call in inspect.call_args_list], [self.cfg['WEB_UNIT']])
+        with patch.object(r, '_systemd_properties', return_value={'DropInPaths':'unreviewed.conf'}):
+            with self.assertRaisesRegex(r.ReleaseError, 'unreviewed drop-ins'):
+                r.assert_dropins_clear(self.cfg)
+
+    def test_only_explicitly_reviewed_exact_scripted_dropin_is_accepted(self):
+        import stat
+        from types import SimpleNamespace
+        path = Path(self.cfg['SYSTEMD_UNIT_DIR']) / (self.cfg['WEB_UNIT'] + '.d') / '99-ai-chat-scripted.conf'
+        path.parent.mkdir(parents=True)
+        path.write_text('[Service]\nEnvironment=AI_CHAT_SCRIPTED_FLOW_ENABLED=1\n')
+        approved = r.sha256(path)
+        cfg = {**self.cfg, 'REVIEWED_WEB_DROPIN_SHA256': approved}
+        with patch.object(r, '_systemd_properties', return_value={'DropInPaths':str(path)}), patch.object(Path, 'stat', return_value=SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=0)):
+            r.assert_dropins_clear(cfg)
+            for overrides in ({'REVIEWED_WEB_DROPIN_SHA256':''}, {'REVIEWED_WEB_DROPIN_SHA256':'0'*64}, {'RELEASE_SCOPE':r.RELEASE_SCOPE_FULL}):
+                with self.subTest(overrides=overrides), self.assertRaises(r.ReleaseError):
+                    r.assert_dropins_clear({**cfg, **overrides})
+            path.write_text('[Service]\nEnvironment=AI_CHAT_SCRIPTED_FLOW_ENABLED=0\n')
+            with self.assertRaises(r.ReleaseError):
+                r.assert_dropins_clear(cfg)
+        with patch.object(r, '_systemd_properties', return_value={'DropInPaths':str(path)+' /unexpected.conf'}):
+            with self.assertRaises(r.ReleaseError):
+                r.assert_dropins_clear(cfg)
+
     def test_missing_provider_key_and_ephemeral_database_block(self):
         env=Path(self.cfg['ENV_FILE'])
         env.write_text('')
@@ -111,8 +139,8 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(fragment.read_text(),'operator reviewed configuration')
 
     def test_full_install_still_requires_all_templates(self):
-        full={**self.cfg,'RELEASE_SCOPE':r.RELEASE_SCOPE_FULL}
-        self.assertEqual(len(r.unit_templates(full)),5)
+        full={**self.cfg,'RELEASE_SCOPE':r.RELEASE_SCOPE_FULL, 'AI_CHAT_REPORTER_REQUIRED':'1', 'AI_CHAT_VISIT_REQUIRED':'1'}
+        self.assertEqual(len(r.unit_templates(full)),7)
         with self.assertRaisesRegex(r.ReleaseError,'template missing'):
             r.install_units(full,self.old)
 

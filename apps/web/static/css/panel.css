@@ -1882,6 +1882,11 @@ html[data-sidebar="collapsed"] .app-shell .sidebar-env {
   }
 }
 
+/* آیکن متنی "⌕" داخل کادر جست‌وجو دیده نشود (قاعدهٔ فونت لیبل آن را برمی‌گرداند). */
+
+.app-shell .toolbar .search-box,
+.app-shell .management-filters .search-box { font-size: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   .app-shell .page-wrap,
   .page-wrap > *,

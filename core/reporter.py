@@ -562,6 +562,8 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
     the assistant/central reporter.  Each verified private admin gets its own
     idempotency record and a revoked destination is rechecked before I/O.
     """
+    if os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED", "").lower() not in {"1", "true", "yes", "on"}:
+        return False
     with session_scope() as db:
         reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
         admins = db.scalars(select(AIChatReporterAdmin).where(
@@ -571,6 +573,10 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
         ).order_by(AIChatReporterAdmin.id)).all()
         if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
                 or not reporter.token_ciphertext or not admins):
+            record_log(
+                level="WARNING", category="reporter.delivery", bot_id="__reporter__",
+                message="ai_chat visit delivery skipped: ai_chat reporter bot or verified admin not configured",
+            )
             return False
         try:
             token = decrypt_ai_chat_reporter_token(reporter.token_ciphertext)
@@ -591,6 +597,7 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
                 previous.status, previous.payload_text = "sending", text
                 previous.attempts = (previous.attempts or 0) + 1
             work.append((previous.id if previous.id else None, admin.bale_chat_id))
+        admin_by_destination = {admin.bale_chat_id: admin.id for admin in admins}
         db.flush()
     if not work:
         return True
@@ -600,7 +607,7 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
         client = default_client_factory(token)
         for log_id, destination in work:
             with session_scope() as db:
-                row = db.get(AIChatReporterAdmin, next((a.id for a in admins if a.bale_chat_id == destination), -1))
+                row = db.get(AIChatReporterAdmin, admin_by_destination.get(destination, -1))
                 if not row or row.status != "verified" or row.bale_chat_id != destination:
                     continue
             try:
@@ -630,6 +637,8 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
 async def deliver_ai_chat_visit_to_advisor(*, visit_id: str, advisor_id: int,
                                            database_path: str, text: str) -> bool:
     """Deliver one already-assigned case to the selected verified advisor only."""
+    if os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED", "").lower() not in {"1", "true", "yes", "on"}:
+        return False
     import sqlite3
     try:
         with sqlite3.connect(database_path) as crm_db:
@@ -663,7 +672,6 @@ async def deliver_ai_chat_visit_to_advisor(*, visit_id: str, advisor_id: int,
                 or current[0] != "assigned" or current[1] != advisor.tenant_id):
             return False
         from cryptography.fernet import Fernet, InvalidToken
-        import os
         customer_name="ثبت نشده"
         name_key=os.getenv("AI_CHAT_CONTACT_ENCRYPTION_KEY","").strip()
         if intake and intake[0] and name_key:

@@ -233,7 +233,8 @@ def main():
             # message; earlier ones render as the static summary.
             selector = page.locator(".message.assistant").last.locator(".region-selector:not(.is-static)")
             expect(selector).to_be_visible(timeout=8000)
-            selector.locator(".region-category-trigger", has_text="مناطق ممتاز").click()
+            if not selector.locator(".region-btn", has_text="ولیعصر").count():
+                selector.locator(".region-category-trigger", has_text="مناطق ممتاز").click()
             page.wait_for_timeout(300)
             selector.locator(".region-btn", has_text="ولیعصر").first.click()
             page.wait_for_timeout(300)
@@ -258,7 +259,7 @@ def main():
             check("exactly one card at start", cards.count() == 1, f"first={first_code}")
             next_btn = cards.first.locator(".next-property-btn")
             check("next button inside first card", next_btn.count() == 1
-                  and next_btn.inner_text().strip() == NEXT_LABEL,
+                  and next_btn.inner_text().strip() == "فایل بعدی",
                   next_btn.inner_text() if next_btn.count() else "missing")
             check("like+visit present on first card",
                   cards.first.locator(".like-card-btn").count() == 1

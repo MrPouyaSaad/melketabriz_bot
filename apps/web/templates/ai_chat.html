@@ -7,10 +7,10 @@
   <script>(function(){try{var t=localStorage.getItem("advisor24-ai-chat-theme-v1");if(t!=="dark"&&t!=="light")t="light";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#0f1621":"#f2f5f9");}catch(e){document.documentElement.dataset.theme="light";}})();</script>
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=20261213-sequential-v3">
-  <script defer src="/static/js/ai-chat.js?v=20261213-sequential-v3"></script>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-1">
+  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-1"></script>
 </head>
-<body>
+<body class="chat-v2">
   <a class="skip" href="#prompt">رفتن به نوشتن پیام</a>
   <div class="app">
 
@@ -28,7 +28,7 @@
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>
         </button>
       <button id="new-chat" class="new-chat" title="شروع گفت‌وگوی جدید" aria-label="شروع گفت‌وگوی جدید">
-        <span aria-hidden="true">＋</span><span class="new-chat-label">گفت‌وگوی جدید</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M18 3l3 3-10 10-4 1 1-4z"/></svg><span class="new-chat-label">گفت‌وگوی جدید</span>
       </button>
       </div>
     </header>
@@ -87,7 +87,7 @@
         <div class="composer-bottom">
           <span id="hint">Enter برای ارسال · Shift + Enter برای خط جدید</span>
           <button id="stop" type="button" hidden title="توقف پاسخ">■ توقف</button>
-          <button id="send" type="submit" title="ارسال پیام" aria-label="ارسال پیام" disabled>↑</button>
+          <button id="send" type="submit" title="ارسال پیام" aria-label="ارسال پیام" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 2 10l8 3 4 9zM10 13 22 2"/></svg></button>
         </div>
       </form>
       <p class="disclaimer">
@@ -109,6 +109,12 @@
   </dialog>
 
   <dialog id="contact-dialog" class="contact-dialog" aria-labelledby="contact-dialog-title">
+    <video id="intro-film" muted playsinline loop preload="none" aria-hidden="true"></video>
+    <div id="intro-tools" hidden>
+      <strong>مهندس احمدی</strong>
+      <button id="intro-theme" aria-label="تغییر تم"></button>
+      <button id="intro-pause" aria-label="توقف پخش"></button>
+    </div>
     <form id="contact-form" class="contact-form" method="dialog">
       <div class="contact-dialog-icon" aria-hidden="true">✦</div>
       <h2 id="contact-dialog-title">برای شروع، خودتان را معرفی کنید</h2>
@@ -117,21 +123,23 @@
       <input id="contact-name" name="name" autocomplete="name" maxlength="120" required>
       <label for="contact-mobile">شمارهٔ موبایل</label>
       <input id="contact-mobile" name="mobile" inputmode="tel" autocomplete="tel" maxlength="32" required>
+      <div id="contact-error" class="contact-error" role="alert"></div>
       <p class="contact-dialog-note">این اطلاعات برای پیگیری درخواست ملکی و هماهنگی بازدید در صورت نیاز ثبت می‌شود.</p>
       <button type="submit">ثبت و شروع چت</button>
-      <div id="contact-error" class="contact-error" role="alert"></div>
     </form>
   </dialog>
   <dialog id="property-lightbox" class="property-lightbox" aria-label="جزئیات ملک">
     <div class="pd-topbar">
-      <div class="pd-title-zone">
-        <h2 id="gallery-title" class="pd-title"></h2>
-      </div>
-      <div class="pd-head-end">
-        <div id="gallery-price-block" class="pd-price-block">
-          <div id="gallery-price" class="pd-price"></div>
-        </div>
-        <button id="property-lightbox-close" type="button" aria-label="بستن جزئیات" title="بستن">×</button>
+      <button id="property-lightbox-close" type="button" aria-label="بستن جزئیات">×</button>
+      <button id="tour" type="button">نمایش سینمایی</button>
+      <span id="frame-index"></span>
+    </div>
+    <div id="cinema" hidden>
+      <div id="film-tracks"></div>
+      <div id="film-caption"></div>
+      <div id="transport" dir="ltr">
+        <button id="film-play" type="button"></button>
+        <input id="film-time" type="range" min="0" step="0.01" aria-label="زمان نمایش">
       </div>
     </div>
     <div class="pd-content">
@@ -149,7 +157,11 @@
         </div>
       </div>
       <div class="pd-info">
+        <button id="sheet-grip" aria-expanded="true" aria-label="نمایش مشخصات"></button>
         <div class="pd-info-scroll" id="gallery-info-scroll">
+          <h2 id="gallery-title"></h2>
+          <div id="gallery-price-block"><div id="gallery-price"></div></div>
+          <div id="gallery-summary"></div>
           <div id="gallery-details-error" class="pd-details-error" hidden>
             <p>جزئیات کامل این ملک دریافت نشد.</p>
             <button id="gallery-details-retry" type="button" class="pd-details-retry">
@@ -181,14 +193,5 @@
     </div>
   </dialog>
 
-  <dialog id="pd-fullscreen" class="pd-full" aria-label="نمایش تمام‌صفحه تصویر ملک">
-    <div class="pd-full-stage" id="pd-full-stage" role="region" aria-label="تصویر در اندازه کامل" aria-roledescription="carousel">
-      <div class="pd-track" id="pd-full-track" dir="ltr"></div>
-      <button id="pd-full-close" type="button" class="pd-full-close" aria-label="بستن نمایش تمام‌صفحه" title="بستن">×</button>
-      <button id="pd-full-prev" type="button" class="gallery-arrow pd-full-arrow prev" aria-label="تصویر قبلی" title="عکس قبلی"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg></button>
-      <button id="pd-full-next" type="button" class="gallery-arrow pd-full-arrow next" aria-label="تصویر بعدی" title="عکس بعدی"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <div id="pd-full-dots" class="pd-dots pd-full-dots" role="tablist" aria-label="انتخاب تصویر"></div>
-    </div>
-  </dialog>
 </body>
 </html>

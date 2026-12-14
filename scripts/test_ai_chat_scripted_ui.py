@@ -145,44 +145,44 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         page.on("response", lambda response: api_responses.append((response.status, response.url)) if response.url.endswith("/messages") else None)
         page.goto(f"http://127.0.0.1:{self.port}/ai-chat")
         page.wait_for_timeout(500)
-        shot_dir = Path(r"D:\AnimationStudio\Temp\kilo\v4-shots")
+        shot_dir = Path(".ui-work/ai-chat-scripted")
         shot_dir.mkdir(parents=True, exist_ok=True)
         expect(page.locator("#prompt")).to_be_disabled()
-
-        expect(page.locator(".message.assistant .content").first).to_contain_text("من دستیار هوشمند مهندس احمدی در ملک تبریز هستم.")
-        expect(page.locator(".header strong")).to_have_text("دستیار هوشمند مهندس احمدی")
-        expect(page.locator(".availability")).to_contain_text("ملک تبریز")
-        self.assertEqual(page.locator("#organization-intake").count(), 0)
-        expect(page.locator(".chat-hero")).to_have_count(0)
-        expect(page.locator(".welcome-bubble")).to_be_visible()
-        expect(page.locator(".welcome-title")).to_contain_text("خونه مناسب، از همین‌جا شروع می‌شه")
-        expect(page.locator(".welcome-eyebrow")).to_contain_text("به ملک تبریز خوش اومدی")
-        # Default theme is Light (2026-12-13 theme mission); the body
-        # background must be the Light token, rgb(242, 245, 249).
-        self.assertEqual(page.evaluate("getComputedStyle(document.body).backgroundColor"), "rgb(242, 245, 249)")
-        self.assertEqual(page.locator("html").get_attribute("data-theme"), "light")
-        expect(page.locator(".message.assistant")).to_have_count(1, timeout=5000)
-        expect(page.locator(".message.assistant .flow-choice")).to_have_count(5)
-        choices_box = page.locator(".message.assistant .flow-choices").last.bounding_box()
-        first_choice = page.locator(".message.assistant .flow-choice").nth(0).bounding_box()
-        second_choice = page.locator(".message.assistant .flow-choice").nth(1).bounding_box()
-        self.assertAlmostEqual(first_choice["y"], second_choice["y"], delta=2)
-        self.assertGreater(first_choice["x"], second_choice["x"])
-        wide_choice = page.locator(".message.assistant .flow-choice", has_text="خرید و فروش رو همزمان می‌خوام انجام بدم").bounding_box()
-        self.assertGreater(wide_choice["width"], choices_box["width"] * 0.9)
-        page.screenshot(path=str(shot_dir / "01-welcome-desktop.png"))
-        page.set_viewport_size({"width": 393, "height": 852})
-        page.wait_for_function("innerWidth === 393 && innerHeight === 852")
-        page.wait_for_timeout(200)
-        page.screenshot(path=str(shot_dir / "06-welcome-mobile-393.png"))
-        page.set_viewport_size({"width": 1280, "height": 900})
-        page.wait_for_function("innerWidth === 1280 && innerHeight === 900")
 
         # The existing central CRM contact gate is honored before accepting a route.
         page.locator("#contact-name").fill("کاربر تست")
         page.locator("#contact-mobile").fill("09123456789")
         page.locator("#contact-form button[type=submit]").click()
         expect(page.locator("#contact-dialog")).to_be_hidden(timeout=5000)
+
+        expect(page.locator(".greeting")).to_contain_text("من دستیار هوشمند مهندس احمدی هستم.")
+        expect(page.locator(".header strong")).to_have_text("دستیار هوشمند مهندس احمدی")
+        expect(page.locator(".availability")).to_contain_text("ملک تبریز")
+        self.assertEqual(page.locator("#organization-intake").count(), 0)
+        expect(page.locator(".chat-hero")).to_have_count(0)
+        expect(page.locator(".welcome-bubble")).to_be_visible()
+        expect(page.locator(".greeting strong")).to_contain_text("خوش آمدی")
+        expect(page.locator(".portrait img")).to_be_visible()
+        # Default theme is Light (2026-12-13 theme mission); the body
+        # background must be the Light token, rgb(252, 252, 251).
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).backgroundColor"), "rgb(252, 252, 251)")
+        self.assertEqual(page.locator("html").get_attribute("data-theme"), "light")
+        expect(page.locator(".message.assistant")).to_have_count(1, timeout=5000)
+        expect(page.locator(".message.assistant .flow-choice")).to_have_count(5)
+        choices_box = page.locator(".message.assistant .flow-choices").last.bounding_box()
+        first_choice = page.locator(".message.assistant .flow-choice").nth(0).bounding_box()
+        second_choice = page.locator(".message.assistant .flow-choice").nth(1).bounding_box()
+        self.assertAlmostEqual(first_choice["y"] + first_choice["height"] + 9, second_choice["y"], delta=1)
+        self.assertEqual(first_choice["x"], second_choice["x"])
+        wide_choice = page.locator(".message.assistant .flow-choice", has_text="همزمان").bounding_box()
+        self.assertGreater(wide_choice["width"], choices_box["width"] * 0.89)
+        page.screenshot(path=str(shot_dir / "01-welcome-desktop.png"))
+        page.set_viewport_size({"width": 393, "height": 852})
+        page.wait_for_function("() => innerWidth === 393 && innerHeight === 852")
+        page.wait_for_timeout(200)
+        page.screenshot(path=str(shot_dir / "06-welcome-mobile-393.png"))
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.wait_for_function("() => innerWidth === 1280 && innerHeight === 900")
 
         page.get_by_role("button", name="می‌خوام خرید انجام بدم", exact=True).click()
         expect(page.locator(".message.assistant").last).to_contain_text("هدف")
@@ -211,7 +211,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         self.assertEqual(budget_selector.locator(".br-card").count(), 2)
         for width, height in ((320, 800), (360, 800), (375, 844), (390, 844), (393, 852), (430, 932), (768, 1024), (1440, 900)):
             page.set_viewport_size({"width": width, "height": height})
-            page.wait_for_function(f"innerWidth === {width} && innerHeight === {height}")
+            page.wait_for_function(f"() => innerWidth === {width} && innerHeight === {height}")
             page.wait_for_timeout(150)
             budget_selector.scroll_into_view_if_needed()
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -421,18 +421,18 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         # second cover to check; the lazy check applies from card 2 onward
         # and is covered after the first next click below if present.
         self.assertEqual(page.locator(".property-card .property-card-media img").count(), 1)
-        page.wait_for_function("document.querySelector('.property-card-media img')?.classList.contains('is-loaded')")
+        page.wait_for_function("() => document.querySelector('.property-card-media img')?.classList.contains('is-loaded')")
         first_code = page.locator(".property-card").first.get_attribute("data-card-code")
         first_like = page.locator(".property-card").first.locator(".like-card-btn")
-        chips = page.locator(".property-card").first.locator(".property-card-specs")
+        chips = page.locator(".property-card").first.locator(".listing-services")
         expect(chips).to_have_count(1)
         translated = ["آسانسور", "پارکینگ", "انباری", "پارکینگ مهمان",
                       "نصبیات", "بازسازی‌شده", "اتاق مستر", "بالکن"]
-        self.assertEqual(chips.locator(".spec-chip").all_text_contents()[-len(translated):], translated)
+        self.assertEqual(chips.locator("span").all_text_contents(), translated[:3])
         self.details_lookup.assert_not_called()
         first_visit = page.locator(".property-card").first.locator(".visit-card-btn")
         expect(first_like).to_contain_text("پسندیدم")
-        expect(first_visit).to_contain_text("می‌خوام بازدید کنم")
+        expect(first_visit).to_contain_text("افزودن به بازدید")
         expect(first_like).to_be_enabled(timeout=5000)
         def polled_color(locator):
             deadline = time.monotonic() + 5
@@ -442,10 +442,9 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
                     return value
                 time.sleep(.1)
             return value
-        # Default theme is Light: Like text is --like #d6336c, Visit is
-        # --mint-text #0b7350, in-card next button is --on-blue on --blue.
-        self.assertEqual(polled_color(first_like), "rgb(214, 51, 108)")
-        self.assertEqual(polled_color(first_visit), "rgb(11, 115, 80)")
+        # In V2 the three primary actions use the same foreground.
+        self.assertEqual(polled_color(first_like), "rgb(255, 255, 255)")
+        self.assertEqual(polled_color(first_visit), "rgb(255, 255, 255)")
         next_btn = page.locator(".next-property-btn")
         self.assertEqual(polled_color(next_btn), "rgb(255, 255, 255)")
         first_like.click()
@@ -457,11 +456,11 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         expect(first_like).to_contain_text("پسندیده شد", timeout=5000)
         page.screenshot(path=str(shot_dir / "03-single-card.png"))
         page.set_viewport_size({"width": 393, "height": 852})
-        page.wait_for_function("innerWidth === 393 && innerHeight === 852")
+        page.wait_for_function("() => innerWidth === 393 && innerHeight === 852")
         page.wait_for_timeout(200)
         page.screenshot(path=str(shot_dir / "07-cards-mobile-393.png"))
         page.set_viewport_size({"width": 1280, "height": 900})
-        page.wait_for_function("innerWidth === 1280 && innerHeight === 900")
+        page.wait_for_function("() => innerWidth === 1280 && innerHeight === 900")
         page.locator(".property-card").first.click()
         expect(page.locator("#property-lightbox")).to_be_visible()
         # Position is shown as dots (no numeric counter): dot 0 active first.
@@ -496,17 +495,17 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         # (Dispatch click: Playwright's scroll-into-view would scroll the
         # overflow-hidden stage itself and confound the hit target.)
         page.evaluate("document.querySelectorAll('#property-lightbox-track .pd-slide-img')[0].click()")
-        expect(page.locator("#pd-fullscreen")).to_be_visible()
-        page.locator("#pd-full-next").click()
-        expect(page.locator("#pd-full-dots .pd-dot").nth(1)).to_have_class("pd-dot is-active")
+        expect(page.locator("#property-lightbox.show-full")).to_be_visible()
+        page.locator("#property-lightbox-next").click()
+        expect(page.locator("#property-lightbox-dots .pd-dot").nth(1)).to_have_class("pd-dot is-active")
         page.keyboard.press("Escape")
-        expect(page.locator("#pd-fullscreen")).to_be_hidden()
+        expect(page.locator("#property-lightbox.show-full")).to_be_hidden()
         expect(page.locator("#property-lightbox-dots .pd-dot").nth(1)).to_have_class("pd-dot is-active")
         page.keyboard.press("ArrowRight")
         expect(page.locator("#property-lightbox-dots .pd-dot").nth(0)).to_have_class("pd-dot is-active")
         # Card was liked above; dialog CTA must reflect the liked state.
-        expect(page.locator("#gallery-like")).to_contain_text("❤️ پسندیده شد")
-        expect(page.locator("#gallery-visit")).to_contain_text("📅 افزودن به لیست بازدید")
+        expect(page.locator("#gallery-like")).to_contain_text("پسندیده شد")
+        expect(page.locator("#gallery-visit")).to_contain_text("افزودن به لیست بازدید")
         page.locator("#gallery-visit").click()
         expect(page.locator("#gallery-visit")).to_contain_text("در لیست بازدید", timeout=5000)
         with self.store.connect() as db:
@@ -514,7 +513,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
                              "visit selection must persist right after gallery add")
         page.locator("#property-lightbox-close").click()
         expect(page.locator("#property-lightbox")).to_be_hidden()
-        expect(page.locator(".property-card").first).to_be_focused()
+        expect(page.locator(".property-card-media").first).to_be_focused()
         expect(page.locator(".visit-selection-panel")).to_contain_text("ثبت درخواست‌های بازدید")
         # Sequential: first response serves exactly ONE card; each in-card
         # «مشاهده فایل بعدی ←» click appends exactly one more (cards 2..6).
@@ -526,15 +525,20 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         expect(page.get_by_role("button", name="مشاهده پیشنهاد نهایی", exact=True)).to_have_count(0)
         in_card_next = page.locator(".property-card").first.locator(".next-property-btn")
         expect(in_card_next).to_be_visible()
-        self.assertEqual(in_card_next.inner_text().strip(), "مشاهده فایل بعدی ←")
+        self.assertEqual(in_card_next.inner_text().strip(), "فایل بعدی")
         below_actions = page.evaluate("() => { const card = document.querySelector('.property-card'); const like = card.querySelector('.like-card-btn'); const visit = card.querySelector('.visit-card-btn'); const next = card.querySelector('.next-property-btn'); if (!like || !visit || !next) return false; const after = (a, b) => Boolean(a.compareDocumentPosition(b) & 4); return after(like, next) && after(visit, next); }")
         self.assertTrue(below_actions, "next-property button must sit after Like/Visit inside the card")
         def step_next(expected_total):
             btn = page.locator(".next-property-btn").last
             expect(btn).to_be_visible(timeout=10000)
             expect(btn).to_be_enabled(timeout=10000)
+            page.wait_for_timeout(2100)
             btn.click()
-            expect(page.locator(".property-card")).to_have_count(expected_total, timeout=10000)
+            try:
+                expect(page.locator(".property-card")).to_have_count(expected_total, timeout=10000)
+            except AssertionError:
+                print("Pagination diagnostics", api_responses[-1][0], page.locator("#notice").inner_text())
+                raise
             return page.locator(".property-card").evaluate_all("els => els.map(e => e.dataset.cardCode)")
         for expected_total in (2, 3, 4, 5, 6):
             step_next(expected_total)
@@ -584,7 +588,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
 
         for width, height in ((320, 800), (360, 800), (393, 852), (430, 932), (768, 1024), (1440, 900)):
             page.set_viewport_size({"width":width, "height":height})
-            page.wait_for_function(f"innerWidth === {width} && innerHeight === {height}")
+            page.wait_for_function(f"() => innerWidth === {width} && innerHeight === {height}")
             page.wait_for_timeout(150)
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             box = page.locator("#composer").bounding_box()

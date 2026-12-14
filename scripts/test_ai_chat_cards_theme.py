@@ -81,6 +81,7 @@ CARD = {
     'price_text': '۱۲.۵ میلیارد تومان',
     'space': 120,
     'space_text': '۱۲۰ متر',
+    'year': 1401,
     'floor': 3,
     'floor_text': 'طبقه ۳',
     'rooms': 3,
@@ -287,8 +288,8 @@ def main():
                 check(f'{theme_name}: card image loaded', nw > 0, f'naturalWidth={nw}')
                 check(f'{theme_name}: card title', 'رشدیه' in card.locator('.property-card-title').inner_text())
                 check(f'{theme_name}: card price', bool(card.locator('.property-card-price').inner_text().strip()))
-                check(f'{theme_name}: spec chips', card.locator('.spec-chip').count() >= 1,
-                      f"chips={card.locator('.spec-chip').count()}")
+                check(f'{theme_name}: spec chips', card.locator('.listing-primary span').count() >= 1,
+                      f"chips={card.locator('.listing-primary span').count()}")
                 check(f'{theme_name}: no [object Object] chip', '[object Object]' not in card.inner_text())
                 like_btn = card.locator('.like-card-btn')
                 visit_btn = card.locator('.visit-card-btn')
@@ -375,12 +376,12 @@ def main():
                       'لیست بازدید' in g_visit.inner_text(), g_visit.inner_text()[:60])
 
                 # fullscreen
-                page.locator('#property-lightbox-stage').click()
+                page.locator('#property-lightbox-stage').click(position={'x':120,'y':140})
                 page.wait_for_timeout(500)
-                fs_open = page.evaluate("document.querySelector('#pd-fullscreen')?.open")
+                fs_open = page.evaluate("document.querySelector('#property-lightbox').classList.contains('show-full')")
                 if fs_open:
                     page.screenshot(path=str(OUT / f'fullscreen-{theme_name}.png'))
-                    page.locator('#pd-full-close').click()
+                    page.locator('#sheet-grip').click()
                     page.wait_for_timeout(300)
                     check(f'{theme_name}: fullscreen opens+closes', True)
                 else:
@@ -423,15 +424,15 @@ def main():
                 pair(page, '#gallery-title', '#property-lightbox', f'{theme_name} dialog title', 4.5)
                 pair(page, '#gallery-price', '#property-lightbox', f'{theme_name} dialog price', 4.5)
                 pair(page, '#gallery-description', '#property-lightbox', f'{theme_name} dialog description', 4.5)
-                pair(page, '.pd-section-head h3', '#property-lightbox', f'{theme_name} section head', 4.5)
+                pair(page, '#gallery-summary', '#property-lightbox', f'{theme_name} section head', 4.5)
                 pair(page, '#gallery-like', '#gallery-like', f'{theme_name} gallery like btn', 4.5)
                 pair(page, '#gallery-visit', '#gallery-visit', f'{theme_name} gallery visit btn', 4.5)
                 page.locator('#property-lightbox-close').click()
                 page.wait_for_timeout(300)
-                pair(page, '.property-card-title', '.property-card', f'{theme_name} card title', 4.5)
-                pair(page, '.property-card-loc', '.property-card', f'{theme_name} card location', 4.5)
-                pair(page, '.property-card-price', '.property-card', f'{theme_name} card price', 4.5)
-                pair(page, '.spec-chip', '.property-card', f'{theme_name} spec chip', 4.5)
+                pair(page, '.property-card-title', '.property-card-media', f'{theme_name} card title', 4.5)
+                pair(page, '.listing-meta', '.property-card-media', f'{theme_name} card metadata', 4.5)
+                pair(page, '.property-card-price', '.property-card-media', f'{theme_name} card price', 4.5)
+                pair(page, '.listing-primary span', '.property-card-media', f'{theme_name} spec chip', 4.5)
                 pair(page, '.like-card-btn', '.like-card-btn', f'{theme_name} card like btn', 4.5)
                 pair(page, '.visit-card-btn', '.visit-card-btn', f'{theme_name} card visit btn', 4.5)
                 page.screenshot(path=str(OUT / f'contrast-{theme_name}.png'))

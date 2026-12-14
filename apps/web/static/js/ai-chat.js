@@ -24,6 +24,7 @@
   const contactDialog = $('contact-dialog');
   const contactForm = $('contact-form');
   const contactError = $('contact-error');
+  const visitDialog = $('visit-dialog');
   const imageLightbox = $('property-lightbox');
   const lightboxTrack = $('property-lightbox-track');
   const lightboxStage = $('property-lightbox-stage');
@@ -68,25 +69,17 @@
     }
   });
   $('property-lightbox-dots')?.addEventListener('click', onGalleryDotClick);
-  $('gallery-visit')?.addEventListener('click', async () => {
+  $('gallery-visit')?.addEventListener('click', () => {
     if (!lightboxCard || !lightboxCard.code) {
       notice('کد این آگهی در دسترس نیست.');
       return;
     }
-    const btn = $('gallery-visit');
-    btn.disabled = true;
-    btn.setAttribute('aria-busy', 'true');
-    btn.textContent = '📅 در حال ثبت…';
-    try {
-      const selected = !isCardSelected(lightboxCard);
-      await changeVisitSelection(lightboxCard, selected);
-    } catch (error) {
-      notice(error.message || 'تغییر لیست بازدید انجام نشد.');
-    } finally {
-      btn.disabled = false;
-      btn.removeAttribute('aria-busy');
-      updateGalleryVisitButton();
-    }
+    openVisitDialog(lightboxCard);
+  });
+  $('visit-dialog-cancel')?.addEventListener('click', () => closeVisitDialog());
+  $('visit-dialog-confirm')?.addEventListener('click', () => confirmVisitDialog());
+  visitDialog?.addEventListener('click', (event) => {
+    if (event.target === visitDialog) closeVisitDialog();
   });
   $('gallery-like')?.addEventListener('click', () => {
     if (!lightboxCard || !lightboxCard.code) {
@@ -132,9 +125,7 @@
   let contactRequired = true;
   let scriptedFlowEnabled = false;
   let visitSelections = [];
-  let visitConsents = {};
-  let visitConsentText = {};
-  let visitReviewOpen = false;
+  let visitDialogCard = null;
   let lightboxImages = [];
   let lightboxIndex = 0;
   let lightboxJustDragged = false;
@@ -1033,13 +1024,26 @@
      کارت‌های ملک
      --------------------------------------------------------- */
 
+  // All remote photos go through our own server: the provider CDN is not
+  // reachable for every visitor (it needs a VPN), our server is.
+  const MEDIA_PROXY_PATH = '/ai-chat/media?src=';
+
+  function mediaUrl(url) {
+    const value = String(url == null ? '' : url).trim();
+    if (!value) return '';
+    if (value.startsWith(MEDIA_PROXY_PATH)) return value;
+    if (value.startsWith('data:') || value.startsWith('blob:') || value.startsWith('/static/')) return value;
+    if (!/^https?:\/\//i.test(value)) return value;
+    return MEDIA_PROXY_PATH + encodeURIComponent(value);
+  }
+
   function getCardImages(card) {
     if (Array.isArray(card.images)) {
-      return card.images.filter(Boolean).slice(0, 8);
+      return card.images.filter(Boolean).slice(0, 8).map(mediaUrl);
     }
 
     if (card.image_url) {
-      return [card.image_url];
+      return [mediaUrl(card.image_url)];
     }
 
     return [];
@@ -1049,7 +1053,7 @@
     // Cards render the provider thumbnail (Phase 11); the gallery/dialog
     // keeps using the main images from getCardImages().
     if (Array.isArray(card.thumbnails)) {
-      return card.thumbnails.filter(Boolean).slice(0, 8);
+      return card.thumbnails.filter(Boolean).slice(0, 8).map(mediaUrl);
     }
     return [];
   }
@@ -1159,10 +1163,10 @@
   function updateGalleryVisitButton() {
     const btn = $('gallery-visit');
     if (!btn || !lightboxCard) return;
-    const selected = isCardSelected(lightboxCard);
-    btn.replaceChildren(icon('visit'), selected ? 'در لیست بازدید' : 'افزودن به لیست بازدید');
-    btn.classList.toggle('is-selected', selected);
-    btn.setAttribute('aria-pressed', String(selected));
+    const requested = isCardSelected(lightboxCard);
+    btn.replaceChildren(icon('visit'), requested ? 'درخواست بازدید ✓' : 'بازدید می‌خوام');
+    btn.classList.toggle('is-selected', requested);
+    btn.setAttribute('aria-pressed', String(requested));
   }
 
   function updateGalleryLikeButton() {
@@ -1779,8 +1783,24 @@
     const priceEl = $('gallery-price');
     const priceBlockEl = $('gallery-price-block');
     if (titleEl) titleEl.textContent = displayPropertyTitle(card);
+    const codeEl = $('gallery-code');
+    if (codeEl) {
+      codeEl.replaceChildren();
+      const code = String((card && card.code) || '').trim();
+      if (code) {
+        codeEl.append(el('span', 'کد آگهی', 'pd-code-label'), el('b', faDigits(code), 'pd-code-value'));
+      }
+      codeEl.hidden = !code;
+    }
     const priceText = cardPriceText(card);
     if (priceEl) priceEl.textContent = priceText;
+    const perMeterEl = $('gallery-price-meta');
+    if (perMeterEl) {
+      const perMeter = Number(card && card.price_per_meter);
+      perMeterEl.textContent = Number.isFinite(perMeter) && perMeter > 0
+        ? `${faNum(Math.round(perMeter))} تومان هر متر` : '';
+      perMeterEl.hidden = !perMeterEl.textContent;
+    }
     const summary = $('gallery-summary');
     summary.replaceChildren();
     const area = card.space_text || (card.space ? card.space + ' متر' : '');
@@ -1983,18 +2003,93 @@
     return parts;
   }
 
+  // متنِ ساده برای مقایسه: رقم فارسی/عربی به لاتین، بدون نیم‌فاصله و نشانه.
+  function plainText(text) {
+    return String(text ?? '')
+      .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+      .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+      .replace(/[\u200c\u200e\u200f]/g, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+  }
+
+  // فیلدهایی که بالای همین بخش نمایش داده می‌شوند یا در عنوان هستند.
+  const SUMMARY_FACT_KEYS = new Set([
+    'space', 'rooms', 'floor', 'total_floors', 'floor_whole', 'price_per_meter', 'title'
+  ]);
+
+  function galleryFactValue(fact) {
+    const value = `${fact.value}${fact.unit ? ' ' + fact.unit : ''}`.trim();
+    if (factCanonicalKey(fact.name, fact.label) !== 'year') return value;
+    const segment = buildYearSegment(fact);
+    if (segment === 'نوساز') return segment;
+    const aged = segment.match(/^([۰-۹]+) سال ساخت$/);
+    return aged ? `${aged[1]} ساله` : segment.replace(/^سال ساخت\s*/, '');
+  }
+
+  // مشخصات به شکل برچسب/مقدار، بدون تکرار عنوان و چیپ‌های بالای صفحه.
+  function galleryFactRows(card, facts) {
+    const titleEl = $('gallery-title');
+    const titleKey = plainText(titleEl ? titleEl.textContent : '');
+    const seen = new Set();
+    const rows = [];
+    (facts || []).forEach((fact) => {
+      const canonical = factCanonicalKey(fact.name, fact.label);
+      if (SUMMARY_FACT_KEYS.has(canonical)) return;
+      const label = String(fact.label || fact.name || '').trim();
+      if (!label) return;
+      const value = galleryFactValue(fact);
+      const valueKey = plainText(value);
+      if (!valueKey) return;
+      if (titleKey.includes(valueKey)) return;
+      const key = `${plainText(label)}|${valueKey}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      rows.push([label, value]);
+    });
+    return rows;
+  }
+
+  // پاراگراف‌های تکراری، عنوان و مقدارهای مشخصات از توضیحات حذف می‌شوند.
+  function uniqueDescription(paragraphs, card, facts) {
+    const titleEl = $('gallery-title');
+    const titleKey = plainText(titleEl ? titleEl.textContent : '');
+    const known = new Set([titleKey]);
+    (facts || []).forEach((fact) => known.add(plainText(galleryFactValue(fact))));
+    known.add(plainText(cardPriceText(card)));
+    const seen = new Set();
+    return (paragraphs || []).filter((part) => {
+      const key = plainText(part);
+      if (!key || seen.has(key) || known.has(key)) return false;
+      seen.add(key);
+      if (key.length <= 60 && titleKey.includes(key)) return false;
+      // جمله‌ای که تقریباً همان عنوان است، تکرار حساب می‌شود.
+      const titleWords = titleKey.split(' ').filter((word) => word.length > 2);
+      if (titleWords.length && key.length <= 90) {
+        const extra = key.split(' ').filter((word) => word.length > 2 && !titleWords.includes(word));
+        if (extra.length <= 3) return false;
+      }
+      return true;
+    });
+  }
+
   function fillGallerySections(card) {
     const facts = buildGalleryFacts(card);
     fillGalleryHeader(card);
-    const introParts = buildGalleryIntro(card, facts);
-    const introText = introParts.join(' / ');
     const introEl = $('gallery-intro');
     const factsSection = $('gallery-facts-section');
     if (introEl && factsSection) {
-      const shown = new Set([$('gallery-title').textContent,
-        ...Array.from($('gallery-summary').querySelectorAll('span'), node => node.textContent)]);
-      introEl.textContent = introParts.filter(part => !shown.has(part)).join('، ');
-      factsSection.hidden = !introParts.length;
+      introEl.replaceChildren();
+      const rows = galleryFactRows(card, facts);
+      rows.forEach(([label, value]) => {
+        const row = el('div', undefined, 'pd-fact');
+        row.append(el('b', value, 'pd-fact-value'), el('span', label, 'pd-fact-label'));
+        introEl.append(row);
+      });
+      introEl.classList.toggle('pd-facts', Boolean(rows.length));
+      factsSection.hidden = !rows.length;
     }
     const descEl = $('gallery-description');
     if (descEl) {
@@ -2006,12 +2101,8 @@
         const raw = card ? (card.description || card.display_text || getCardText(card) || '') : '';
         paragraphs = String(raw).split(/\n+/).map((part) => part.trim()).filter(Boolean);
       }
-      // Avoid repeating the intro lead inside the seller description.
-      const titleCore = introParts[0] || '';
-      if (titleCore) {
-        paragraphs = paragraphs.filter((part) =>
-          !(part.length <= 160 && (part === introText || part === titleCore || part.includes(titleCore))));
-      }
+      // عنوان، مشخصات و جمله‌های تکراری داخل توضیحات دوباره نمایش داده نمی‌شوند.
+      paragraphs = uniqueDescription(paragraphs, card, facts);
       paragraphs.forEach((part) => descEl.append(el('p', part)));
       if (!descEl.children.length) descEl.append(el('p', 'برای این ملک توضیحات بیشتری ثبت نشده است.', 'pd-desc-empty'));
     }
@@ -2027,19 +2118,14 @@
   }
 
   function setGalleryDetailsLoading(loading) {
+    // جزئیات همیشه همراه لیست می‌آید؛ اسکلت لودینگ هیچ‌وقت نشان داده نمی‌شود.
     ['gallery-description-skeleton', 'gallery-facts-skeleton', 'gallery-amenities-skeleton']
       .forEach((id) => {
         const skeleton = $(id);
-        if (skeleton) skeleton.hidden = !loading;
+        if (skeleton) skeleton.hidden = true;
       });
-    if (loading) {
-      const factsSection = $('gallery-facts-section');
-      if (factsSection) factsSection.hidden = false;
-      const amenitiesSection = $('gallery-amenities-section');
-      if (amenitiesSection) amenitiesSection.hidden = false;
-    }
     const errorEl = $('gallery-details-error');
-    if (errorEl && loading) errorEl.hidden = true;
+    if (errorEl) errorEl.hidden = true;
   }
 
   async function loadLightboxDetails(code, token, {force = false} = {}) {
@@ -2052,9 +2138,9 @@
       if (token !== lightboxDetailsToken || !lightboxCard
           || String(lightboxCard.code) !== String(code)) return;
       propertyDetailsCache.delete(code);
+      // Details are already on screen from the list payload; a background
+      // refresh miss must never show an error banner here.
       setGalleryDetailsLoading(false);
-      const errorEl = $('gallery-details-error');
-      if (errorEl) errorEl.hidden = false;
       return;
     }
     if (token !== lightboxDetailsToken || !lightboxCard || String(lightboxCard.code) !== String(code)) return;
@@ -2082,7 +2168,7 @@
       // received" while the property data is already on screen.
       fillGallerySections(merged);
       const originals = (Array.isArray(details.images) && details.images.length)
-        ? details.images.filter(Boolean)
+        ? details.images.filter(Boolean).map(mediaUrl)
         : lightboxImages;
       if (originals.length && originals.join('|') !== lightboxImages.join('|')) {
         setTour(false);
@@ -2121,7 +2207,9 @@
     } catch (renderError) {
       console.warn('gallery instant fill failed', renderError);
     }
-    setGalleryDetailsLoading(true);
+    // The list already carries every detail, so the dialog never waits:
+    // no skeleton and no "details loading" state.
+    setGalleryDetailsLoading(false);
     const scrollEl = $('gallery-info-scroll');
     if (scrollEl) scrollEl.scrollTop = 0;
     updateGalleryVisitButton();
@@ -2201,45 +2289,176 @@
     }
   }
 
-  async function changeVisitSelection(card, selected) {    const response = await api(`organization/visit-selections/selection/${encodeURIComponent(card.code)}`, {
+  async function changeVisitSelection(card, selected) {
+    const response = await api(`organization/visit-selections/selection/${encodeURIComponent(card.code)}`, {
       method: 'POST', body: JSON.stringify({selected})
     });
     const payload = await response.json();
     visitSelections = Array.isArray(payload.selections) ? payload.selections : [];
-    if (!visitSelections.length) visitReviewOpen = false;
     document.querySelectorAll('.property-card').forEach(item => {
       if (item.dataset.cardCode !== String(card.code)) return;
       const button = item.querySelector('.visit-card-btn');
-      button.replaceChildren(icon('visit'), isCardSelected(card) ? 'در لیست بازدید' : 'افزودن به بازدید');
+      if (!button) return;
       button.classList.toggle('is-selected', isCardSelected(card));
       button.setAttribute('aria-pressed', String(isCardSelected(card)));
     });
-    syncVisitPanel();
-    announce(selected ? 'به لیست بازدید اضافه شد.' : 'از لیست بازدید حذف شد.');
+    updateGalleryVisitButton();
+    return visitSelections;
   }
 
-  async function confirmVisitRequest() {
-    const checked = Array.from(document.querySelectorAll('[data-visit-consent]:checked'))
-      .map((item) => item.dataset.visitConsent);
-    if (checked.length !== 3) {
-      notice('برای ارسال درخواست بازدید، رضایت‌های لازم را بررسی و تأیید کنید.');
+  // درخواست بازدید یک فایل: خلاصه، تأیید و ثبت. لیست بازدید حذف شده است.
+  function visitDialogRows(card) {
+    const rows = [];
+    const where = cardLocation(card);
+    const title = [displayPropertyTitle(card), where ? faDigits(where) : ''].filter(Boolean).join(' · ');
+    if (title) rows.push(['فایل', title]);
+    if (card.code) rows.push(['کد فایل', faDigits(card.code)]);
+    const price = cardPriceText(card);
+    if (price) rows.push(['قیمت', price]);
+    return rows;
+  }
+
+  // اطلاعاتی که کاربر در ابتدا وارد کرده، پیش‌فرض همین فیلدها است.
+  function visitNoteKey(card) {
+    return `advisor24-visit-note-${String((card && card.code) || '')}`;
+  }
+
+  function readVisitNote(card) {
+    try {
+      return localStorage.getItem(visitNoteKey(card)) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function writeVisitNote(card, value) {
+    try {
+      const key = visitNoteKey(card);
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch (_) { /* ذخیره‌سازی مرورگر در دسترس نیست */ }
+  }
+
+  function fillVisitDialogFields(card) {
+    const nameInput = $('visit-name');
+    const mobileInput = $('visit-mobile');
+    const noteInput = $('visit-note');
+    const errorEl = $('visit-dialog-error');
+    if (nameInput) nameInput.value = ($('contact-name')?.value || '').trim();
+    if (mobileInput) mobileInput.value = normalizeMobile($('contact-mobile')?.value || '');
+    if (noteInput) noteInput.value = readVisitNote(card);
+    if (errorEl) errorEl.textContent = '';
+  }
+
+  function visitDialogError(message) {
+    const errorEl = $('visit-dialog-error');
+    if (errorEl) errorEl.textContent = message;
+  }
+
+  function openVisitDialog(card) {
+    if (!card || !card.code) {
+      notice('کد این آگهی در دسترس نیست.');
       return;
     }
-    let confirmationStarted = false;
-    const activeButton = document.querySelector('.visit-confirm-button');
-    const originalLabel = activeButton ? activeButton.textContent : '';
-    if (activeButton) {
-      activeButton.disabled = true;
-      activeButton.textContent = 'در حال ثبت درخواست…';
+    const summary = $('visit-dialog-summary');
+    if (summary) {
+      summary.replaceChildren();
+      visitDialogRows(card).forEach(([label, value]) => {
+        const row = el('div', undefined, 'visit-dialog-row');
+        row.append(el('span', label, 'visit-dialog-label'), el('b', value, 'visit-dialog-value'));
+        summary.append(row);
+      });
+    }
+    visitDialogCard = card;
+    fillVisitDialogFields(card);
+    if (visitDialog && typeof visitDialog.showModal === 'function') {
+      if (!visitDialog.open) visitDialog.showModal();
+      window.setTimeout(() => $('visit-dialog-confirm')?.focus({preventScroll: true}), 0);
+      return;
+    }
+    if (window.confirm('درخواست بازدید این فایل ثبت شود؟')) confirmVisitRequest();
+  }
+
+  function closeVisitDialog() {
+    visitDialogCard = null;
+    if (visitDialog && visitDialog.open && typeof visitDialog.close === 'function') visitDialog.close();
+  }
+
+  async function confirmVisitDialog() {
+    const button = $('visit-dialog-confirm');
+    if (!visitDialogCard || (button && button.disabled)) return;
+    const name = ($('visit-name')?.value || '').trim().replace(/\s+/g, ' ');
+    const mobile = normalizeMobile($('visit-mobile')?.value || '');
+    const note = ($('visit-note')?.value || '').trim();
+    visitDialogError('');
+    // فقط وقتی چیزی تایپ شده اعتبارسنجی می‌شود؛ کاربر قدیمی بدون ویرایش رد نمی‌شود.
+    if (mobile && !validMobile(mobile)) {
+      visitDialogError('شماره موبایل معتبر نیست؛ نمونه: 09121234567');
+      $('visit-mobile')?.focus();
+      return;
+    }
+    if (name && name.length < 2) {
+      visitDialogError('نام را وارد کنید.');
+      $('visit-name')?.focus();
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'در حال ثبت…';
     }
     try {
-      for (const purpose of checked) {
-        await api('organization/consent', {method:'POST', body:JSON.stringify({purpose, version:'melketabriz-visit-v1', grant:true})});
+      // اگر کاربر نام یا شماره را ویرایش کرد، اطلاعات تماس هم به‌روز می‌شود.
+      const currentName = ($('contact-name')?.value || '').trim().replace(/\s+/g, ' ');
+      const currentMobile = normalizeMobile($('contact-mobile')?.value || '');
+      if (name && validMobile(mobile) && (name !== currentName || mobile !== currentMobile)) {
+        await api('contact', {method: 'POST', body: JSON.stringify({name, mobile})});
+        if ($('contact-name')) $('contact-name').value = name;
+        if ($('contact-mobile')) $('contact-mobile').value = mobile;
+      }
+      const done = await confirmVisitRequest(note);
+      if (done) {
+        writeVisitNote(visitDialogCard, '');
+        closeVisitDialog();
+      }
+    } catch (error) {
+      visitDialogError(error.message || 'ثبت اطلاعات انجام نشد.');
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'تأیید و ثبت درخواست';
+      }
+    }
+  }
+
+  async function confirmVisitRequest(note = '') {
+    const card = visitDialogCard;
+    if (!card || !card.code) return false;
+    let confirmationStarted = false;
+    try {
+      // فقط همین فایل در درخواست باشد؛ انتخاب‌های قبلی پاک می‌شوند.
+      const current = await (await api('organization/visit-selections')).json();
+      const others = (Array.isArray(current.selections) ? current.selections : [])
+        .filter((item) => String(item.code) !== String(card.code));
+      for (const item of others) {
+        await api(`organization/visit-selections/selection/${encodeURIComponent(item.code)}`, {
+          method: 'POST', body: JSON.stringify({selected: false})
+        });
+      }
+      await changeVisitSelection(card, true);
+      // رضایت‌های لازم همراه همین تأیید یک‌باره ثبت می‌شوند؛ تیک جداگانه نداریم.
+      for (const purpose of ['advisor_share', 'phone_contact', 'viewing']) {
+        await api('organization/consent', {
+          method:'POST',
+          body:JSON.stringify({purpose, version:'melketabriz-visit-v1', grant:true})
+        });
       }
       confirmationStarted = true;
-      const response = await api('organization/visit-selections/confirm', {method:'POST', body:JSON.stringify({})});
+      const response = await api('organization/visit-selections/confirm', {
+        method:'POST', body:JSON.stringify(note ? {note} : {})
+      });
       const payload = await response.json();
       showConfirmedVisit(payload.id);
+      return true;
     } catch (error) {
       if (confirmationStarted) {
         try {
@@ -2247,94 +2466,34 @@
           const result = await response.json();
           if (result.request && ['pending_assignment','assigned','completed'].includes(result.request.status)) {
             showConfirmedVisit(result.request.id);
-            return;
+            return true;
           }
-        } catch (_) { /* status check can be retried after reconnect */ }
+        } catch (_) { /* بررسی وضعیت بعد از اتصال دوباره انجام می‌شود */ }
         notice('وضعیت درخواست هنوز قابل بررسی نیست؛ پس از اتصال دوباره تلاش کنید. درخواست تکراری ثبت نخواهد شد.');
-      } else {
-        notice(error.message || 'ثبت رضایت درخواست بازدید انجام نشد.');
+        return false;
       }
-    } finally {
-      const button = document.querySelector('.visit-confirm-button');
-      if (button) {
-        button.disabled = false;
-        if (originalLabel) button.textContent = originalLabel;
-      }
+      notice(error.message || 'ثبت درخواست بازدید انجام نشد.');
+      return false;
     }
   }
 
   function showConfirmedVisit(visitId) {
     visitSelections = [];
-    visitReviewOpen = false;
     const messageId = `visit-confirm-${visitId}`;
     if (!messages.some((item) => item.id === messageId)) {
-      messages.push({id:messageId, role:'assistant', content:'عالی شد! 🤍🌷\n\nدرخواست بازدید فایل‌هایی که انتخاب کردی ثبت شد.\n\nهمکاران ملک تبریز درخواستت رو بررسی می‌کنن و برای هماهنگی مراحل بعدی باهات در ارتباط خواهند بود. 🤝', status:'complete'});
+      messages.push({id:messageId, role:'assistant', content:'عالی شد! 🤍🌷\n\nدرخواست بازدید فایلی که انتخاب کردی ثبت شد.\n\nهمکاران ملک تبریز درخواستت رو بررسی می‌کنن و برای هماهنگی مراحل بعدی باهات در ارتباط خواهند بود. 🤝', status:'complete'});
     }
     sync({messages, visit_selections:[], flow_enabled:true, contact_required:false});
     notice('درخواست بازدید ثبت شد؛ تحویل گزارش به Reporter جداگانه پیگیری می‌شود.');
   }
 
-  function syncVisitPanel() {
-    const prior = document.querySelector('.visit-selection-panel');
-    if (prior) prior.remove();
-    if (!scriptedFlowEnabled || !Array.isArray(visitSelections) || !visitSelections.length) return;
-    const panel = el('section', undefined, 'visit-selection-panel');
-    panel.setAttribute('aria-label', 'لیست بازدید');
-    panel.append(el('h3', 'فایل‌های انتخاب‌شده برای بازدید'));
-    if (!visitReviewOpen) {
-      const review = el('button', 'ثبت درخواست‌های بازدید', 'visit-confirm-button');
-      review.type = 'button';
-      review.addEventListener('click', () => { visitReviewOpen = true; syncVisitPanel(); });
-      panel.append(review);
-      list.append(panel);
-      return;
-    }
-    visitSelections.forEach((selection) => {
-      const summary = selection.summary || {};
-      const row = el('div', undefined, 'visit-selection-row');
-      const image = Array.isArray(summary.images) ? summary.images[0] : '';
-      if (image) { const thumb = el('img'); thumb.src = image; thumb.alt = ''; thumb.loading = 'lazy'; row.append(thumb); }
-      row.append(el('span', `کد ${selection.code} · ${summary.area_name || summary.area || ''} · ${summary.space_text || summary.space || ''} · ${summary.price_text || summary.display_text || ''}`));
-      const remove = el('button', 'حذف از لیست');
-      remove.type = 'button';
-      remove.addEventListener('click', async () => {
-        try { await changeVisitSelection({code:selection.code}, false); } catch (error) { notice(error.message); }
-      });
-      row.append(remove); panel.append(row);
-    });
-    panel.append(el('p', 'این فایل‌ها رو انتخاب کردی. اگه آماده‌ای، درخواست بازدیدت رو براشون ثبت کنیم.', 'visit-summary-note'));
-    const consent = el('div', undefined, 'visit-consents');
-    const statements = [
-      ['advisor_share', visitConsentText.advisor_share || 'اجازه می‌دهم نیازهای ثبت‌شده برای بررسی درخواست در اختیار تیم مجاز ملک تبریز قرار گیرد.'],
-      ['phone_contact', visitConsentText.phone_contact || 'اجازه می‌دهم شمارهٔ تأییدشده‌ام برای پیگیری همین درخواست استفاده شود.'],
-      ['viewing', visitConsentText.viewing || 'درخواست بازدید صریح خود را برای فایل‌های انتخابی ثبت می‌کنم.']
-    ];
-    statements.forEach(([purpose, label]) => {
-      const wrapper = el('label', undefined, 'visit-consent');
-      const checkbox = el('input'); checkbox.type = 'checkbox'; checkbox.dataset.visitConsent = purpose;
-      checkbox.checked = Boolean(visitConsents[purpose]);
-      wrapper.append(checkbox, el('span', label)); consent.append(wrapper);
-    });
-    panel.append(consent);
-    const actions = el('div', undefined, 'visit-confirm-actions');
-    const confirm = el('button', 'تأیید و ثبت درخواست بازدید', 'visit-confirm-button');
-    confirm.type = 'button'; confirm.addEventListener('click', confirmVisitRequest);
-    actions.append(confirm); panel.append(actions);
-    list.append(panel);
-    if (follow) bottom();
-  }
-
-  function focusVisitPanel() {
-    const panel = document.querySelector('.visit-selection-panel');
-    if (panel) {
-      panel.scrollIntoView({behavior: 'smooth', block: 'center'});
-      const confirmButton = panel.querySelector('.visit-confirm-button');
-      if (confirmButton) confirmButton.focus({preventScroll: true});
-      return;
-    }
-    notice('هنوز فایلی برای بازدید انتخاب نکردی؛ روی «افزودن به بازدید» هر کارت بزن.');
+  function showVisitHint() {
+    notice('روی «بازدید می‌خوام» هر آگهی بزن تا درخواست بازدید ثبت شود.');
     const firstCard = document.querySelector('.property-cards .property-card');
-    if (firstCard) firstCard.scrollIntoView({behavior: 'smooth', block: 'start'});
+    if (firstCard) {
+      firstCard.scrollIntoView({behavior: reduced.matches ? 'auto' : 'smooth', block: 'center'});
+      firstCard.focus({preventScroll: true});
+    }
   }
 
   function makeBatchButton(label, isPrimary) {
@@ -2357,7 +2516,7 @@
     button.disabled = busy;
     button.addEventListener('click', () => {
       if (label === VISIT_CHECK_LABEL) {
-        focusVisitPanel();
+        showVisitHint();
         return;
       }
       if (isSearchTrigger(label) && !isNextPageLabel(label)) {
@@ -2415,6 +2574,40 @@
     return svg;
   }
 
+  // مشخصات کارت اگر در خانه جا نشود یا بشکند، خودکار کوچک می‌شود؛
+  // اندازه ثابت نیست، تا در هر عرضی یک خط بماند.
+  function fitListingFacts(root) {
+    const cells = Array.from((root || document).querySelectorAll(
+      '.property-card .listing-primary > span, .property-card .listing-meta > span'));
+    // خانه‌های پرمتن کمی پهن‌تر می‌شوند تا فونت لازم نباشد خیلی کوچک شود.
+    const lengths = cells.map((cell) => cell.textContent.trim().length);
+    const longest = Math.max(1, ...lengths);
+    cells.forEach((cell, index) => {
+      cell.style.flexGrow = String(Math.max(1, Math.min(2, lengths[index] / longest + .35)));
+    });
+    cells.forEach((cell) => {
+      cell.style.fontSize = '';
+      const base = parseFloat(getComputedStyle(cell).fontSize);
+      if (!base || !cell.clientWidth) return;
+      let size = base;
+      let guard = 0;
+      while (cell.scrollWidth > cell.clientWidth + 1 && size > 9 && guard < 60) {
+        size -= 0.4;
+        cell.style.fontSize = size.toFixed(2) + 'px';
+        guard += 1;
+      }
+    });
+  }
+
+  let fitFactsTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(fitFactsTimer);
+    fitFactsTimer = window.setTimeout(() => fitListingFacts(document), 180);
+  });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => fitListingFacts(document)).catch(() => {});
+  }
+
   function factRow(parent, kind, entries) {
     const row = el('div', undefined, kind);
     entries.forEach(([key, value]) => {
@@ -2465,8 +2658,10 @@
     }
     media.append(stack);
     const confirmed = buildGalleryAmenities(card, false);
+    // Amenities are plain text; the tick mark comes from CSS, not a glyph icon.
     factRow(body, 'listing-services', [['lift','آسانسور'], ['car','پارکینگ'], ['box','انباری']]
-      .filter(([, label]) => confirmed.includes(label)));
+      .filter(([, label]) => confirmed.includes(label))
+      .map(([, label]) => [null, label]));
   }
 
   function renderPropertyCards(article, message) {
@@ -2586,25 +2781,15 @@
       const visitBtn = el('button', undefined, 'visit-card-btn');
       visitBtn.type = 'button';
       const paintVisit = () => {
-        const selected = isCardSelected(card);
-        visitBtn.replaceChildren(icon('visit'), selected ? 'در لیست بازدید' : 'افزودن به بازدید');
-        visitBtn.classList.toggle('is-selected', selected);
-        visitBtn.setAttribute('aria-pressed', String(selected));
+        const requested = isCardSelected(card);
+        visitBtn.replaceChildren(icon('visit'), requested ? 'درخواست بازدید ✓' : 'بازدید می‌خوام');
+        visitBtn.classList.toggle('is-selected', requested);
+        visitBtn.setAttribute('aria-pressed', String(requested));
       };
       paintVisit();
-      visitBtn.addEventListener('click', async (event) => {
+      visitBtn.addEventListener('click', (event) => {
         event.stopPropagation();
-        if (visitBtn.disabled) return;
-        visitBtn.disabled = true;
-        try {
-          await changeVisitSelection(card, !isCardSelected(card));
-          paintVisit();
-          if (lightboxCard === card) updateGalleryVisitButton();
-        } catch (error) {
-          notice('تغییر لیست بازدید انجام نشد.');
-        } finally {
-          visitBtn.disabled = false;
-        }
+        openVisitDialog(card);
       });
       const details = el('button', 'جزئیات آگهی', 'listing-open');
       details.prepend(icon('doc'));
@@ -2658,6 +2843,7 @@
       end.replaceChildren('پایان فایل‌ها');
     }
     article.append(cards);
+    window.requestAnimationFrame(() => fitListingFacts(cards));
 
     if (message._pageLoading) article.append(createNextPageLoading());
     if (message._exhausted) {
@@ -3097,7 +3283,7 @@
     const controlsDisabled = busy || contactRequired || budgetConfirming;
 
     box.append(el('h3', 'چه محدوده‌ای مدنظرت هست؟', 'br-heading'));
-    box.append(el('p', 'برای هر بخش، حداقل و حداکثر رو مشخص کن؛ نوار سبز محدوده انتخابی تو رو نشون می‌ده.', 'br-sub'));
+    box.append(el('p', 'برای هر بخش، حداقل و حداکثر رو مشخص کن؛ نوار مشخص‌شده محدوده انتخابی تو رو نشون می‌ده.', 'br-sub'));
 
     const grid = el('div', undefined, 'br-grid');
     Object.entries(BUDGET_KIND_META).forEach(([kind, meta]) => {
@@ -3604,8 +3790,6 @@
     }
 
     visitSelections = Array.isArray(state.visit_selections) ? state.visit_selections : visitSelections;
-    visitConsents = state.visit_consents || visitConsents;
-    visitConsentText = state.visit_consent_text || visitConsentText;
     if (state.region_selector) applyRegionPayload(state.region_selector);
     if (state.budget_range) applyBudgetPayload(state.budget_range);
     const groupAtSync = resultsGroup();
@@ -3619,8 +3803,6 @@
         resultsSeenCards.set(item.id, new Set(list.map((card) => String(card.code || '')).filter(Boolean)));
       }
     });
-    syncVisitPanel();
-
     if (welcome) {
       welcome.hidden = messages.length > 0;
     }
@@ -3719,6 +3901,14 @@
     }
 
     updateControls();
+  }
+
+  // توضیح اختیاری بازدید تا تأیید نهایی، حتی بعد از بستن دیالوگ، می‌ماند.
+  const visitNoteField = $('visit-note');
+  if (visitNoteField) {
+    visitNoteField.addEventListener('input', () => {
+      if (visitDialogCard) writeVisitNote(visitDialogCard, visitNoteField.value.trim());
+    });
   }
 
   if (contactForm) {

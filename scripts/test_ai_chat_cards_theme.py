@@ -318,21 +318,20 @@ def main():
                       f"now={page.locator('.property-card .like-card-btn').first.get_attribute('aria-pressed')}")
                 page.screenshot(path=str(OUT / f'card-liked-{theme_name}.png'))
 
-                # --- Visit on card (toggle: if already selected from the
-                # light pass, deselect first so both passes end selected) ---
-                already = page.locator('.property-card .visit-card-btn').first.evaluate(
-                    "e => e.classList.contains('is-selected')")
-                if already:
-                    visit_btn.click()
-                    page.wait_for_function(
-                        "() => !document.querySelector('.property-card .visit-card-btn')?.classList.contains('is-selected')",
-                        timeout=8000)
-                    visit_btn = page.locator('.property-card .visit-card-btn').first
+                # --- Visit on card: summary dialog, then cancel. The visit
+                # list and its three consent checkboxes were removed. ---
+                visit_btn = page.locator('.property-card .visit-card-btn').first
+                check(f'{theme_name}: card visit label',
+                      visit_btn.inner_text().strip() == 'بازدید می‌خوام', visit_btn.inner_text())
                 visit_btn.click()
                 page.wait_for_function(
-                    "() => document.querySelector('.property-card .visit-card-btn')?.classList.contains('is-selected')",
-                    timeout=8000)
-                check(f'{theme_name}: card Visit selects', True)
+                    "() => document.querySelector('#visit-dialog')?.open === true", timeout=8000)
+                check(f'{theme_name}: visit dialog summary',
+                      bool(page.locator('#visit-dialog-summary').inner_text().strip()))
+                page.locator('#visit-dialog-cancel').click()
+                page.wait_for_function(
+                    "() => document.querySelector('#visit-dialog')?.open === false", timeout=8000)
+                check(f'{theme_name}: visit dialog closes', True)
 
                 # --- Open dialog ---
                 card.click()
@@ -372,8 +371,8 @@ def main():
                 check(f'{theme_name}: gallery like pressed mirrors card',
                       g_like.get_attribute('aria-pressed') in ('true', 'false'),
                       f"pressed={g_like.get_attribute('aria-pressed')}")
-                check(f'{theme_name}: gallery visit mirrors card',
-                      'لیست بازدید' in g_visit.inner_text(), g_visit.inner_text()[:60])
+                check(f'{theme_name}: gallery visit button label',
+                      'بازدید می‌خوام' in g_visit.inner_text(), g_visit.inner_text()[:60])
 
                 # fullscreen
                 page.locator('#property-lightbox-stage').click(position={'x':120,'y':140})
@@ -398,12 +397,8 @@ def main():
                 pressed = card2.locator('.like-card-btn').get_attribute('aria-pressed')
                 expected = 'false' if was_liked else 'true'
                 check(f'{theme_name}: Like persists after reload', pressed == expected, f'pressed={pressed}')
-                try:
-                    expect(card2.locator('.visit-card-btn')).to_have_class('.*is-selected.*', timeout=5000)
-                    sel = True
-                except Exception:
-                    sel = card2.locator('.visit-card-btn').evaluate("e => e.classList.contains('is-selected')")
-                check(f'{theme_name}: Visit persists after reload', sel)
+                check(f'{theme_name}: visit list stays removed',
+                      page.locator('.visit-selection-panel').count() == 0)
 
                 # keep liked state consistent for dark pass: toggle back if needed
                 if theme_name == 'light':

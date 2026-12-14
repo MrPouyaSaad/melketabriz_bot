@@ -7,8 +7,8 @@
   <script>(function(){try{var t=localStorage.getItem("advisor24-ai-chat-theme-v1");if(t!=="dark"&&t!=="light")t="light";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#0f1621":"#f2f5f9");}catch(e){document.documentElement.dataset.theme="light";}})();</script>
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-1">
-  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-1"></script>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-6">
+  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-6"></script>
 </head>
 <body class="chat-v2">
   <a class="skip" href="#prompt">رفتن به نوشتن پیام</a>
@@ -159,8 +159,9 @@
       <div class="pd-info">
         <button id="sheet-grip" aria-expanded="true" aria-label="نمایش مشخصات"></button>
         <div class="pd-info-scroll" id="gallery-info-scroll">
+          <div id="gallery-code" class="pd-code" hidden></div>
           <h2 id="gallery-title"></h2>
-          <div id="gallery-price-block"><div id="gallery-price"></div></div>
+          <div id="gallery-price-block"><div id="gallery-price"></div><div id="gallery-price-meta" class="pd-price-meta"></div></div>
           <div id="gallery-summary"></div>
           <div id="gallery-details-error" class="pd-details-error" hidden>
             <p>جزئیات کامل این ملک دریافت نشد.</p>
@@ -187,8 +188,29 @@
         </div>
         <div class="pd-actions">
           <button id="gallery-like" type="button" class="pd-action like-btn" aria-pressed="false">❤️ پسندیدم</button>
-          <button id="gallery-visit" type="button" class="pd-action visit-btn" aria-pressed="false">📅 افزودن به لیست بازدید</button>
+          <button id="gallery-visit" type="button" class="pd-action visit-btn" aria-pressed="false">بازدید می‌خوام</button>
         </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="visit-dialog" class="visit-dialog" aria-labelledby="visit-dialog-title">
+    <div class="visit-dialog-card">
+      <h2 id="visit-dialog-title">درخواست بازدید</h2>
+      <p class="visit-dialog-lead">اطلاعاتی که در ابتدا ثبت کردید را یک بار بررسی کنید. با تأیید، درخواست بازدید همین فایل برای همکاران ملک تبریز ثبت می‌شود و برای هماهنگی با شما تماس می‌گیرند.</p>
+      <div id="visit-dialog-summary" class="visit-dialog-summary"></div>
+      <div class="visit-dialog-fields">
+        <label for="visit-name">نام و نام خانوادگی</label>
+        <input id="visit-name" name="visit-name" autocomplete="name" maxlength="120">
+        <label for="visit-mobile">شمارهٔ موبایل</label>
+        <input id="visit-mobile" name="visit-mobile" inputmode="tel" autocomplete="tel" maxlength="32">
+        <label for="visit-note">توضیحات تکمیلی <span>(اختیاری)</span></label>
+        <textarea id="visit-note" name="visit-note" rows="2" maxlength="300" placeholder="مثلاً ساعات مناسب بازدید"></textarea>
+        <div id="visit-dialog-error" class="visit-dialog-error" role="alert"></div>
+      </div>
+      <div class="visit-dialog-actions">
+        <button id="visit-dialog-cancel" type="button" class="visit-dialog-cancel">بستن</button>
+        <button id="visit-dialog-confirm" type="button" class="visit-dialog-confirm">تأیید و ثبت درخواست</button>
       </div>
     </div>
   </dialog>

@@ -293,12 +293,25 @@ def main():
                   page.locator(".next-property-btn").count() == 0)
             check("all six cards still in history", cards.count() == 6)
 
-            # Visit on second card, persists after reload.
+            # Visit on second card: summary dialog + confirm (no visit list).
+            second_code = cards.nth(1).get_attribute("data-card-code")
             cards.nth(1).locator(".visit-card-btn").click()
             page.wait_for_function(
-                "() => document.querySelectorAll('.property-card')[1]?.querySelector('.visit-card-btn')?.classList.contains('is-selected')",
+                "() => document.querySelector('#visit-dialog')?.open === true",
                 timeout=8000)
-            check("card Visit selects", True)
+            summary_text = page.locator("#visit-dialog-summary").inner_text()
+            # The dialog prints the listing code in Persian digits.
+            latin_summary = "".join(str("۰۱۲۳۴۵۶۷۸۹".index(c)) if c in "۰۱۲۳۴۵۶۷۸۹" else c
+                                   for c in summary_text)
+            check("visit dialog opens with the card summary",
+                  second_code in latin_summary, summary_text[:80])
+            page.locator("#visit-dialog-confirm").click()
+            expect(page.locator(".message.assistant").last).to_contain_text(
+                "درخواست بازدید", timeout=15000)
+            check("visit request confirms and the dialog closes",
+                  page.locator("#visit-dialog").evaluate("e => !e.open"))
+            check("visit list panel is gone",
+                  page.locator(".visit-selection-panel").count() == 0)
 
             page.reload()
             page.wait_for_timeout(2500)
@@ -308,9 +321,8 @@ def main():
             check("history survives refresh", codes_after == seen, str(codes_after))
             first_like = cards.first.locator(".like-card-btn").get_attribute("aria-pressed")
             check("Like persists after refresh", first_like == "true", f"pressed={first_like}")
-            second_visit = cards.nth(1).locator(".visit-card-btn").evaluate(
-                "e => e.classList.contains('is-selected')")
-            check("Visit persists after refresh", bool(second_visit))
+            check("visit list stays removed after refresh",
+                  page.locator(".visit-selection-panel").count() == 0)
 
             # ---- dark theme + mobile ----
             page.locator("#theme-toggle").click()

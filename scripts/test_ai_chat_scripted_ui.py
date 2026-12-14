@@ -432,7 +432,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         self.details_lookup.assert_not_called()
         first_visit = page.locator(".property-card").first.locator(".visit-card-btn")
         expect(first_like).to_contain_text("پسندیدم")
-        expect(first_visit).to_contain_text("افزودن به بازدید")
+        expect(first_visit).to_contain_text("بازدید می‌خوام")
         expect(first_like).to_be_enabled(timeout=5000)
         def polled_color(locator):
             deadline = time.monotonic() + 5
@@ -505,16 +505,17 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         expect(page.locator("#property-lightbox-dots .pd-dot").nth(0)).to_have_class("pd-dot is-active")
         # Card was liked above; dialog CTA must reflect the liked state.
         expect(page.locator("#gallery-like")).to_contain_text("پسندیده شد")
-        expect(page.locator("#gallery-visit")).to_contain_text("افزودن به لیست بازدید")
+        expect(page.locator("#gallery-visit")).to_contain_text("بازدید می‌خوام")
         page.locator("#gallery-visit").click()
-        expect(page.locator("#gallery-visit")).to_contain_text("در لیست بازدید", timeout=5000)
-        with self.store.connect() as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM chat_central_visit_selections").fetchone()[0], 1,
-                             "visit selection must persist right after gallery add")
+        expect(page.locator("#visit-dialog")).to_be_visible(timeout=5000)
+        expect(page.locator("#visit-dialog-summary")).to_contain_text("کد فایل")
+        page.locator("#visit-dialog-cancel").click()
+        expect(page.locator("#visit-dialog")).to_be_hidden()
         page.locator("#property-lightbox-close").click()
         expect(page.locator("#property-lightbox")).to_be_hidden()
         expect(page.locator(".property-card-media").first).to_be_focused()
-        expect(page.locator(".visit-selection-panel")).to_contain_text("ثبت درخواست‌های بازدید")
+        self.assertEqual(page.locator(".visit-selection-panel").count(), 0,
+                         "the visit list was removed")
         # Sequential: first response serves exactly ONE card; each in-card
         # «مشاهده فایل بعدی ←» click appends exactly one more (cards 2..6).
         # The pyramid batch buttons are gone while the flag is on.
@@ -557,9 +558,6 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         codes = page.locator(".property-card").evaluate_all("els => els.map(e => e.dataset.cardCode)")
         self.assertEqual(len(set(codes)), 14)
         expect(page.get_by_role("button", name="مشاهده پیشنهاد نهایی", exact=True)).to_have_count(0)
-        with self.store.connect() as db:
-            self.assertGreaterEqual(db.execute("SELECT COUNT(*) FROM chat_central_visit_selections").fetchone()[0], 1,
-                                    "visit selection must survive pagination")
         page.reload()
         expect(page.locator(".property-card").first.locator(".like-card-btn")).to_contain_text("پسندیده شد", timeout=8000)
         expect(page.locator(".property-card")).to_have_count(14)
@@ -575,15 +573,17 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         with self.store.connect() as db:
             db_rows = db.execute("SELECT conversation_id, property_code FROM chat_central_visit_selections").fetchall()
         session_probe["db_rows"] = db_rows
-        self.assertTrue(session_probe["visit_selections"], session_probe)
-        expect(page.locator(".visit-selection-panel")).to_be_visible(timeout=5000)
-        page.get_by_role("button",name="ثبت درخواست‌های بازدید").click()
-        expect(page.locator(".visit-consents")).to_be_visible()
-        expect(page.get_by_role("button",name="ویرایش لیست بازدید")).to_have_count(0)
-        for checkbox in page.locator("[data-visit-consent]").all():
-            checkbox.check()
-        page.get_by_role("button",name="تأیید و ثبت درخواست بازدید").click()
-        expect(page.locator(".message.assistant").last).to_contain_text("درخواست بازدید")
+        self.assertEqual(session_probe["panels"], 0, session_probe)
+        page.locator(".property-card").first.locator(".visit-card-btn").click()
+        expect(page.locator("#visit-dialog")).to_be_visible(timeout=5000)
+        # The dialog prints the listing code in Persian digits.
+        summary_text = page.locator("#visit-dialog-summary").inner_text()
+        latin_summary = "".join(str("۰۱۲۳۴۵۶۷۸۹".index(c)) if c in "۰۱۲۳۴۵۶۷۸۹" else c
+                               for c in summary_text)
+        self.assertIn(first_code, latin_summary)
+        page.locator("#visit-dialog-confirm").click()
+        expect(page.locator(".message.assistant").last).to_contain_text("درخواست بازدید", timeout=15000)
+        expect(page.locator("#visit-dialog")).to_be_hidden()
         expect(page.locator("#notice")).not_to_contain_text("ارتباط برقرار نشد")
 
         for width, height in ((320, 800), (360, 800), (393, 852), (430, 932), (768, 1024), (1440, 900)):

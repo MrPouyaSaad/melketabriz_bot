@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import re
 import secrets
 import time
+from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from cryptography.fernet import Fernet
 from core.settings import AI_CHAT_CONTACT_ENCRYPTION_KEY, AI_CHAT_CONTACT_INDEX_KEY
@@ -610,6 +613,96 @@ async def property_card_details(request: Request, property_code: str):
     # Unknown publication state: serve without caching so the next open
     # re-checks upstream instead of pinning an unverified payload.
     return JSONResponse(payload, headers=HEADERS)
+
+
+# ---------------------------------------------------------------------------
+# Image proxy: every property photo reaches the browser from our own domain.
+# The provider CDN needs a VPN for some visitors; our server can reach it and
+# caches the bytes, so the gallery opens fast on repeat views.
+# ---------------------------------------------------------------------------
+_MEDIA_TTL = 7 * 24 * 3600.0
+_MEDIA_CACHE_LIMIT = 96 * 1024 * 1024
+_MEDIA_DEADLINE = 12.0
+_MEDIA_MAX_CONCURRENT = 6
+_MEDIA_HEADERS = {
+    "Cache-Control": "public, max-age=604800, immutable",
+    "X-Content-Type-Options": "nosniff",
+}
+_media_cache: "OrderedDict[str, tuple[float, str, bytes]]" = OrderedDict()
+_media_cache_bytes = 0
+_media_inflight: dict = {}
+_media_slots = None
+
+
+def _media_type_of(content: bytes) -> str:
+    if content[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if content[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return "image/webp"
+    if content[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return ""
+
+
+def _fetch_media_sync(url):
+    # Reuses the bot's hardened downloader: public address only, byte budget,
+    # redirect revalidation and a decoded-size limit.
+    from bot.images import fetch_image_bytes, prepare_image_bytes
+
+    raw = fetch_image_bytes(url, time.monotonic() + _MEDIA_DEADLINE)
+    return prepare_image_bytes(raw)
+
+
+def _cache_media(key, media_type, content):
+    global _media_cache_bytes
+    if len(content) > _MEDIA_CACHE_LIMIT:
+        return
+    while _media_cache and _media_cache_bytes + len(content) > _MEDIA_CACHE_LIMIT:
+        _, (_, _, old) = _media_cache.popitem(last=False)
+        _media_cache_bytes -= len(old)
+    _media_cache[key] = (time.time() + _MEDIA_TTL, media_type, content)
+    _media_cache_bytes += len(content)
+
+
+@router.get("/ai-chat/media")
+async def ai_chat_media(src: str):
+    global _media_slots
+    url = (src or "").strip()
+    parsed = urlsplit(url)
+    if (not url or len(url) > 2048 or parsed.scheme != "https" or not parsed.hostname
+            or parsed.username or parsed.password):
+        raise HTTPException(400, "آدرس تصویر معتبر نیست.")
+    key = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    cached = _media_cache.get(key)
+    if cached and cached[0] > time.time():
+        _media_cache.move_to_end(key)
+        return Response(cached[2], media_type=cached[1], headers=_MEDIA_HEADERS)
+    if cached:
+        _media_cache.pop(key, None)
+    if _media_slots is None:
+        _media_slots = asyncio.Semaphore(_MEDIA_MAX_CONCURRENT)
+
+    async def _limited(target):
+        async with _media_slots:
+            return await run_in_threadpool(_fetch_media_sync, target)
+
+    task = _media_inflight.get(key)
+    if task is None:
+        task = asyncio.ensure_future(_limited(url))
+        _media_inflight[key] = task
+        task.add_done_callback(lambda _task, c=key: _media_inflight.pop(c, None))
+    try:
+        content = await task
+    except Exception:
+        logger.info("ai_chat media unavailable host=%s", parsed.hostname)
+        raise HTTPException(502, "تصویر در دسترس نیست.") from None
+    media_type = _media_type_of(content)
+    if not media_type:
+        raise HTTPException(415, "این نوع تصویر پشتیبانی نمی‌شود.")
+    _cache_media(key, media_type, content)
+    return Response(content, media_type=media_type, headers=_MEDIA_HEADERS)
 
 
 _FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")

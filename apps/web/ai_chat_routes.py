@@ -237,7 +237,7 @@ async def page(request: Request):
         headers={
             **HEADERS,
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self' 'sha256-SA+BA0G9J3NjOKduA5laXOOjlav627dFwjjWDh2hmdQ='; style-src 'self'; font-src 'self'; "
+                "default-src 'none'; script-src 'self' 'sha256-SA+BA0G9J3NjOKduA5laXOOjlav627dFwjjWDh2hmdQ='; style-src 'self'; font-src 'self'; media-src 'self'; "
                 "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),

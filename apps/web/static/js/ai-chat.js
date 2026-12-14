@@ -9,6 +9,8 @@
   const $ = (id) => document.getElementById(id);
 
   const root = document.documentElement;
+  // service_context maps only these two routes to the central workspace.
+  const central = /^\/ai-chat(?:\/organization)?\/?$/.test(location.pathname);
   const area = $('scroll-area');
   const input = $('prompt');
   const list = $('messages');
@@ -26,31 +28,28 @@
   const lightboxTrack = $('property-lightbox-track');
   const lightboxStage = $('property-lightbox-stage');
   const lightboxThumbs = $('property-lightbox-thumbs');
-  const fullDialog = $('pd-fullscreen');
-  const fullStage = $('pd-full-stage');
-  const fullTrack = $('pd-full-track');
   $('property-lightbox-close')?.addEventListener('click', () => imageLightbox?.close());
   $('property-lightbox-prev')?.addEventListener('click', () => shiftLightbox(-1));
   $('property-lightbox-next')?.addEventListener('click', () => shiftLightbox(1));
-  $('pd-full-prev')?.addEventListener('click', () => shiftLightbox(-1));
-  $('pd-full-next')?.addEventListener('click', () => shiftLightbox(1));
-  $('pd-full-close')?.addEventListener('click', () => closeFullscreenViewer());
-  fullDialog?.addEventListener('cancel', (event) => {
-    event.preventDefault();
-    closeFullscreenViewer();
-  });
   imageLightbox?.addEventListener('click', (event) => { if (event.target === imageLightbox) imageLightbox.close(); });
   const galleryKeydown = (event) => {
+    if (!cinema.hidden && event.key.startsWith('Arrow')) return seekFilm(event.key === 'ArrowLeft' ? 4 : -4);
     if (event.key === 'ArrowLeft') shiftLightbox(1);
     if (event.key === 'ArrowRight') shiftLightbox(-1);
   };
   imageLightbox?.addEventListener('keydown', (event) => {
-    if (!fullDialog?.open) galleryKeydown(event);
+    if (event.target.type !== 'range') galleryKeydown(event);
   });
-  fullDialog?.addEventListener('keydown', galleryKeydown);
   imageLightbox?.addEventListener('close', () => {
     cancelLightboxSlide();
-    if (lightboxOpener && typeof lightboxOpener.focus === 'function') lightboxOpener.focus();
+    ++lightboxDetailsToken;
+    setTour(false);
+    lightboxTrack.replaceChildren();
+    lightboxThumbs.replaceChildren();
+    lightboxImages = [];
+    lightboxCard = null;
+    if (history.state?.chatGallery) history.back();
+    if (lightboxOpener && typeof lightboxOpener.focus === 'function') lightboxOpener.focus({preventScroll:true});
     lightboxOpener = null;
   });
   lightboxStage?.addEventListener('click', (event) => {
@@ -59,7 +58,6 @@
     openFullscreenViewer();
   });
   bindGalleryDrag(lightboxStage);
-  bindGalleryDrag(fullStage);
   lightboxThumbs?.addEventListener('click', (event) => {
     const thumb = event.target.closest('[data-photo]');
     if (thumb) {
@@ -69,7 +67,6 @@
       }
     }
   });
-  $('pd-full-dots')?.addEventListener('click', onGalleryDotClick);
   $('property-lightbox-dots')?.addEventListener('click', onGalleryDotClick);
   $('gallery-visit')?.addEventListener('click', async () => {
     if (!lightboxCard || !lightboxCard.code) {
@@ -203,6 +200,18 @@
   }
 
   function createWelcomeBubble() {
+    if (central) {
+      const frame = el('div', undefined, 'welcome-bubble portrait');
+      const img = el('img');
+      img.src = '/static/media/ahmadi/ahmadi.webp';
+      img.alt = 'مهندس احمدی، ملک تبریز';
+      const copy = el('div', undefined, 'greeting');
+      copy.append(el('strong', 'خوش آمدی'), 'من دستیار هوشمند مهندس احمدی هستم.', el('br'),
+        'اینجام تا کمک کنم یکی از سخت‌ترین انتخاب‌هات', el('br'),
+        'راحت بشه و مناسب‌ترین گزینه رو با هم انتخاب کنیم.');
+      frame.append(img, copy);
+      return frame;
+    }
     const wrap = el('div', undefined, 'welcome-bubble');
     const top = el('div', undefined, 'welcome-top');
     const headings = el('div');
@@ -376,12 +385,36 @@
 
   const nodes = new Map();
 
+  const film = $('intro-film');
+  const pauseIntro = $('intro-pause');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const header = document.querySelector('.header');
+  const dock = document.querySelector('.composer-area');
+  area.prepend(header);
+  $('intro-theme').append(...Array.from($('theme-toggle').children, node => node.cloneNode(true)));
+  $('intro-theme').onclick = () => $('theme-toggle').click();
+  function introState() {
+    pauseIntro.textContent = film.paused ? '▷' : 'Ⅱ';
+    pauseIntro.setAttribute('aria-label', film.paused ? 'پخش' : 'توقف پخش');
+  }
+  function playIntro() {
+    if (!film.src) film.src = '/static/media/ahmadi/intro.mp4';
+    film.play().catch(introState);
+  }
+  film.onplay = film.onpause = introState;
+  pauseIntro.onclick = () => film.paused ? playIntro() : film.pause();
+  contactDialog.onclose = () => film.pause();
   const openContactDialog = () => {
     if (!contactDialog || contactDialog.open) return;
     if (typeof contactDialog.showModal === 'function') {
       contactDialog.showModal();
     } else {
       contactDialog.setAttribute('open', '');
+    }
+    if (central) {
+      $('intro-tools').hidden = false;
+      introState();
+      if (!reduced.matches && !document.hidden) playIntro();
     }
     window.setTimeout(() => $('contact-name')?.focus(), 0);
   };
@@ -470,7 +503,7 @@
      --------------------------------------------------------- */
 
   const THEME_STORAGE_KEY = 'advisor24-ai-chat-theme-v1';
-  const THEME_META_COLORS = { light: '#f2f5f9', dark: '#0f1621' };
+  const THEME_META_COLORS = { light: '#fcfcfb', dark: '#131314' };
   const themeToggleButton = $('theme-toggle');
 
   const getSavedTheme = () => {
@@ -820,7 +853,7 @@
       return;
     }
 
-    area.scrollTop = messages.length
+    area.scrollTop = messages.some(m => m.role === 'user') || !area.querySelector('.portrait')
       ? area.scrollHeight
       : 0;
 
@@ -851,6 +884,12 @@
     }
 
     input.disabled = !ready || contactRequired || textLocked;
+    const start = central && !messages.some(m => m.role === 'user') && !!area.querySelector('.portrait');
+    const wasStart = area.classList.contains('at-start');
+    area.classList.toggle('at-start', start);
+    const parent = start && input.disabled ? area : area.parentElement;
+    if (dock.parentElement !== parent) parent.append(dock);
+    if (start && !wasStart) area.scrollTop = 0;
     input.placeholder = actionOnlyInput && !busy ? ACTION_ONLY_PLACEHOLDER : DEFAULT_PLACEHOLDER;
     input.setAttribute('aria-disabled', String(input.disabled));
     if (composer) composer.classList.toggle('is-action-only', actionOnlyInput && !busy);
@@ -1033,7 +1072,15 @@
 
   function cardPriceText(card) {
     if (!card) return '';
-    if (card.price_text) return faDigits(card.price_text);
+    if (card.price_text) {
+      const label = String(card.price_text);
+      const compact = label.match(/^([\d.]+)\s+(میلیارد|میلیون) تومان$/);
+      if (compact && Number.isSafeInteger(card.price) &&
+          Math.round(Number(compact[1]) * (compact[2] === 'میلیارد' ? 1e9 : 1e6)) !== card.price) {
+        return faNum(card.price) + ' تومان';
+      }
+      return faDigits(label);
+    }
     const price = Number(card.price);
     return Number.isFinite(price) && price > 0 ? `${price.toLocaleString('fa-IR')} تومان` : '';
   }
@@ -1113,16 +1160,16 @@
     const btn = $('gallery-visit');
     if (!btn || !lightboxCard) return;
     const selected = isCardSelected(lightboxCard);
-    btn.textContent = selected ? '📅 در لیست بازدید ✓' : '📅 افزودن به لیست بازدید';
+    btn.replaceChildren(icon('visit'), selected ? 'در لیست بازدید' : 'افزودن به لیست بازدید');
     btn.classList.toggle('is-selected', selected);
     btn.setAttribute('aria-pressed', String(selected));
   }
 
   function updateGalleryLikeButton() {
     const btn = $('gallery-like');
-    if (!btn || !lightboxCard) return;
+    if (!btn || !lightboxCard || btn.hasAttribute('aria-busy')) return;
     const liked = Boolean(lightboxCard.liked);
-    btn.textContent = liked ? '❤️ پسندیده شد' : '❤️ پسندیدم';
+    btn.replaceChildren(icon('heart'), liked ? 'پسندیده شد' : 'پسندیدم');
     btn.disabled = false;
     btn.classList.toggle('is-selected', liked);
     btn.setAttribute('aria-pressed', String(liked));
@@ -1143,7 +1190,7 @@
   const GALLERY_ANIMATION_MS = 300;
 
   function galleryTracks() {
-    return [lightboxTrack, fullTrack].filter(Boolean);
+    return [lightboxTrack];
   }
 
   function paintGalleryTracks(dx = 0, animate = false) {
@@ -1172,21 +1219,15 @@
     preloadLightboxNeighbors();
   }
 
-  function buildGallerySlides(track, {full = false} = {}) {
+  function buildGallerySlides(track) {
     if (!track) return;
     track.replaceChildren();
     const alt = lightboxCard && lightboxCard.title ? String(lightboxCard.title) : 'تصویر ملک';
     lightboxImages.forEach((url, idx) => {
-      // Wrapper owns the slide box; the img is the Original (never a
-      // thumbnail). Eager for every slide: lazy off-screen track slides
-      // may never load and render as a blank stage. Shimmer shows until
-      // the Original is loaded; errors get an isolated Retry.
       const slide = el('div', undefined, 'pd-slide is-loading');
       slide.dataset.photo = idx;
-      slide.style.setProperty('--pd-slide-bg',
-        `url("${String(url).replace(/"/g, '%22')}")`);
       const img = el('img', undefined, 'pd-slide-img');
-      img.src = String(url);
+      if (Math.abs(idx - lightboxIndex) <= 1) img.src = String(url);
       img.alt = idx === lightboxIndex ? alt : '';
       img.loading = 'eager';
       img.decoding = 'async';
@@ -1230,21 +1271,131 @@
     });
   }
 
+  const grip = $('sheet-grip');
+  function showFull(enabled) {
+    imageLightbox.classList.toggle('show-full', enabled);
+    grip.setAttribute('aria-expanded', String(!enabled));
+    grip.textContent = enabled ? 'نمایش مشخصات' : '';
+  }
   function openFullscreenViewer() {
-    if (!fullDialog || !lightboxImages.length || fullDialog.open) return;
-    buildGallerySlides(fullTrack, {full: true});
-    buildLightboxDots($('pd-full-dots'));
-    paintGalleryTracks(0, false);
-    updateFullscreenChrome();
-    fullDialog.showModal();
-    $('pd-full-close')?.focus?.({preventScroll: true});
+    if (lightboxImages.length) showFull(!imageLightbox.classList.contains('show-full'));
+  }
+  grip.onclick = openFullscreenViewer;
+  let gripStart;
+  grip.onpointerdown = e => {
+    gripStart = e.clientY;
+    grip.setPointerCapture(e.pointerId);
+  };
+  grip.onpointerup = e => {
+    const dy = e.clientY - gripStart;
+    if (Math.abs(dy) < 20 || !lightboxImages.length) return;
+    showFull(dy > 0);
+    grip.onclick = () => {};
+    setTimeout(() => { grip.onclick = openFullscreenViewer; }, 100);
+  };
+
+  // Reuse the active gallery track so cinema never fetches a second set of photos.
+  const tour = $('tour');
+  const cinema = $('cinema');
+  const clock = $('film-time');
+  const play = $('film-play');
+  let frameRequest = 0;
+  let previousTime = 0;
+  function pauseTour() {
+    cancelAnimationFrame(frameRequest);
+    frameRequest = 0;
+    play.textContent = '▷';
+    play.setAttribute('aria-label', 'ادامه');
   }
 
-  function closeFullscreenViewer() {
-    if (!fullDialog || !fullDialog.open) return;
-    fullDialog.close();
-    lightboxStage?.focus?.({preventScroll: true});
+  function drawFrame(time) {
+    clock.value = time;
+    const index = clampLightboxIndex(Math.floor(time / 4));
+    if (index !== lightboxIndex) setLightboxIndex(index, false);
+    const progress = time / 4 - index;
+    const slides = lightboxTrack.children;
+    for (let i = 0; i < slides.length; i++) {
+      const active = i === index;
+      slides[i].style.opacity = active ? 1 : 0;
+      slides[i].style.zIndex = active ? 1 : 0;
+      if (active) slides[i].querySelector('img').style.transform =
+        reduced.matches ? '' : 'scale(' + (1 + .04 * progress) + ')';
+      $('film-tracks').children[i].style.setProperty('--progress', Math.min(1, Math.max(0, time / 4 - i)));
+    }
+    const caption = $('film-caption');
+    const data = [cardLocation(lightboxCard), faDigits(lightboxCard.title),
+      ...cardSpecs(lightboxCard), cardPriceText(lightboxCard)].filter(Boolean);
+    const slot = Math.floor(time / 2) % Math.max(1, data.length);
+    if (caption.dataset.slot !== String(slot)) {
+      caption.dataset.slot = slot;
+      caption.replaceChildren(el('strong', data[slot]), el('span', data[(slot + 1) % data.length] || ''));
+    }
   }
+
+  function tick(now) {
+    const time = Math.min(Number(clock.max), Number(clock.value) + (now - previousTime) / 1000);
+    previousTime = now;
+    drawFrame(time);
+    if (time >= Number(clock.max)) pauseTour();
+    else frameRequest = requestAnimationFrame(tick);
+  }
+
+  function togglePlay() {
+    if (frameRequest) return pauseTour();
+    if (reduced.matches) return drawFrame(Math.min(+clock.max, +clock.value + 4));
+    if (+clock.value >= +clock.max) drawFrame(0);
+    play.textContent = 'Ⅱ';
+    play.setAttribute('aria-label', 'مکث');
+    previousTime = performance.now();
+    frameRequest = requestAnimationFrame(tick);
+  }
+
+  function setTour(active) {
+    pauseTour();
+    cinema.hidden = !active;
+    imageLightbox.classList.toggle('playing', active);
+    tour.textContent = active ? 'بازگشت به گالری' : 'نمایش سینمایی';
+    if (!active) {
+      for (const slide of lightboxTrack.children) {
+        slide.style.opacity = slide.style.zIndex = slide.querySelector('img').style.transform = '';
+      }
+      return;
+    }
+    $('film-tracks').replaceChildren(...lightboxImages.map(() => el('i')));
+    delete $('film-caption').dataset.slot;
+    clock.max = lightboxImages.length * 4;
+    drawFrame(lightboxIndex * 4);
+    play.hidden = reduced.matches;
+    if (!reduced.matches) togglePlay();
+  }
+  play.onclick = togglePlay;
+  tour.onclick = () => setTour(cinema.hidden);
+  clock.oninput = () => { pauseTour(); drawFrame(+clock.value); };
+  cinema.onclick = e => { if (!e.target.closest('#transport')) togglePlay(); };
+  function seekFilm(delta) {
+    pauseTour();
+    drawFrame(Math.max(0, Math.min(+clock.max, +clock.value + delta)));
+  }
+  cinema.onwheel = e => seekFilm(e.deltaY / 150);
+  let touchX;
+  cinema.ontouchstart = e => { touchX = e.touches[0].clientX; };
+  cinema.ontouchmove = e => {
+    if (e.target.closest('#transport')) return;
+    seekFilm((touchX - e.touches[0].clientX) / 45);
+    touchX = e.touches[0].clientX;
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { pauseTour(); film.pause(); }
+  });
+  if (history.state?.chatGallery) history.replaceState(null, '');
+  window.addEventListener('popstate', () => {
+    if (imageLightbox.open) imageLightbox.close();
+    else if (history.state?.chatGallery) history.replaceState(null, '');
+  });
+  imageLightbox.addEventListener('cancel', e => {
+    if (!cinema.hidden) { e.preventDefault(); setTour(false); }
+    else if (imageLightbox.classList.contains('show-full')) { e.preventDefault(); showFull(false); }
+  });
 
   function onGalleryDotClick(event) {
     const dot = event.target.closest('[data-photo]');
@@ -1298,11 +1449,10 @@
   function preloadLightboxNeighbors() {
     const total = lightboxImages.length;
     if (total < 2) return;
-    [lightboxIndex - 1, lightboxIndex + 1].forEach((idx) => {
+    [lightboxIndex - 1, lightboxIndex, lightboxIndex + 1].forEach((idx) => {
       if (idx < 0 || idx >= total) return;
-      const preload = new Image();
-      preload.decoding = 'async';
-      preload.src = String(lightboxImages[idx]);
+      const img = lightboxTrack.children[idx]?.querySelector('img');
+      if (img && !img.hasAttribute('src')) img.src = lightboxImages[idx];
     });
   }
 
@@ -1348,24 +1498,18 @@
     });
   }
 
-  function updateFullscreenChrome() {
-    const total = lightboxImages.length;
-    const prev = $('pd-full-prev');
-    const next = $('pd-full-next');
-    if (prev) prev.disabled = total < 2 || lightboxIndex <= 0;
-    if (next) next.disabled = total < 2 || lightboxIndex >= total - 1;
-    updateLightboxDots($('pd-full-dots'));
-  }
-
   function updateLightboxChrome() {
     const total = lightboxImages.length;
+    $('frame-index').textContent = total ? faNum(lightboxIndex + 1) + ' / ' + faNum(total) : 'بدون تصویر';
+    tour.hidden = total < 2;
+    grip.disabled = total === 0;
+    imageLightbox.classList.toggle('single', total < 2);
     if (lightboxStage) lightboxStage.classList.toggle('is-empty', !total);
     const prev = $('property-lightbox-prev');
     const next = $('property-lightbox-next');
     if (prev) prev.disabled = total < 2 || lightboxIndex <= 0;
     if (next) next.disabled = total < 2 || lightboxIndex >= total - 1;
     updateLightboxDots($('property-lightbox-dots'));
-    updateFullscreenChrome();
     updateLightboxThumbs();
   }
 
@@ -1380,7 +1524,9 @@
       btn.dataset.photo = index;
       btn.setAttribute('aria-label', `عکس ${faNum(index + 1)}`);
       const thumb = el('img');
-      thumb.src = String(cardThumbs[index] || url);
+      if (cardThumbs[index] && cardThumbs[index] !== url) thumb.src = String(cardThumbs[index]);
+      else if (Math.abs(index - lightboxIndex) <= 1) thumb.src = String(url);
+      else btn.append(el('span', faNum(index + 1)));
       thumb.alt = '';
       thumb.loading = index === 0 ? 'eager' : 'lazy';
       thumb.decoding = 'async';
@@ -1395,7 +1541,13 @@
     const thumbs = $('property-lightbox-thumbs');
     if (!thumbs) return;
     thumbs.querySelectorAll('[data-photo]').forEach((btn) => {
-      const active = Number(btn.dataset.photo) === lightboxIndex;
+      const photo = Number(btn.dataset.photo);
+      const active = photo === lightboxIndex;
+      const img = btn.querySelector('img');
+      if (img && !img.hasAttribute('src') && Math.abs(photo - lightboxIndex) <= 1) {
+        btn.querySelector('span')?.remove();
+        img.src = lightboxImages[photo];
+      }
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-current', active ? 'true' : 'false');
       if (active) btn.scrollIntoView?.({block: 'nearest', inline: 'nearest'});
@@ -1450,7 +1602,7 @@
   // known tokens / pure ASCII token chains are split and translated;
   // free seller text is never rewritten.
   const FA_AMENITY_LABELS = {
-    elevator: 'آسانسور', parking: 'پارکینگ', warehouse: 'انباری', lobby: 'لابی',
+    extraparking: 'پارکینگ اضافه', elevator: 'آسانسور', parking: 'پارکینگ', warehouse: 'انباری', lobby: 'لابی',
     security: 'سیستم امنیتی', balcony: 'بالکن', terrace: 'تراس', storage: 'انباری',
     garden: 'حیاط', yard: 'حیاط', pool: 'استخر', swimming_pool: 'استخر',
     gym: 'باشگاه ورزشی', fitness: 'باشگاه ورزشی', sauna: 'سونا', jacuzzi: 'جکوزی',
@@ -1487,7 +1639,7 @@
       const labels = [];
       while (remaining) {
         const phrase = AMENITY_PHRASES.find((key) => remaining === key || remaining.startsWith(key + ' '));
-        if (!phrase) return [part];
+        if (!phrase) return /^[a-zA-Z_]+$/.test(part) ? [] : [part];
         labels.push(AMENITY_ALIASES.get(phrase));
         remaining = remaining.slice(phrase.length).trim().replace(/^و\s+/, '');
       }
@@ -1578,7 +1730,10 @@
         out.push(text);
       });
     };
-    if (card && Array.isArray(card.amenity_items)) card.amenity_items.forEach(push);
+    if (card && Array.isArray(card.amenity_items)) card.amenity_items.forEach(item => {
+      if (typeof item === 'string') push(item);
+    });
+    if (card?.extraParking === true || card?.extraParking === 1) push('پارکینگ اضافه');
     if (includeLegacy && card && card.advantages) push(card.advantages);
     return out;
   }
@@ -1626,6 +1781,19 @@
     if (titleEl) titleEl.textContent = displayPropertyTitle(card);
     const priceText = cardPriceText(card);
     if (priceEl) priceEl.textContent = priceText;
+    const summary = $('gallery-summary');
+    summary.replaceChildren();
+    const area = card.space_text || (card.space ? card.space + ' متر' : '');
+    if (['land_residential', 'shop'].includes(card.category_id)) {
+      factRow(summary, 'listing-meta', cardSpecs(card).map(value => [null, value]));
+    } else {
+      factRow(summary, 'listing-primary', [
+        ['box', area],
+        ['bed', card.rooms != null && card.rooms !== '' && card.rooms + ' خواب'],
+        ['floors', listingFloor(card)]
+      ]);
+    }
+    summary.hidden = !summary.childElementCount;
     if (priceBlockEl) priceBlockEl.hidden = !priceText;
   }
 
@@ -1823,7 +1991,9 @@
     const introEl = $('gallery-intro');
     const factsSection = $('gallery-facts-section');
     if (introEl && factsSection) {
-      introEl.textContent = introText;
+      const shown = new Set([$('gallery-title').textContent,
+        ...Array.from($('gallery-summary').querySelectorAll('span'), node => node.textContent)]);
+      introEl.textContent = introParts.filter(part => !shown.has(part)).join('، ');
       factsSection.hidden = !introParts.length;
     }
     const descEl = $('gallery-description');
@@ -1915,6 +2085,7 @@
         ? details.images.filter(Boolean)
         : lightboxImages;
       if (originals.length && originals.join('|') !== lightboxImages.join('|')) {
+        setTour(false);
         lightboxImages = originals;
         lightboxIndex = clampLightboxIndex(lightboxIndex);
         buildGallerySlides(lightboxTrack);
@@ -1932,7 +2103,6 @@
   }
 
   function showLightbox(images, index, card, opener) {
-    if (fullDialog?.open) fullDialog.close();
     cancelLightboxSlide();
     const token = ++lightboxDetailsToken;
     lightboxImages = (images || []).filter(Boolean);
@@ -1958,12 +2128,22 @@
     updateGalleryLikeButton();
     buildLightboxThumbs();
     renderLightboxPhoto();
-    if (imageLightbox && !imageLightbox.open) imageLightbox.showModal();
+    showFull(false);
+    if (!imageLightbox.open) {
+      imageLightbox.showModal();
+      history.pushState({chatGallery:true}, '');
+      const from = opener.closest('.property-card').querySelector('.property-card-media').getBoundingClientRect();
+      const to = imageLightbox.getBoundingClientRect();
+      if (!reduced.matches) imageLightbox.animate([
+        {transformOrigin:'top left', transform:'translate(' + (from.x-to.x) + 'px,' + (from.y-to.y) + 'px) scale(' + from.width/to.width + ',' + from.height/to.height + ')'},
+        {transformOrigin:'top left', transform:'none'}
+      ], {duration:320, easing:'cubic-bezier(.22,1,.36,1)'});
+    }
     if (lightboxCard && lightboxCard.code) loadLightboxDetails(String(lightboxCard.code), token);
   }
 
   function paintLikeButton(button, card) {
-    button.textContent = card.liked ? '❤️ پسندیده شد' : '❤️ پسندیدم';
+    button.replaceChildren(icon('heart'), card.liked ? 'پسندیده شد' : 'پسندیدم');
     button.classList.toggle('is-liked', Boolean(card.liked));
     button.setAttribute('aria-pressed', String(Boolean(card.liked)));
   }
@@ -1999,6 +2179,9 @@
       if (!response.ok) throw new Error('ثبت پسندیدن انجام نشد.');
       const data = await response.json();
       card.liked = Boolean(data.liked);
+      messages.forEach(message => message.cards?.forEach(entry => {
+        if (String(entry.code) === String(card.code)) entry.liked = card.liked;
+      }));
       syncCardLikeUI(card);
       if (button && button.classList.contains('like-card-btn')) {
         paintLikeButton(button, card);
@@ -2024,6 +2207,13 @@
     const payload = await response.json();
     visitSelections = Array.isArray(payload.selections) ? payload.selections : [];
     if (!visitSelections.length) visitReviewOpen = false;
+    document.querySelectorAll('.property-card').forEach(item => {
+      if (item.dataset.cardCode !== String(card.code)) return;
+      const button = item.querySelector('.visit-card-btn');
+      button.replaceChildren(icon('visit'), isCardSelected(card) ? 'در لیست بازدید' : 'افزودن به بازدید');
+      button.classList.toggle('is-selected', isCardSelected(card));
+      button.setAttribute('aria-pressed', String(isCardSelected(card)));
+    });
     syncVisitPanel();
     announce(selected ? 'به لیست بازدید اضافه شد.' : 'از لیست بازدید حذف شد.');
   }
@@ -2142,7 +2332,7 @@
       if (confirmButton) confirmButton.focus({preventScroll: true});
       return;
     }
-    notice('هنوز فایلی برای بازدید انتخاب نکردی؛ روی «می‌خوام بازدید کنم» هر کارت بزن.');
+    notice('هنوز فایلی برای بازدید انتخاب نکردی؛ روی «افزودن به بازدید» هر کارت بزن.');
     const firstCard = document.querySelector('.property-cards .property-card');
     if (firstCard) firstCard.scrollIntoView({behavior: 'smooth', block: 'start'});
   }
@@ -2200,6 +2390,85 @@
     return wrap;
   }
 
+  // Static outline paths only. All listing data is inserted as text.
+  const outlines = {
+    door: 'M3 21V3h18v18M6 21V6h12v15M14 14h1M2 21h20',
+    compass: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M16 8l-3 5-5 3 3-5z',
+    floors: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+    bed: 'M2 20v-7q0-2 2-2h16q2 0 2 2v7M2 17h20M4 11V5h16v6M7 11V8h4v3m2 0V8h4v3',
+    lift: 'M3 8h18v14H3zM12 8v14M7 6V1m-2 2 2-2 2 2m8-2v5m-2-2 2 2 2-2',
+    car: 'M2 18v-6l3-2 2-6h10l2 6 3 2v6zM5 10h14M5 14h2m10 0h2M4 18v3h3v-3m10 0v3h3v-3',
+    box: 'M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 5l10 5',
+    heart: 'M12 21 3 12C-2 5 7 0 12 6c5-6 14-1 9 6z',
+    visit: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5',
+    doc: 'M4 2h11l5 5v15H4zM15 2v6h5M8 12h8m-8 4h8',
+    next: 'M22 12H2m7-7-7 7 7 7'
+  };
+
+  function icon(key) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', outlines[key]);
+    svg.append(path);
+    return svg;
+  }
+
+  function factRow(parent, kind, entries) {
+    const row = el('div', undefined, kind);
+    entries.forEach(([key, value]) => {
+      if (!value || /^(?:null|undefined|[a-zA-Z_]+)$/i.test(String(value).trim())) return;
+      const cell = el('span', faDigits(value));
+      if (key) cell.prepend(icon(key));
+      row.append(cell);
+    });
+    if (row.childElementCount) parent.append(row);
+  }
+
+  function listingFloor(card) {
+    const raw = card.floor_text || (card.floor != null && card.floor !== '' ? 'طبقه ' + card.floor : '');
+    const floor = String(raw).trim();
+    return floor && card.total_floors && !floor.includes('از') ? floor + ' از ' + card.total_floors : floor;
+  }
+
+  function listingOverlay(card, media, body) {
+    const stack = el('div', undefined, 'listing-stack');
+    let title = faDigits(card.title || 'آگهی ملکی');
+    if (card.space && !title.includes('متر') && !title.includes(faDigits(card.space))) {
+      title += ' ' + faDigits(card.space) + ' متری';
+    }
+    const location = faDigits(cardLocation(card));
+    media.append(el('div', location && !title.includes(location) ? title + ' ' + location : title, 'property-card-title'));
+    const price = cardPriceText(card);
+    if (price) {
+      const line = el('div', undefined, 'property-card-price');
+      const unit = price.match(/ (تومان|ریال)$/)?.[0] || '';
+      line.append(el('bdi', price.slice(0, price.length - unit.length)), el('small', unit));
+      stack.append(line);
+    }
+    if (['land_residential', 'shop'].includes(card.category_id)) {
+      factRow(stack, 'listing-meta', cardSpecs(card).map(value => [null, value]));
+    } else {
+      const units = card.units_per_floor;
+      const direction = card.direction || detailFactItems(card).find(f => f.name === 'direction')?.value;
+      factRow(stack, 'listing-primary', [
+        ['door', units && (Number(units) === 1 ? 'تک‌واحدی' : units + ' واحد در طبقه')],
+        ['compass', direction],
+        ['floors', listingFloor(card)],
+        ['bed', card.rooms != null && card.rooms !== '' && card.rooms + ' خواب']
+      ]);
+      factRow(stack, 'listing-meta', [
+        [null, card.year && 'ساخت ' + card.year], [null, card.build_type],
+        [null, card.doc_type && String(card.doc_type).replace(/^(?!سند)/, 'سند ')]
+      ]);
+    }
+    media.append(stack);
+    const confirmed = buildGalleryAmenities(card, false);
+    factRow(body, 'listing-services', [['lift','آسانسور'], ['car','پارکینگ'], ['box','انباری']]
+      .filter(([, label]) => confirmed.includes(label)));
+  }
+
   function renderPropertyCards(article, message) {
     const oldCards = article.querySelector('.property-cards');
     const oldLoading = article.querySelector('.next-page-loading');
@@ -2236,8 +2505,7 @@
         seen.add(key);
       }
       const item = el('article', undefined, 'property-card');
-      item.tabIndex = 0;
-      item.setAttribute('role', 'button');
+      item.tabIndex = -1;
       item.setAttribute('aria-label', `نمایش تصاویر و جزئیات ${card.title || 'آگهی ملکی'}`);
       if (key) item.dataset.cardCode = key;
       if (!key || !animatedResultCodes.has(key)) {
@@ -2251,6 +2519,9 @@
       const isFirstCard = renderedIndex === 0;
       renderedIndex += 1;
       const media = el('div', undefined, 'property-card-media');
+      media.tabIndex = 0;
+      media.setAttribute('role', 'button');
+      media.setAttribute('aria-label', item.getAttribute('aria-label'));
       if (images.length) media.classList.add('is-media-loading');
       if (images.length) {
         const image = el('img');
@@ -2271,17 +2542,9 @@
         const mainUrl = String(images[0] || '');
         const thumbUrl = String(getCardThumbnails(card)[0] || '');
         const coverUrl = mainUrl || thumbUrl;
-        const tried = new Set();
         image.addEventListener('error', () => {
-          tried.add(String(image.src || ''));
-          let next = '';
-          if (!tried.has(mainUrl) && mainUrl && mainUrl !== String(image.src || '')) {
-            next = mainUrl;
-          } else if (!tried.has(thumbUrl) && thumbUrl && thumbUrl !== String(image.src || '')) {
-            next = thumbUrl;
-          }
-          if (next) {
-            image.src = next;
+          if (thumbUrl && image.getAttribute('src') !== thumbUrl) {
+            image.src = thumbUrl;
             return;
           }
           media.classList.add('is-empty');
@@ -2307,23 +2570,10 @@
       }
 
       const body = el('div', undefined, 'property-card-body');
-      const titleRow = el('div');
-      titleRow.append(el('div', faDigits(card.title || 'آگهی ملکی'), 'property-card-title'));
-      const location = cardLocation(card);
-      if (location) titleRow.append(el('div', location, 'property-card-loc'));
-      body.append(titleRow);
-
-      const specs = cardSpecs(card);
-      const amenities = buildGalleryAmenities(card, false);
-      if (specs.length || amenities.length) {
-        const row = el('div', undefined, 'property-card-specs');
-        [...specs, ...amenities].forEach((value) => row.append(el('span', value, 'spec-chip')));
-        body.append(row);
-      }
-
+      listingOverlay(card, media, body);
       const feedbackEl = el('p', 'عالی! ❤️ این انتخاب رو برای پیشنهادهای بعدی در نظر می‌گیرم.', 'like-feedback');
       feedbackEl.hidden = !card.liked;
-      body.append(feedbackEl);
+
 
       const actions = el('div', undefined, 'property-card-actions');
       const likeBtn = el('button', undefined, 'like-card-btn');
@@ -2337,7 +2587,7 @@
       visitBtn.type = 'button';
       const paintVisit = () => {
         const selected = isCardSelected(card);
-        visitBtn.textContent = selected ? '✓ در لیست بازدید' : 'می‌خوام بازدید کنم';
+        visitBtn.replaceChildren(icon('visit'), selected ? 'در لیست بازدید' : 'افزودن به بازدید');
         visitBtn.classList.toggle('is-selected', selected);
         visitBtn.setAttribute('aria-pressed', String(selected));
       };
@@ -2356,41 +2606,42 @@
           visitBtn.disabled = false;
         }
       });
-      actions.append(likeBtn, visitBtn);
+      const details = el('button', 'جزئیات آگهی', 'listing-open');
+      details.prepend(icon('doc'));
+      actions.append(likeBtn, visitBtn, details);
       const hasNextProperty = Array.isArray(message._buttons)
         && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)
         && renderedIndex === message.cards.length;
+      const nextBtn = el('button', 'فایل بعدی', hasNextProperty ? 'next-property-btn' : 'listing-jump');
+      nextBtn.type = 'button';
+      nextBtn.append(icon('next'));
       if (hasNextProperty) {
-        const nextBtn = el('button', NEXT_PROPERTY_LABEL, 'next-property-btn');
-        nextBtn.type = 'button';
         nextBtn.disabled = busy;
-        nextBtn.addEventListener('click', (event) => {
-          event.stopPropagation();
+        nextBtn.onclick = () => {
           if (busy || nextBtn.disabled) return;
           nextBtn.disabled = true;
           nextBtn.classList.add('is-loading');
           send(NEXT_PROPERTY_LABEL);
-        });
-        actions.append(nextBtn);
+        };
+      } else {
+        nextBtn.onclick = () => {
+          const siblings = [...cards.querySelectorAll('.property-card')];
+          const next = siblings[siblings.indexOf(item) + 1];
+          next?.focus({preventScroll: true});
+          next?.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
+        };
       }
-      body.append(actions);
-
-      const bottomRow = el('div', undefined, 'property-card-bottom');
-      const price = cardPriceText(card);
-      if (price) bottomRow.append(el('span', price, 'property-card-price'));
-      bottomRow.append(el('span', 'جزئیات و تصاویر ←', 'property-card-open'));
-      body.append(bottomRow);
-
+      actions.append(nextBtn);
+      body.append(actions, feedbackEl);
       item.append(media, body);
-      const openGallery = () => showLightbox(images, 0, card, item);
-      item.addEventListener('click', openGallery);
-      item.addEventListener('keydown', (event) => {
-        if (event.target.closest('button')) return;
+      const openGallery = (event) => showLightbox(images, 0, card, event.currentTarget);
+      details.onclick = media.onclick = openGallery;
+      media.onkeydown = event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          openGallery();
+          openGallery(event);
         }
-      });
+      };
       const segmentNote = key ? noteByFirstCode.get(key) : '';
       if (segmentNote) {
         const noteEl = el('div', undefined, 'batch-note');
@@ -2400,6 +2651,12 @@
       cards.append(item);
     });
 
+    const end = cards.querySelector('.property-card:last-child .listing-jump');
+    if (end) {
+      end.disabled = true;
+      end.title = 'فایل دیگری در این مجموعه نیست';
+      end.replaceChildren('پایان فایل‌ها');
+    }
     article.append(cards);
 
     if (message._pageLoading) article.append(createNextPageLoading());
@@ -2407,7 +2664,8 @@
       article.append(el('p', message._endText || 'فعلاً همه فایل‌های متناسب با شرایطت رو دیدی.', 'results-end-note'));
     }
     if (!message._pageLoading && Array.isArray(message._buttons) && message._buttons.length) {
-      article.append(buildBatchActions(message._buttons));
+      const remaining = message._buttons.filter(label => String(label).replace(/^✓\s*/, '') !== NEXT_PROPERTY_LABEL);
+      if (remaining.length) article.append(buildBatchActions(remaining));
     }
 
     const justCode = String(message._justAppendedCode || '');
@@ -3126,7 +3384,8 @@
       return;
     }
     const mergedEntry = group.merged.get(message.id) || null;
-    const welcomeLeader = isWelcomeMessage(message) || welcomeGroupInfo.leader === message.id;
+    const welcomeLeader = (central ? message.id === 'flow-welcome' && message.role === 'assistant'
+      : isWelcomeMessage(message)) || welcomeGroupInfo.leader === message.id;
     let article = nodes.get(message.id);
 
     if (!article) {
@@ -3268,7 +3527,7 @@
           .filter((item) => item.role === 'user' && !isNextPageLabel(item.content))
           .map((item) => String(item.content || '').replace(/^✓\s*/, ''))
       );
-      effectiveButtons.forEach((label) => {
+      effectiveButtons.forEach((label, index) => {
         const cleanLabel = String(label).replace(/^✓\s*/, '');
         const button = document.createElement('button');
         button.type = 'button';
@@ -3301,6 +3560,7 @@
           }
           send(label);
         });
+        button.style.animationDelay = (40 * index) + 'ms';
         choices.append(button);
       });
     } else {
@@ -3469,11 +3729,13 @@
       const name = String(form.get('name') || '').trim().replace(/\s+/g, ' ');
       const mobile = normalizeMobile(form.get('mobile'));
       if (name.length < 2) {
+        $('contact-name').after(contactError);
         contactError.textContent = 'نام را وارد کنید.';
         $('contact-name')?.focus();
         return;
       }
       if (!validMobile(mobile)) {
+        $('contact-mobile').after(contactError);
         contactError.textContent = 'شماره موبایل معتبر نیست؛ نمونه: 09121234567';
         $('contact-mobile')?.focus();
         return;
@@ -3521,13 +3783,16 @@
 
   function parseEventBlock(block) {
     let eventName = '';
+    let eventId = '';
     const dataLines = [];
 
     block
       .replace(/\r\n?/g, '\n')
       .split('\n')
       .forEach((line) => {
-        if (line.startsWith('event:')) {
+        if (line.startsWith('id:')) {
+          eventId = line.slice(3).trim();
+        } else if (line.startsWith('event:')) {
           eventName = line.slice(6).trim();
         } else if (line.startsWith('data:')) {
           dataLines.push(line.slice(5).trimStart());
@@ -3540,6 +3805,7 @@
 
     return {
       event: eventName,
+      id: eventId,
       data: JSON.parse(dataLines.join('\n'))
     };
   }
@@ -3585,6 +3851,7 @@
         : `batch-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
     }
 
+    const seenEvents = new Set();
     let started = false;
     let done = false;
 
@@ -3667,7 +3934,11 @@
           return;
         }
 
+        // Only deduplicate identified events. Repeated text can be intentional.
+        if (done || (parsed.id && seenEvents.has(parsed.id))) return;
+        if (parsed.id) seenEvents.add(parsed.id);
         const kind = parsed.event;
+        if (started && kind === 'start') return;
         const data = parsed.data;
 
         if (kind === 'start') {
@@ -3830,7 +4101,9 @@
           stale.disabled = false;
           stale.classList.remove('is-loading');
         } else {
-          stale.remove();
+          stale.disabled = true;
+          stale.replaceChildren('پایان فایل‌ها');
+          stale.className = 'listing-jump';
         }
       });
 
@@ -4005,6 +4278,8 @@
       controller.abort();
     }
 
+    pauseTour();
+    film.pause();
     window.clearTimeout(poll);
     window.cancelAnimationFrame(frame);
   });

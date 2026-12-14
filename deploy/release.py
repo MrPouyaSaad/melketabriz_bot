@@ -64,6 +64,7 @@ FEATURE_RELEASE_MODULES = {
             "apps/web/templates/ai_chat.html",
             "apps/web/static/css/ai-chat.css",
             "apps/web/static/js/ai-chat.js",
+            "apps/web/static/media/ahmadi/ahmadi.webp",
             "core/ai_chat_provider.py",
             "core/ai_chat_store.py",
             "core/ai_chat_flow.py",

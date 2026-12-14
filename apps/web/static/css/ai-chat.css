@@ -2522,7 +2522,7 @@ main::-webkit-scrollbar-track { background: transparent; }
   display: flex;
   gap: 8px;
 }
-.chat-v2 :is(#new-chat,#theme-toggle,#intro-tools button,#send) {
+.chat-v2 :is(#new-chat,#theme-toggle,#send) {
   display: grid;
   place-items: center;
   pointer-events: auto;
@@ -2536,7 +2536,7 @@ main::-webkit-scrollbar-track { background: transparent; }
   color: var(--ink);
   box-shadow: none;
 }
-.chat-v2 :is(#new-chat,#theme-toggle,#intro-tools button,#send) svg,.chat-v2 .property-card svg,.chat-v2 .pd-action svg {
+.chat-v2 :is(#new-chat,#theme-toggle,#send) svg,.chat-v2 .property-card svg,.chat-v2 .pd-action svg {
   width: 20px;
   height: 20px;
   fill: none;
@@ -2743,37 +2743,6 @@ main::-webkit-scrollbar-track { background: transparent; }
   border-radius: 0;
   overflow: auto;
   color: var(--text);
-}
-#intro-film {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  filter: brightness(.76) saturate(.76);
-  pointer-events: none;
-}
-#intro-tools {
-  position: relative;
-  display: flex;
-  gap: 9px;
-  width: min(100%,506px);
-  align-items: center;
-  color: white;
-  padding: calc(12px + env(safe-area-inset-top)) 6px 20px;
-}
-#intro-tools strong {
-  font-size: 21px;
-  margin-left: auto;
-  text-shadow: 0 1px 9px #000;
-}
-.chat-v2 #intro-tools button {
-  background: #26262666;
-  color: white;
-  border: 1px solid #ffffff80;
-}
-[data-theme=light] #intro-theme .icon-sun,[data-theme=dark] #intro-theme .icon-moon {
-  display: none;
 }
 .chat-v2 #contact-form {
   position: relative;
@@ -3329,14 +3298,14 @@ main::-webkit-scrollbar-track { background: transparent; }
 @media(prefers-reduced-motion:reduce){.chat-v2 *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
 
-.chat-v2 #intro-tools button,#property-lightbox .pd-topbar>*,#film-play {
+#property-lightbox .pd-topbar>*,#film-play {
   position: static;
   flex: none;
   height: 44px;
   width: auto;
   white-space: nowrap;
 }
-.chat-v2 #intro-tools button,#property-lightbox #property-lightbox-close,#property-lightbox #film-play {
+#property-lightbox #property-lightbox-close,#property-lightbox #film-play {
   width: 44px;
 }
 #property-lightbox #sheet-grip {

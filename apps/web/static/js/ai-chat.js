@@ -376,36 +376,16 @@
 
   const nodes = new Map();
 
-  const film = $('intro-film');
-  const pauseIntro = $('intro-pause');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const header = document.querySelector('.header');
   const dock = document.querySelector('.composer-area');
   area.prepend(header);
-  $('intro-theme').append(...Array.from($('theme-toggle').children, node => node.cloneNode(true)));
-  $('intro-theme').onclick = () => $('theme-toggle').click();
-  function introState() {
-    pauseIntro.textContent = film.paused ? '▷' : 'Ⅱ';
-    pauseIntro.setAttribute('aria-label', film.paused ? 'پخش' : 'توقف پخش');
-  }
-  function playIntro() {
-    if (!film.src) film.src = '/static/media/ahmadi/intro.mp4';
-    film.play().catch(introState);
-  }
-  film.onplay = film.onpause = introState;
-  pauseIntro.onclick = () => film.paused ? playIntro() : film.pause();
-  contactDialog.onclose = () => film.pause();
   const openContactDialog = () => {
     if (!contactDialog || contactDialog.open) return;
     if (typeof contactDialog.showModal === 'function') {
       contactDialog.showModal();
     } else {
       contactDialog.setAttribute('open', '');
-    }
-    if (central) {
-      $('intro-tools').hidden = false;
-      introState();
-      if (!reduced.matches && !document.hidden) playIntro();
     }
     window.setTimeout(() => $('contact-name')?.focus(), 0);
   };

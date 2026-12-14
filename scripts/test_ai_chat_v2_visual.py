@@ -60,8 +60,6 @@ def verify(page, url, images):
         page.set_viewport_size(dict(width=390,height=844))
         print(stage, errors, flush=True)
 
-    page.wait_for_function("() => document.querySelector('video').currentTime>0")
-    page.click("#intro-pause")
     capture("login")
     page.fill("#contact-name","کاربر تست")
     page.fill("#contact-mobile","1234")

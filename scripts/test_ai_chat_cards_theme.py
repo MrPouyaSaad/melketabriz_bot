@@ -268,7 +268,9 @@ def main():
             check('session cookie issued', sess is not None, str([c['name'] for c in cookies]))
             tok = sess['value'] if sess else ''
             check('session token length 43', len(tok) == 43, f'len={len(tok)}')
+            check('default: dark theme', page.locator('html').get_attribute('data-theme') == 'dark', str(page.locator('html').get_attribute('data-theme')))
             seed_session(store, tok)
+            page.evaluate('() => localStorage.setItem("advisor24-ai-chat-theme-v1", "light")')
             page.reload()
             page.wait_for_timeout(800)
 

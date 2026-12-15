@@ -317,6 +317,152 @@ async def get_session(request: Request):
         )
     return response
 
+async def _history_token(request):
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    return await session(request, workspace, cookie), workspace
+
+
+@router.get("/ai-chat/organization/history")
+@router.get("/ai-chat/history")
+async def chat_history_list(request: Request):
+    check_origin(request)
+    token, _ws = await _history_token(request)
+    await limit(request, "history-read", 120, 60)
+    return JSONResponse({"chats": await db_call("list_chat_history", token)}, headers=HEADERS)
+
+
+@router.patch("/ai-chat/organization/history/{conversation_id}")
+@router.patch("/ai-chat/history/{conversation_id}")
+async def chat_history_rename(request: Request, conversation_id: str):
+    check_origin(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", conversation_id or ""):
+        raise HTTPException(404, "AI Chat unavailable")
+    token, _ws = await _history_token(request)
+    await limit(request, "history-write", 60, 60)
+    try:
+        data = await request.json()
+        title = str(data.get("title") or "")
+    except (ValueError, TypeError):
+        raise HTTPException(422, "عنوان معتبر نیست.") from None
+    try:
+        result = await db_call("rename_chat_history", token, conversation_id, title)
+    except ChatConflict:
+        raise HTTPException(404, "این گفت‌وگو یافت نشد.") from None
+    return JSONResponse(result, headers=HEADERS)
+
+
+@router.delete("/ai-chat/organization/history/{conversation_id}")
+@router.delete("/ai-chat/history/{conversation_id}")
+async def chat_history_delete(request: Request, conversation_id: str):
+    check_origin(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", conversation_id or ""):
+        raise HTTPException(404, "AI Chat unavailable")
+    token, _ws = await _history_token(request)
+    await limit(request, "history-write", 60, 60)
+    try:
+        result = await db_call("delete_chat_history", token, conversation_id)
+    except ChatConflict:
+        raise HTTPException(404, "این گفت‌وگو یافت نشد.") from None
+    return JSONResponse(result, headers=HEADERS)
+
+
+@router.get("/ai-chat/organization/history/{conversation_id}")
+@router.get("/ai-chat/history/{conversation_id}")
+async def chat_history_open(request: Request, conversation_id: str):
+    check_origin(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", conversation_id or ""):
+        raise HTTPException(404, "AI Chat unavailable")
+    token, _ws = await _history_token(request)
+    await limit(request, "history-read", 120, 60)
+    try:
+        result = await db_call("open_chat_history", token, conversation_id)
+    except ChatConflict:
+        raise HTTPException(404, "این گفت‌وگو در دسترس نیست.") from None
+    return JSONResponse(result, headers=HEADERS)
+
+
+@router.get("/ai-chat/shared-similar/{property_code}")
+async def shared_similar(request: Request, property_code: str):
+    """Similar listings for a shared ad: same area/price band, one card at a time.
+
+    Read-only and public like the shared payload itself. Requires a
+    registered contact session (the box is asked client-side first) so the
+    anonymous crawl surface stays the single shared card.
+    """
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    if not re.fullmatch(r"[0-9]{1,32}", property_code):
+        raise HTTPException(422, "کد فایل معتبر نیست.")
+    await limit(request, "shared-similar", 60, 60)
+    token = await session(request, workspace, cookie)
+    contact = await db_call("contact_status", token, workspace)
+    if contact["contact_required"]:
+        raise HTTPException(409, "contact_required")
+    cached = _property_details_cache.get(property_code)
+    if cached and cached[0] > time.time():
+        payload = cached[1]
+    else:
+        payload = await run_in_threadpool(_load_property_details_sync, property_code)
+        if payload and payload.get("publication_state") == "published":
+            _property_details_cache[property_code] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
+    if not payload or payload.get("publication_state") == "unpublished":
+        raise HTTPException(404, "این فایل یافت نشد.")
+    transaction = payload.get("transaction") or "buy"
+    price = payload.get("price")
+    needs_similar = {"transaction": transaction}
+    if transaction == "buy" and price:
+        try:
+            needs_similar["budget_min"] = int(price * 0.7)
+            needs_similar["budget_max"] = int(price * 1.3) + 1
+        except (TypeError, ValueError):
+            pass
+    area_name = str(payload.get("area_name") or "").strip()
+    if area_name and transaction == "buy":
+        from core.area_source import resolve_source_area_names
+        resolution = await run_in_threadpool(resolve_source_area_names, "tenant_001", [area_name])
+        if resolution.get("area_ids") and not resolution.get("unknown") and not resolution.get("ambiguous"):
+            needs_similar["area_ids"] = resolution["area_ids"]
+        else:
+            needs_similar["whole_city"] = True
+    elif transaction == "buy":
+        needs_similar["whole_city"] = True
+    if transaction == "buy" and not needs_similar.get("budget_max"):
+        raise HTTPException(409, "برای این فایل، قیمت کافی برای یافتن فایل مشابه ثبت نشده است.")
+    space = payload.get("space")
+    try:
+        space_val = float(space) if space else 0
+    except (TypeError, ValueError):
+        space_val = 0
+    if space_val > 0:
+        needs_similar["area_min"] = int(space_val * 0.75)
+        needs_similar["area_max"] = int(space_val * 1.25) + 1
+    from apps.web.central_customer_routes import candidate_properties
+    try:
+        candidates = await run_in_threadpool(candidate_properties, needs_similar, page=1, shortlist_size=24)
+    except Exception:
+        logger.warning("shared similar search failed code=%s", property_code, exc_info=True)
+        raise HTTPException(503, "فایل‌های مشابه موقتاً در دسترس نیستند؛ دوباره تلاش کن.") from None
+    from apps.web.central_conversation import _build_card_assets
+    cards = []
+    for candidate in (candidates or [])[:12]:
+        code = str(candidate.get("code") or "")
+        if not code or code == str(property_code):
+            continue
+        try:
+            card = await _build_card_assets(code, candidate)
+        except Exception:
+            continue
+        if card and card.get("code"):
+            cards.append(card)
+        if len(cards) >= 6:
+            break
+    return JSONResponse({"cards": public_cards(cards)}, headers=HEADERS)
+
+
 @router.post("/ai-chat/organization/contact")
 @router.post("/ai-chat/contact")
 async def register_contact(request: Request):

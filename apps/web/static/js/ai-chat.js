@@ -117,6 +117,13 @@
 
   let messages = [];
   const sharedAdMessages = new Map();
+  let sharedOnlyMode = false;
+  let sharedSimilarCards = [];
+  let sharedSimilarIndex = 0;
+  let sharedSimilarCode = '';
+  let pendingSimilarCode = '';
+  let similarLoading = false;
+  let scrollFreezeTop = null;
   let controller = null;
   let busy = false;
   let actionOnlyInput = false;
@@ -555,7 +562,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     return next;
   }
 
-  applyTheme(getSavedTheme() || 'light');
+  applyTheme(getSavedTheme() || 'dark');
 
   themeToggleButton?.addEventListener('click', () => {
     root.classList.add('theme-anim');
@@ -2676,17 +2683,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       button.classList.add('is-pending-click', 'is-selected');
       button.setAttribute('aria-pressed', 'true');
       button.disabled = true;
-      follow = true;
       send(label);
-      window.requestAnimationFrame(() => {
-        const fresh = (article && article.querySelector('.flow-choice.is-pending-click'))
-          || document.querySelector('.flow-choice.is-pending-click');
-        if (fresh) fresh.scrollIntoView({
-          block: 'nearest',
-          behavior: reduced.matches ? 'instant' : 'smooth'
-        });
-        else bottom();
-      });
     });
     return button;
   }
@@ -2850,7 +2847,12 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     const url = sharedAdUrl(card && card.code);
     if (!url) { notice('کد این آگهی در دسترس نیست.'); return; }
     const title = String((card && (card.title || displayPropertyTitle(card))) || 'آگهی ملکی').trim();
-    const text = title ? title + ' — ملک تبریز' : 'آگهی ملک تبریز';
+    const area = card ? cardLocation(card) : '';
+    const price = card ? cardPriceText(card) : '';
+    const parts = [title];
+    if (area) parts.push(area);
+    if (price) parts.push(price);
+    const text = parts.filter(Boolean).join(' · ') + ' — ملک تبریز';
     const labelEl = sourceButton && sourceButton.querySelector('.share-btn-label');
     const original = labelEl ? labelEl.textContent : '';
     const done = (msg) => { if (labelEl) { labelEl.textContent = msg; window.setTimeout(() => { labelEl.textContent = original; }, 1800); } announce(msg); };
@@ -2890,6 +2892,74 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     } catch (e) { /* like/visit remain available in the normal chat flow */ }
   }
 
+  async function ensureContactForSimilar(code) {
+    if (!contactRequired) return true;
+    const saved = readStoredContact();
+    if (saved.name && saved.mobile) {
+      try {
+        await api('contact', {method: 'POST', body: JSON.stringify(saved)});
+        storeContact(saved.name, saved.mobile);
+        await load();
+        if (!contactRequired) return true;
+      } catch (e) { /* fall through to the dialog */ }
+    }
+    pendingSimilarCode = String(code || '');
+    openContactDialog();
+    return false;
+  }
+
+  function appendSimilarCard(code) {
+    const card = sharedSimilarCards[sharedSimilarIndex];
+    if (!card) return false;
+    sharedSimilarIndex += 1;
+    const msg = {id: 'shared-similar-' + code + '-' + card.code, role: 'assistant', content: '', cards: [card], _isSimilar: true, _similarCode: code};
+    messages.push(msg);
+    render(msg);
+    const node = nodes.get(msg.id);
+    const target = node && node.querySelector('.property-card');
+    if (target) {
+      target.focus?.({preventScroll: true});
+      target.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
+    }
+    return true;
+  }
+
+  async function loadSimilarCards(code) {
+    if (similarLoading) return;
+    similarLoading = true;
+    try {
+      if (!(await ensureContactForSimilar(code))) return;
+      const response = await api('shared-similar/' + encodeURIComponent(code));
+      const data = await response.json();
+      const cards = Array.isArray(data.cards) ? data.cards : [];
+      sharedSimilarCards = cards;
+      sharedSimilarIndex = 0;
+      sharedSimilarCode = String(code);
+      if (!cards.length) { notice('فایل مشابه دیگری پیدا نشد.'); return; }
+      appendSimilarCard(code);
+    } catch (error) {
+      if (/contact_required|نام و شماره/.test(error.message || '')) {
+        pendingSimilarCode = String(code || '');
+        openContactDialog();
+      } else {
+        notice(error.message || 'فایل‌های مشابه در دسترس نیستند.');
+      }
+    } finally {
+      similarLoading = false;
+    }
+  }
+
+  function appendNextSimilar(code) {
+    if (similarLoading) return;
+    if (sharedSimilarCards.length && sharedSimilarIndex < sharedSimilarCards.length) {
+      appendSimilarCard(code);
+    } else if (sharedSimilarCards.length) {
+      notice('همه فایل‌های مشابه را دیدی.');
+    } else {
+      void loadSimilarCards(code);
+    }
+  }
+
   async function openSharedAd(code) {
     const clean = String(code || '').trim();
     if (!/^[0-9]{1,32}$/.test(clean)) return;
@@ -2897,9 +2967,13 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const response = await api(`shared/${encodeURIComponent(clean)}`);
       const card = await response.json();
       if (!card || !card.code) throw new Error('این آگهی یافت نشد.');
-      const message = {id: 'shared-ad-' + clean, role: 'assistant', content: '', cards: [card]};
+      const message = {id: 'shared-ad-' + clean, role: 'assistant', content: '', cards: [card], _sharedAd: true, _similarCode: clean};
       sharedAdMessages.set(clean, message);
-      messages = [...messages.filter((m) => m.id !== message.id), message];
+      sharedOnlyMode = true;
+      sharedSimilarCode = clean;
+      messages = [message];
+      list.replaceChildren();
+      nodes.clear();
       const node = el('article', undefined, 'message assistant shared-ad-message');
       node.dataset.id = message.id;
       const author = el('div', undefined, 'author');
@@ -3100,6 +3174,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           next?.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
         };
       }
+      if (message._isSimilar) {
+        nextBtn.className = 'next-property-btn similar-next-btn';
+        nextBtn.replaceChildren('فایل بعدی');
+        nextBtn.onclick = () => appendNextSimilar(message._similarCode || sharedSimilarCode);
+      }
       actions.append(nextBtn);
       const secondRow = el('div', undefined, 'property-card-actions property-card-actions-second');
       secondRow.append(likeBtn, visitBtn);
@@ -3133,7 +3212,13 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     });
 
     const end = cards.querySelector('.property-card:last-child .listing-jump');
-    if (end) {
+    if (end && message._sharedAd) {
+      end.disabled = false;
+      end.className = 'next-property-btn similar-files-btn';
+      end.replaceChildren('مشاهده فایل‌های مشابه');
+      end.onclick = (event) => { event.stopPropagation(); void loadSimilarCards(message._similarCode || String(message.id).replace('shared-ad-', '')); };
+      end.title = 'دیدن فایل‌های مشابه این آگهی';
+    } else if (end && !message._isSimilar) {
       end.disabled = true;
       end.title = 'فایل دیگری در این مجموعه نیست';
       end.replaceChildren('پایان فایل‌ها');
@@ -3155,7 +3240,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       revealedResultCodes.add(justCode);
       const target = Array.from(cards.querySelectorAll('[data-card-code]'))
         .find((node) => node.dataset.cardCode === justCode);
-      if (target && follow) {
+      if (target && follow && scrollFreezeTop === null) {
         suppressNextBottom = true;
         window.requestAnimationFrame(() => target.scrollIntoView({block: 'nearest'}));
       }
@@ -4131,7 +4216,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     const sharedCode = sharedCodeFromLocation();
     if (sharedCode) {
       const kept = sharedAdMessages.get(sharedCode);
-      if (kept) messages = [...messages.filter((m) => m.id !== kept.id), kept];
+      if (kept) messages = sharedOnlyMode
+        ? messages.filter((m) => String(m.id).startsWith('shared-similar-') || m.id === kept.id)
+        : [...messages.filter((m) => m.id !== kept.id), kept];
+      if (sharedOnlyMode && kept && !messages.some((m) => m.id === kept.id)) messages = [kept];
     }
     const activeIds = new Set(
       messages.map((message) => message.id)
@@ -4161,7 +4249,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     syncMainMenuVisibility();
     hidePageLoader();
 
-    if (follow && !willReveal) {
+    if (scrollFreezeTop !== null) {
+      area.scrollTop = scrollFreezeTop;
+    } else if (follow && !willReveal) {
       alignLatestQuestion();
     } else if (!follow && toBottomButton) {
       toBottomButton.hidden = false;
@@ -4311,6 +4401,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         const sharedCodeAfterContact = sharedCodeFromLocation();
         if (sharedCodeAfterContact) await adoptSharedCard(sharedAdMessages.get(sharedCodeAfterContact));
         closeContactDialog();
+        if (pendingSimilarCode && !contactRequired) {
+          const code = pendingSimilarCode;
+          pendingSimilarCode = '';
+          void loadSimilarCards(code);
+        }
         void contactRequired;
       } catch (error) {
         contactError.textContent = error.message;
@@ -4389,7 +4484,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
     const activeController = controller;
 
-    follow = true;
+    if (sharedOnlyMode) return;
+    const followAtStart = follow || isNextPageLabel(normalizedText) || isSearchTrigger(normalizedText);
+    scrollFreezeTop = area ? area.scrollTop : 0;
     if (isNextPageLabel(normalizedText)) {
       notice('در حال آماده‌سازی پیشنهادهای بعدی…');
     } else if (isSearchTrigger(normalizedText)) {
@@ -4512,7 +4609,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
               frame = 0;
               render(answer);
 
-              if (follow) {
+              if (scrollFreezeTop !== null) {
+                area.scrollTop = scrollFreezeTop;
+              } else if (follow) {
                 bottom();
               }
             });
@@ -4525,6 +4624,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           answer.buttons = Array.isArray(data.buttons) ? data.buttons : [];
           render(answer);
           renderGroupAnchors();
+          if (scrollFreezeTop !== null) area.scrollTop = scrollFreezeTop;
           return;
         }
 
@@ -4532,6 +4632,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           answer.cards = Array.isArray(data.cards) ? data.cards : [];
           render(answer);
           renderGroupAnchors();
+          if (scrollFreezeTop !== null) area.scrollTop = scrollFreezeTop;
           return;
         }
 
@@ -4686,6 +4787,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         }
       });
 
+      const frozenTop = scrollFreezeTop;
+      scrollFreezeTop = null;
+      if (frozenTop !== null && area) area.scrollTop = frozenTop;
       if (pendingNextCardScroll) {
         pendingNextCardScroll = false;
         const lastCard = started
@@ -4694,6 +4798,16 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         if (lastCard) {
           suppressNextBottom = true;
           window.requestAnimationFrame(() => lastCard.scrollIntoView({
+            block: 'center',
+            behavior: reduced.matches ? 'instant' : 'smooth'
+          }));
+        }
+      } else if (started && followAtStart) {
+        const lastAssistant = [...list.querySelectorAll('.message.assistant')].pop();
+        const target = lastAssistant && (lastAssistant.querySelector('.property-card') || lastAssistant);
+        if (target) {
+          suppressNextBottom = true;
+          window.requestAnimationFrame(() => target.scrollIntoView({
             block: 'center',
             behavior: reduced.matches ? 'instant' : 'smooth'
           }));
@@ -4724,8 +4838,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       }
       if (follow && suppressNextBottom) {
         suppressNextBottom = false;
-      } else if (follow) {
-        bottom();
+      } else if (follow && !started) {
+        /* Keep the frozen position; never jump to top or bottom on failure. */
       }
 
       announce('دریافت پاسخ پایان یافت.');
@@ -4762,6 +4876,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     area.addEventListener(
       'scroll',
       () => {
+        if (scrollFreezeTop !== null) return;
         follow =
           area.scrollHeight -
           area.scrollTop -
@@ -5069,6 +5184,105 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       if (button) setTab(button.dataset.tab);
     });
   }
+
+  /* ---------------------------------------------------------
+     تاریخچه گفت‌وگو: کشوی همبرگری (فهرست/ویرایش عنوان/حذف/بازکردن)
+     --------------------------------------------------------- */
+  const historyDrawer = $('history-drawer');
+  const historyBackdrop = $('history-backdrop');
+  const historyListEl = $('chat-history-list');
+  const historyEmptyEl = $('history-empty');
+  let historyChats = [];
+
+  function closeHistory() {
+    if (historyDrawer) historyDrawer.hidden = true;
+    if (historyBackdrop) historyBackdrop.hidden = true;
+  }
+
+  async function renderChatHistory() {
+    if (!historyListEl) return;
+    historyListEl.replaceChildren();
+    try {
+      const response = await api('history');
+      const data = await response.json();
+      historyChats = Array.isArray(data.chats) ? data.chats : [];
+    } catch (e) {
+      historyChats = [];
+      notice(e.message || 'تاریخچه در دسترس نیست.');
+    }
+    if (historyEmptyEl) historyEmptyEl.hidden = historyChats.length > 0;
+    historyChats.forEach((chat) => {
+      const item = el('div', undefined, 'history-item' + (chat.current ? ' is-current' : ''));
+      const main = el('button', undefined, 'history-item-main');
+      main.type = 'button';
+      const created = Number(chat.created_at) * 1000;
+      main.append(
+        el('span', chat.title || 'گفت‌وگو', 'history-item-title'),
+        el('span', created ? faDigits(new Date(created).toLocaleDateString('fa-IR')) : '', 'history-item-date'));
+      main.addEventListener('click', async () => {
+        try {
+          const response = await api('history/' + encodeURIComponent(chat.id));
+          const data = await response.json();
+          if (Array.isArray(data.messages)) {
+            sharedOnlyMode = false;
+            sync({messages: data.messages, contact_required: contactRequired, flow_enabled: scriptedFlowEnabled});
+            closeHistory();
+            setTab('chat');
+            bottom();
+          }
+        } catch (e) { notice(e.message || 'این گفت‌وگو در دسترس نیست.'); }
+      });
+      const edit = el('button', undefined, 'history-edit');
+      edit.type = 'button';
+      edit.textContent = '✎';
+      edit.setAttribute('aria-label', 'ویرایش عنوان گفت‌وگو');
+      edit.title = 'ویرایش عنوان';
+      edit.addEventListener('click', () => {
+        const input = el('input', undefined, 'history-title-input');
+        input.type = 'text';
+        input.value = chat.title || '';
+        input.maxLength = 80;
+        input.setAttribute('aria-label', 'عنوان جدید گفت‌وگو');
+        const save = async () => {
+          const title = input.value.trim();
+          if (!title) { renderChatHistory(); return; }
+          try {
+            const response = await api('history/' + encodeURIComponent(chat.id), {method: 'PATCH', body: JSON.stringify({title})});
+            await response.json();
+            await renderChatHistory();
+          } catch (e) { notice(e.message || 'ذخیره عنوان ممکن نشد.'); }
+        };
+        input.addEventListener('keydown', (event) => { if (event.key === 'Enter') save(); if (event.key === 'Escape') renderChatHistory(); });
+        input.addEventListener('blur', save);
+        item.replaceChildren(input);
+        input.focus();
+        input.select?.();
+      });
+      const del = el('button', undefined, 'history-delete');
+      del.type = 'button';
+      del.textContent = '🗑';
+      del.setAttribute('aria-label', 'حذف گفت‌وگو');
+      del.title = 'حذف گفت‌وگو';
+      del.addEventListener('click', async () => {
+        try {
+          const response = await api('history/' + encodeURIComponent(chat.id), {method: 'DELETE'});
+          await response.json();
+          if (chat.current) { closeHistory(); await load(); }
+          await renderChatHistory();
+        } catch (e) { notice(e.message || 'حذف ممکن نشد.'); }
+      });
+      item.append(main, edit, del);
+      historyListEl.append(item);
+    });
+  }
+
+  $('history-open')?.addEventListener('click', async () => {
+    if (historyDrawer) historyDrawer.hidden = false;
+    if (historyBackdrop) historyBackdrop.hidden = false;
+    await renderChatHistory();
+  });
+  $('history-close')?.addEventListener('click', closeHistory);
+  historyBackdrop?.addEventListener('click', closeHistory);
 
   /* ---------------------------------------------------------
      منوی اصلی: برگشت به منوی اولیه گفت‌وگو (خرید/فروش/اجاره)

@@ -1,4 +1,4 @@
-"""Dedicated SQLite store: no dependency on platform tables or migrations."""
+﻿"""Dedicated SQLite store: no dependency on platform tables or migrations."""
 from __future__ import annotations
 
 import hashlib
@@ -305,6 +305,120 @@ class ChatStore:
                              (self.digest(token), CENTRAL_WORKSPACE)).fetchone()
         return row[0] if row else None
 
+    @staticmethod
+    def _history_schema(db):
+        cols = {row[1] for row in db.execute("PRAGMA table_info(chat_conversations)")}
+        return "title" in cols
+
+    def _visitor_id_for_token(self, db, token):
+        row = db.execute("SELECT visitor_id FROM chat_conversations WHERE session_id=? AND workspace=?",
+                         (self.digest(token), CENTRAL_WORKSPACE)).fetchone()
+        return row[0] if row else None
+
+    @staticmethod
+    def _history_title(messages, stored=""):
+        if stored and str(stored).strip():
+            return str(stored).strip()[:80]
+        for msg in messages or []:
+            if msg.get("role") == "user" and str(msg.get("content") or "").strip():
+                return str(msg["content"]).strip().replace("\n", " ")[:80]
+        for msg in messages or []:
+            if msg.get("role") == "assistant" and str(msg.get("content") or "").strip():
+                return str(msg["content"]).strip().replace("\n", " ")[:80]
+        return "گفت‌وگوی جدید"
+
+    def list_chat_history(self, token):
+        """This visitor's conversations (newest first) for the history drawer.
+
+        Only rows owned by the visitor behind the current token are listed;
+        the visitor figure never comes from the client. Sessions that are
+        still attached keep their messages; detached ones (after «گفت‌وگوی
+        جدید») report an empty message list but stay listed/deletable.
+        """
+        with self.connect() as db:
+            if not self._history_schema(db):
+                return []
+            visitor_id = self._visitor_id_for_token(db, token)
+            if not visitor_id:
+                return []
+            current_sid = self.digest(token)
+            rows = db.execute(
+                "SELECT c.id, c.session_id, c.created_at, c.title, s.messages "
+                "FROM chat_conversations c LEFT JOIN sessions s ON s.id=c.session_id "
+                "WHERE c.visitor_id=? AND c.workspace=? ORDER BY c.created_at DESC LIMIT 50",
+                (visitor_id, CENTRAL_WORKSPACE),
+            ).fetchall()
+        result = []
+        for cid, sid, created, title, raw in rows:
+            msgs = []
+            if raw:
+                try:
+                    msgs = json.loads(raw)
+                except (TypeError, ValueError):
+                    msgs = []
+            result.append({
+                "id": cid,
+                "title": self._history_title(msgs, title),
+                "created_at": created,
+                "current": bool(sid and sid == current_sid),
+                "message_count": len(msgs),
+            })
+        return result
+
+    def _history_owned(self, db, token, conversation_id):
+        visitor_id = self._visitor_id_for_token(db, token)
+        if not visitor_id:
+            return None
+        return db.execute("SELECT session_id FROM chat_conversations WHERE id=? AND visitor_id=? AND workspace=?",
+                          (conversation_id, visitor_id, CENTRAL_WORKSPACE)).fetchone()
+
+    def rename_chat_history(self, token, conversation_id, title):
+        title = " ".join(str(title or "").split())[:80]
+        if not title:
+            raise ChatConflict()
+        with self.connect() as db:
+            if not self._history_schema(db) or self._history_owned(db, token, conversation_id) is None:
+                raise ChatConflict()
+            db.execute("UPDATE chat_conversations SET title=? WHERE id=?", (title, conversation_id))
+        return {"id": conversation_id, "title": title}
+
+    def delete_chat_history(self, token, conversation_id):
+        with self.connect() as db:
+            if not self._history_schema(db):
+                raise ChatConflict()
+            row = self._history_owned(db, token, conversation_id)
+            if row is None:
+                raise ChatConflict()
+            sid = row[0]
+            if sid:
+                db.execute("DELETE FROM sessions WHERE id=?", (sid,))
+                if self._central_flow_schema(db):
+                    db.execute("DELETE FROM central_chat_state WHERE session_id=?", (sid,))
+            db.execute("UPDATE chat_conversations SET session_id=NULL WHERE id=?", (conversation_id,))
+            db.execute("UPDATE chat_conversations SET title='' WHERE id=?", (conversation_id,))
+        return {"id": conversation_id, "deleted": True}
+
+    def open_chat_history(self, token, conversation_id):
+        """Re-attach a past conversation to this session token's cookie slot.
+
+        The old session row (if any) is kept; the conversation row is pointed
+        at it and the cookie must already carry this token, so we simply
+        return that session's messages. If the past session was deleted,
+        its row is gone and there is nothing to show.
+        """
+        with self.connect() as db:
+            if not self._history_schema(db):
+                raise ChatConflict()
+            row = self._history_owned(db, token, conversation_id)
+            if row is None or not row[0]:
+                raise ChatConflict()
+            sid = row[0]
+            srow = db.execute("SELECT messages FROM sessions WHERE id=? AND expires>?", (sid, time.time())).fetchone()
+            if not srow:
+                raise ChatConflict()
+            msgs = json.loads(srow[0])
+        return {"messages": msgs, "conversation_id": conversation_id}
+
     def central_customer_id(self, token):
         with self.connect() as db:
             row = db.execute("SELECT customer_id FROM chat_conversations WHERE session_id=? AND workspace=?",
@@ -394,7 +508,19 @@ class ChatStore:
             # why starting a new chat appeared to do nothing. Detach the
             # conversation in the same transaction so the next session
             # starts clean; customer/contact rows stay for later reuse.
-            db.execute("UPDATE chat_conversations SET session_id=NULL WHERE session_id=?", (sid,))
+            if self._history_schema(db):
+                _row = db.execute("SELECT messages,title FROM sessions s JOIN chat_conversations c ON c.session_id=s.id WHERE s.id=?", (sid,)).fetchone()
+                if _row:
+                    try:
+                        _msgs = json.loads(_row[0])
+                    except (TypeError, ValueError):
+                        _msgs = []
+                    db.execute("UPDATE chat_conversations SET session_id=NULL, title=? WHERE session_id=?",
+                               (self._history_title(_msgs, _row[1]), sid))
+                else:
+                    db.execute("UPDATE chat_conversations SET session_id=NULL WHERE session_id=?", (sid,))
+            else:
+                db.execute("UPDATE chat_conversations SET session_id=NULL WHERE session_id=?", (sid,))
 
     def ownership_enabled(self):
         from core.ai_chat_crm import available

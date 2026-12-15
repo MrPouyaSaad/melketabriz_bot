@@ -423,8 +423,12 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 raise AuthError(403, "insufficient permission")
             return arepo
 
-        @app.get("/panel", include_in_schema=False, dependencies=[Depends(current_session)])
-        def manager_panel_page():
+        @app.get("/panel", include_in_schema=False)
+        def manager_panel_page(request: Request):
+            try:
+                current_session(request)
+            except AuthError:
+                return RedirectResponse("/login", status_code=302)
             return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "manager" / "panel.html")
 
         @app.get("/api/manager/overview")
@@ -575,8 +579,12 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             return {"ok": True, "must_set_password_on_next_login": True}
 
     if panel == PANEL_ADVISOR:
-        @app.get("/panel", include_in_schema=False, dependencies=[Depends(current_session)])
-        def advisor_panel_page():
+        @app.get("/panel", include_in_schema=False)
+        def advisor_panel_page(request: Request):
+            try:
+                current_session(request)
+            except AuthError:
+                return RedirectResponse("/login", status_code=302)
             return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "advisor" / "panel.html")
 
         def _work(request: Request):

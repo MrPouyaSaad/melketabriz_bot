@@ -384,8 +384,17 @@ class ChatStore:
             if not self._can_use(db, token, workspace):
                 raise ChatConflict()
             db.execute("DELETE FROM sessions WHERE id=?", (self.digest(token),))
-            if workspace == CENTRAL_WORKSPACE and self._central_flow_schema(db):
-                db.execute("DELETE FROM central_chat_state WHERE session_id=?", (self.digest(token),))
+            sid = self.digest(token)
+            if self._central_flow_schema(db):
+                db.execute("DELETE FROM central_chat_state WHERE session_id=?", (sid,))
+            # A new chat must not come back with the old conversation:
+            # chat_conversations.session_id is ON DELETE SET NULL, so the
+            # old row survived and session_reference() returned it again
+            # when GET /session created the replacement session. That is
+            # why starting a new chat appeared to do nothing. Detach the
+            # conversation in the same transaction so the next session
+            # starts clean; customer/contact rows stay for later reuse.
+            db.execute("UPDATE chat_conversations SET session_id=NULL WHERE session_id=?", (sid,))
 
     def ownership_enabled(self):
         from core.ai_chat_crm import available
@@ -464,10 +473,46 @@ class ChatStore:
             return {}
         placeholders = ",".join("?" * len(wanted))
         with self.connect() as db:
-            rows = db.execute(
-                f"SELECT property_code, card_json FROM chat_property_cards WHERE workspace=? AND conversation_id="
-                f"(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?) AND property_code IN ({placeholders})",
-                (workspace, self.digest(token), workspace, *wanted)).fetchall()
+            # A property keeps its details for the same visitor across
+            # conversations: "Your activity" (local history) reopens ads
+            # from an earlier chat, so the current-conversation check alone
+            # rejected them and the dialog fell back to title/price only.
+            # Cards are visible to every conversation of the same visitor
+            # in this workspace; other visitors never see them.
+            visitor_id = None
+            current_id = None
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_conversations'"
+            ).fetchone():
+                row = db.execute(
+                    "SELECT id, visitor_id FROM chat_conversations "
+                    "WHERE session_id=? AND workspace=?",
+                    (self.digest(token), workspace),
+                ).fetchone()
+                if row:
+                    current_id, visitor_id = row[0], row[1]
+            if visitor_id:
+                rows = db.execute(
+                    f"SELECT property_code, card_json FROM chat_property_cards "
+                    f"WHERE workspace=? AND (conversation_id="
+                    f"(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?) "
+                    f"OR conversation_id IN "
+                    f"(SELECT id FROM chat_conversations WHERE visitor_id=? AND workspace=?)) "
+                    f"AND property_code IN ({placeholders})",
+                    (workspace, self.digest(token), workspace, visitor_id, workspace, *wanted),
+                ).fetchall()
+            elif current_id:
+                rows = db.execute(
+                    f"SELECT property_code, card_json FROM chat_property_cards "
+                    f"WHERE workspace=? AND conversation_id=? "
+                    f"AND property_code IN ({placeholders})",
+                    (workspace, current_id, *wanted),
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    f"SELECT property_code, card_json FROM chat_property_cards WHERE workspace=? AND conversation_id="
+                    f"(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?) AND property_code IN ({placeholders})",
+                    (workspace, self.digest(token), workspace, *wanted)).fetchall()
         found = {}
         for code, card_json in rows:
             try:

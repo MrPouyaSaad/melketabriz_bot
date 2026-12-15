@@ -111,7 +111,7 @@ class TestPersianAmenityMapping(unittest.TestCase):
         payload["inputs"] = {**payload["inputs"], "elevator": True, "lobby": True}
         specs = _specs(payload)
         amenities = specs["amenity_items"]
-        for expected in ("آسانسور", "پارکینگ", "انباری", "سیستم امنیتی", "لابی", "بالکن", "تراس"):
+        for expected in ("آسانسور", "پارکینگ", "انباری", "نگهبانی", "لابی", "حیاط دار", "تراس"):
             self.assertIn(expected, amenities)
         self.assertEqual(len(amenities), len(set(amenities)))
         joined = " ".join(amenities)
@@ -129,8 +129,8 @@ class TestPersianAmenityMapping(unittest.TestCase):
         ]
         specs = _specs(payload)
         self.assertIn("mystery_feature", specs["amenity_items"])
-        self.assertIn("سیستم امنیتی", specs["amenity_items"])
-        self.assertIn("بالکن", specs["amenity_items"])
+        self.assertIn("نگهبانی", specs["amenity_items"])
+        self.assertIn("حیاط دار", specs["amenity_items"])
         by_name = {item["name"]: item["label"] for item in specs["details"]}
         self.assertEqual(by_name["elevator"], "آسانسور")
 

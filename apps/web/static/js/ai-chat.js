@@ -1051,6 +1051,25 @@
     return MEDIA_PROXY_PATH + encodeURIComponent(value) + size;
   }
 
+  // A failed photo retry must bypass both the browser cache and the server
+  // cache: same URL would hand back the same cached failure forever.
+  function retryMediaUrl(url) {
+    const value = String(url || '');
+    if (!value.startsWith(MEDIA_PROXY_PATH)) return value;
+    const sep = value.includes('?') ? '&' : '?';
+    return value + sep + 'retry=' + Date.now();
+  }
+
+  const RETRY_ICON = '<svg class="retry-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>';
+
+  function makeRetryButton(labelText) {
+    const btn = el('button', undefined, 'pd-retry-btn');
+    btn.type = 'button';
+    btn.innerHTML = RETRY_ICON + '<span class="pd-retry-btn-label"></span>';
+    btn.querySelector('.pd-retry-btn-label').textContent = labelText || 'تلاش دوباره';
+    return btn;
+  }
+
   function getCardImages(card, width) {
     if (Array.isArray(card.images)) {
       return card.images.filter(Boolean).slice(0, 8).map((url) => mediaUrl(url, width));
@@ -1255,8 +1274,7 @@
       shimmer.setAttribute('aria-hidden', 'true');
       const errorBox = el('div', undefined, 'pd-slide-error');
       errorBox.hidden = true;
-      const retryBtn = el('button', 'تلاش دوباره', 'pd-slide-retry');
-      retryBtn.type = 'button';
+      const retryBtn = makeRetryButton('تلاش دوباره');
       let retries = 0;
       retryBtn.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -1266,8 +1284,8 @@
         slide.classList.add('is-loading');
         errorBox.hidden = true;
         img.removeAttribute('src');
-        // Force a fresh network attempt without changing the URL contract.
-        requestAnimationFrame(() => { img.src = String(url); });
+        // Fresh attempt: cache-busting retry param, server refetches.
+        requestAnimationFrame(() => { img.src = retryMediaUrl(url); });
       });
       errorBox.append(el('span', 'این تصویر بارگذاری نشد.'), retryBtn);
       img.addEventListener('load', () => {
@@ -1620,20 +1638,27 @@
   // known tokens / pure ASCII token chains are split and translated;
   // free seller text is never rewritten.
   const FA_AMENITY_LABELS = {
-    extraparking: 'پارکینگ اضافه', elevator: 'آسانسور', parking: 'پارکینگ', warehouse: 'انباری', lobby: 'لابی',
-    security: 'سیستم امنیتی', balcony: 'بالکن', terrace: 'تراس', storage: 'انباری',
-    garden: 'حیاط', yard: 'حیاط', pool: 'استخر', swimming_pool: 'استخر',
-    gym: 'باشگاه ورزشی', fitness: 'باشگاه ورزشی', sauna: 'سونا', jacuzzi: 'جکوزی',
+    // Exact user dictionary first; camelCase keys are lowercased by
+    // amenityKey() before lookup, so use the lowercase token here.
+    elevator: 'آسانسور', parking: 'پارکینگ', extraparking: 'پارکینگ اضافی',
+    warehouse: 'انباری', masterroom: 'مستردار', balconi: 'حیاط دار',
+    installation: 'نصبیات', dublex: 'دوبلکس', reconstruct: 'بازسازی شده',
+    view: 'چشم انداز(ویو)', security: 'نگهبانی', lobby: 'لابی',
+    hall: 'تالار و پذیرایی', gym: 'سالن ورزشی', kindergarten: 'مهد کودک',
+    cctv: 'دوربین مداربسته', pool: 'استخر', sauna: 'سونا', jacuzzi: 'جکوزی',
+    // Alias fallback below; same output labels as the backend map.
+    balcony: 'حیاط دار', terrace: 'حیاط دار', storage: 'انباری',
+    garden: 'حیاط دار', yard: 'حیاط دار', swimming_pool: 'استخر',
+    fitness: 'سالن ورزشی', master_bedroom: 'مستردار',
     fireplace: 'شومینه', central_heating: 'گرمایش مرکزی', floor_heating: 'گرمایش از کف',
     air_condition: 'تهویه مطبوع', air_conditioning: 'تهویه مطبوع', split: 'اسپلیت',
     cooler: 'کولر', dishwasher: 'ماشین ظرفشویی', washing_machine: 'ماشین لباسشویی',
-    internet: 'اینترنت', cctv: 'دوربین مداربسته', guard: 'نگهبانی', reception: 'لابی',
+    internet: 'اینترنت', guard: 'نگهبانی', reception: 'لابی',
     visitor_parking: 'پارکینگ مهمان', covered_parking: 'پارکینگ مسقف',
-    open_parking: 'پارکینگ روباز', roof_garden: 'روف گاردن', view: 'چشم‌انداز',
+    open_parking: 'پارکینگ روباز', roof_garden: 'روف گاردن',
     furnished: 'مبله', kitchen: 'آشپزخانه', closet: 'کمد دیواری',
-    walk_in_closet: 'کلوزت', master_bedroom: 'اتاق مستر', masterRoom: 'اتاق مستر',
-    guest_room: 'اتاق مهمان', balconi: 'بالکن', installation: 'نصبیات',
-    reconstruct: 'بازسازی‌شده',
+    walk_in_closet: 'کلوزت',
+    guest_room: 'اتاق مهمان',
     maid_room: 'اتاق سرایداری', fire_alarm: 'اعلام حریق', generator: 'ژنراتور برق',
     backup_power: 'برق اضطراری', solar: 'پنل خورشیدی', smart_home: 'خانه هوشمند',
     video_doorphone: 'درب‌صحبت تصویری', central_vacuum: 'جاروی مرکزی',
@@ -1751,7 +1776,7 @@
     if (card && Array.isArray(card.amenity_items)) card.amenity_items.forEach(item => {
       if (typeof item === 'string') push(item);
     });
-    if (card?.extraParking === true || card?.extraParking === 1) push('پارکینگ اضافه');
+    if (card?.extraParking === true || card?.extraParking === 1) push('پارکینگ اضافی');
     if (includeLegacy && card && card.advantages) push(card.advantages);
     return out;
   }
@@ -2118,7 +2143,9 @@
       // عنوان، مشخصات و جمله‌های تکراری داخل توضیحات دوباره نمایش داده نمی‌شوند.
       paragraphs = uniqueDescription(paragraphs, card, facts);
       paragraphs.forEach((part) => descEl.append(el('p', part)));
-      if (!descEl.children.length) descEl.append(el('p', 'برای این ملک توضیحات بیشتری ثبت نشده است.', 'pd-desc-empty'));
+      // توضیح واقعی خالی است: بخش را مخفی کن، پیام جایگزین نفرست.
+      const descSection = $('gallery-description-section');
+      if (descSection) descSection.hidden = !descEl.children.length;
     }
     const amenitiesEl = $('gallery-amenities');
     const amenitiesSection = $('gallery-amenities-section');
@@ -2784,7 +2811,21 @@
           media.classList.remove('is-media-loading');
           image.hidden = true;
           if (!media.querySelector('.no-image-label')) {
-            media.append(el('span', 'تصویر در دسترس نیست', 'no-image-label'));
+            const wrap = el('span', undefined, 'no-image-box');
+            const retryBtn = makeRetryButton('تلاش دوباره');
+            let coverRetries = 0;
+            retryBtn.addEventListener('click', (event) => {
+              event.stopPropagation();
+              if (coverRetries >= 2) return;
+              coverRetries += 1;
+              media.classList.remove('is-empty');
+              media.classList.add('is-media-loading');
+              wrap.remove();
+              image.hidden = false;
+              image.src = retryMediaUrl(coverUrl);
+            });
+            wrap.append(el('span', 'تصویر در دسترس نیست', 'no-image-label'), retryBtn);
+            media.append(wrap);
           }
         });
         image.src = coverUrl;
@@ -4462,18 +4503,22 @@
      گفت‌وگوی جدید
      --------------------------------------------------------- */
 
+  const cancelReset = $('cancel-reset');
+  const confirmReset = $('confirm-reset');
+  const resetError = $('reset-error');
+  let resetting = false;
+
   if (newChatButton && resetDialog) {
     newChatButton.addEventListener('click', () => {
+      if (resetError) resetError.textContent = '';
       if (!messages.length) {
+        // Nothing to confirm yet: just resync so the welcome is fresh.
+        load();
         return;
       }
-
       resetDialog.showModal();
     });
   }
-
-  const cancelReset = $('cancel-reset');
-  const confirmReset = $('confirm-reset');
 
   if (cancelReset && resetDialog) {
     cancelReset.addEventListener('click', () => {
@@ -4491,7 +4536,13 @@
 
   if (confirmReset && resetDialog) {
     confirmReset.addEventListener('click', async () => {
-      resetDialog.close();
+      if (resetting) return;
+      resetting = true;
+      const originalLabel = confirmReset.textContent;
+      confirmReset.disabled = true;
+      if (cancelReset) cancelReset.disabled = true;
+      confirmReset.textContent = 'در حال شروع…';
+      if (resetError) resetError.textContent = '';
 
       if (controller) {
         controller.abort();
@@ -4505,14 +4556,31 @@
         });
 
         autoContactState = 'idle';
+        ready = false;
         sync({messages: []});
         resizeInput();
+        resetDialog.close();
 
         await load();
 
         announce('گفت‌وگوی جدید آغاز شد.');
       } catch (error) {
-        notice(error.message);
+        // Keep the dialog open and show the failure where the user can
+        // see it; the old code only set a screen-reader announcement, so
+        // a failed reset looked exactly like a button that does nothing.
+        const text = error.message || 'شروع گفت‌وگوی جدید ممکن نشد؛ دوباره تلاش کنید.';
+        if (resetError) resetError.textContent = text;
+        announce(text);
+        try {
+          await load();
+        } catch (loadError) {
+          /* load() already schedules its own retry poll. */
+        }
+      } finally {
+        resetting = false;
+        confirmReset.disabled = false;
+        if (cancelReset) cancelReset.disabled = false;
+        confirmReset.textContent = originalLabel;
       }
     });
   }
@@ -4603,8 +4671,25 @@
     }
   }
 
+  function historyCardOf(entry) {
+    // Full card when it was stored; old entries carry only code/title/price/image.
+    const full = entry && entry.card && entry.card.code ? entry.card : null;
+    if (full) {
+      const images = Array.isArray(full.images) && full.images.length
+        ? full.images
+        : (entry.image ? [entry.image] : (full.image_url ? [full.image_url] : []));
+      return {...full, images};
+    }
+    return {code: entry.code, title: entry.title, price_text: entry.price, image_url: entry.image};
+  }
+
   function recordHistory(card) {
     if (!card || !card.code) return;
+    // Keep the whole card (details/options/description) so the history
+    // dialog reopens with full details even before the details fetch
+    // returns — old entries only kept title/price/code and opened empty.
+    const keep = {...card};
+    delete keep.liked;
     const raw = Array.isArray(card.images) && card.images.length
       ? card.images[0]
       : (card.image_url || card.thumbnail || '');
@@ -4613,6 +4698,7 @@
       title: displayPropertyTitle(card),
       price: cardPriceText(card),
       image: raw ? String(raw) : '',
+      card: keep,
       at: Date.now()
     };
     const list = readHistory().filter((item) => String(item.code) !== entry.code);
@@ -4637,7 +4723,7 @@
     text.append(el('b', entry.title || 'آگهی ملکی'), el('span', entry.price || 'بدون قیمت'));
     row.append(text);
     row.addEventListener('click', () => {
-      const card = {code: entry.code, title: entry.title, price_text: entry.price, image_url: entry.image};
+      const card = historyCardOf(entry);
       showLightbox(getCardImages(card, GALLERY_IMAGE_WIDTH), 0, card, null);
     });
     return row;

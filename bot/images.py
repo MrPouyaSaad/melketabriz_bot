@@ -162,14 +162,28 @@ def public_media_target(url: str) -> tuple[object, str]:
         if (target.scheme != "https" or target.hostname != urlsplit(CDN_BASE).hostname
                 or target.username or target.password or target.port not in (None, 443)):
             raise ValueError("unapproved nested media origin")
-    if not _dns_slots.acquire(blocking=False):
+    return parsed, _resolve_public_address(parsed.hostname)
+
+
+def _resolve_public_address(hostname: str) -> str:
+    # Bounded wait instead of a hard fail: when the DNS worker is busy the
+    # caller gets a real lookup a moment later, not an instant error that
+    # breaks an otherwise healthy photo. The single executor serializes
+    # lookups, so wait for the queue instead of dropping the slot.
+    if not _dns_slots.acquire(timeout=2):
         raise TimeoutError("media DNS busy")
-    lookup = _dns_executor.submit(socket.getaddrinfo, parsed.hostname, 443, type=socket.SOCK_STREAM)
-    lookup.add_done_callback(lambda _: _dns_slots.release())
-    addresses = lookup.result(timeout=2)
+    try:
+        lookup = _dns_executor.submit(socket.getaddrinfo, hostname, 443, type=socket.SOCK_STREAM)
+        try:
+            addresses = lookup.result(timeout=5)
+        except Exception:
+            lookup.cancel()
+            raise
+    finally:
+        _dns_slots.release()
     if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
         raise ValueError("non-public media address")
-    return parsed, addresses[0][4][0]
+    return addresses[0][4][0]
 
 
 def fetch_image_bytes(url: str, deadline: float) -> bytes:
@@ -188,7 +202,7 @@ def fetch_image_bytes(url: str, deadline: float) -> bytes:
             raise TimeoutError("media preparation deadline")
         with urllib3.HTTPSConnectionPool(address, port=443, server_hostname=parsed.hostname,
                 assert_hostname=parsed.hostname, cert_reqs="CERT_REQUIRED",
-                maxsize=1, retries=False, timeout=urllib3.Timeout(connect=min(2, remaining), read=min(4, remaining))) as pool:
+                maxsize=1, retries=False, timeout=urllib3.Timeout(connect=min(4, remaining), read=min(6, remaining))) as pool:
             response = pool.urlopen("GET", urlunsplit(("", "", parsed.path or "/", parsed.query, "")),
                                     headers={**HEADERS, "Host": parsed.hostname}, redirect=False, preload_content=False)
             try:
@@ -217,7 +231,9 @@ def fetch_image_bytes(url: str, deadline: float) -> bytes:
 
 def prepare_image_bytes(content: bytes) -> bytes:
     # Cache warmers outside the bot sender share the same decoder budget.
-    if not _decode_slots.acquire(timeout=2):
+    # Wait for a decoder instead of failing instantly: under burst load the
+    # third photo used to error out even though it was perfectly valid.
+    if not _decode_slots.acquire(timeout=6):
         raise TimeoutError("media decoder busy")
     try:
         return _prepare_image_bytes(content)

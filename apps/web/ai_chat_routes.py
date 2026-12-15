@@ -642,7 +642,7 @@ async def property_card_details(request: Request, property_code: str):
 # ---------------------------------------------------------------------------
 _MEDIA_TTL = 7 * 24 * 3600.0
 _MEDIA_CACHE_LIMIT = 96 * 1024 * 1024
-_MEDIA_DEADLINE = 12.0
+_MEDIA_DEADLINE = 20.0
 _MEDIA_MAX_CONCURRENT = 10
 # Card thumbnails ask for a fixed width so the proxy can send a few KB instead
 # of the full-size photo. Only these buckets are cached.
@@ -689,8 +689,13 @@ def _shrink_media(content: bytes, width: int) -> bytes:
     with _warnings.catch_warnings():
         _warnings.simplefilter("error", Image.DecompressionBombWarning)
         with Image.open(_io.BytesIO(content)) as image:
-            if image.format not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > MAX_IMAGE_PIXELS:
+            if image.format not in {"JPEG", "PNG", "WEBP", "GIF"} or image.width * image.height > MAX_IMAGE_PIXELS:
                 raise ValueError("media format/pixel budget")
+            # Animated GIFs and PNGs with transparency would lose frames /
+            # alpha in the JPEG re-encode below; pass a still GIF through
+            # untouched and let prepare_image_bytes handle the rest.
+            if image.format == "GIF" and not getattr(image, "is_animated", False):
+                return content
             # JPEG sources decode at 1/2, 1/4 or 1/8 scale instead of full size.
             image.draft("RGB", (width * 2, width * 2))
             image = ImageOps.exif_transpose(image)
@@ -709,10 +714,22 @@ def _shrink_media(content: bytes, width: int) -> bytes:
 
 def _fetch_media_sync(url, width=0):
     # Reuses the bot's hardened downloader: public address only, byte budget,
-    # redirect revalidation and a decoded-size limit.
+    # redirect revalidation and a decoded-size limit. One retry covers a
+    # transient CDN/network hiccup; without it a single slow hop turned a
+    # valid photo into a permanent-looking error until the user retried.
     from bot.images import fetch_image_bytes, prepare_image_bytes
 
-    raw = fetch_image_bytes(url, time.monotonic() + _MEDIA_DEADLINE)
+    deadline = time.monotonic() + _MEDIA_DEADLINE
+    raw = None
+    for _attempt in range(2):
+        try:
+            raw = fetch_image_bytes(url, deadline)
+            break
+        except Exception:
+            if time.monotonic() >= deadline - 1:
+                raise
+    if raw is None:
+        raise TimeoutError("media deadline")
     if not width:
         return prepare_image_bytes(raw)
     return _shrink_media(raw, width)
@@ -730,7 +747,7 @@ def _cache_media(key, media_type, content):
 
 
 @router.get("/ai-chat/media")
-async def ai_chat_media(src: str, w: str = ""):
+async def ai_chat_media(src: str, w: str = "", retry: str = ""):
     global _media_slots
     url = (src or "").strip()
     parsed = urlsplit(url)
@@ -738,12 +755,15 @@ async def ai_chat_media(src: str, w: str = ""):
             or parsed.username or parsed.password):
         raise HTTPException(400, "آدرس تصویر معتبر نیست.")
     width = _requested_width(w)
+    # A retry call carries ?retry=<ts>: skip the cached copy and the CDN/
+    # browser cache so the photo is fetched fresh from the provider.
+    force = bool(retry)
     key = hashlib.sha256(f"{width}\n{url}".encode("utf-8")).hexdigest()
     cached = _media_cache.get(key)
-    if cached and cached[0] > time.time():
+    if cached and cached[0] > time.time() and not force:
         _media_cache.move_to_end(key)
         return Response(cached[2], media_type=cached[1], headers=_MEDIA_HEADERS)
-    if cached:
+    if cached and (cached[0] <= time.time() or force):
         _media_cache.pop(key, None)
     if _media_slots is None:
         _media_slots = asyncio.Semaphore(_MEDIA_MAX_CONCURRENT)
@@ -753,7 +773,7 @@ async def ai_chat_media(src: str, w: str = ""):
             return await run_in_threadpool(_fetch_media_sync, target, target_width)
 
     task = _media_inflight.get(key)
-    if task is None:
+    if task is None or force:
         task = asyncio.ensure_future(_limited(url, width))
         _media_inflight[key] = task
         task.add_done_callback(lambda _task, c=key: _media_inflight.pop(c, None))
@@ -766,7 +786,10 @@ async def ai_chat_media(src: str, w: str = ""):
     if not media_type:
         raise HTTPException(415, "این نوع تصویر پشتیبانی نمی‌شود.")
     _cache_media(key, media_type, content)
-    return Response(content, media_type=media_type, headers=_MEDIA_HEADERS)
+    headers = dict(_MEDIA_HEADERS)
+    if force:
+        headers["Cache-Control"] = "no-store"
+    return Response(content, media_type=media_type, headers=headers)
 
 
 _FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")

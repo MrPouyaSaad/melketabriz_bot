@@ -5323,3 +5323,53 @@ main::-webkit-scrollbar-track { background: transparent; }
   .chat-v2 .message.is-choices-pending .flow-choice.is-pending-click::before,
   .chat-v2 .message.is-choices-pending .flow-choice.is-pending-click .flow-choice-icon::after { animation-duration: 2.4s; }
 }
+
+/* V2.22: unified retry buttons — black pill from the theme key color,
+   flat, no green/red. Icon spins while loading. */
+.pd-retry-btn, .pd-details-retry {
+  display: inline-flex; align-items: center; gap: 7px;
+  min-height: 38px; padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--key); color: var(--ink);
+  font-size: 12.5px; font-weight: 700; line-height: 1;
+  cursor: pointer; flex: none;
+  transition: opacity 180ms ease, transform 120ms ease;
+}
+.pd-retry-btn:hover:not(:disabled), .pd-details-retry:hover:not(:disabled) { opacity: .88; }
+.pd-retry-btn:active:not(:disabled), .pd-details-retry:active:not(:disabled) { transform: scale(.97); }
+.pd-retry-btn:disabled, .pd-details-retry:disabled { opacity: .55; cursor: wait; }
+.pd-retry-btn .retry-icon, .pd-details-retry .pd-retry-icon { flex: none; display: block; }
+.pd-retry-btn.is-loading .retry-icon, .pd-details-retry.is-loading .pd-retry-icon { animation: pd-retry-spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pd-retry-btn.is-loading .retry-icon, .pd-details-retry.is-loading .pd-retry-icon { animation: none; }
+}
+/* old slide retry (green pill) is gone; JS now builds .pd-retry-btn */
+.pd-slide-retry { display: none !important; }
+/* card error box: label over the retry button, centered */
+.no-image-box {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  position: absolute; inset: 0; justify-content: center; text-align: center;
+}
+.property-card-media { position: relative; }
+
+/* New chat (V2.23): same flat black theme buttons as the retry buttons.
+   The confirm button used var(--blue); it must not be blue. */
+#confirm-reset {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--key); color: var(--ink);
+  font-weight: 700;
+}
+#confirm-reset:hover:not(:disabled) { opacity: .88; }
+#confirm-reset:active:not(:disabled) { transform: scale(.97); }
+#confirm-reset:disabled { opacity: .55; cursor: wait; }
+#cancel-reset { border-radius: 999px; }
+#cancel-reset:disabled { opacity: .5; cursor: wait; }
+.reset-error {
+  min-height: 0; margin-top: 10px;
+  color: var(--danger, #b42318);
+  font-size: 12px; line-height: 1.8; text-align: center;
+}
+.reset-error:empty { display: none; }
+#reset-dialog { border-radius: 20px; }

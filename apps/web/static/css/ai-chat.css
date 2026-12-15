@@ -5435,14 +5435,15 @@ main::-webkit-scrollbar-track { background: transparent; }
 .chat-v2 .history-item .history-title-input{flex:1;min-width:0;border:1px solid var(--border);border-radius:10px;background:var(--paper);color:var(--text);padding:8px;font-size:14px}
 .chat-v2 .history-empty{padding:16px;color:var(--muted);text-align:center;font-size:13px}
 /* Details actions: stacked, full-width rows (never a cramped row) */
-#property-lightbox .pd-actions{display:grid!important;grid-template-columns:1fr;gap:8px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:none;border:0}
-#property-lightbox .pd-action{width:100%;flex:none}
+#property-lightbox .pd-actions{display:grid!important;grid-template-columns:1fr!important;gap:8px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:none;border:0}
+#property-lightbox .pd-actions .pd-action{display:flex!important;width:100%!important;flex:none!important}
 
-/* Shared listing link: share buttons on card + details panel */
-.chat-v2 .share-card-btn,.property-lightbox .pd-actions .share-btn{flex:none}
+/* Shared listing link: share buttons on card + details top bar (icon only) */
+.chat-v2 .share-card-btn{flex:none}
 .chat-v2 .share-card-btn svg{width:16px;height:16px}
-.property-lightbox .pd-actions .share-btn{background:var(--card-2);border:1px solid var(--border-2);color:var(--soft-text)}
-.property-lightbox .pd-actions .share-btn:hover:not(:disabled){filter:brightness(1.12)}
+#property-lightbox .pd-topbar .share-btn{width:44px!important;min-width:44px;padding:0!important;display:grid!important;place-items:center}
+#property-lightbox .pd-topbar .share-btn svg{display:block;width:18px;height:18px}
+#property-lightbox .pd-actions .share-btn{display:none!important}
 
 /* Stop button: true floating control, no bar behind it */
 .chat-v2 .composer-area:has(>#stop:not([hidden])){background:none;padding:0;pointer-events:none}

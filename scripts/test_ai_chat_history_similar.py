@@ -217,6 +217,11 @@ def main():
             page.screenshot(path=str(OUT / "details-stacked.png"))
             layout = page.evaluate("""() => { const a = [...document.querySelectorAll('#property-lightbox .pd-action')].map(e => e.getBoundingClientRect()); const grid = getComputedStyle(document.querySelector('#property-lightbox .pd-actions')).gridTemplateColumns; return {grid, tops: a.map(r => Math.round(r.top)), lefts: a.map(r => Math.round(r.left))}; }""")
             check("details actions stacked", len(layout["tops"]) >= 2 and len(set(layout["tops"])) == len(layout["tops"]), str(layout))
+            share_box = page.locator("#gallery-share").bounding_box()
+            share_in_actions = page.locator("#property-lightbox .pd-actions #gallery-share").count()
+            share_in_topbar = page.locator("#property-lightbox .pd-topbar #gallery-share").count()
+            share_text = page.locator("#gallery-share").inner_text().strip()
+            check("details share is topbar icon only", share_in_topbar == 1 and share_in_actions == 0 and share_box is not None and share_box["width"] <= 48 and not share_text, f"top={share_in_topbar} actions={share_in_actions} box={share_box} text={share_text!r}")
             page.keyboard.press("Escape"); page.wait_for_timeout(300)
 
             check("no page errors", errors == [], "; ".join(errors[:3]))

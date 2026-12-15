@@ -1,0 +1,311 @@
+{
+  "realm": "advisor24-ai-chat-crm",
+  "displayName": "Advisor24 AI Chat CRM",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "resetPasswordAllowed": true,
+  "userManagedAccessAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "waitIncrementSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "failureFactor": 5,
+  "passwordPolicy": "length(12) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername and passwordHistory(5)",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyInitialCounter": 0,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyPeriod": 30,
+  "otpPolicyCodeReusable": false,
+  "accessTokenLifespan": 300,
+  "accessTokenLifespanForImplicitFlow": 0,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "ssoSessionIdleTimeoutRememberMe": 0,
+  "ssoSessionMaxLifespanRememberMe": 0,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "enabledEventTypes": [
+    "LOGIN",
+    "LOGIN_ERROR",
+    "LOGOUT",
+    "LOGOUT_ERROR",
+    "CODE_TO_TOKEN",
+    "CODE_TO_TOKEN_ERROR",
+    "INTROSPECT_TOKEN",
+    "INTROSPECT_TOKEN_ERROR",
+    "REVOKE_TOKEN",
+    "REVOKE_TOKEN_ERROR",
+    "UPDATE_PASSWORD",
+    "UPDATE_PASSWORD_ERROR",
+    "UPDATE_TOTP",
+    "UPDATE_TOTP_ERROR",
+    "REMOVE_TOTP",
+    "REMOVE_TOTP_ERROR",
+    "CUSTOM_REQUIRED_ACTION",
+    "CUSTOM_REQUIRED_ACTION_ERROR"
+  ],
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "smtpServer": {},
+  "requiredActions": [
+    {
+      "alias": "CONFIGURE_TOTP",
+      "name": "Configure OTP",
+      "providerId": "CONFIGURE_TOTP",
+      "enabled": true,
+      "defaultAction": true,
+      "priority": 10,
+      "config": {}
+    },
+    {
+      "alias": "UPDATE_PASSWORD",
+      "name": "Update Password",
+      "providerId": "UPDATE_PASSWORD",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 30,
+      "config": {}
+    }
+  ],
+  "roles": {
+    "realm": [
+      {
+        "name": "AI_CHAT_CRM_SUPER_ADMIN",
+        "description": "Reserved for the future super-admin panel; panel and login are disabled in Phase 03.",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "AI_CHAT_CRM_MANAGER",
+        "description": "AI Chat CRM manager panel (axis-m4): operational customers, advisors, referrals and follow-up. No super-admin security settings.",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "AI_CHAT_CRM_ADVISOR",
+        "description": "AI Chat CRM advisor panel (orbit-c9): only assigned customers and cases.",
+        "composite": false,
+        "clientRole": false
+      }
+    ]
+  },
+  "scopeMappings": [
+    {
+      "client": "advisor24-ai-chat-crm-manager",
+      "roles": ["AI_CHAT_CRM_MANAGER"]
+    },
+    {
+      "client": "advisor24-ai-chat-crm-advisor",
+      "roles": ["AI_CHAT_CRM_ADVISOR"]
+    },
+    {
+      "client": "advisor24-ai-chat-crm-superadmin",
+      "roles": ["AI_CHAT_CRM_SUPER_ADMIN"]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "advisor24-ai-chat-crm-manager",
+      "name": "AI Chat CRM Manager (axis-m4)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "authorizationServicesEnabled": false,
+      "fullScopeAllowed": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "__AI_CHAT_CRM_MANAGER_CLIENT_SECRET__",
+      "rootUrl": "https://axis-m4.advisor24.ir",
+      "baseUrl": "/",
+      "redirectUris": [
+        "https://axis-m4.advisor24.ir/auth/callback"
+      ],
+      "webOrigins": [
+        "https://axis-m4.advisor24.ir"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://axis-m4.advisor24.ir/auth/logged-out",
+        "id.token.signed.response.alg": "RS256",
+        "access.token.signed.response.alg": "RS256",
+        "frontchannel.logout.session.required": "false"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "ai-chat-crm-realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "multivalued": "true",
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "ai-chat-crm-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "advisor24-ai-chat-crm-manager",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "advisor24-ai-chat-crm-advisor",
+      "name": "AI Chat CRM Advisor (orbit-c9)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "authorizationServicesEnabled": false,
+      "fullScopeAllowed": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "__AI_CHAT_CRM_ADVISOR_CLIENT_SECRET__",
+      "rootUrl": "https://orbit-c9.advisor24.ir",
+      "baseUrl": "/",
+      "redirectUris": [
+        "https://orbit-c9.advisor24.ir/auth/callback"
+      ],
+      "webOrigins": [
+        "https://orbit-c9.advisor24.ir"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://orbit-c9.advisor24.ir/auth/logged-out",
+        "id.token.signed.response.alg": "RS256",
+        "access.token.signed.response.alg": "RS256",
+        "frontchannel.logout.session.required": "false"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "ai-chat-crm-realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "multivalued": "true",
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "ai-chat-crm-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "advisor24-ai-chat-crm-advisor",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "advisor24-ai-chat-crm-superadmin",
+      "name": "AI Chat CRM Super Admin (nexus-k7) - reserved, disabled",
+      "enabled": false,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "authorizationServicesEnabled": false,
+      "fullScopeAllowed": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "__AI_CHAT_CRM_SUPERADMIN_CLIENT_SECRET__",
+      "rootUrl": "https://nexus-k7.advisor24.ir",
+      "baseUrl": "/",
+      "redirectUris": [
+        "https://nexus-k7.advisor24.ir/auth/callback"
+      ],
+      "webOrigins": [
+        "https://nexus-k7.advisor24.ir"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://nexus-k7.advisor24.ir/auth/logged-out",
+        "id.token.signed.response.alg": "RS256",
+        "access.token.signed.response.alg": "RS256"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "ai-chat-crm-realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "multivalued": "true",
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "ai-chat-crm-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "advisor24-ai-chat-crm-superadmin",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": []
+}

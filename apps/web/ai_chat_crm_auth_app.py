@@ -140,7 +140,7 @@ def create_app(
         response = await call_next(request)
         for name, value in _SECURITY_HEADERS.items():
             response.headers[name] = value
-        if request.url.path in ("/", "/login", "/advisors", "/activate"):
+        if request.url.path in ("/", "/login", "/advisors", "/activate", "/panel") or request.url.path.startswith("/panel"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
                 "img-src 'self' data:; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
@@ -419,6 +419,45 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             if not can(ctx, "advisors.manage"):
                 raise AuthError(403, "insufficient permission")
             return arepo
+
+        @app.get("/panel", include_in_schema=False, dependencies=[Depends(current_session)])
+        def manager_panel_page():
+            return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "manager" / "panel.html")
+
+        @app.get("/api/manager/overview")
+        def manager_overview(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
+            from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            _eng = getattr(repository, "engine", None)
+            counts = {"customers": 0, "demands": 0, "visits_today": 0,
+                      "open_conversations": 0, "due_tasks": 0, "active_advisors": 0}
+            recent: list = []
+            if _eng is not None:
+                _repo = _AR(_eng)
+                _all = _repo.list("")
+                counts["active_advisors"] = sum(1 for a in _all if a["status"] == "active")
+                recent = _all[:5]
+            return {"ok": True, **counts, "recent_advisors": recent,
+                    "note": "اعداد مشتری، تقاضا، بازدید، مکالمه و وظیفه پس از اتصال سرویس در مرحلهٔ هشتم مقدار واقعی می‌گیرند و فعلاً صفر هستند."}
+
+        _SECTIONS = {"conversations", "customers", "demands", "visits", "tasks", "ads", "campaigns", "reports", "ai"}
+
+        @app.get("/api/manager/sections/{name}")
+        def manager_section(name: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
+            if name not in _SECTIONS:
+                raise AuthError(404, "section not found")
+            return {"ok": True, "items": [], "empty_text": "موردی ثبت نشده است.", "ready_for_phase8": True}
+
+        @app.get("/api/manager/settings")
+        def manager_settings(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
+            def _set(key: str) -> str:
+                return "تنظیم شده" if str(environment.get(key, "")).strip() else "تنظیم نشده"
+            return {"ok": True, "settings": {
+                "احراز هویت (کلید رمزنگاری نشست)": _set("AI_CHAT_CRM_TOKEN_ENCRYPTION_KEY"),
+                "احراز هویت مدیر": _set("AI_CHAT_CRM_MANAGER_OIDC_CLIENT_SECRET"),
+                "احراز هویت مشاور": _set("AI_CHAT_CRM_ADVISOR_OIDC_CLIENT_SECRET"),
+                "مدیر Keycloak (ایجاد حساب مشاور)": _set("AI_CHAT_CRM_KEYCLOAK_ADMIN_PASSWORD"),
+                "بات بله (ارسال دعوت‌نامه)": _set("AI_CHAT_CRM_BALE_BOT_TOKEN") or _set("BALE_TOKEN"),
+            }}
 
         @app.get("/advisors", include_in_schema=False, dependencies=[Depends(current_session)])
         def advisors_page():

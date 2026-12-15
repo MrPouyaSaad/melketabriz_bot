@@ -1,0 +1,42 @@
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0D47A1">
+<title>مشاور24 | پنل مدیر</title>
+<link rel="manifest" href="/panel-assets/manager/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/panel-assets/manager/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/panel-assets/manager/panel.css"></head><body>
+<div class="layout">
+<aside class="sidebar" id="sidebar">
+ <div class="brand"><img src="/panel-assets/manager/logo.png" alt="مشاور24"><div><b>مشاور24</b><small>پنل مدیر · سامانه هوشمند ملک تبریز</small></div></div>
+ <nav class="nav" id="nav" aria-label="منوی اصلی"></nav>
+ <div class="row" style="margin-top:18px"><button class="btn ghost small" id="logoutBtn">خروج از حساب</button></div>
+</aside>
+<main class="main">
+ <div class="topbar"><div><button class="btn small menu-btn" id="menuBtn">☰ منو</button> <h1 id="title" style="display:inline">نمای کلی</h1><div class="sub">پنل مدیریت · axis-m4.advisor24.ir</div></div></div>
+
+ <section class="page" id="page-overview">
+  <div class="card"><div class="grid" id="ovStats"></div></div>
+  <div class="card"><h2>آخرین مشاوران</h2><div id="ovRecent"></div></div>
+ </section>
+
+ <section class="page" id="page-conversations"><div class="card"><input placeholder="جست‌وجو در مکالمات…" aria-label="جست‌وجو"><div class="row"><button class="btn small">همه</button><button class="btn small">باز</button><button class="btn small">بسته</button></div><div id="list-conversations"></div></div></section>
+ <section class="page" id="page-customers"><div class="card"><input placeholder="جست‌وجوی مشتری…" aria-label="جست‌وجوی مشتری"><div class="row"><button class="btn small">همه</button><button class="btn small">خریدار</button><button class="btn small">فروشنده</button><button class="btn small">اجاره</button></div><div id="list-customers"></div></div></section>
+ <section class="page" id="page-demands"><div class="card"><input placeholder="جست‌وجوی تقاضا…" aria-label="جست‌وجوی تقاضا"><div class="row"><button class="btn small">همه</button><button class="btn small">فعال</button><button class="btn small">در انتظار</button><button class="btn small">بایگانی</button></div><div id="list-demands"></div></div></section>
+ <section class="page" id="page-visits"><div class="card"><input type="date" aria-label="تاریخ بازدید"><div class="row"><button class="btn small">امروز</button><button class="btn small">این هفته</button><button class="btn small">همه</button></div><div id="list-visits"></div></div></section>
+
+ <section class="page" id="page-advisors">
+  <div class="card"><h2>ایجاد مشاور</h2>
+   <form id="advCreate"><div id="advFields"></div><button class="btn" type="submit">ایجاد مشاور و ارسال دعوت‌نامه</button></form></div>
+  <div class="card"><input id="aq" placeholder="جست‌وجو: نام، موبایل، نام کاربری، شناسه بله" aria-label="جست‌وجوی مشاور"><div id="advBody"></div></div>
+ </section>
+
+ <section class="page" id="page-tasks"><div class="card"><input placeholder="جست‌وجوی وظیفه…" aria-label="جست‌وجوی وظیفه"><div class="row"><button class="btn small">همه</button><button class="btn small">امروز</button><button class="btn small">سررسید گذشته</button><button class="btn small">انجام‌شده</button></div><div id="list-tasks"></div></div></section>
+ <section class="page" id="page-ads"><div class="card"><input placeholder="جست‌وجوی آگهی…" aria-label="جست‌وجوی آگهی"><div class="row"><button class="btn small">همه</button><button class="btn small">منتشرشده</button><button class="btn small">پیش‌نویس</button></div><div id="list-ads"></div></div></section>
+ <section class="page" id="page-campaigns"><div class="card"><input placeholder="جست‌وجوی کمپین…" aria-label="جست‌وجوی کمپین"><div class="row"><button class="btn">ساخت لینک جدید</button><button class="btn small ghost">همه</button><button class="btn small ghost">فعال</button></div><div id="list-campaigns"></div></div></section>
+ <section class="page" id="page-reports"><div class="card"><div class="row"><select aria-label="بازه گزارش"><option>۷ روز اخیر</option><option>۳۰ روز اخیر</option><option>امسال</option></select><button class="btn small">به‌روزرسانی</button></div><div id="list-reports"></div></div></section>
+ <section class="page" id="page-ai"><div class="card"><div class="row"><button class="btn small">دستیارها</button><button class="btn small ghost">قالب پاسخ</button><button class="btn small ghost">لاگ گفت‌وگو</button></div><div id="list-ai"></div></div></section>
+ <section class="page" id="page-settings"><div class="card"><h2>تنظیمات سامانه</h2><div id="setBody"></div></div></section>
+</main></div>
+<div class="toast" id="toast"></div>
+<script src="/panel-assets/manager/panel.js"></script>
+</body></html>

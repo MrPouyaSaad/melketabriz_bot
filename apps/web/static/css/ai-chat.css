@@ -5415,3 +5415,8 @@ main::-webkit-scrollbar-track { background: transparent; }
 .chat-v2 .share-card-btn svg{width:16px;height:16px}
 .property-lightbox .pd-actions .share-btn{background:var(--card-2);border:1px solid var(--border-2);color:var(--soft-text)}
 .property-lightbox .pd-actions .share-btn:hover:not(:disabled){filter:brightness(1.12)}
+
+/* Stop button: true floating control, no bar behind it */
+.chat-v2 .composer-area:has(>#stop:not([hidden])){background:none;padding:0;pointer-events:none}
+.chat-v2 .composer-area:has(>#stop:not([hidden]))>#stop{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:12;margin:0;min-height:36px;padding:7px 16px;pointer-events:auto;background:color-mix(in srgb,var(--paper) 72%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 4px 16px #00000012}
+.chat-v2 .composer-area:has(>#stop:not([hidden]))>#stop:active{transform:translateX(-50%) scale(.97)}

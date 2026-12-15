@@ -62,6 +62,43 @@ $featureModules = @{
         affectedServices = @("WEB_UNIT")
         requirementsFile = "requirements-ai-chat.txt"
     }
+    "ai_chat_crm" = @{
+        requiredFiles = @(
+            "apps\web\ai_chat_crm_auth_app.py",
+            "apps\web\main.py",
+            "apps\web\templates\admin_reporter.html",
+            "apps\web\static\js\reporter-admin.js",
+            "apps\web\static\js\reporter-recipients.js",
+            "apps\web\static\css\reporter-recipients.css",
+            "core\ai_chat_crm_auth.py",
+            "core\ai_chat_crm_authorization.py",
+            "core\ai_chat_crm_keycloak_admin.py",
+            "core\ai_chat_crm_superadmin.py",
+            "core\ai_chat_crm_advisors.py",
+            "core\ai_chat_crm_advisor_work.py",
+            "core\ai_chat_crm_data.py",
+            "core\ai_chat_crm_reporter.py",
+            "core\ai_chat_crm_bale.py",
+            "core\ai_chat_crm_bale_link.py",
+            "core\ai_chat_crm.py",
+            "core\ai_chat_reporter_access.py",
+            "core\security.py",
+            "core\db.py",
+            "core\models.py",
+            "core\app_logging.py",
+            "ai_chat_reporter_worker.py",
+            "bot\reporter_handler.py",
+            "deploy\run_ai_chat_crm_panel.py",
+            "deploy\advisor24-ai-chat-crm@.service",
+            "deploy\advisor24-ai-chat-reporter@.service",
+            "deploy\release.py",
+            "scripts\deployment_preflight.py",
+            "deploy\keycloak\advisor24-ai-chat-crm-realm.json"
+        )
+        requiredPackages = @("fastapi", "uvicorn", "sqlalchemy", "cryptography", "requests", "baleRobot")
+        affectedServices = @("CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT")
+        requirementsFile = ""
+    }
     "search_pagination" = @{
         requiredFiles = @(
             "bot\api_client.py",

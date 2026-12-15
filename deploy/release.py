@@ -89,6 +89,48 @@ FEATURE_RELEASE_MODULES = {
             "bale_csp_verified",
         },
     },
+    "ai_chat_crm": {
+        "required_files": [
+            "apps/web/ai_chat_crm_auth_app.py",
+            "apps/web/main.py",
+            "apps/web/templates/admin_reporter.html",
+            "apps/web/static/js/reporter-admin.js",
+            "apps/web/static/js/reporter-recipients.js",
+            "apps/web/static/css/reporter-recipients.css",
+            "core/ai_chat_crm_auth.py",
+            "core/ai_chat_crm_authorization.py",
+            "core/ai_chat_crm_keycloak_admin.py",
+            "core/ai_chat_crm_superadmin.py",
+            "core/ai_chat_crm_advisors.py",
+            "core/ai_chat_crm_advisor_work.py",
+            "core/ai_chat_crm_data.py",
+            "core/ai_chat_crm_reporter.py",
+            "core/ai_chat_crm_bale.py",
+            "core/ai_chat_crm_bale_link.py",
+            "core/ai_chat_crm.py",
+            "core/ai_chat_reporter_access.py",
+            "core/security.py",
+            "core/db.py",
+            "core/models.py",
+            "core/app_logging.py",
+            "ai_chat_reporter_worker.py",
+            "bot/reporter_handler.py",
+            "deploy/run_ai_chat_crm_panel.py",
+            "deploy/advisor24-ai-chat-crm@.service",
+            "deploy/advisor24-ai-chat-reporter@.service",
+            "deploy/release.py",
+            "scripts/deployment_preflight.py",
+            "deploy/keycloak/advisor24-ai-chat-crm-realm.json",
+        ],
+        "required_packages": ["fastapi", "uvicorn", "sqlalchemy", "cryptography", "requests", "baleRobot"],
+        "affected_services": ["CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT"],
+        "unit_templates": {
+            "advisor24-ai-chat-crm@.service": "CRM_MANAGER_UNIT",
+            "advisor24-ai-chat-reporter@.service": "AI_CHAT_REPORTER_UNIT",
+        },
+        "sqlite_backup_env": "AI_CHAT_DB_PATH",
+        "human_evidence_impacts": ("runtime_topology",),
+    },
     "search_pagination": {
         "required_files": [
             "bot/api_client.py",
@@ -646,6 +688,15 @@ def stop_units(config: dict[str, str]) -> None:
 
 
 def install_units(config: dict[str, str], release: Path) -> None:
+    if config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE and config.get("FEATURE_MODULE") == "ai_chat_crm":
+        unit_root = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system"))
+        for name in unit_templates(config):
+            source = release / "deploy" / name
+            if not source.is_file():
+                raise ReleaseError(f"required systemd template missing: {name}")
+            run_command(config, f"install-{name}", ["install", "-m", "0644", str(source), str(unit_root / name)])
+        run_command(config, "systemd-daemon-reload", ["systemctl", "daemon-reload"])
+        return
     if config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
         # AI Chat reuses the installed web unit. Never replace its reviewed settings.
         for name, unit in unit_templates(config).items():

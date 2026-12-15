@@ -359,6 +359,13 @@ try {
                 @('scripts/smoke_release_flow.py'),
                 @('scripts/deployment_preflight.py', '--self-test')
             )
+        } elseif ($FeatureModule -eq 'ai_chat_crm') {
+            $commands = @(
+                @('scripts/smoke_release_pipeline.py'),
+                @('scripts/smoke_release_controls.py'),
+                @('scripts/smoke_release_flow.py'),
+                @('scripts/deployment_preflight.py', '--self-test')
+            )
         } elseif ($FeatureModule -eq 'ai_chat') {
             $commands = @(
                 @('scripts/test_feature_release.py'),

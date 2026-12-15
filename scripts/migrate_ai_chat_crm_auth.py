@@ -10,13 +10,14 @@ import sys
 
 from sqlalchemy import inspect
 
+from core.ai_chat_crm_advisors import ADVISOR_TABLES, _metadata as _advisor_metadata
 from core.ai_chat_crm_auth import AUTH_TABLES, _metadata
 from core.db import engine
 
 
 def missing_tables() -> list[str]:
     inspector = inspect(engine)
-    return [table.name for table in AUTH_TABLES if not inspector.has_table(table.name)]
+    return [t.name for t in (*AUTH_TABLES, *ADVISOR_TABLES) if not inspector.has_table(t.name)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,6 +33,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Read-only check. Re-run with --apply after backup and owner approval.")
         return 1
     _metadata.create_all(engine, tables=list(AUTH_TABLES), checkfirst=True)
+    _advisor_metadata.create_all(engine, tables=list(ADVISOR_TABLES), checkfirst=True)
     remaining = missing_tables()
     if remaining:
         print("Failed to create: " + ", ".join(remaining), file=sys.stderr)

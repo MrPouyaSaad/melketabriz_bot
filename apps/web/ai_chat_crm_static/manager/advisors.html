@@ -1,0 +1,41 @@
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مشاور24 | مدیریت مشاوران</title>
+<link rel="stylesheet" href="/panel-assets/login.css">
+<style>body{display:block;padding:20px}.wrap{max-width:1000px;margin:0 auto}.card{text-align:right;margin-bottom:16px}
+input{width:100%;padding:11px;margin:5px 0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.25);color:#fff;font-family:inherit}
+label{font-size:13px;color:#b9c4e8}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.btn{width:auto;padding:9px 14px;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:9px;border-bottom:1px solid rgba(255,255,255,.1);text-align:right}.small{background:rgba(255,255,255,.08)!important}
+.badge-s{color:#34d399}.badge-f{color:#f87171}.badge-p{color:#fbbf24}</style></head><body>
+<div class="wrap"><section class="card"><h1>مدیریت مشاوران</h1>
+<input id="q" placeholder="جست‌وجو: نام، موبایل، نام کاربری، شناسه بله">
+<form id="create"><div id="fields"></div>
+<button class="btn" type="submit">ایجاد مشاور و ارسال دعوت‌نامه</button></form>
+<p class="note" id="msg"></p></section>
+<section class="card"><table><thead><tr><th>مشاور</th><th>موبایل</th><th>نام کاربری</th><th>وضعیت حساب</th><th>وضعیت ارسال</th><th>عملیات</th></tr></thead><tbody id="body"></tbody></table></section></div>
+<script>
+const csrf=document.cookie.split('; ').find(c=>c.includes('_csrf='))?.split('=')[1]||'';
+const H={'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(csrf)};
+const fields=[['first_name','نام'],['last_name','نام خانوادگی'],['mobile','شماره موبایل (09…)'],['bale_user_id','شناسه تأییدشده کاربر در بله'],['username','نام کاربری (خالی = تولید خودکار)']];
+document.getElementById('fields').innerHTML=fields.map(([k,l])=>`<label>${l}</label><input name="${k}" ${k==='username'?'dir="ltr"':''}>`).join('');
+const form2obj=f=>Object.fromEntries(new FormData(f));
+async function load(){const r=await fetch('/api/manager/advisors?q='+encodeURIComponent(document.getElementById('q').value));const d=await r.json();
+ document.getElementById('body').innerHTML=(d.items||[]).map(a=>`<tr><td>${a.first_name} ${a.last_name}</td><td dir="ltr">${a.mobile}</td><td dir="ltr">${a.username}</td><td>${a.status}</td>
+ <td class="badge-${a.invite_delivery_status==='sent'?'s':a.invite_delivery_status==='failed'?'f':'p'}">${a.invite_delivery_status}</td>
+ <td><div class="row">
+ <button class="btn small" onclick="act(${a.id},'status',{enabled:${a.status==='disabled'?'true':'false'}})">${a.status==='disabled'?'فعال‌سازی':'غیرفعال‌سازی'}</button>
+ <button class="btn small" onclick="act(${a.id},'resend-invite',{})">ارسال مجدد دعوت‌نامه</button>
+ <button class="btn small" onclick="act(${a.id},'password-reset',{})">بازیابی رمز عبور</button>
+ <button class="btn small" onclick="act(${a.id},'revoke-sessions',{})">لغو نشست‌ها</button>
+ <button class="btn small" onclick="edit(${a.id},'${a.first_name}','${a.last_name}','${a.mobile}','${a.bale_user_id}')">ویرایش</button>
+ </div></td></tr>`).join('')||'<tr><td colspan="6">مشاوری ثبت نشده است.</td></tr>';}
+async function act(id,path,body){const r=await fetch(`/api/manager/advisors/${id}/${path}`,{method:'POST',headers:H,body:JSON.stringify(body)});
+ document.getElementById('msg').textContent=r.ok?'انجام شد.':'خطا: '+r.status;load();}
+async function edit(id,fn,ln,mob,bale){const f=prompt('نام',fn),l=prompt('نام خانوادگی',ln),m=prompt('موبایل',mob),b=prompt('شناسه بله',bale);
+ if(!f||!l||!m||!b)return;const r=await fetch(`/api/manager/advisors/${id}`,{method:'PUT',headers:H,body:JSON.stringify({first_name:f,last_name:l,mobile:m,bale_user_id:b})});
+ document.getElementById('msg').textContent=r.ok?'ویرایش ذخیره شد.':'خطا: '+r.status;load();}
+document.getElementById('create').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/manager/advisors',{method:'POST',headers:H,body:JSON.stringify(form2obj(e.target))});
+ const d=await r.json().catch(()=>({}));document.getElementById('msg').textContent=r.ok?('حساب ایجاد شد. ارسال دعوت‌نامه: '+(d.invite_sent?'موفق':'ناموفق — از دکمهٔ ارسال مجدد استفاده کنید.')):('خطا: '+(d.detail||r.status));load();};
+document.getElementById('q').oninput=load;load();
+</script></body></html>

@@ -91,6 +91,8 @@ def create_app(
     clock: Callable[[], float] = time.time,
     session_ttl: int | None = None,
     idle_ttl: int | None = None,
+    keycloak_admin=None,
+    bale_sender=None,
 ) -> FastAPI:
     """Create one isolated panel application."""
     definition = PANELS.get(panel)
@@ -118,6 +120,8 @@ def create_app(
     app.state.crm_oidc_factory = oidc_factory
     app.state.crm_oidc = None
     app.state.crm_oidc_key = None
+    app.state.crm_bale_sender = bale_sender
+    app.state.crm_keycloak_admin = keycloak_admin
     app.state.crm_session_ttl = session_ttl
     app.state.crm_idle_ttl = idle_ttl
 
@@ -136,7 +140,7 @@ def create_app(
         response = await call_next(request)
         for name, value in _SECURITY_HEADERS.items():
             response.headers[name] = value
-        if request.url.path in ("/", "/login"):
+        if request.url.path in ("/", "/login", "/advisors", "/activate"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
                 "img-src 'self' data:; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
@@ -381,6 +385,187 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
         response.delete_cookie(definition.session_cookie, path="/")
         response.delete_cookie(definition.csrf_cookie, path="/")
         return response
+
+    if panel == PANEL_MANAGER:
+        from core.ai_chat_crm_advisors import (AdvisorRepository, check_invite_contract,
+            generate_username, invite_link, make_invite, validate_advisor_input)
+        from core.ai_chat_crm_authorization import require_role_assignment
+        from core.ai_chat_crm_bale import send_invite_via_bale
+        from core.ai_chat_crm_keycloak_admin import KeycloakAdminClient, KeycloakAdminUnavailable
+        from core.ai_chat_crm_auth import ROLE_ADVISOR
+        import hashlib as _hl
+
+        if getattr(app.state, "crm_advisor_repo", None) is None:
+            _eng = getattr(repository, "engine", None)
+            app.state.crm_advisor_repo = AdvisorRepository(_eng) if _eng is not None else None
+        arepo = app.state.crm_advisor_repo
+
+        def _admin(request: Request):
+            return getattr(request.app.state, "crm_keycloak_admin", None) or KeycloakAdminClient(environment)
+
+        async def _send_invite(request: Request, advisor: dict) -> bool:
+            raw, thash, exp = make_invite(int(clock()))
+            check_invite_contract(advisor["username"], advisor["bale_user_id"], thash, exp, int(clock()))
+            arepo.set_invite(advisor["id"], thash, exp, int(clock()))
+            ok = await send_invite_via_bale(advisor["bale_user_id"], advisor["username"],
+                                            invite_link(raw), env=environment,
+                                            sender=getattr(request.app.state, "crm_bale_sender", None))
+            arepo.set_delivery(advisor["id"], "sent" if ok else "failed", int(clock()))
+            return ok
+
+        def _mgr(request: Request, ctx):
+            if arepo is None:
+                raise AuthError(503, "Service unavailable")
+            if not can(ctx, "advisors.manage"):
+                raise AuthError(403, "insufficient permission")
+            return arepo
+
+        @app.get("/advisors", include_in_schema=False, dependencies=[Depends(current_session)])
+        def advisors_page():
+            return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "manager" / "advisors.html")
+
+        @app.get("/api/manager/advisors")
+        def list_advisors(request: Request, q: str = "", context: SessionContext = Depends(permission_dependency("advisors.manage"))):
+            return {"items": _mgr(request, context).list(q)}
+
+        @app.post("/api/manager/advisors")
+        async def create_advisor(request: Request, context: SessionContext = Depends(csrf_session)):
+            repo = _mgr(request, context)
+            require_role_assignment(context, ROLE_ADVISOR)
+            try:
+                data = await request.json()
+                v = validate_advisor_input(str(data.get("first_name","")), str(data.get("last_name","")),
+                    str(data.get("mobile","")), str(data.get("bale_user_id","")), str(data.get("username","") or ""))
+            except (ValueError, Exception) as exc:
+                raise AuthError(400, str(exc) if isinstance(exc, ValueError) else "invalid advisor data") from None
+            username = v["username"] or generate_username(v["first_name"], v["last_name"], repo.username_exists)
+            if repo.username_exists(username):
+                raise AuthError(409, "username already exists")
+            try:
+                subject = _admin(request).create_advisor(username, v["first_name"], v["last_name"])
+            except KeycloakAdminUnavailable:
+                raise AuthError(503, "advisor account service is unavailable") from None
+            now = int(clock())
+            advisor = repo.create({**v, "username": username, "keycloak_subject": subject,
+                "status": "pending_activation", "created_by_subject": context.subject,
+                "created_at": now, "updated_at": now})
+            _service(request).audit("account_created", "success", subject=subject, username=username,
+                role=ROLE_ADVISOR, ip=_client_ip(request), detail={"advisor_id": advisor["id"]})
+            sent = await _send_invite(request, advisor)
+            return JSONResponse({**repo.get(advisor["id"]), "invite_sent": sent}, status_code=201)
+
+        @app.put("/api/manager/advisors/{advisor_id}")
+        async def update_advisor(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
+            repo = _mgr(request, context)
+            current = repo.get(advisor_id)
+            if not current:
+                raise AuthError(404, "advisor not found")
+            data = await request.json()
+            try:
+                v = validate_advisor_input(str(data.get("first_name", current["first_name"])),
+                    str(data.get("last_name", current["last_name"])), str(data.get("mobile", current["mobile"])),
+                    str(data.get("bale_user_id", current["bale_user_id"])), str(data.get("username", "") or ""))
+            except ValueError as exc:
+                raise AuthError(400, str(exc)) from None
+            values = {k: v[k] for k in ("first_name", "last_name", "mobile", "bale_user_id")}
+            if v["username"] and v["username"] != current["username"]:
+                if repo.username_exists(v["username"]):
+                    raise AuthError(409, "username already exists")
+                values["username"] = v["username"]
+            return repo.update(advisor_id, values, int(clock()))
+
+        @app.post("/api/manager/advisors/{advisor_id}/status")
+        async def set_advisor_status(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
+            repo = _mgr(request, context)
+            current = repo.get(advisor_id)
+            if not current:
+                raise AuthError(404, "advisor not found")
+            data = await request.json()
+            enabled = bool(data.get("enabled"))
+            if not enabled and not can(context, "accounts.disable_advisor"):
+                raise AuthError(403, "insufficient permission")
+            try:
+                if current["keycloak_subject"]:
+                    _admin(request).set_enabled(current["keycloak_subject"], enabled)
+            except KeycloakAdminUnavailable:
+                raise AuthError(503, "advisor account service is unavailable") from None
+            status = "active" if enabled and current["status"] != "pending_activation" else ("pending_activation" if enabled else "disabled")
+            repo.update(advisor_id, {"status": status}, int(clock()))
+            if not enabled:
+                repo.revoke_sessions(current["keycloak_subject"], "advisor_disabled", int(clock()))
+            _service(request).audit("account_disabled", "success", subject=current["keycloak_subject"],
+                username=current["username"], ip=_client_ip(request), detail={"enabled": enabled})
+            return repo.get(advisor_id)
+
+        @app.post("/api/manager/advisors/{advisor_id}/revoke-sessions")
+        async def revoke_advisor_sessions(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
+            repo = _mgr(request, context)
+            current = repo.get(advisor_id)
+            if not current:
+                raise AuthError(404, "advisor not found")
+            count = repo.revoke_sessions(current["keycloak_subject"], "admin_revoked", int(clock()))
+            if current["keycloak_subject"]:
+                _admin(request).logout_user(current["keycloak_subject"])
+            return {"ok": True, "revoked": count}
+
+        @app.post("/api/manager/advisors/{advisor_id}/resend-invite")
+        async def resend_advisor_invite(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
+            repo = _mgr(request, context)
+            current = repo.get(advisor_id)
+            if not current:
+                raise AuthError(404, "advisor not found")
+            if current["status"] == "disabled":
+                raise AuthError(409, "advisor account is disabled")
+            sent = await _send_invite(request, current)
+            return {**repo.get(advisor_id), "invite_sent": sent}
+
+        @app.post("/api/manager/advisors/{advisor_id}/password-reset")
+        async def reset_advisor_password(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
+            repo = _mgr(request, context)
+            current = repo.get(advisor_id)
+            if not current or not current["keycloak_subject"]:
+                raise AuthError(404, "advisor not found")
+            try:
+                _admin(request).reset_password_required(current["keycloak_subject"])
+            except KeycloakAdminUnavailable:
+                raise AuthError(503, "advisor account service is unavailable") from None
+            repo.revoke_sessions(current["keycloak_subject"], "password_reset", int(clock()))
+            return {"ok": True, "must_set_password_on_next_login": True}
+
+    if panel == PANEL_ADVISOR:
+        @app.get("/activate", include_in_schema=False)
+        def activate_page():
+            return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "advisor" / "activate.html")
+
+        @app.post("/api/advisor/activate")
+        async def activate_advisor(request: Request):
+            import hashlib as _h2
+            from core.ai_chat_crm_advisors import AdvisorRepository
+            from core.ai_chat_crm_keycloak_admin import KeycloakAdminClient as _KC
+            _eng = getattr(request.app.state.crm_repository, "engine", None)
+            if _eng is None:
+                raise AuthError(503, "Service unavailable")
+            repo = AdvisorRepository(_eng)
+            data = await request.json()
+            raw = str(data.get("token", ""))
+            password = str(data.get("password", ""))
+            if len(password) < 10:
+                raise AuthError(400, "password is too short")
+            digest = _h2.sha256(raw.encode()).hexdigest()
+            now = int(clock())
+            advisor = repo.get_by_token_hash(digest)
+            if not advisor or advisor["status"] != "pending_activation" or advisor["invite_expires_at"] <= now:
+                raise AuthError(400, "invalid or expired activation link")
+            admin = getattr(request.app.state, "crm_keycloak_admin", None) or _KC(environment)
+            try:
+                admin.set_password(advisor["keycloak_subject"], password, temporary=False)
+                admin.clear_required_action(advisor["keycloak_subject"], "UPDATE_PASSWORD")
+                admin.set_enabled(advisor["keycloak_subject"], True)
+            except Exception:
+                raise AuthError(503, "advisor account service is unavailable") from None
+            if not repo.consume_invite(advisor["id"], digest, now):
+                raise AuthError(400, "invalid or expired activation link")
+            return {"ok": True}
 
     if panel == PANEL_MANAGER:
         @app.get("/api/manager/access-check")

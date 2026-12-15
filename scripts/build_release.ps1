@@ -236,9 +236,19 @@ try {
         Copy-Item -LiteralPath $preflightPySource -Destination $preflightPyDest -Force
         
         # Copy deploy systemd templates (only web for ai_chat)
+        $templateNames = @()
         foreach ($svc in $module.affectedServices) {
-            $serviceName = $svc -replace '_UNIT$',''
-            $templateName = "deploy/advisor24-$($serviceName.ToLowerInvariant())@.service"
+            if ($svc -like 'CRM*' -and $templateNames -notcontains 'ai-chat-crm') { $templateNames += 'ai-chat-crm' }
+            elseif ($svc -eq 'AI_CHAT_REPORTER_UNIT' -and $templateNames -notcontains 'ai-chat-reporter') { $templateNames += 'ai-chat-reporter' }
+            elseif ($svc -eq 'AI_CHAT_VISIT_UNIT' -and $templateNames -notcontains 'ai-chat-visit') { $templateNames += 'ai-chat-visit' }
+            else {
+                $serviceName = $svc -replace '_UNIT$',''
+                $derived = "deploy/advisor24-$($serviceName.ToLowerInvariant())@.service"
+                if ($templateNames -notcontains $derived) { $templateNames += $derived }
+            }
+        }
+        foreach ($templateName in $templateNames) {
+            if ($templateName -notlike 'deploy/*') { $templateName = "deploy/advisor24-$templateName@.service" }
             $templateSource = Join-Path $ProjectRoot $templateName
             if (Test-Path -LiteralPath $templateSource) {
                 $templateDest = Join-Path $stage $templateName

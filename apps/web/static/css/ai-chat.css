@@ -5409,3 +5409,9 @@ main::-webkit-scrollbar-track { background: transparent; }
 .chat-v2 #stop{background:color-mix(in srgb,var(--paper) 78%,transparent);color:var(--text);border:1px solid #8886;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 4px 18px #00000014}
 [data-theme="dark"] .chat-v2 #stop{background:#ffffff1a;border-color:#ffffff33;color:#fff}
 .chat-v2 .to-bottom{background:color-mix(in srgb,var(--paper) 78%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 4px 18px #00000014}
+
+/* Shared listing link: share buttons on card + details panel */
+.chat-v2 .share-card-btn,.property-lightbox .pd-actions .share-btn{flex:none}
+.chat-v2 .share-card-btn svg{width:16px;height:16px}
+.property-lightbox .pd-actions .share-btn{background:var(--card-2);border:1px solid var(--border-2);color:var(--soft-text)}
+.property-lightbox .pd-actions .share-btn:hover:not(:disabled){filter:brightness(1.12)}

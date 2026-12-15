@@ -593,6 +593,63 @@ def _load_property_details_sync(code):
     return _public_property_details(code, result.get("specifications") or {})
 
 
+@router.get("/ai-chat/a/{property_code}", include_in_schema=False)
+async def shared_ad_page(request: Request, property_code: str):
+    # A shared link opens the normal chat page. The client reads `?ad=`
+    # (and this clean path) and shows that one card + details itself.
+    await service_context(request)
+    return FileResponse(
+        ROOT / "templates" / "ai_chat.html",
+        headers={
+            **HEADERS,
+            "Content-Security-Policy": (
+                "default-src 'none'; script-src 'self' 'sha256-SA+BA0G9J3NjOKduA5laXOOjlav627dFwjjWDh2hmdQ='; style-src 'self'; font-src 'self'; media-src 'self'; "
+                "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
+                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+            ),
+        },
+    )
+
+
+@router.get("/ai-chat/shared/{property_code}")
+async def shared_property(request: Request, property_code: str):
+    """Public, read-only one-card payload for a shared listing link.
+
+    Anyone who opens the link gets the same public card a search would
+    show. No session, conversation or ownership is required, and the
+    payload carries only the public DTO. Explicitly unpublished or
+    expired listings are never served; an unknown publication state is
+    served only for this request and is not cached.
+    """
+    check_origin(request)
+    workspace, _, _cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    if not re.fullmatch(r"[0-9]{1,32}", property_code):
+        raise HTTPException(422, "کد فایل معتبر نیست.")
+    cached = _property_details_cache.get(property_code)
+    if cached and cached[0] > time.time():
+        return JSONResponse(cached[1], headers=HEADERS)
+    task = _property_details_inflight.get(property_code)
+    if task is None:
+        task = asyncio.ensure_future(run_in_threadpool(_load_property_details_sync, property_code))
+        _property_details_inflight[property_code] = task
+        task.add_done_callback(
+            lambda _task, c=property_code: _property_details_inflight.pop(c, None))
+    try:
+        payload = await task
+    except Exception:
+        logger.warning("shared property load failed code=%s", property_code)
+        raise HTTPException(503, "جزئیات ملک موقتاً در دسترس نیست؛ دوباره تلاش کن.") from None
+    if not payload:
+        raise HTTPException(404, "این فایل یافت نشد.")
+    if payload.get("publication_state") == "unpublished":
+        raise HTTPException(404, "این فایل دیگر منتشر نیست.")
+    if payload.get("publication_state") == "published":
+        _property_details_cache[property_code] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
+    return JSONResponse(payload, headers=HEADERS)
+
+
 @router.get("/ai-chat/organization/cards/{property_code}/details")
 @router.get("/ai-chat/cards/{property_code}/details")
 async def property_card_details(request: Request, property_code: str):

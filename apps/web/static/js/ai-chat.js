@@ -65,6 +65,10 @@
     }
   });
   $('property-lightbox-dots')?.addEventListener('click', onGalleryDotClick);
+  $('gallery-share')?.addEventListener('click', () => {
+    if (!lightboxCard || !lightboxCard.code) { notice('کد این آگهی در دسترس نیست.'); return; }
+    shareProperty(lightboxCard, $('gallery-share'));
+  });
   $('gallery-visit')?.addEventListener('click', () => {
     if (!lightboxCard || !lightboxCard.code) {
       notice('کد این آگهی در دسترس نیست.');
@@ -2681,6 +2685,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   // Static outline paths only. All listing data is inserted as text.
   const outlines = {
+    share: 'M12 3v13m0-13L8 7m4-4 4 4M5 12v9h14v-9',
     door: 'M3 21V3h18v18M6 21V6h12v15M14 14h1M2 21h20',
     compass: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M16 8l-3 5-5 3 3-5z',
     floors: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
@@ -2806,6 +2811,76 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         row.append(more);
       }
       body.append(row);
+    }
+  }
+
+  function sharedAdUrl(code) {
+    const clean = String(code || '').trim();
+    if (!/^[0-9]{1,32}$/.test(clean)) return '';
+    const base = location.pathname.replace(/\/(?:organization|s\/[^/]+|a\/[^/]+)\/?$/, '');
+    return location.origin + base + '/a/' + encodeURIComponent(clean);
+  }
+
+  async function shareProperty(card, sourceButton) {
+    const url = sharedAdUrl(card && card.code);
+    if (!url) { notice('کد این آگهی در دسترس نیست.'); return; }
+    const title = String((card && (card.title || displayPropertyTitle(card))) || 'آگهی ملکی').trim();
+    const text = title ? title + ' — ملک تبریز' : 'آگهی ملک تبریز';
+    const labelEl = sourceButton && sourceButton.querySelector('.share-btn-label');
+    const original = labelEl ? labelEl.textContent : '';
+    const done = (msg) => { if (labelEl) { labelEl.textContent = msg; window.setTimeout(() => { labelEl.textContent = original; }, 1800); } announce(msg); };
+    if (navigator.share) {
+      try { await navigator.share({title, text, url}); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      done('لینک آگهی کپی شد');
+    } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = url; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.append(ta); ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+      if (ok) done('لینک آگهی کپی شد');
+      else if (typeof window.prompt === 'function') window.prompt('لینک آگهی', url);
+    }
+  }
+
+  function sharedCodeFromLocation() {
+    const fromPath = location.pathname.match(/\/a\/([0-9]{1,32})\/?$/);
+    if (fromPath) return fromPath[1];
+    try {
+      const q = new URLSearchParams(location.search).get('ad');
+      return q && /^[0-9]{1,32}$/.test(q) ? q : '';
+    } catch (e) { return ''; }
+  }
+
+  async function openSharedAd(code) {
+    const clean = String(code || '').trim();
+    if (!/^[0-9]{1,32}$/.test(clean)) return;
+    try {
+      const response = await api(`shared/${encodeURIComponent(clean)}`);
+      const card = await response.json();
+      if (!card || !card.code) throw new Error('این آگهی یافت نشد.');
+      const message = {id: 'shared-ad-' + clean, role: 'assistant', content: '', cards: [card]};
+      messages = [...messages.filter((m) => m.id !== message.id), message];
+      const node = el('article', undefined, 'message assistant shared-ad-message');
+      node.dataset.id = message.id;
+      const author = el('div', undefined, 'author');
+      author.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+      node.append(author, el('div', undefined, 'content'));
+      list.append(node);
+      nodes.set(message.id, node);
+      render(message);
+      hidePageLoader();
+      window.requestAnimationFrame(() => {
+        const item = node.querySelector('.property-card');
+        if (item) item.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
+      });
+    } catch (error) {
+      notice(error.message || 'این آگهی در دسترس نیست.');
     }
   }
 
@@ -2957,7 +3032,13 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const details = el('button', hasPhotos ? 'دیدن تصاویر' : 'جزئیات آگهی', 'listing-open');
       if (hasPhotos) details.prepend(icon('photo'));
       details.type = 'button';
-      actions.append(likeBtn, visitBtn, details);
+      const shareBtn = el('button', undefined, 'share-card-btn');
+      shareBtn.type = 'button';
+      shareBtn.setAttribute('aria-label', 'اشتراک‌گذاری آگهی');
+      shareBtn.title = 'اشتراک‌گذاری آگهی';
+      shareBtn.append(icon('share'), el('span', 'اشتراک', 'share-btn-label'));
+      shareBtn.addEventListener('click', (event) => { event.stopPropagation(); shareProperty(card, shareBtn); });
+      actions.append(likeBtn, visitBtn, details, shareBtn);
       const hasNextProperty = Array.isArray(message._buttons)
         && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)
         && renderedIndex === message.cards.length;
@@ -3993,9 +4074,16 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     // a stale 'done' so the saved name/mobile register on the new session.
     if (autoContactState === 'done' && contactRequired) autoContactState = 'idle';
     if (contactRequired && !(scriptedFlowEnabled && state.intro_pending)) {
-      const savedContact = readStoredContact();
-      if (savedContact.name && savedContact.mobile) autoRegisterContact();
-      else openContactDialog();
+      // Shared-ad link: the visitor sees the one card and its details
+      // first. The contact dialog must not cover them; it still appears
+      // for normal chat use (choice buttons stay disabled until then).
+      if (!sharedCodeFromLocation()) {
+        const savedContact = readStoredContact();
+        if (savedContact.name && savedContact.mobile) autoRegisterContact();
+        else openContactDialog();
+      } else {
+        closeContactDialog();
+      }
     } else {
       closeContactDialog();
     }
@@ -4043,7 +4131,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
      --------------------------------------------------------- */
 
   async function api(path, options = {}) {
-    const basePath = location.pathname.replace(/\/$/, '');
+    const basePath = location.pathname.replace(/\/$/, '').replace(/\/a\/[^/]+$/, '');
 
     const response = await fetch(
       `${basePath}/${path}`,
@@ -5015,5 +5103,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
      --------------------------------------------------------- */
 
   resizeInput();
-  load();
+  load().finally(() => {
+    const sharedCode = sharedCodeFromLocation();
+    if (sharedCode) void openSharedAd(sharedCode);
+  });
 })();

@@ -162,6 +162,7 @@ FEATURE_RELEASE_MODULES = {
             "deploy/advisor24-ai-chat-crm@.service",
             "deploy/advisor24-ai-chat-reporter@.service",
             "deploy/release.py",
+            "requirements-ai-chat.txt",
             "scripts/deployment_preflight.py",
             "deploy/keycloak/advisor24-ai-chat-crm-realm.json",
         ],

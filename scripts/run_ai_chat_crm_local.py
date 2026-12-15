@@ -13,13 +13,17 @@ Press Ctrl+C to stop both servers.
 """
 from __future__ import annotations
 
-import os
+import socket
 import sys
 import tempfile
 import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# The project test import prints one Starlette deprecation warning. Hide it.
+import warnings
+warnings.filterwarnings("ignore", message=".*httpx.*deprecated.*")
 
 import uvicorn
 from sqlalchemy import create_engine
@@ -37,7 +41,26 @@ MANAGER_PORT = 8085
 ADVISOR_PORT = 8086
 
 
+def port_free(port: int) -> bool:
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
 def main() -> int:
+    busy = [p for p in (MANAGER_PORT, ADVISOR_PORT) if not port_free(p)]
+    if busy:
+        print("The panels are already running (port in use: " + ", ".join(str(p) for p in busy) + ").")
+        print("Do not run the command again. Open in your browser:")
+        print(f"  Manager: http://localhost:{MANAGER_PORT}/panel")
+        print(f"  Advisor: http://localhost:{ADVISOR_PORT}/panel")
+        print("To restart: stop the old window with Ctrl+C, then run the command once.")
+        return 2
     idp = FakeOIDCServer()
     # Pick the test account by client, so the shared fake provider returns
     # manager-1 for the manager client and advisor-1 for the advisor client.

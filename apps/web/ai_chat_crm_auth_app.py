@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from core.ai_chat_crm_auth import (
     EVENT_UNAUTHORIZED_ACCESS,
@@ -134,6 +136,11 @@ def create_app(
         response = await call_next(request)
         for name, value in _SECURITY_HEADERS.items():
             response.headers[name] = value
+        if request.url.path in ("/", "/login"):
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+                "img-src 'self' data:; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+            )
         return response
 
     @app.exception_handler(AuthError)
@@ -235,6 +242,48 @@ def create_app(
     def _clear_flow_cookies(response: Response, service: AuthService) -> None:
         for name in service.state_cookie_names():
             response.delete_cookie(name, path="/auth")
+
+    _static = Path(__file__).with_name("ai_chat_crm_static")
+    if _static.is_dir():
+        app.mount("/panel-assets", StaticFiles(directory=str(_static)), name="crm-panel-assets")
+        _cfg = {
+            PANEL_MANAGER: ("پنل مدیر", "مدیر", "#0D47A1", "rgba(37,99,235,.35)"),
+            PANEL_ADVISOR: ("پنل مشاوران", "مشاور", "#10B981", "rgba(16,185,129,.35)"),
+        }
+        _title, _label, _accent, _glow = _cfg.get(panel, ("ورود", "ورود", "#2563EB", "rgba(37,99,235,.35)"))
+        _login_html = f'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>مشاور24 | {_title}</title>
+<meta name="theme-color" content="{_accent}">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="مشاور24 {_label}">
+<link rel="manifest" href="/panel-assets/{panel}/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/panel-assets/{panel}/icons/apple-touch-icon.png">
+<link rel="icon" href="/panel-assets/{panel}/icons/favicon-32.png" sizes="32x32">
+<link rel="stylesheet" href="/panel-assets/login.css">
+<style>:root{{--accent:{_accent};--glow:{_glow}}}</style></head><body>
+<main class="card"><img src="/panel-assets/{panel}/logo.png" alt="مشاور24">
+<h1>ورود به سامانه مشاور24</h1><p>{_title}<br>برای ورود امن، به صفحهٔ احراز هویت هدایت می‌شوید.</p>
+<a class="btn" href="/auth/login">ورود</a>
+<button class="btn" id="install">نصب اپلیکیشن</button>
+<p class="note">اطلاعات ورود شما در این دستگاه ذخیره نمی‌شود.</p></main>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');
+let d;addEventListener('beforeinstallprompt',e=>{{e.preventDefault();d=e;document.getElementById('install').style.display='block'}});
+document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></html>'''
+
+        @app.get("/login", include_in_schema=False)
+        @app.get("/", include_in_schema=False)
+        def login_page():
+            return HTMLResponse(_login_html)
+
+        @app.get("/manifest.webmanifest", include_in_schema=False)
+        def manifest_alias():
+            return FileResponse(_static / panel / "manifest.webmanifest", media_type="application/manifest+json")
+
+        @app.get("/sw.js", include_in_schema=False)
+        def sw_alias():
+            return FileResponse(_static / "sw.js", media_type="application/javascript")
 
     @app.get("/auth/login", include_in_schema=False)
     def auth_login(request: Request) -> Response:

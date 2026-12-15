@@ -20,6 +20,7 @@ $env:PYTHONUTF8 = '1'
 Push-Location $RepoRoot
 try {
     & $Python -u scripts\run_ai_chat_crm_local.py
+    if ($LASTEXITCODE -eq 2) { Write-Host 'Panels already running. Nothing was started.'; exit 0 }
     if ($LASTEXITCODE -ne 0) { throw "AI Chat CRM local runner exited with code $LASTEXITCODE" }
 }
 finally {

@@ -132,6 +132,8 @@ FEATURE_RELEASE_MODULES = {
             "apps/web/ai_chat_crm_static/superadmin/panel.js",
             "apps/web/ai_chat_crm_static/sw.js",
             "apps/web/main.py",
+            "apps/web/static/css/bot-pages.css",
+            "apps/web/static/js/bot-pages.js",
             "apps/web/templates/admin_reporter.html",
             "apps/web/static/js/reporter-admin.js",
             "apps/web/static/js/reporter-recipients.js",

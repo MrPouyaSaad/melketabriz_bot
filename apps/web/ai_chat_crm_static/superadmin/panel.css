@@ -1,0 +1,19 @@
+.sa-brand{background:#8B5CF6!important;box-shadow:0 0 20px rgba(139,92,246,.3)!important}
+.card{background:var(--panel);border:1px solid var(--border2);border-radius:16px;padding:20px;margin-bottom:20px}
+.card h2{font-size:15px;margin:0 0 14px;color:#fff}
+.sub{color:var(--muted);font-size:12.5px;margin:4px 0 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:20px}
+.stat{background:var(--panel);border:1px solid var(--border2);border-radius:16px;padding:16px}
+.stat b{font-size:22px;color:#fff;display:block}
+.stat span{font-size:12px;color:var(--muted)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.row input,.row select{background:#18181B;border:1px solid var(--border2);border-radius:10px;color:#FAFAFA;padding:9px 12px;font-size:13px}
+.note{color:var(--dim);font-size:12px;margin-top:8px}
+.note-row{padding:12px 4px;border-bottom:1px solid rgba(39,39,42,.6);font-size:13.5px}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;background:#27272A;color:#D4D4D8}
+.badge.on{background:rgba(16,185,129,.15);color:#34D399}
+.badge.off{background:rgba(239,68,68,.12);color:#F87171}
+label{font-size:13px;color:var(--muted)}
+.btn.small{padding:6px 12px;font-size:12.5px}
+.empty{padding:22px;text-align:center;color:var(--muted);font-size:13px}
+@media(max-width:760px){.row input,.row select{flex:1 1 100%}}

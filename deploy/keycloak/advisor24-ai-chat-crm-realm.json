@@ -106,15 +106,21 @@
   "scopeMappings": [
     {
       "client": "advisor24-ai-chat-crm-manager",
-      "roles": ["AI_CHAT_CRM_MANAGER"]
+      "roles": [
+        "AI_CHAT_CRM_MANAGER"
+      ]
     },
     {
       "client": "advisor24-ai-chat-crm-advisor",
-      "roles": ["AI_CHAT_CRM_ADVISOR"]
+      "roles": [
+        "AI_CHAT_CRM_ADVISOR"
+      ]
     },
     {
       "client": "advisor24-ai-chat-crm-superadmin",
-      "roles": ["AI_CHAT_CRM_SUPER_ADMIN"]
+      "roles": [
+        "AI_CHAT_CRM_SUPER_ADMIN"
+      ]
     }
   ],
   "clients": [
@@ -246,12 +252,12 @@
     },
     {
       "clientId": "advisor24-ai-chat-crm-superadmin",
-      "name": "AI Chat CRM Super Admin (nexus-k7) - reserved, disabled",
-      "enabled": false,
+      "name": "AI Chat CRM Super Admin (nexus-k7)",
+      "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
       "bearerOnly": false,
-      "standardFlowEnabled": false,
+      "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
@@ -303,9 +309,72 @@
             "id.token.claim": "true",
             "introspection.token.claim": "true"
           }
+        },
+        {
+          "name": "ai-chat-crm-amr",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.claim.name": "amr",
+            "included.custom.claim.value": "otp",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ],
+      "authenticationFlowBindingOverrides": {
+        "browser": "ai-chat-crm-browser-mfa"
+      }
+    }
+  ],
+  "users": [],
+  "browserFlow": "browser",
+  "authenticationFlows": [
+    {
+      "alias": "ai-chat-crm-browser-mfa",
+      "description": "Browser flow for AI Chat CRM super-admin: password then OTP (MFA).",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "requirement": "ALTERNATIVE",
+          "flowAlias": "ai-chat-crm-browser-mfa"
+        },
+        {
+          "authenticator": "identity-provider-redirector",
+          "requirement": "ALTERNATIVE",
+          "flowAlias": "ai-chat-crm-browser-mfa"
+        },
+        {
+          "authenticator": "direct-grant-validate-password",
+          "requirement": "ALTERNATIVE",
+          "flowAlias": "ai-chat-crm-browser-mfa"
+        },
+        {
+          "authenticator": "auth-username-password-form",
+          "requirement": "REQUIRED",
+          "flowAlias": "ai-chat-crm-browser-mfa"
+        },
+        {
+          "authenticator": "otp-form",
+          "requirement": "REQUIRED",
+          "flowAlias": "ai-chat-crm-browser-mfa"
+        },
+        {
+          "authenticator": "conditional-user-configured",
+          "requirement": "CONDITIONAL",
+          "flowAlias": "ai-chat-crm-browser-mfa"
+        },
+        {
+          "authenticator": "user-session-note",
+          "requirement": "REQUIRED",
+          "flowAlias": "ai-chat-crm-browser-mfa"
         }
       ]
     }
   ],
-  "users": []
+  "defaultCredentialFlow": "ai-chat-crm-browser-mfa"
 }

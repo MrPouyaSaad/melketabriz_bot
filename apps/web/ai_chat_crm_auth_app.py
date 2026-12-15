@@ -98,7 +98,10 @@ def create_app(
     definition = PANELS.get(panel)
     if definition is None:
         raise ValueError("unknown panel")
-    if panel == PANEL_SUPERADMIN or not definition.enabled or not definition.login_enabled:
+    # The super-admin panel is enabled in Phase 10 (independent host, own
+    # client, MFA required at the auth layer). It still fails closed when
+    # its OIDC config is missing: _service raises 503 before any route runs.
+    if not definition.enabled or not definition.login_enabled:
         return _closed_superadmin_app()
     environment: Mapping[str, str] = os.environ if env is None else env
     if repository is None:
@@ -266,6 +269,7 @@ def create_app(
         _cfg = {
             PANEL_MANAGER: ("پنل مدیر", "مدیر", "#0D47A1", "rgba(37,99,235,.35)"),
             PANEL_ADVISOR: ("پنل مشاوران", "مشاور", "#10B981", "rgba(16,185,129,.35)"),
+            PANEL_SUPERADMIN: ("پنل سوپرادمین", "سوپرادمین", "#8B5CF6", "rgba(139,92,246,.35)"),
         }
         _title, _label, _accent, _glow = _cfg.get(panel, ("ورود", "ورود", "#2563EB", "rgba(37,99,235,.35)"))
         _login_html = f'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
@@ -296,11 +300,20 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
 
         @app.get("/manifest.webmanifest", include_in_schema=False)
         def manifest_alias():
-            return FileResponse(_static / panel / "manifest.webmanifest", media_type="application/manifest+json")
+            folder = "superadmin" if panel == PANEL_SUPERADMIN else panel
+            return FileResponse(_static / folder / "manifest.webmanifest", media_type="application/manifest+json")
 
         @app.get("/sw.js", include_in_schema=False)
         def sw_alias():
             return FileResponse(_static / "sw.js", media_type="application/javascript")
+
+        if Path(_static / "superadmin").is_dir():
+            @app.get("/superadmin-assets/{name}", include_in_schema=False)
+            def superadmin_assets(name: str):
+                from fastapi import HTTPException as _HE
+                if name not in ("panel.css", "panel.js"):
+                    raise _HE(404, "not found")
+                return FileResponse(_static / "superadmin" / name)
 
     @app.get("/auth/login", include_in_schema=False)
     def auth_login(request: Request) -> Response:
@@ -438,7 +451,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 return False
             _raw, _link = _create_bale_link(arepo.engine, panel="advisor",
                                             subject=subject, username=advisor["username"],
-                                            created_by=subject, now=now)
+                                            created_by=subject, now=now, bot_username=_bot)
             _stash = getattr(request.app.state, "crm_bale_link_stash", None)
             if _stash is None:
                 _stash = {}
@@ -1245,5 +1258,482 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 "role": context.role,
                 "permissions": sorted(ROLE_PERMISSIONS[context.role]),
             }
+    elif panel == PANEL_SUPERADMIN:
+        _register_superadmin_routes(app, repository, environment, clock, current_session, csrf_session, permission_dependency)
 
     return app
+
+
+# ---------------------------------------------------------------------------
+# Phase 10: independent super-admin panel routes (nexus-k7). All routes need
+# a super-admin session (MFA enforced at login/session revalidation) plus a
+# per-area permission. No secret value is ever returned: only booleans.
+# ---------------------------------------------------------------------------
+def _register_superadmin_routes(app, repository, environment, clock, current_session, csrf_session, permission_dependency):
+    from fastapi import Depends as _D
+    from fastapi.responses import FileResponse as _FR
+    from sqlalchemy import func, select
+    from core.ai_chat_crm_auth import (
+        ROLE_ADVISOR as _RA, ROLE_MANAGER as _RM, ROLE_SUPER_ADMIN as _RSA,
+        sessions_table as _sessions, audit_table as _audit,
+    )
+    from core.ai_chat_crm_authorization import ROLE_PERMISSIONS as _RP, can as _can
+    from core.ai_chat_crm_keycloak_admin import KeycloakAdminClient, KeycloakAdminUnavailable
+    from core.ai_chat_crm_superadmin import (
+        MODULES as _MODULES, config_health as _config_health,
+        crm_settings as _crm_settings, module_enabled as _module_enabled,
+        modules_state as _modules_state, set_module as _set_module,
+        set_setting as _set_setting, update_crm_settings as _update_crm,
+    )
+    import core.ai_chat_crm_reporter as _reporter
+
+    _static_root = Path(__file__).with_name("ai_chat_crm_static")
+    _engine = getattr(repository, "engine", None)
+
+    def _perm(permission: str):
+        return _D(permission_dependency(permission))
+
+    def _eng():
+        if _engine is None:
+            raise AuthError(503, "Service unavailable")
+        return _engine
+
+    def _admin(request):
+        return getattr(request.app.state, "crm_keycloak_admin", None) or KeycloakAdminClient(environment)
+
+    async def _body(request: Request) -> dict:
+        try:
+            data = await request.json()
+        except Exception:
+            raise AuthError(400, "invalid request body") from None
+        return data if isinstance(data, dict) else {}
+
+    _EVENT_MAP = {
+        "account_created": "account_created",
+        "manager_bale_link_created": "account_created",
+        "manager_bale_link_regenerated": "account_created",
+        "manager_bale_link_revoked": "security_settings_changed",
+        "security_settings_changed": "security_settings_changed",
+        "session_revoked": "session_revoked",
+        "account_disabled": "account_disabled",
+        "role_changed": "role_changed",
+    }
+
+    def _event(request, ctx, event, detail):
+        # Audit through the repository directly (no token service needed).
+        mapped = _EVENT_MAP.get(str(event), "security_settings_changed")
+        try:
+            repository.record_audit(event=mapped, outcome="success", panel=PANEL_SUPERADMIN, subject=ctx.subject,
+                                    username=ctx.username, role=ctx.role, actor_subject=ctx.subject,
+                                    ip=_client_ip(request),
+                                    correlation_id=request.headers.get("x-request-id"),
+                                    detail={"action": str(event), **(detail or {})}, now=int(clock()))
+        except Exception:
+            pass
+
+    def _users(request, query, role_filter=None):
+        try:
+            users = _admin(request).list_users_with_roles(query)
+        except KeycloakAdminUnavailable:
+            raise AuthError(503, "account service is unavailable") from None
+        if role_filter:
+            users = [u for u in users if role_filter in (u.get("roles") or [])]
+        return users
+
+    def _audit_view(_repo, event=None, limit=200):
+        eng = _eng()
+        stmt = select(_audit).order_by(_audit.c.id.desc()).limit(int(limit))
+        if event:
+            stmt = stmt.where(_audit.c.event == event)
+        with eng.begin() as conn:
+            rows = conn.execute(stmt).mappings().all()
+        import json as _json
+        out = []
+        for r in rows:
+            try:
+                det = _json.loads(r.get("detail_json") or "{}")
+            except Exception:
+                det = {}
+            out.append({"id": r["id"], "occurred_at": r["occurred_at"], "event": r["event"],
+                        "outcome": r.get("outcome") or "", "username": r.get("username") or "",
+                        "detail": det})
+        return out
+
+    def _sessions_view(eng, active_only=True):
+        stmt = select(_sessions).order_by(_sessions.c.created_at.desc()).limit(200)
+        if active_only:
+            stmt = stmt.where(_sessions.c.revoked_at.is_(None))
+        with eng.begin() as conn:
+            rows = conn.execute(stmt).mappings().all()
+        return [{"session_hash": str(r["session_hash"])[:12], "panel": r["panel"],
+                 "username": r.get("username") or "", "role": r.get("role") or "",
+                 "created_at": r["created_at"], "last_seen_at": r["last_seen_at"],
+                 "expires_at": r["expires_at"]} for r in rows]
+
+    def _failed_queue(eng):
+        try:
+            _reporter.ensure_schema(eng)
+            with eng.begin() as conn:
+                rows = conn.execute(select(_reporter.notifications).where(
+                    _reporter.notifications.c.status == "failed").order_by(
+                    _reporter.notifications.c.id.desc()).limit(50)).mappings().all()
+            return [{"id": r["id"], "kind": r["kind"], "attempts": r["attempts"],
+                     "last_error": (r.get("last_error") or "")[:200]} for r in rows]
+        except Exception:
+            return []
+
+    @app.get("/panel", include_in_schema=False)
+    def superadmin_panel_page(request: Request):
+        try:
+            current_session(request)
+        except AuthError:
+            return RedirectResponse("/login", status_code=302)
+        return _FR(_static_root / "superadmin" / "panel.html")
+
+    @app.get("/api/superadmin/access-check")
+    def superadmin_access_check(context: SessionContext = _perm("panel.superadmin.access")):
+        return {"ok": True, "panel": PANEL_SUPERADMIN, "role": context.role,
+                "permissions": sorted(_RP[context.role])}
+
+    @app.get("/api/superadmin/dashboard")
+    def superadmin_dashboard(context: SessionContext = _perm("superadmin.dashboard.read")):
+        eng = _eng()
+        now = int(clock())
+        with eng.begin() as conn:
+            active_sessions = conn.execute(select(func.count()).select_from(_sessions).where(
+                _sessions.c.revoked_at.is_(None))).scalar() or 0
+            failed_logins = conn.execute(select(func.count()).select_from(_audit).where(
+                _audit.c.event == "login_failure")).scalar() or 0
+            denied = conn.execute(select(func.count()).select_from(_audit).where(
+                _audit.c.event == "unauthorized_access")).scalar() or 0
+        try:
+            _reporter.ensure_schema(eng)
+            with eng.begin() as conn:
+                pending_notif = conn.execute(select(func.count()).select_from(_reporter.notifications).where(
+                    _reporter.notifications.c.status == "pending")).scalar() or 0
+                failed_notif = conn.execute(select(func.count()).select_from(_reporter.notifications).where(
+                    _reporter.notifications.c.status == "failed")).scalar() or 0
+        except Exception:  # noqa: BLE001
+            pending_notif = failed_notif = 0
+        advisors_total = 0
+        try:
+            from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            advisors_total = len(_AR(eng).list())
+        except Exception:  # noqa: BLE001
+            advisors_total = 0
+        return {
+            "ok": True,
+            "health": _config_health(environment),
+            "modules": _modules_state(eng),
+            "counts": {
+                "active_sessions": int(active_sessions),
+                "failed_logins_total": int(failed_logins),
+                "unauthorized_attempts_total": int(denied),
+                "advisors_total": int(advisors_total),
+                "reporter_pending": int(pending_notif),
+                "reporter_failed": int(failed_notif),
+            },
+            "generated_at": now,
+        }
+
+    @app.get("/api/superadmin/manager-accounts")
+    def superadmin_managers(request: Request, q: str = "", context: SessionContext = _perm("accounts.manager.create")):
+        items = _users(request, q, _RM)
+        try:
+            from core.ai_chat_crm_bale_link import public_link as _plinkM
+            now = int(clock())
+            for _it in items:
+                _it["bale_link"] = _plinkM(_eng(), panel="manager", subject=str(_it.get("id") or ""), now=now)
+        except Exception:
+            pass
+        return {"items": items}
+
+    @app.post("/api/superadmin/manager-accounts")
+    async def superadmin_create_manager(request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "accounts.manager.create"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        username = str(data.get("username") or "").strip().lower()
+        if not username or len(username) < 3 or len(username) > 64:
+            raise AuthError(400, "invalid username")
+        try:
+            uid = _admin(request).create_manager(
+                username, str(data.get("first_name") or "")[:80], str(data.get("last_name") or "")[:80])
+        except KeycloakAdminUnavailable:
+            raise AuthError(503, "account service is unavailable") from None
+        _event(request, context, "account_created",
+               {"target_role": _RM, "username": username})
+        _link_text = ""
+        try:
+            from core.db import session_scope as _scope3
+            from core.ai_chat_crm_bale_link import (create_link as _cl3,
+                last_link_text as _lt3, reporter_bot_username as _bu3,
+                resolve_reporter_token as _rt3)
+            with _scope3() as _sdb3:
+                _tok3 = _rt3(environment, _sdb3)
+                _bot3 = _bu3(_sdb3)
+            if _tok3 and _bot3:
+                _cl3(_eng(), panel="manager", subject=uid, username=username,
+                     created_by=context.subject, now=int(clock()), bot_username=_bot3)
+                _link_text = _lt3(_eng(), panel="manager", subject=uid)
+        except Exception:
+            _link_text = ""
+        _event(request, context, "manager_bale_link_created",
+               {"target_role": _RM, "username": username, "has_link": bool(_link_text)})
+        return {"ok": True, "user_id": uid, "username": username, "role": _RM,
+                "must_set_password_and_otp_on_next_login": True,
+                "bale_link_status": "pending" if _link_text else "not_configured",
+                "bale_invite_link": _link_text}
+
+    @app.post("/api/superadmin/manager-accounts/{user_id}/bale-link/regenerate")
+    async def superadmin_manager_bale_regenerate(user_id: str, request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "accounts.manager.create"):
+            raise AuthError(403, "insufficient permission")
+        _link_text = ""
+        try:
+            from core.db import session_scope as _scope4
+            from core.ai_chat_crm_bale_link import (create_link as _cl4,
+                last_link_text as _lt4, reporter_bot_username as _bu4,
+                resolve_reporter_token as _rt4)
+            _uname = ""
+            try:
+                _u = _admin(request).find_user(user_id) or {}
+                _uname = str(_u.get("username") or "")
+            except Exception:
+                _uname = ""
+            with _scope4() as _sdb4:
+                _tok4 = _rt4(environment, _sdb4)
+                _bot4 = _bu4(_sdb4)
+            if _tok4 and _bot4:
+                _cl4(_eng(), panel="manager", subject=user_id, username=_uname,
+                     created_by=context.subject, now=int(clock()), bot_username=_bot4)
+                _link_text = _lt4(_eng(), panel="manager", subject=user_id)
+        except Exception:
+            _link_text = ""
+        _event(request, context, "manager_bale_link_regenerated",
+               {"target_role": _RM, "user_id": user_id, "has_link": bool(_link_text)})
+        return {"ok": True, "user_id": user_id,
+                "bale_link_status": "pending" if _link_text else "not_configured",
+                "bale_invite_link": _link_text}
+
+    @app.post("/api/superadmin/manager-accounts/{user_id}/bale-link/revoke")
+    async def superadmin_manager_bale_revoke(user_id: str, request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "accounts.manager.create"):
+            raise AuthError(403, "insufficient permission")
+        from core.ai_chat_crm_bale_link import revoke_link as _revoke5
+        _revoke5(_eng(), panel="manager", subject=user_id, now=int(clock()))
+        _event(request, context, "manager_bale_link_revoked",
+               {"target_role": _RM, "user_id": user_id})
+        return {"ok": True, "user_id": user_id, "bale_link_revoked": True}
+
+    @app.get("/api/superadmin/manager-accounts/{user_id}/roles")
+    def superadmin_manager_roles(user_id: str, request: Request, context: SessionContext = _perm("roles.read")):
+        try:
+            return {"user_id": user_id, "roles": _admin(request).user_roles(user_id)}
+        except KeycloakAdminUnavailable:
+            raise AuthError(503, "account service is unavailable") from None
+
+    @app.post("/api/superadmin/accounts/{user_id}/status")
+    async def superadmin_account_status(user_id: str, request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "accounts.manager.manage") and not _can(context, "accounts.advisor.manage"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        try:
+            _admin(request).set_enabled(user_id, bool(data.get("enabled")))
+        except KeycloakAdminUnavailable:
+            raise AuthError(503, "account service is unavailable") from None
+        repository.revoke_sub
+
+    @app.get("/api/superadmin/advisor-accounts")
+    def superadmin_advisors(request: Request, q: str = "", context: SessionContext = _perm("accounts.advisor.read")):
+        eng = _eng()
+        try:
+            from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            items = _AR(eng).list(q)
+        except Exception:
+            items = []
+        return {"items": items, "keycloak": _users(request, q, _RA)}
+
+    @app.get("/api/superadmin/roles")
+    def superadmin_roles(context: SessionContext = _perm("roles.read")):
+        return {"roles": {
+            _RSA: {"label": "سوپرادمین", "panel": PANEL_SUPERADMIN, "permissions": sorted(_RP[_RSA])},
+            _RM: {"label": "مدیر", "panel": "manager", "permissions": sorted(_RP[_RM])},
+            _RA: {"label": "مشاور", "panel": "advisor", "permissions": sorted(_RP[_RA])},
+        }}
+
+    @app.post("/api/superadmin/accounts/{user_id}/roles")
+    async def superadmin_assign_roles(user_id: str, request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "roles.assign"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        roles = data.get("roles")
+        if not isinstance(roles, list) or not roles:
+            raise AuthError(400, "roles are required")
+        roles = [str(r) for r in roles]
+        if _RSA in roles and any(r != _RSA for r in roles):
+            raise AuthError(400, "only one CRM role per account")
+        if roles == [_RSA]:
+            raise AuthError(403, "super-admin role cannot be assigned from the panel")
+        try:
+            _admin(request).set_realm_roles(user_id, roles)
+        except KeycloakAdminUnavailable:
+            raise AuthError(503, "account service is unavailable") from None
+        repository.revoke_subject_sessions(user_id, "role_changed", int(clock()))
+        _event(request, context, "role_changed", {"target_roles": roles})
+        return {"ok": True, "roles": roles}
+
+    @app.get("/api/superadmin/modules")
+    def superadmin_modules(context: SessionContext = _perm("modules.manage")):
+        return {"modules": {k: {"label": v, "enabled": _module_enabled(_eng(), k)} for k, v in _MODULES.items()}}
+
+    @app.post("/api/superadmin/modules/{module}")
+    async def superadmin_set_module(module: str, request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "modules.manage"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        try:
+            result = _set_module(_eng(), module, bool(data.get("enabled")), context.subject, now=int(clock()))
+        except ValueError:
+            raise AuthError(404, "module not found") from None
+        _event(request, context, "security_settings_changed", {"action": "module_toggle", "module": module, "enabled": result["enabled"]})
+        return {"ok": True, **result}
+
+    @app.get("/api/superadmin/settings")
+    def superadmin_settings(context: SessionContext = _perm("settings.read")):
+        return {"ok": True, "crm": _crm_settings(_eng()), "health": _config_health(environment),
+                "fields": ["system_name", "support_note", "maintenance_message"]}
+
+    @app.post("/api/superadmin/settings")
+    async def superadmin_update_settings(request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "settings.write"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        updated = _update_crm(_eng(), data, context.subject, now=int(clock()))
+        _event(request, context, "security_settings_changed", {"action": "crm_settings"})
+        return {"ok": True, "crm": updated}
+
+    @app.get("/api/superadmin/reporter/status")
+    def superadmin_reporter_status(context: SessionContext = _perm("reporter.read")):
+        eng = _eng()
+        st = {"configured": False, "status": "not_configured", "connection_status": "not_configured",
+              "username": "", "last_error": ""}
+        try:
+            from core.db import session_scope as _scopeR
+            from core.models import ReporterBot as _RB
+            with _scopeR() as _sdbR:
+                row = _sdbR.scalar(select(_RB).where(_RB.singleton_key == "ai_chat"))
+                if row is not None:
+                    st = {"configured": bool(row.token_ciphertext), "status": row.status or "",
+                          "connection_status": row.connection_status or "",
+                          "username": row.username or "", "last_error": (row.last_error or "")[:200],
+                          "verified_at": row.verified_at.isoformat() if row.verified_at else None}
+        except Exception:
+            pass
+        # confirmed recipients per panel (no manual ids)
+        recips = {"manager": 0, "advisor": 0}
+        try:
+            from core.ai_chat_crm_bale_link import ensure_schema as _lensR, links_table as _ltR
+            _lensR(eng)
+            with eng.begin() as conn:
+                for panel_name, total in conn.execute(select(_ltR.c.account_panel, func.count()).where(
+                        _ltR.c.status == "confirmed").group_by(_ltR.c.account_panel)):
+                    recips[str(panel_name)] = int(total)
+        except Exception:
+            pass
+        pending = failed = 0
+        try:
+            _reporter.ensure_schema(eng)
+            with eng.begin() as conn:
+                pending = conn.execute(select(func.count()).select_from(_reporter.notifications).where(
+                    _reporter.notifications.c.status == "pending")).scalar() or 0
+                failed = conn.execute(select(func.count()).select_from(_reporter.notifications).where(
+                    _reporter.notifications.c.status == "failed")).scalar() or 0
+        except Exception:
+            pass
+        return {"ok": True, "reporter": st, "confirmed_recipients": recips,
+                "pending": int(pending), "failed": int(failed),
+                "settings": _reporter.get_settings(eng, environment)}
+
+    @app.get("/api/superadmin/reporter/settings")
+    def superadmin_reporter_settings(context: SessionContext = _perm("reporter.read")):
+        return {"ok": True, "reporter": _reporter.get_settings(_eng(), environment)}
+
+    @app.post("/api/superadmin/reporter/settings")
+    async def superadmin_update_reporter(request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "reporter.write"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        try:
+            updated = _reporter.update_settings(_eng(), data)
+        except ValueError:
+            raise AuthError(400, "invalid reporter settings") from None
+        _event(request, context, "security_settings_changed", {"action": "reporter_settings"})
+        return {"ok": True, "reporter": updated}
+
+    @app.post("/api/superadmin/reporter/flush")
+    async def superadmin_flush_reporter(request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "reporter.write"):
+            raise AuthError(403, "insufficient permission")
+        result = await _reporter.flush_pending(_eng(), environment, int(clock()))
+        _event(request, context, "security_settings_changed", {"action": "reporter_flush"})
+        return {"ok": True, **result}
+
+    @app.get("/api/superadmin/services")
+    def superadmin_services(context: SessionContext = _perm("services.read")):
+        eng = _eng()
+        now = int(clock())
+        checks = {"panel_database": True}
+        try:
+            with eng.begin() as conn:
+                conn.execute(select(func.count()).select_from(_sessions)).scalar()
+        except Exception:
+            checks["panel_database"] = False
+        try:
+            from core.ai_chat_crm_data import CRMData as _CD
+            checks["ai_chat_database"] = _CD(eng, env=environment).overview().get("source") != "unavailable"
+        except Exception:
+            checks["ai_chat_database"] = False
+        checks["reporter_token_configured"] = bool(_reporter.reporter_token(environment))
+        checks["reporter_recipients_configured"] = bool(_reporter.manager_bale_ids(environment))
+        checks["keycloak_admin_configured"] = bool(str(environment.get("AI_CHAT_CRM_KEYCLOAK_ADMIN_PASSWORD") or "").strip())
+        return {"ok": True, "checks": checks, "generated_at": now}
+
+    @app.get("/api/superadmin/errors")
+    def superadmin_errors(context: SessionContext = _perm("errors.read")):
+        return {"ok": True, "audit": _audit_view(repository, event="login_failure", limit=100), "queue": _failed_queue(_eng())}
+
+    @app.get("/api/superadmin/audit")
+    def superadmin_audit(context: SessionContext = _perm("audit.read")):
+        return {"ok": True, "items": _audit_view(repository, limit=200)}
+
+    @app.get("/api/superadmin/sessions")
+    def superadmin_sessions(context: SessionContext = _perm("sessions.read")):
+        return {"ok": True, "items": _sessions_view(_eng(), active_only=True)}
+
+    @app.post("/api/superadmin/sessions/{session_hash}/revoke")
+    async def superadmin_revoke_session(session_hash: str, request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "sessions.revoke"):
+            raise AuthError(403, "insufficient permission")
+        repository.revoke_session(session_hash, "superadmin_revoked", int(clock()))
+        _event(request, context, "session_revoked", {"action": "session_revoked"})
+        return {"ok": True}
+
+    @app.get("/api/superadmin/stats")
+    def superadmin_stats(context: SessionContext = _perm("stats.read")):
+        eng = _eng()
+        now = int(clock())
+        try:
+            from core.ai_chat_crm_data import CRMData as _CD
+            report = _CD(eng, env=environment).report()
+        except Exception:
+            report = {"source": "unavailable"}
+        with eng.begin() as conn:
+            by_panel = {}
+            for panel_name, total in conn.execute(select(_sessions.c.panel, func.count()).group_by(_sessions.c.panel)):
+                by_panel[str(panel_name)] = int(total)
+            audit_by_event = {}
+            for ev, total in conn.execute(select(_audit.c.event, func.count()).group_by(_audit.c.event)):
+                audit_by_event[str(ev)] = int(total)
+        return {"ok": True, "report": report, "sessions_by_panel": by_panel, "audit_by_event": audit_by_event, "generated_at": now}
+

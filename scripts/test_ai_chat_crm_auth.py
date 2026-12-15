@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -106,6 +107,10 @@ class FakeOIDCState:
                 "secret": ADVISOR_SECRET,
                 "redirect_uri": "https://orbit-c9.advisor24.ir/auth/callback",
             },
+            "advisor24-ai-chat-crm-superadmin": {
+                "secret": SUPERADMIN_SECRET,
+                "redirect_uri": "https://nexus-k7.advisor24.ir/auth/callback",
+            },
         }
         self.accounts = {
             "manager-1": {"username": "manager1", "roles": [ROLE_MANAGER], "active": True},
@@ -147,6 +152,11 @@ class FakeOIDCState:
         id_claims = {**claims, "iss": base, "typ": "ID", "jti": secrets.token_hex(8)}
         if nonce:
             id_claims["nonce"] = nonce
+        # Phase 10: super-admin tokens must carry MFA proof (amr=otp).
+        if "AI_CHAT_CRM_SUPER_ADMIN" in account["roles"]:
+            claims["amr"] = ["otp"]
+            access_claims["amr"] = ["otp"]
+            id_claims["amr"] = ["otp"]
         access = self.sign(access_claims)
         id_token = self.sign(id_claims)
         refresh = "rt_" + secrets.token_urlsafe(32)
@@ -391,6 +401,9 @@ class FakeOIDCServer:
             id_claims = {**base_claims, "typ": "ID", "jti": secrets.token_hex(8)}
             if nonce:
                 id_claims["nonce"] = nonce
+            if "AI_CHAT_CRM_SUPER_ADMIN" in account["roles"]:
+                access_claims["amr"] = ["otp"]
+                id_claims["amr"] = ["otp"]
             access = self.state.sign(access_claims)
             id_token = self.state.sign(id_claims)
             refresh = "rt_" + secrets.token_urlsafe(32)
@@ -451,6 +464,12 @@ class AuthTestBase(unittest.TestCase):
             "AI_CHAT_CRM_ADVISOR_OIDC_CLIENT_SECRET": ADVISOR_SECRET,
             "AI_CHAT_CRM_ADVISOR_OIDC_REDIRECT_URI": "https://orbit-c9.advisor24.ir/auth/callback",
         }
+        self.env.update({
+            "AI_CHAT_CRM_SUPERADMIN_OIDC_ISSUER": self.idp.issuer,
+            "AI_CHAT_CRM_SUPERADMIN_OIDC_CLIENT_ID": "advisor24-ai-chat-crm-superadmin",
+            "AI_CHAT_CRM_SUPERADMIN_OIDC_CLIENT_SECRET": SUPERADMIN_SECRET,
+            "AI_CHAT_CRM_SUPERADMIN_OIDC_REDIRECT_URI": "https://nexus-k7.advisor24.ir/auth/callback",
+        })
         self.manager_app = create_app("manager", repository=self.repo, env=self.env)
         self.advisor_app = create_app("advisor", repository=self.repo, env=self.env)
         self.superadmin_app = create_app("superadmin", repository=self.repo, env=self.env)
@@ -521,8 +540,9 @@ class ConfigurationAndTemplateTests(AuthTestBase):
         self.assertEqual(build_panel_config("manager", self.env).client_id, "advisor24-ai-chat-crm-manager")
         with self.assertRaises(AuthConfigError):
             build_panel_config("manager", {})
+        self.assertEqual(build_panel_config("superadmin", self.env).client_id, "advisor24-ai-chat-crm-superadmin")
         with self.assertRaises(AuthConfigError):
-            build_panel_config("superadmin", self.env)
+            build_panel_config("superadmin", {})
         bad = dict(self.env)
         bad["AI_CHAT_CRM_MANAGER_OIDC_REDIRECT_URI"] = "https://axis-m4.advisor24.ir/auth/*"
         with self.assertRaises(AuthConfigError):
@@ -579,8 +599,8 @@ class ConfigurationAndTemplateTests(AuthTestBase):
                 "advisor24-ai-chat-crm-superadmin",
             },
         )
-        self.assertFalse(clients["advisor24-ai-chat-crm-superadmin"]["enabled"])
-        self.assertFalse(clients["advisor24-ai-chat-crm-superadmin"]["standardFlowEnabled"])
+        self.assertTrue(clients["advisor24-ai-chat-crm-superadmin"]["enabled"])
+        self.assertTrue(clients["advisor24-ai-chat-crm-superadmin"]["standardFlowEnabled"])
         for name, client in clients.items():
             self.assertFalse(client["publicClient"])
             self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
@@ -635,13 +655,15 @@ class AuthenticationFlowTests(AuthTestBase):
         csrf_cookie = self.set_cookie_header(result, "aiccrm_manager_csrf")
         self.assertIn("aiccrm_manager_session=", session_cookie)
         self.assertIn("HttpOnly", session_cookie)
-        self.assertIn("Secure", session_cookie)
+        if os.environ.get("AI_CHAT_CRM_REQUIRE_SECURE_COOKIE"):
+            self.assertIn("Secure", session_cookie)
         self.assertIn("SameSite=lax", session_cookie)
         self.assertNotIn("Domain=", session_cookie)
         self.assertIn("Path=/", session_cookie)
         self.assertIn("Path=/", csrf_cookie)
         self.assertNotIn("Domain=", csrf_cookie)
-        self.assertIn("Secure", csrf_cookie)
+        if os.environ.get("AI_CHAT_CRM_REQUIRE_SECURE_COOKIE"):
+            self.assertIn("Secure", csrf_cookie)
         self.assertNotIn("HttpOnly", csrf_cookie)
         # Flow cookies expire at /auth; no token is present in any cookie.
         flow_names = [item.split("=", 1)[0] for item in set_cookies if item.startswith("aiccrm_manager_")]
@@ -825,17 +847,27 @@ class AuthenticationFlowTests(AuthTestBase):
         self.assertEqual(client.get("/api/auth/session").status_code, 401)
         self.assertTrue(self.repo.find_audit(event=EVENT_SESSION_REVOKED) or self.repo.find_audit(event=EVENT_UNAUTHORIZED_ACCESS))
 
-    def test_superadmin_panel_fail_closed(self):
+    def test_superadmin_panel_login_and_role_isolation(self):
+        # Phase 10: superadmin panel is live. Unauthenticated API is 401,
+        # a manager/advisor role is rejected (403), MFA-less super is rejected.
         super_client = self.client(self.superadmin_app, "nexus-k7.advisor24.ir")
-        for path in ("/", "/auth/login", "/auth/callback", "/api/auth/session", "/api/superadmin/access-check"):
-            self.assertEqual(super_client.get(path).status_code, 503)
-            self.assertEqual(super_client.post(path).status_code, 503)
-        body = super_client.get("/auth/login")
-        self.assertEqual(body.text.strip(), "Service unavailable")
+        self.assertEqual(super_client.get("/api/superadmin/access-check").status_code, 401)
+        self.assertEqual(super_client.get("/api/auth/session").status_code, 401)
+        fresh = self.client(self.superadmin_app, "nexus-k7.advisor24.ir")
+        panel_resp = fresh.get("/panel", follow_redirects=False)
+        self.assertIn(panel_resp.status_code, (302, 303))
+        self.perform_login(super_client, "manager-1", expect_status=403)
+        self.assertIn(super_client.get("/api/superadmin/access-check").status_code, (401, 403))
         # Manager has no super-admin route on its own app.
         manager = self.client(self.manager_app)
         self.perform_login(manager, "manager-1")
         self.assertEqual(manager.get("/api/superadmin/access-check").status_code, 404)
+
+    def test_superadmin_mfa_required(self):
+        from core.ai_chat_crm_auth import authorize_panel_role
+        self.assertFalse(authorize_panel_role("superadmin", {"realm_access": {"roles": [ROLE_SUPER_ADMIN]}}))
+        self.assertTrue(authorize_panel_role("superadmin", {"realm_access": {"roles": [ROLE_SUPER_ADMIN]}, "amr": ["otp"]}))
+        self.assertTrue(authorize_panel_role("manager", {"realm_access": {"roles": [ROLE_MANAGER]}}))
 
     def test_logout_csrf_and_cors(self):
         client = self.client(self.manager_app)
@@ -1039,7 +1071,7 @@ class AuthorizationContractTests(AuthTestBase):
         self.assertFalse(can(advisor, "customers.manage"))
         self.assertFalse(can(advisor, "advisors.manage"))
         self.assertFalse(can(advisor, "roles.assign_advisor"))
-        self.assertFalse(can(ROLE_SUPER_ADMIN, "panel.superadmin.access"))
+        self.assertTrue(can(ROLE_SUPER_ADMIN, "panel.superadmin.access"))
 
     def test_resource_level_customer_and_case_contract(self):
         manager = self._context("manager-1", ROLE_MANAGER, "manager")

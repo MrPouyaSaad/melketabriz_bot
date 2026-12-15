@@ -24,7 +24,29 @@ from core.ai_chat_crm_auth import (
 )
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    ROLE_SUPER_ADMIN: frozenset({"panel.superadmin.access"}),  # reserved, panel disabled
+    ROLE_SUPER_ADMIN: frozenset(
+        {
+            "panel.superadmin.access",
+            "superadmin.dashboard.read",
+            "accounts.manager.create",
+            "accounts.manager.manage",
+            "accounts.advisor.read",
+            "accounts.advisor.manage",
+            "roles.read",
+            "roles.assign",
+            "modules.manage",
+            "settings.read",
+            "settings.write",
+            "reporter.read",
+            "reporter.write",
+            "services.read",
+            "errors.read",
+            "audit.read",
+            "sessions.read",
+            "sessions.revoke",
+            "stats.read",
+        }
+    ),  # Phase 10: independent super-admin panel (enforced with MFA in auth).
     ROLE_MANAGER: frozenset(
         {
             "panel.manager.access",
@@ -110,9 +132,10 @@ def can(actor: SessionContext | str, permission: str) -> bool:
     role = actor_role(actor)
     if role not in ROLE_PERMISSIONS:
         return False
-    # A role is only valid for its own panel; the super-admin panel is closed.
+    # A role is only valid for its own panel. MFA is enforced at login/
+    # session revalidation (auth layer), not by this pure role mapping.
     panel = acting_panel(actor)
-    if not authorize_panel_role(panel, {"realm_access": {"roles": [role]}}):
+    if not authorize_panel_role(panel, {"realm_access": {"roles": [role]}}, check_mfa=False):
         return False
     return permission in ROLE_PERMISSIONS[role]
 
@@ -133,7 +156,7 @@ def _valid_actor(actor: SessionContext | str) -> bool:
     role = actor_role(actor)
     if role not in ROLE_PERMISSIONS:
         return False
-    if isinstance(actor, SessionContext) and actor.panel not in {PANEL_MANAGER, PANEL_ADVISOR}:
+    if isinstance(actor, SessionContext) and actor.panel not in {PANEL_MANAGER, PANEL_ADVISOR, PANEL_SUPERADMIN}:
         return False
     return True
 
@@ -197,10 +220,11 @@ def can_assign_role(actor: SessionContext | str, target_role: str) -> bool:
         return target_role == ROLE_ADVISOR and can(actor, "roles.assign_advisor")
     if role == ROLE_ADVISOR:
         return False
-    # Super-admin panel is disabled in Phase 03; even its role cannot assign
-    # another super-admin and has no active session.
+    # Super-admin can assign any CRM role except creating a new super-admin.
     if role == ROLE_SUPER_ADMIN:
-        return False
+        return target_role in (ROLE_MANAGER, ROLE_ADVISOR) and can(
+            actor, "roles.assign" if isinstance(actor, SessionContext) else "panel.superadmin.access"
+        )
     return False
 
 

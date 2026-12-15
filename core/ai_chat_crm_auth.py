@@ -141,8 +141,8 @@ PANELS: dict[str, PanelDefinition] = {
         client_id="advisor24-ai-chat-crm-superadmin",
         session_cookie="aiccrm_superadmin_session",
         csrf_cookie="aiccrm_superadmin_csrf",
-        enabled=False,
-        login_enabled=False,
+        enabled=True,
+        login_enabled=True,
     ),
 }
 
@@ -377,13 +377,31 @@ def roles_from_claims(claims: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(roles)
 
 
-def authorize_panel_role(panel: str, claims: Mapping[str, Any]) -> bool:
-    """Exactly one AI Chat CRM role is allowed, and it must match the panel."""
+def _mfa_satisfied(claims: Mapping[str, Any]) -> bool:
+    """True when the token proves a second factor (OTP/WebAuthn/MFA)."""
+    amr = claims.get("amr")
+    if isinstance(amr, (list, tuple)) and {str(x).lower() for x in amr} & {"otp", "mfa", "hwk", "webauthn"}:
+        return True
+    acr = str(claims.get("acr") or "").lower()
+    return acr in {"2", "loa2", "mfa", "high"} or "mfa" in acr
+
+
+def authorize_panel_role(panel: str, claims: Mapping[str, Any], *, check_mfa: bool = True) -> bool:
+    """Exactly one AI Chat CRM role is allowed, and it must match the panel.
+
+    The super-admin panel additionally requires MFA proof in the token
+    claims. ``check_mfa=False`` is only for pure role/panel mapping checks
+    (``can()``); real logins and session revalidation always enforce it.
+    """
     definition = PANELS.get(panel)
     if definition is None or not definition.enabled or not definition.login_enabled:
         return False
     crm_roles = [role for role in roles_from_claims(claims) if role in CRM_ROLES]
-    return crm_roles == [definition.role]
+    if crm_roles != [definition.role]:
+        return False
+    if panel == PANEL_SUPERADMIN and check_mfa and not _mfa_satisfied(claims):
+        return False
+    return True
 
 
 class OIDCClient:

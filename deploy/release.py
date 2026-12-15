@@ -139,6 +139,7 @@ FEATURE_RELEASE_MODULES = {
             "apps/web/static/js/reporter-recipients.js",
             "apps/web/static/css/reporter-recipients.css",
             "core/ai_chat_crm_auth.py",
+            "core/ai_chat_crm_accounts.py",
             "core/ai_chat_crm_authorization.py",
             "core/ai_chat_crm_keycloak_admin.py",
             "core/ai_chat_crm_superadmin.py",
@@ -163,7 +164,7 @@ FEATURE_RELEASE_MODULES = {
             "scripts/deployment_preflight.py",
             "deploy/keycloak/advisor24-ai-chat-crm-realm.json",
         ],
-        "required_packages": ["fastapi", "uvicorn[standard]", "sqlalchemy", "cryptography", "requests", "baleRobot"],
+        "required_packages": ["fastapi", "uvicorn[standard]", "sqlalchemy", "cryptography", "requests", "argon2-cffi", "baleRobot"],
         "affected_services": ["CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT"],
         "unit_templates": {
             "advisor24-ai-chat-crm@.service": "CRM_MANAGER_UNIT",

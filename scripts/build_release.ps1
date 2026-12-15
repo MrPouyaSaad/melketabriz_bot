@@ -112,6 +112,7 @@ $featureModules = @{
             "apps\web\static\js\reporter-recipients.js",
             "apps\web\static\css\reporter-recipients.css",
             "core\ai_chat_crm_auth.py",
+            "core\ai_chat_crm_accounts.py",
             "core\ai_chat_crm_authorization.py",
             "core\ai_chat_crm_keycloak_admin.py",
             "core\ai_chat_crm_superadmin.py",

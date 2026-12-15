@@ -1,8 +1,9 @@
-"""Independent ASGI applications for the AI Chat CRM panels (Phase 03).
+"""Independent ASGI applications for the AI Chat CRM panels.
 
-No frontend is created here. Each enabled panel exposes only the OIDC
-authorization-code flow, server-side session API and a protected access-check
-route. The super-admin application is fail-closed (503 on every request).
+Each panel logs in with its own username + password (internal accounts in
+``core.ai_chat_crm_accounts``); there is no external identity provider and
+no redirect to any auth host. Sessions are server-side rows with a
+host-only HttpOnly cookie plus a CSRF cookie.
 """
 from __future__ import annotations
 
@@ -16,21 +17,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from core.ai_chat_crm_accounts import (
+    AccountRepository,
+    InternalAuthService,
+)
 from core.ai_chat_crm_auth import (
     EVENT_UNAUTHORIZED_ACCESS,
-    OIDC_STATE_TTL_SECONDS,
+    _hash,
     PANEL_ADVISOR,
     PANEL_MANAGER,
     PANEL_SUPERADMIN,
     PANELS,
-    AuthConfigError,
     AuthError,
     AuthRepository,
-    AuthService,
-    OIDCClient,
-    PanelOIDCConfig,
     SessionContext,
-    build_panel_config,
 )
 from core.ai_chat_crm_authorization import ROLE_PERMISSIONS, can
 
@@ -54,10 +54,19 @@ def _client_ip(request: Request) -> str | None:
 
 
 def _allowed_origins(panel: str, env: Mapping[str, str]) -> list[str]:
-    try:
-        return list(build_panel_config(panel, env).allowed_origins)
-    except AuthConfigError:
-        return [f"https://{PANELS[panel].host}"]
+    prefix = f"AI_CHAT_CRM_{panel.upper()}_ALLOWED_ORIGINS"
+    raw = str(env.get(prefix, "") or "").strip()
+    test_mode = str(env.get("BOT_ENVIRONMENT", "")).strip().lower() == "test"
+    allowed = []
+    for origin in [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]:
+        if origin == f"https://{PANELS[panel].host}":
+            allowed.append(origin)
+        elif test_mode and (origin.startswith("http://localhost")
+                            or origin.startswith("http://127.0.0.1")):
+            allowed.append(origin)
+    if not allowed:
+        allowed = [f"https://{PANELS[panel].host}"]
+    return list(dict.fromkeys(allowed))
 
 
 def _closed_superadmin_app() -> FastAPI:
@@ -86,21 +95,17 @@ def create_app(
     *,
     engine=None,
     repository: AuthRepository | None = None,
-    oidc_factory: Callable[[PanelOIDCConfig], OIDCClient] | None = None,
+    accounts: AccountRepository | None = None,
     env: Mapping[str, str] | None = None,
     clock: Callable[[], float] = time.time,
     session_ttl: int | None = None,
     idle_ttl: int | None = None,
-    keycloak_admin=None,
     bale_sender=None,
 ) -> FastAPI:
-    """Create one isolated panel application."""
+    """Create one isolated panel application (internal username/password login)."""
     definition = PANELS.get(panel)
     if definition is None:
         raise ValueError("unknown panel")
-    # The super-admin panel is enabled in Phase 10 (independent host, own
-    # client, MFA required at the auth layer). It still fails closed when
-    # its OIDC config is missing: _service raises 503 before any route runs.
     if not definition.enabled or not definition.login_enabled:
         return _closed_superadmin_app()
     environment: Mapping[str, str] = os.environ if env is None else env
@@ -120,11 +125,10 @@ def create_app(
     app.state.crm_repository = repository
     app.state.crm_env = environment
     app.state.crm_clock = clock
-    app.state.crm_oidc_factory = oidc_factory
-    app.state.crm_oidc = None
-    app.state.crm_oidc_key = None
     app.state.crm_bale_sender = bale_sender
-    app.state.crm_keycloak_admin = keycloak_admin
+    _engine = getattr(repository, "engine", None)
+    app.state.crm_accounts = accounts or (AccountRepository(_engine) if _engine is not None else None)
+    app.state.crm_auth_service = None
     app.state.crm_session_ttl = session_ttl
     app.state.crm_idle_ttl = idle_ttl
 
@@ -168,30 +172,29 @@ def create_app(
             headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
         )
 
-    def _service(request: Request) -> AuthService:
-        try:
-            config = build_panel_config(panel, environment)
-        except AuthConfigError:
-            raise AuthError(503, "Service unavailable") from None
-        oidc_key = (config.issuer, config.client_id, config.client_secret, config.redirect_uri)
-        if request.app.state.crm_oidc is None or request.app.state.crm_oidc_key != oidc_key:
-            factory = request.app.state.crm_oidc_factory
-            request.app.state.crm_oidc = factory(config) if factory else OIDCClient(config, env=environment, clock=clock)
-            request.app.state.crm_oidc_key = oidc_key
-        kwargs: dict[str, Any] = {}
-        if request.app.state.crm_session_ttl is not None:
-            kwargs["session_ttl"] = request.app.state.crm_session_ttl
-        if request.app.state.crm_idle_ttl is not None:
-            kwargs["idle_ttl"] = request.app.state.crm_idle_ttl
-        return AuthService(
-            panel,
-            config,
-            request.app.state.crm_repository,
-            request.app.state.crm_oidc,
-            clock=clock,
-            env=environment,
-            **kwargs,
-        )
+    def _service(request: Request) -> InternalAuthService:
+        svc = getattr(request.app.state, "crm_auth_service", None)
+        if svc is None:
+            accounts = getattr(request.app.state, "crm_accounts", None)
+            if accounts is None:
+                raise AuthError(503, "Service unavailable")
+            svc = InternalAuthService(
+                panel,
+                accounts,
+                request.app.state.crm_repository,
+                allowed_origins=tuple(_allowed_origins(panel, environment)),
+                clock=clock,
+                session_ttl=request.app.state.crm_session_ttl,
+                idle_ttl=request.app.state.crm_idle_ttl,
+            )
+            request.app.state.crm_auth_service = svc
+        return svc
+
+    def _accounts(request: Request) -> AccountRepository:
+        repo = getattr(request.app.state, "crm_accounts", None)
+        if repo is None:
+            raise AuthError(503, "Service unavailable")
+        return repo
 
     def current_session(request: Request) -> SessionContext:
         service = _service(request)
@@ -247,21 +250,21 @@ def create_app(
     # Secure cookies except in test mode, where http://localhost is allowed.
     _cookie_secure = str(environment.get("BOT_ENVIRONMENT", "")).strip().lower() != "test"
 
-    def _set_flow_cookies(response: Response, cookies: Mapping[str, str]) -> None:
-        for name, value in cookies.items():
-            response.set_cookie(
-                name,
-                value,
-                max_age=OIDC_STATE_TTL_SECONDS,
-                path="/auth",
-                httponly=True,
-                secure=_cookie_secure,
-                samesite="lax",
-            )
+    def _service_session_ttl() -> int:
+        from core.ai_chat_crm_auth import SESSION_TTL_SECONDS
 
-    def _clear_flow_cookies(response: Response, service: AuthService) -> None:
-        for name in service.state_cookie_names():
-            response.delete_cookie(name, path="/auth")
+        return int(app.state.crm_session_ttl or SESSION_TTL_SECONDS)
+
+    def _set_session_cookies(response: Response, result: dict) -> None:
+        ttl = _service_session_ttl()
+        response.set_cookie(
+            definition.session_cookie, result["session_token"], max_age=ttl,
+            path="/", httponly=True, secure=_cookie_secure, samesite="lax")
+        response.set_cookie(
+            definition.csrf_cookie, result["csrf_token"], max_age=ttl,
+            path="/", httponly=False, secure=_cookie_secure, samesite="lax")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
 
     _static = Path(__file__).with_name("ai_chat_crm_static")
     if _static.is_dir():
@@ -283,20 +286,49 @@ def create_app(
 <link rel="apple-touch-icon" href="/panel-assets/{panel}/icons/apple-touch-icon.png">
 <link rel="icon" href="/panel-assets/{panel}/icons/favicon-32.png" sizes="32x32">
 <link rel="stylesheet" href="/panel-assets/login.css">
-<style>:root{{--accent:{_accent};--glow:{_glow}}}</style></head><body>
+<style>:root{{--accent:{_accent};--glow:{_glow}}}
+input{{width:100%;padding:12px;margin:6px 0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.25);color:#fff;font-family:inherit}}
+label{{display:block;text-align:right;font-size:.9em}}</style></head><body>
 <main class="card"><img src="/panel-assets/{panel}/logo.png" alt="مشاور24">
-<h1>ورود به سامانه مشاور24</h1><p>{_title}<br>برای ورود امن، به صفحهٔ احراز هویت هدایت می‌شوید.</p>
-<a class="btn" href="/auth/login">ورود</a>
+<h1>ورود به سامانه مشاور24</h1><p>{_title}</p>
+<form id="lf">
+<label>نام کاربری</label>
+<input name="username" dir="ltr" autocomplete="username" required>
+<label>رمز عبور</label>
+<input name="password" type="password" dir="ltr" autocomplete="current-password" required>
+<span id="mc" style="display:none">
+<label>رمز عبور جدید</label>
+<input name="new_password" type="password" dir="ltr" autocomplete="new-password">
+<label>تکرار رمز عبور جدید</label>
+<input name="confirm_password" type="password" dir="ltr" autocomplete="new-password">
+</span>
+<button class="btn">ورود</button>
+<p class="note" id="lm"></p></form>
 <button class="btn" id="install">نصب اپلیکیشن</button>
 <p class="note">اطلاعات ورود شما در این دستگاه ذخیره نمی‌شود.</p></main>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');
 let d;addEventListener('beforeinstallprompt',e=>{{e.preventDefault();d=e;document.getElementById('install').style.display='block'}});
-document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></html>'''
+document.getElementById('install').onclick=()=>d&&d.prompt();
+const mc=window.__MUST_CHANGE__===true;
+if(mc)document.getElementById('mc').style.display='block';
+document.getElementById('lf').onsubmit=async e=>{{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+const body={{username:f.username,password:f.password}};
+if(mc){{body.new_password=f.new_password||'';body.confirm_password=f.confirm_password||'';}}
+const r=await fetch('/api/auth/login',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
+const jj=await r.json().catch(()=>({{}}));
+if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj.detail||'ورود ناموفق بود.';}};</script></body></html>'''
 
         @app.get("/login", include_in_schema=False)
         @app.get("/", include_in_schema=False)
-        def login_page():
-            return HTMLResponse(_login_html)
+        def login_page(request: Request):
+            must_change = False
+            try:
+                ctx = current_session(request)
+                must_change = bool(_accounts(request).get_by_subject(ctx.subject).get("must_change_password"))
+            except Exception:
+                must_change = False
+            html = _login_html.replace("window.__MUST_CHANGE__===true", "true" if must_change else "false")
+            return HTMLResponse(html)
 
         @app.get("/manifest.webmanifest", include_in_schema=False)
         def manifest_alias():
@@ -316,65 +348,65 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 return FileResponse(_static / "superadmin" / name)
 
     @app.get("/auth/login", include_in_schema=False)
-    def auth_login(request: Request) -> Response:
-        service = _service(request)
-        url, cookies = service.login_start(ip=_client_ip(request))
-        response = RedirectResponse(url, status_code=302)
-        _set_flow_cookies(response, cookies)
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Referrer-Policy"] = "no-referrer"
+    def auth_login_page(request: Request) -> Response:
+        return login_page(request) if _static.is_dir() else RedirectResponse("/login", status_code=302)
+
+    @app.post("/api/auth/login")
+    async def auth_login(request: Request) -> Response:
+        svc = _service(request)
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                data = {}
+        except Exception:
+            raise AuthError(400, "invalid request body") from None
+        result = svc.login(
+            str(data.get("username") or ""), str(data.get("password") or ""),
+            ip=_client_ip(request), correlation_id=request.headers.get("x-request-id"),
+            existing_session_token=request.cookies.get(definition.session_cookie))
+        # First login with a generated password: set the new password in the
+        # same request, then continue with the fresh session.
+        if result.get("must_change_password"):
+            new_pw = str(data.get("new_password") or "")
+            confirm = str(data.get("confirm_password") or "")
+            if not new_pw or new_pw != confirm:
+                response = JSONResponse(
+                    {"detail": "برای ورود اول، رمز عبور جدید را وارد و تکرار کنید", "must_change_password": True},
+                    status_code=400, headers={"Cache-Control": "no-store"})
+                _set_session_cookies(response, result)
+                return response
+            from core.ai_chat_crm_auth import SessionContext as _SC
+
+            _ctx = _SC(session_hash=_hash(result["session_token"]), panel=panel,
+                       subject=result["subject"], username=result["username"],
+                       role=PANELS[panel].role, expires_at=0, idle_expires_at=0)
+            svc.change_password(_ctx, str(data.get("password") or ""), new_pw,
+                                ip=_client_ip(request),
+                                correlation_id=request.headers.get("x-request-id"))
+        response = JSONResponse({"ok": True, "panel": panel, "username": result["username"]})
+        _set_session_cookies(response, result)
         return response
 
-    @app.get("/auth/callback", include_in_schema=False)
-    def auth_callback(
-        request: Request,
-        code: str | None = None,
-        state: str | None = None,
-        error: str | None = None,
-    ) -> Response:
-        service = _service(request)
+    @app.post("/api/auth/change-password")
+    async def auth_change_password(request: Request, context: SessionContext = Depends(csrf_session)) -> Response:
+        svc = _service(request)
         try:
-            result = service.login_callback(
-                code=code,
-                state=state,
-                error=error,
-                cookies=request.cookies,
-                ip=_client_ip(request),
-                correlation_id=request.headers.get("x-request-id"),
-                existing_session_token=request.cookies.get(definition.session_cookie),
-            )
-        except AuthError as exc:
-            response: Response = JSONResponse(
-                {"detail": exc.detail},
-                status_code=exc.status_code,
-                headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
-            )
-            _clear_flow_cookies(response, service)
-            return response
-        response = RedirectResponse("/panel", status_code=303)
-        ttl = service.session_ttl
-        response.set_cookie(
-            definition.session_cookie,
-            result.session_token,
-            max_age=ttl,
-            path="/",
-            httponly=True,
-            secure=_cookie_secure,
-            samesite="lax",
-        )
-        response.set_cookie(
-            definition.csrf_cookie,
-            result.csrf_token,
-            max_age=ttl,
-            path="/",
-            httponly=False,
-            secure=_cookie_secure,
-            samesite="lax",
-        )
-        _clear_flow_cookies(response, service)
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        return response
+            data = await request.json()
+            if not isinstance(data, dict):
+                data = {}
+        except Exception:
+            raise AuthError(400, "invalid request body") from None
+        new_pw = str(data.get("new_password") or "")
+        if new_pw != str(data.get("confirm_password") or ""):
+            raise AuthError(400, "رمز عبور جدید و تکرار آن یکسان نیستند")
+        svc.change_password(context, str(data.get("current_password") or ""), new_pw,
+                            ip=_client_ip(request),
+                            correlation_id=request.headers.get("x-request-id"))
+        return JSONResponse({"ok": True})
+
+    @app.get("/auth/callback", include_in_schema=False)
+    def auth_callback_gone() -> Response:
+        return RedirectResponse("/login", status_code=302)
 
     @app.get("/api/auth/session")
     def auth_session(context: SessionContext = Depends(current_session)) -> dict:
@@ -416,8 +448,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
         from core.ai_chat_crm_advisors import (AdvisorRepository, check_invite_contract,
             generate_username, invite_link, make_invite, validate_advisor_input)
         from core.ai_chat_crm_authorization import require_role_assignment
-        from core.ai_chat_crm_bale import send_invite_via_bale
-        from core.ai_chat_crm_keycloak_admin import KeycloakAdminClient, KeycloakAdminUnavailable
+        from core.ai_chat_crm_accounts import generate_password as _gen_pwd
         from core.ai_chat_crm_auth import ROLE_ADVISOR
         import hashlib as _hl
 
@@ -426,8 +457,9 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             app.state.crm_advisor_repo = AdvisorRepository(_eng) if _eng is not None else None
         arepo = app.state.crm_advisor_repo
 
-        def _admin(request: Request):
-            return getattr(request.app.state, "crm_keycloak_admin", None) or KeycloakAdminClient(environment)
+        def _acct_subject(advisor: dict) -> str:
+            acct = _accounts(_dummy_request) if False else None
+            return str(advisor.get("keycloak_subject") or "")
 
         async def _send_invite(request: Request, advisor: dict) -> bool:
             # No manual Bale id any more: create the one-time link first and
@@ -473,6 +505,13 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             if not can(ctx, "advisors.manage"):
                 raise AuthError(403, "insufficient permission")
             return arepo
+
+        def _own_advisor(request: Request, ctx, advisor_id: int) -> dict:
+            """Manager scope: only advisors created under this manager."""
+            current = arepo.get(advisor_id)
+            if not current or current.get("created_by_subject") != ctx.subject:
+                raise AuthError(404, "advisor not found")
+            return current
 
         @app.get("/panel", include_in_schema=False)
         def manager_panel_page(request: Request):
@@ -578,7 +617,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 raise AuthError(403, "insufficient permission")
             body = await _manager_json(request)
             target = arepo.get_by_username(str(body.get("advisor_username") or ""))
-            if target is None or not target.get("keycloak_subject"):
+            if target is None or not target.get("keycloak_subject") or target.get("created_by_subject") != context.subject:
                 raise AuthError(400, "advisor not found")
             from core.ai_chat_crm_data import CRMDataError as _DE
             try:
@@ -595,7 +634,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 raise AuthError(403, "insufficient permission")
             body = await _manager_json(request)
             target = arepo.get_by_username(str(body.get("advisor_username") or ""))
-            if target is None or not target.get("keycloak_subject"):
+            if target is None or not target.get("keycloak_subject") or target.get("created_by_subject") != context.subject:
                 raise AuthError(400, "advisor not found")
             data = _data()
             arm_owner = data.arm_owner_for("advisor", target["keycloak_subject"])
@@ -656,8 +695,8 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
         @app.post("/api/manager/advisors/{advisor_id}/link-owner")
         async def manager_link_owner(advisor_id: int, request: Request, context: SessionContext = Depends(csrf_session)):
             repo = _mgr(request, context)
-            current = repo.get(advisor_id)
-            if current is None or not current.get("keycloak_subject"):
+            current = _own_advisor(request, context, advisor_id)
+            if not current.get("keycloak_subject"):
                 raise AuthError(404, "advisor not found")
             body = await _manager_json(request)
             from core.ai_chat_crm_data import CRMDataError as _DE
@@ -813,9 +852,6 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 return "تنظیم شده" if str(environment.get(key, "")).strip() else "تنظیم نشده"
             return {"ok": True, "settings": {
                 "احراز هویت (کلید رمزنگاری نشست)": _set("AI_CHAT_CRM_TOKEN_ENCRYPTION_KEY"),
-                "احراز هویت مدیر": _set("AI_CHAT_CRM_MANAGER_OIDC_CLIENT_SECRET"),
-                "احراز هویت مشاور": _set("AI_CHAT_CRM_ADVISOR_OIDC_CLIENT_SECRET"),
-                "مدیر Keycloak (ایجاد حساب مشاور)": _set("AI_CHAT_CRM_KEYCLOAK_ADMIN_PASSWORD"),
                 "بات بله (ارسال دعوت‌نامه)": _set("AI_CHAT_CRM_BALE_BOT_TOKEN") or _set("BALE_TOKEN"),
                 "بات گزارشگر اختصاصی AI Chat CRM": _set("AI_CHAT_CRM_REPORTER_BALE_BOT_TOKEN"),
                 "گیرندگان گزارشگر (مدیر)": _set("AI_CHAT_CRM_REPORTER_MANAGER_BALE_IDS"),
@@ -829,7 +865,8 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
         @app.get("/api/manager/advisors")
         def list_advisors(request: Request, q: str = "", context: SessionContext = Depends(permission_dependency("advisors.manage"))):
             from core.ai_chat_crm_bale_link import public_link as _plink
-            items = _mgr(request, context).list(q)
+            items = [a for a in _mgr(request, context).list(q)
+                     if a.get("created_by_subject") == context.subject]
             now = int(clock())
             for _it in items:
                 _subj = _it.get("keycloak_subject") or ""
@@ -846,30 +883,37 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                     str(data.get("mobile","")), "", str(data.get("username","") or ""))
             except (ValueError, Exception) as exc:
                 raise AuthError(400, str(exc) if isinstance(exc, ValueError) else "invalid advisor data") from None
-            username = v["username"] or generate_username(v["first_name"], v["last_name"], repo.username_exists)
-            if repo.username_exists(username):
+            accounts = _accounts(request)
+            username = v["username"] or generate_username(
+                v["first_name"], v["last_name"],
+                lambda u: repo.username_exists(u) or accounts.username_exists(u))
+            if repo.username_exists(username) or accounts.username_exists(username):
                 raise AuthError(409, "username already exists")
-            try:
-                subject = _admin(request).create_advisor(username, v["first_name"], v["last_name"])
-            except KeycloakAdminUnavailable:
-                raise AuthError(503, "advisor account service is unavailable") from None
             now = int(clock())
+            password = _gen_pwd()
+            account, _plain = accounts.create_with_password(
+                username=username, password=password, role=ROLE_ADVISOR,
+                first_name=v["first_name"], last_name=v["last_name"], mobile=v["mobile"],
+                manager_subject=context.subject, created_by_subject=context.subject,
+                must_change_password=True, now=now)
+            subject = account["subject"]
             advisor = repo.create({**v, "username": username, "keycloak_subject": subject,
                 "status": "pending_activation", "created_by_subject": context.subject,
                 "created_at": now, "updated_at": now})
+            accounts.set_advisor_link(int(account["id"]), int(advisor["id"]), now)
             _service(request).audit("account_created", "success", subject=subject, username=username,
                 role=ROLE_ADVISOR, ip=_client_ip(request), detail={"advisor_id": advisor["id"]})
             sent = await _send_invite(request, advisor)
             _out = repo.get(advisor["id"])
             _link_text = str(getattr(request.app.state, "crm_bale_link_stash", {}).get(int(advisor["id"]), "") or "")
-            return JSONResponse({**_out, "invite_sent": sent, "bale_invite_link": _link_text}, status_code=201)
+            return JSONResponse({**_out, "invite_sent": sent, "bale_invite_link": _link_text,
+                "initial_username": username, "initial_password": _plain,
+                "must_change_password_on_first_login": True}, status_code=201)
 
         @app.put("/api/manager/advisors/{advisor_id}")
         async def update_advisor(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
             repo = _mgr(request, context)
-            current = repo.get(advisor_id)
-            if not current:
-                raise AuthError(404, "advisor not found")
+            current = _own_advisor(request, context, advisor_id)
             data = await request.json()
             try:
                 v = validate_advisor_input(str(data.get("first_name", current["first_name"])),
@@ -877,32 +921,35 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                     "", str(data.get("username", "") or ""))
             except ValueError as exc:
                 raise AuthError(400, str(exc)) from None
+            accounts = _accounts(request)
             values = {k: v[k] for k in ("first_name", "last_name", "mobile")}
             if v["username"] and v["username"] != current["username"]:
-                if repo.username_exists(v["username"]):
+                if repo.username_exists(v["username"]) or accounts.username_exists(v["username"]):
                     raise AuthError(409, "username already exists")
                 values["username"] = v["username"]
-            return repo.update(advisor_id, values, int(clock()))
+            updated = repo.update(advisor_id, values, int(clock()))
+            acct = accounts.get_by_advisor_id(advisor_id)
+            if acct:
+                sync = {k: values[k] for k in ("first_name", "last_name", "mobile") if k in values}
+                if "username" in values:
+                    sync["username"] = values["username"]
+                accounts.update_profile(int(acct["id"]), sync, int(clock()))
+            return updated
 
         @app.post("/api/manager/advisors/{advisor_id}/status")
         async def set_advisor_status(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
             repo = _mgr(request, context)
-            current = repo.get(advisor_id)
-            if not current:
-                raise AuthError(404, "advisor not found")
+            current = _own_advisor(request, context, advisor_id)
             data = await request.json()
             enabled = bool(data.get("enabled"))
             if not enabled and not can(context, "accounts.disable_advisor"):
                 raise AuthError(403, "insufficient permission")
-            try:
-                if current["keycloak_subject"]:
-                    _admin(request).set_enabled(current["keycloak_subject"], enabled)
-            except KeycloakAdminUnavailable:
-                raise AuthError(503, "advisor account service is unavailable") from None
+            accounts = _accounts(request)
+            acct = accounts.get_by_advisor_id(advisor_id)
+            if acct:
+                accounts.set_enabled(int(acct["id"]), enabled, int(clock()), reason="advisor_disabled")
             status = "active" if enabled and current["status"] != "pending_activation" else ("pending_activation" if enabled else "disabled")
             repo.update(advisor_id, {"status": status}, int(clock()))
-            if not enabled:
-                repo.revoke_sessions(current["keycloak_subject"], "advisor_disabled", int(clock()))
             _service(request).audit("account_disabled", "success", subject=current["keycloak_subject"],
                 username=current["username"], ip=_client_ip(request), detail={"enabled": enabled})
             return repo.get(advisor_id)
@@ -910,20 +957,14 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
         @app.post("/api/manager/advisors/{advisor_id}/revoke-sessions")
         async def revoke_advisor_sessions(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
             repo = _mgr(request, context)
-            current = repo.get(advisor_id)
-            if not current:
-                raise AuthError(404, "advisor not found")
+            current = _own_advisor(request, context, advisor_id)
             count = repo.revoke_sessions(current["keycloak_subject"], "admin_revoked", int(clock()))
-            if current["keycloak_subject"]:
-                _admin(request).logout_user(current["keycloak_subject"])
             return {"ok": True, "revoked": count}
 
         @app.post("/api/manager/advisors/{advisor_id}/resend-invite")
         async def resend_advisor_invite(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
             repo = _mgr(request, context)
-            current = repo.get(advisor_id)
-            if not current:
-                raise AuthError(404, "advisor not found")
+            current = _own_advisor(request, context, advisor_id)
             if current["status"] == "disabled":
                 raise AuthError(409, "advisor account is disabled")
             sent = await _send_invite(request, current)
@@ -933,9 +974,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
         @app.post("/api/manager/advisors/{advisor_id}/bale-link/regenerate")
         async def regenerate_advisor_bale_link(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
             repo = _mgr(request, context)
-            current = repo.get(advisor_id)
-            if not current:
-                raise AuthError(404, "advisor not found")
+            current = _own_advisor(request, context, advisor_id)
             if current["status"] == "disabled":
                 raise AuthError(409, "advisor account is disabled")
             sent = await _send_invite(request, current)
@@ -945,9 +984,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
         @app.post("/api/manager/advisors/{advisor_id}/bale-link/revoke")
         async def revoke_advisor_bale_link(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
             repo = _mgr(request, context)
-            current = repo.get(advisor_id)
-            if not current:
-                raise AuthError(404, "advisor not found")
+            current = _own_advisor(request, context, advisor_id)
             from core.ai_chat_crm_bale_link import revoke_link as _revoke
             _revoke(arepo.engine, panel="advisor", subject=current.get("keycloak_subject") or "", now=int(clock()))
             return {**repo.get(advisor_id), "bale_link_revoked": True}
@@ -955,15 +992,19 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
         @app.post("/api/manager/advisors/{advisor_id}/password-reset")
         async def reset_advisor_password(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
             repo = _mgr(request, context)
-            current = repo.get(advisor_id)
-            if not current or not current["keycloak_subject"]:
+            current = _own_advisor(request, context, advisor_id)
+            accounts = _accounts(request)
+            acct = accounts.get_by_advisor_id(advisor_id)
+            if acct is None:
                 raise AuthError(404, "advisor not found")
-            try:
-                _admin(request).reset_password_required(current["keycloak_subject"])
-            except KeycloakAdminUnavailable:
-                raise AuthError(503, "advisor account service is unavailable") from None
+            password = _gen_pwd()
+            accounts.set_password(int(acct["id"]), password, int(clock()), must_change=True)
             repo.revoke_sessions(current["keycloak_subject"], "password_reset", int(clock()))
-            return {"ok": True, "must_set_password_on_next_login": True}
+            _service(request).audit("account_created", "success", subject=current["keycloak_subject"],
+                username=current["username"], role=ROLE_ADVISOR, ip=_client_ip(request),
+                detail={"action": "password_reset", "advisor_id": advisor_id})
+            return {"ok": True, "must_set_password_on_next_login": True,
+                    "initial_username": current["username"], "initial_password": password}
 
     if panel == PANEL_ADVISOR:
         @app.get("/panel", include_in_schema=False)
@@ -1197,6 +1238,10 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 _repo = _AR(_eng)
                 row = _repo.get_by_username(context.username)
                 if row is None:
+                    _acct = _accounts(request).get_by_subject(context.subject)
+                    if _acct and _acct.get("advisor_id"):
+                        row = _repo.get(int(_acct["advisor_id"]))
+                if row is None:
                     for _cand in _repo.list(""):
                         if _cand.get("keycloak_subject") == context.subject:
                             row = _cand
@@ -1212,9 +1257,13 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
 
         @app.post("/api/advisor/activate")
         async def activate_advisor(request: Request):
+            # Legacy activation page support: accounts are created with a
+            # generated password (must change on first login). This endpoint
+            # also accepts a one-time invite token from older links, but
+            # Bale invite links now carry no password and are handled by
+            # /api/auth/login with must-change.
             import hashlib as _h2
             from core.ai_chat_crm_advisors import AdvisorRepository
-            from core.ai_chat_crm_keycloak_admin import KeycloakAdminClient as _KC
             _eng = getattr(request.app.state.crm_repository, "engine", None)
             if _eng is None:
                 raise AuthError(503, "Service unavailable")
@@ -1229,13 +1278,12 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             advisor = repo.get_by_token_hash(digest)
             if not advisor or advisor["status"] != "pending_activation" or advisor["invite_expires_at"] <= now:
                 raise AuthError(400, "invalid or expired activation link")
-            admin = getattr(request.app.state, "crm_keycloak_admin", None) or _KC(environment)
-            try:
-                admin.set_password(advisor["keycloak_subject"], password, temporary=False)
-                admin.clear_required_action(advisor["keycloak_subject"], "UPDATE_PASSWORD")
-                admin.set_enabled(advisor["keycloak_subject"], True)
-            except Exception:
-                raise AuthError(503, "advisor account service is unavailable") from None
+            accounts = _accounts(request)
+            acct = accounts.get_by_advisor_id(int(advisor["id"]))
+            if acct is None:
+                raise AuthError(503, "advisor account service is unavailable")
+            accounts.set_password(int(acct["id"]), password, now, must_change=False)
+            accounts.set_enabled(int(acct["id"]), True, now, reason="advisor_activated")
             if not repo.consume_invite(advisor["id"], digest, now):
                 raise AuthError(400, "invalid or expired activation link")
             return {"ok": True}
@@ -1278,7 +1326,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         sessions_table as _sessions, audit_table as _audit,
     )
     from core.ai_chat_crm_authorization import ROLE_PERMISSIONS as _RP, can as _can
-    from core.ai_chat_crm_keycloak_admin import KeycloakAdminClient, KeycloakAdminUnavailable
+    from core.ai_chat_crm_accounts import generate_password as _gen_pwd_sa
     from core.ai_chat_crm_superadmin import (
         MODULES as _MODULES, config_health as _config_health,
         crm_settings as _crm_settings, module_enabled as _module_enabled,
@@ -1298,8 +1346,11 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             raise AuthError(503, "Service unavailable")
         return _engine
 
-    def _admin(request):
-        return getattr(request.app.state, "crm_keycloak_admin", None) or KeycloakAdminClient(environment)
+    def _accounts_sa(request):
+        repo = getattr(request.app.state, "crm_accounts", None)
+        if repo is None:
+            raise AuthError(503, "Service unavailable")
+        return repo
 
     async def _body(request: Request) -> dict:
         try:
@@ -1332,13 +1383,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             pass
 
     def _users(request, query, role_filter=None):
-        try:
-            users = _admin(request).list_users_with_roles(query)
-        except KeycloakAdminUnavailable:
-            raise AuthError(503, "account service is unavailable") from None
-        if role_filter:
-            users = [u for u in users if role_filter in (u.get("roles") or [])]
-        return users
+        return _accounts_sa(request).list_accounts(role=role_filter, query=query)
 
     def _audit_view(_repo, event=None, limit=200):
         eng = _eng()
@@ -1443,7 +1488,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             from core.ai_chat_crm_bale_link import public_link as _plinkM
             now = int(clock())
             for _it in items:
-                _it["bale_link"] = _plinkM(_eng(), panel="manager", subject=str(_it.get("id") or ""), now=now)
+                _it["bale_link"] = _plinkM(_eng(), panel="manager", subject=str(_it.get("subject") or ""), now=now)
         except Exception:
             pass
         return {"items": items}
@@ -1456,11 +1501,18 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         username = str(data.get("username") or "").strip().lower()
         if not username or len(username) < 3 or len(username) > 64:
             raise AuthError(400, "invalid username")
-        try:
-            uid = _admin(request).create_manager(
-                username, str(data.get("first_name") or "")[:80], str(data.get("last_name") or "")[:80])
-        except KeycloakAdminUnavailable:
-            raise AuthError(503, "account service is unavailable") from None
+        accounts = _accounts_sa(request)
+        if accounts.username_exists(username):
+            raise AuthError(409, "username already exists")
+        password = _gen_pwd_sa()
+        account, _plain = accounts.create_with_password(
+            username=username, password=password, role=_RM,
+            first_name=str(data.get("first_name") or "")[:80],
+            last_name=str(data.get("last_name") or "")[:80],
+            mobile=str(data.get("mobile") or "")[:32],
+            created_by_subject=context.subject,
+            must_change_password=True, now=int(clock()))
+        uid = account["subject"]
         _event(request, context, "account_created",
                {"target_role": _RM, "username": username})
         _link_text = ""
@@ -1481,7 +1533,8 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         _event(request, context, "manager_bale_link_created",
                {"target_role": _RM, "username": username, "has_link": bool(_link_text)})
         return {"ok": True, "user_id": uid, "username": username, "role": _RM,
-                "must_set_password_and_otp_on_next_login": True,
+                "initial_username": username, "initial_password": _plain,
+                "must_change_password_on_first_login": True,
                 "bale_link_status": "pending" if _link_text else "not_configured",
                 "bale_invite_link": _link_text}
 
@@ -1497,7 +1550,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                 resolve_reporter_token as _rt4)
             _uname = ""
             try:
-                _u = _admin(request).find_user(user_id) or {}
+                _u = _accounts_sa(request).get_by_subject(user_id) or {}
                 _uname = str(_u.get("username") or "")
             except Exception:
                 _uname = ""
@@ -1528,21 +1581,43 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
 
     @app.get("/api/superadmin/manager-accounts/{user_id}/roles")
     def superadmin_manager_roles(user_id: str, request: Request, context: SessionContext = _perm("roles.read")):
-        try:
-            return {"user_id": user_id, "roles": _admin(request).user_roles(user_id)}
-        except KeycloakAdminUnavailable:
-            raise AuthError(503, "account service is unavailable") from None
+        acct = _accounts_sa(request).get_by_subject(user_id)
+        if acct is None:
+            raise AuthError(404, "account not found")
+        return {"user_id": user_id, "roles": acct.get("roles") or [acct.get("role")]}
 
     @app.post("/api/superadmin/accounts/{user_id}/status")
     async def superadmin_account_status(user_id: str, request: Request, context: SessionContext = _D(csrf_session)):
         if not _can(context, "accounts.manager.manage") and not _can(context, "accounts.advisor.manage"):
             raise AuthError(403, "insufficient permission")
         data = await _body(request)
-        try:
-            _admin(request).set_enabled(user_id, bool(data.get("enabled")))
-        except KeycloakAdminUnavailable:
-            raise AuthError(503, "account service is unavailable") from None
-        repository.revoke_sub
+        accounts = _accounts_sa(request)
+        acct = accounts.get_by_subject(user_id)
+        if acct is None:
+            raise AuthError(404, "account not found")
+        if acct.get("role") == _RSA:
+            raise AuthError(403, "super-admin account cannot be disabled here")
+        accounts.set_enabled(int(acct["id"]), bool(data.get("enabled")), int(clock()),
+                             reason="superadmin_status_change")
+        _event(request, context, "account_disabled" if not data.get("enabled") else "security_settings_changed",
+               {"target_subject": user_id, "enabled": bool(data.get("enabled"))})
+        return {"ok": True, "enabled": bool(data.get("enabled"))}
+
+    @app.post("/api/superadmin/accounts/{user_id}/password-reset")
+    async def superadmin_password_reset(user_id: str, request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "accounts.manager.manage") and not _can(context, "accounts.advisor.manage"):
+            raise AuthError(403, "insufficient permission")
+        accounts = _accounts_sa(request)
+        acct = accounts.get_by_subject(user_id)
+        if acct is None:
+            raise AuthError(404, "account not found")
+        password = _gen_pwd_sa()
+        accounts.set_password(int(acct["id"]), password, int(clock()), must_change=True)
+        repository.revoke_subject_sessions(user_id, "password_reset", int(clock()))
+        _event(request, context, "security_settings_changed",
+               {"action": "password_reset", "target_subject": user_id})
+        return {"ok": True, "initial_username": acct["username"], "initial_password": password,
+                "must_change_password_on_next_login": True}
 
     @app.get("/api/superadmin/advisor-accounts")
     def superadmin_advisors(request: Request, q: str = "", context: SessionContext = _perm("accounts.advisor.read")):
@@ -1552,7 +1627,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             items = _AR(eng).list(q)
         except Exception:
             items = []
-        return {"items": items, "keycloak": _users(request, q, _RA)}
+        return {"items": items, "accounts": _users(request, q, _RA)}
 
     @app.get("/api/superadmin/roles")
     def superadmin_roles(context: SessionContext = _perm("roles.read")):
@@ -1575,11 +1650,15 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             raise AuthError(400, "only one CRM role per account")
         if roles == [_RSA]:
             raise AuthError(403, "super-admin role cannot be assigned from the panel")
-        try:
-            _admin(request).set_realm_roles(user_id, roles)
-        except KeycloakAdminUnavailable:
-            raise AuthError(503, "account service is unavailable") from None
-        repository.revoke_subject_sessions(user_id, "role_changed", int(clock()))
+        if len(roles) != 1 or roles[0] not in (_RM, _RA):
+            raise AuthError(400, "invalid role")
+        accounts = _accounts_sa(request)
+        acct = accounts.get_by_subject(user_id)
+        if acct is None:
+            raise AuthError(404, "account not found")
+        if acct.get("role") == _RSA:
+            raise AuthError(403, "super-admin role cannot be changed")
+        accounts.set_role(int(acct["id"]), roles[0], int(clock()))
         _event(request, context, "role_changed", {"target_roles": roles})
         return {"ok": True, "roles": roles}
 
@@ -1696,7 +1775,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             checks["ai_chat_database"] = False
         checks["reporter_token_configured"] = bool(_reporter.reporter_token(environment))
         checks["reporter_recipients_configured"] = bool(_reporter.manager_bale_ids(environment))
-        checks["keycloak_admin_configured"] = bool(str(environment.get("AI_CHAT_CRM_KEYCLOAK_ADMIN_PASSWORD") or "").strip())
+        checks["internal_accounts"] = True
         return {"ok": True, "checks": checks, "generated_at": now}
 
     @app.get("/api/superadmin/errors")

@@ -1,2 +1,3 @@
 # Additive runtime dependency for the public chat adapter.
 httpx>=0.27.0,<1.0
+argon2-cffi>=23.1.0

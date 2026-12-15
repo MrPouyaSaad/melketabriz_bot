@@ -69,7 +69,7 @@ LOADERS.dashboard=loadDashboard;
 
 async function loadManagers(){
   const {r,d}=await api('/api/superadmin/manager-accounts');
-  if(!r.ok){ $('listManagers').innerHTML=empty('فهرست در دسترس نیست','سرویس حساب Keycloak پیکربندی نشده یا در دسترس نیست.'); return; }
+  if(!r.ok){ $('listManagers').innerHTML=empty('فهرست در دسترس نیست','سرویس حساب پیکربندی نشده یا در دسترس نیست.'); return; }
   const items=d.items||[];
   $('listManagers').innerHTML=items.length?items.map(u=>
     `<div class="note-row"><b>${esc(u.username)}</b> ${esc(u.first_name)} ${esc(u.last_name)} ${boolBadge(u.enabled)} <span class="badge">${esc((u.roles||[]).join('، '))}</span>
@@ -85,21 +85,22 @@ window.mgrBaleRevoke=async id=>{if(!confirm('اتصال بلهٔ این مدیر
 window.createManager=async()=>{
   const body={username:$('mgrUsername').value.trim(),first_name:$('mgrFirst').value.trim(),last_name:$('mgrLast').value.trim()};
   const {r,d}=await api('/api/superadmin/manager-accounts',{method:'POST',body:JSON.stringify(body)});
+  if(r.ok&&d.initial_password){try{await navigator.clipboard.writeText(d.initial_username+' / '+d.initial_password);}catch(e){} prompt('نام کاربری و رمز اولیهٔ مدیر (کپی کنید):',d.initial_username+' / '+d.initial_password);}
   if(r.ok&&d.bale_invite_link){try{await navigator.clipboard.writeText(d.bale_invite_link);}catch(e){} prompt('لینک اتصال بله مدیر (کپی کنید):',d.bale_invite_link);}
-  $('mgrMsg').textContent=r.ok?'حساب مدیر ساخته شد؛ لینک اتصال بله کپی شد و در اولین ورود رمز و تأیید دومرحله‌ای از او خواسته می‌شود.':(d.detail||'خطا در ایجاد حساب');
+  $('mgrMsg').textContent=r.ok?'حساب مدیر ساخته شد؛ نام کاربری و رمز اولیه نمایش داده شد و لینک اتصال بله کپی شد. در اولین ورود، مدیر رمز را عوض می‌کند.':(d.detail||'خطا در ایجاد حساب');
   if(r.ok){ $('mgrUsername').value=$('mgrFirst').value=$('mgrLast').value=''; loadManagers(); }
 };
 
 async function loadAdvisors(){
   const {r,d}=await api('/api/superadmin/advisor-accounts');
   if(!r.ok){ $('listAdvisors').innerHTML=empty('فهرست در دسترس نیست',''); return; }
-  const items=d.items||[], kc=d.keycloak||[];
+  const items=d.items||[], kc=d.accounts||d.keycloak||[];
   $('listAdvisors').innerHTML=items.length?items.map(a=>
     `<div class="note-row"><b>${esc(a.first_name)} ${esc(a.last_name)}</b> · ${esc(a.username||'')} <span class="badge">${esc(a.status||'')}</span> <span style="color:#71717A">${esc(a.mobile||'')}</span></div>`).join('')
     : empty('مشاور ثبت‌شده‌ای در CRM نیست.','');
   $('listAdvisorsKc').innerHTML=kc.length?kc.map(u=>
     `<div class="note-row"><b>${esc(u.username)}</b> ${boolBadge(u.enabled)} <span class="badge">${esc((u.roles||[]).join('، '))}</span></div>`).join('')
-    : empty('کاربر مشاوری در Keycloak نیست یا سرویس حساب در دسترس نیست.','');
+    : empty('کاربر مشاوری در سامانه نیست یا سرویس حساب در دسترس نیست.','');
 }
 LOADERS.advisors=loadAdvisors;
 

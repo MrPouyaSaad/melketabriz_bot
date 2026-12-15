@@ -127,12 +127,13 @@ async function loadAdvisors(){const {d}=await api('/api/manager/advisors?q='+enc
  <button class="btn small ghost" onclick="revokeBaleLink(${a.id})">لغو اتصال بله</button>
  </div></td></tr>`).join('')}</tbody></table>`:empty('مشاوری ثبت نشده است.','با فرم بالا اولین مشاور را ایجاد کنید.');}
 LOADERS.advisors=loadAdvisors;
-window.advAct=async(id,path,body)=>{const{r}=await api(`/api/manager/advisors/${id}/${path}`,{method:'POST',body:JSON.stringify(body)});toast(r.ok?'انجام شد.':'خطا: '+r.status);loadAdvisors();};
+window.advAct=async(id,path,body)=>{const{r,d}=await api(`/api/manager/advisors/${id}/${path}`,{method:'POST',body:JSON.stringify(body)});if(r.ok&&d.initial_password){try{await navigator.clipboard.writeText(d.initial_username+' / '+d.initial_password);}catch(e){} prompt('نام کاربری و رمز اولیهٔ جدید مشاور (کپی کنید):',d.initial_username+' / '+d.initial_password);}else toast(r.ok?'انجام شد.':'خطا: '+r.status);loadAdvisors();};
 window.advEdit=async(id,fn,ln,mob)=>{const f=prompt('نام',fn),l=prompt('نام خانوادگی',ln),m=prompt('موبایل',mob);if(!f||!l||!m)return;
  const{r}=await api(`/api/manager/advisors/${id}`,{method:'PUT',body:JSON.stringify({first_name:f,last_name:l,mobile:m})});toast(r.ok?'ویرایش ذخیره شد.':'خطا: '+r.status);loadAdvisors();};
 $('advCreate').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));
  const{r,d}=await api('/api/manager/advisors',{method:'POST',body:JSON.stringify(data)});
- if(r.ok&&d.bale_invite_link&&d.bale_invite_link!=='https://ble.ir/?start=aicrm_'){try{await navigator.clipboard.writeText(d.bale_invite_link);}catch(err){} toast('حساب ایجاد شد. لینک اتصال بله کپی شد؛ آن را برای مشاور ارسال کنید.');}
+ if(r.ok&&d.initial_password){try{await navigator.clipboard.writeText(d.initial_username+' / '+d.initial_password);}catch(err){} prompt('نام کاربری و رمز اولیهٔ مشاور (کپی کنید):',d.initial_username+' / '+d.initial_password);}
+ if(r.ok&&d.bale_invite_link&&d.bale_invite_link!=='https://ble.ir/?start=aicrm_'){try{await navigator.clipboard.writeText(d.bale_invite_link);}catch(err){} toast('لینک اتصال بله کپی شد؛ آن را برای مشاور ارسال کنید.');}
  else toast(r.ok?'حساب ایجاد شد. لینک اتصال بله در دسترس نیست؛ ابتدا توکن گزارشگر اختصاصی را تنظیم کنید.':('خطا: '+(d.detail||r.status)));
  loadAdvisors();};
 $('aq').oninput=loadAdvisors;

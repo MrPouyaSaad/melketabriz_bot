@@ -17,12 +17,8 @@ def main() -> int:
     if not (8000 <= port <= 8999):
         print("AI_CHAT_CRM_PANEL_PORT outside the CRM range 8000-8999", file=sys.stderr)
         return 2
-    from core.ai_chat_crm_auth import AuthConfigError, build_panel_config
-    try:
-        build_panel_config(panel, os.environ)
-    except AuthConfigError as exc:
-        print(f"fail closed: incomplete OIDC config for {panel}: {exc}", file=sys.stderr)
-        return 2
+    # Login is internal (username + password). No OIDC configuration is
+    # required; the panel serves its own Persian login form.
     import uvicorn
     from apps.web.ai_chat_crm_auth_app import create_app
     uvicorn.run(create_app(panel), host="127.0.0.1", port=port, log_level="warning")

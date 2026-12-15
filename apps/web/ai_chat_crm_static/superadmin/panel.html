@@ -38,25 +38,25 @@
   </section>
 
   <section class="page" id="page-managers">
-   <div class="page-head"><div><h1>ایجاد و مدیریت حساب مدیران</h1><p class="sub">حساب جدید در Keycloak ساخته می‌شود؛ رمز از اینجا فرستاده یا نمایش داده نمی‌شود.</p></div></div>
+   <div class="page-head"><div><h1>ایجاد و مدیریت حساب مدیران</h1><p class="sub">حساب جدید با ورود داخلی ساخته می‌شود؛ نام کاربری و رمز اولیه یک‌بار همین‌جا نمایش داده می‌شود.</p></div></div>
    <div class="card"><h2>مدیر جدید</h2>
     <div class="row"><input id="mgrUsername" placeholder="نام کاربری (انگلیسی)"><input id="mgrFirst" placeholder="نام"><input id="mgrLast" placeholder="نام خانوادگی">
     <button class="btn" onclick="createManager()">ایجاد حساب مدیر</button></div>
     <p class="note" id="mgrMsg"></p></div>
-   <div class="card"><h2>حساب‌های مدیر در Keycloak</h2><div id="listManagers"></div></div>
+   <div class="card"><h2>حساب‌های مدیر</h2><div id="listManagers"></div></div>
   </section>
 
   <section class="page" id="page-advisors">
-   <div class="page-head"><div><h1>مشاهده و مدیریت حساب مشاوران</h1><p class="sub">فهرست حساب‌های CRM و کاربران مشاور در Keycloak</p></div></div>
+   <div class="page-head"><div><h1>مشاهده و مدیریت حساب مشاوران</h1><p class="sub">فهرست حساب‌های CRM و کاربران مشاور</p></div></div>
    <div class="card"><h2>حساب‌های مشاور (CRM)</h2><div id="listAdvisors"></div></div>
-   <div class="card"><h2>کاربران مشاور در Keycloak</h2><div id="listAdvisorsKc"></div></div>
+   <div class="card"><h2>حساب‌های مشاور در CRM</h2><div id="listAdvisorsKc"></div></div>
   </section>
 
   <section class="page" id="page-roles">
    <div class="page-head"><div><h1>مدیریت نقش‌ها و دسترسی‌ها</h1><p class="sub">نقش سوپرادمین از پنل قابل واگذاری نیست.</p></div></div>
    <div class="card"><h2>نقش‌های سامانه و مجوزها</h2><div id="listRoles"></div></div>
    <div class="card"><h2>تغییر نقش کاربر</h2>
-    <div class="row"><input id="roleUserId" placeholder="شناسهٔ کاربر در Keycloak">
+    <div class="row"><input id="roleUserId" placeholder="شناسهٔ کاربر (crm:…)">
     <select id="roleSelect"><option value="AI_CHAT_CRM_MANAGER">مدیر</option><option value="AI_CHAT_CRM_ADVISOR">مشاور</option></select>
     <button class="btn" onclick="assignRole()">ثبت نقش</button></div><p class="note" id="roleMsg"></p></div>
   </section>

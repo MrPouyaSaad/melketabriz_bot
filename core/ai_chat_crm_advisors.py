@@ -42,7 +42,7 @@ _MOBILE = re.compile(r"^09\d{9}$")
 _USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{2,63}$")
 PUBLIC_FIELDS = ("id", "first_name", "last_name", "mobile", "bale_user_id", "username",
                  "keycloak_subject", "status", "invite_expires_at", "invite_delivery_status",
-                 "invite_sent_at", "created_at", "updated_at")
+                 "invite_sent_at", "created_at", "created_by_subject", "updated_at")
 
 
 def ensure_schema(engine) -> None:

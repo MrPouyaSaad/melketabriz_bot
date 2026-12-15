@@ -17,7 +17,7 @@ td,th{padding:9px;border-bottom:1px solid rgba(255,255,255,.1);text-align:right}
 <script>
 const csrf=document.cookie.split('; ').find(c=>c.includes('_csrf='))?.split('=')[1]||'';
 const H={'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(csrf)};
-const fields=[['first_name','نام'],['last_name','نام خانوادگی'],['mobile','شماره موبایل (09…)'],['bale_user_id','شناسه تأییدشده کاربر در بله'],['username','نام کاربری (خالی = تولید خودکار)']];
+const fields=[['first_name','نام'],['last_name','نام خانوادگی'],['mobile','شماره موبایل (09…)'],['username','نام کاربری (خالی = تولید خودکار)']];
 document.getElementById('fields').innerHTML=fields.map(([k,l])=>`<label>${l}</label><input name="${k}" ${k==='username'?'dir="ltr"':''}>`).join('');
 const form2obj=f=>Object.fromEntries(new FormData(f));
 async function load(){const r=await fetch('/api/manager/advisors?q='+encodeURIComponent(document.getElementById('q').value));const d=await r.json();
@@ -28,14 +28,14 @@ async function load(){const r=await fetch('/api/manager/advisors?q='+encodeURICo
  <button class="btn small" onclick="act(${a.id},'resend-invite',{})">ارسال مجدد دعوت‌نامه</button>
  <button class="btn small" onclick="act(${a.id},'password-reset',{})">بازیابی رمز عبور</button>
  <button class="btn small" onclick="act(${a.id},'revoke-sessions',{})">لغو نشست‌ها</button>
- <button class="btn small" onclick="edit(${a.id},'${a.first_name}','${a.last_name}','${a.mobile}','${a.bale_user_id}')">ویرایش</button>
+ <button class="btn small" onclick="edit(${a.id},'${a.first_name}','${a.last_name}','${a.mobile}')">ویرایش</button>
  </div></td></tr>`).join('')||'<tr><td colspan="6">مشاوری ثبت نشده است.</td></tr>';}
-async function act(id,path,body){const r=await fetch(`/api/manager/advisors/${id}/${path}`,{method:'POST',headers:H,body:JSON.stringify(body)});
- document.getElementById('msg').textContent=r.ok?'انجام شد.':'خطا: '+r.status;load();}
-async function edit(id,fn,ln,mob,bale){const f=prompt('نام',fn),l=prompt('نام خانوادگی',ln),m=prompt('موبایل',mob),b=prompt('شناسه بله',bale);
- if(!f||!l||!m||!b)return;const r=await fetch(`/api/manager/advisors/${id}`,{method:'PUT',headers:H,body:JSON.stringify({first_name:f,last_name:l,mobile:m,bale_user_id:b})});
+async function act(id,path,body){const r=await fetch(`/api/manager/advisors/${id}/${path}`,{method:'POST',headers:H,body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));
+ document.getElementById('msg').textContent=r.ok?('انجام شد.'+(d.initial_password?(' نام کاربری و رمز اولیهٔ جدید: '+d.initial_username+' / '+d.initial_password):'')):'خطا: '+r.status;load();}
+async function edit(id,fn,ln,mob){const f=prompt('نام',fn),l=prompt('نام خانوادگی',ln),m=prompt('موبایل',mob);
+ if(!f||!l||!m)return;const r=await fetch(`/api/manager/advisors/${id}`,{method:'PUT',headers:H,body:JSON.stringify({first_name:f,last_name:l,mobile:m})});
  document.getElementById('msg').textContent=r.ok?'ویرایش ذخیره شد.':'خطا: '+r.status;load();}
 document.getElementById('create').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/manager/advisors',{method:'POST',headers:H,body:JSON.stringify(form2obj(e.target))});
- const d=await r.json().catch(()=>({}));document.getElementById('msg').textContent=r.ok?('حساب ایجاد شد. ارسال دعوت‌نامه: '+(d.invite_sent?'موفق':'ناموفق — از دکمهٔ ارسال مجدد استفاده کنید.')):('خطا: '+(d.detail||r.status));load();};
+ const d=await r.json().catch(()=>({}));document.getElementById('msg').textContent=r.ok?('حساب ایجاد شد.'+(d.initial_password?(' نام کاربری و رمز اولیه: '+d.initial_username+' / '+d.initial_password):'')+' ارسال دعوت‌نامه: '+(d.invite_sent?'موفق':'ناموفق — از دکمهٔ ارسال مجدد استفاده کنید.')):('خطا: '+(d.detail||r.status));load();};
 document.getElementById('q').oninput=load;load();
 </script></body></html>

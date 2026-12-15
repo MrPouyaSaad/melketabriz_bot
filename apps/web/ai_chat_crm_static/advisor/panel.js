@@ -10,6 +10,7 @@ const KIND_FA={note:'یادداشت',call_result:'نتیجه تماس',visit_res
 const dtFa=ts=>{if(!ts)return'—';try{return new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(ts*1000))}catch(e){return'—'}};
 const PAGES=[
  ['dashboard','داشبورد','lucide:layout-grid','اصلی',true],
+ ['notifications','اعلان‌ها','lucide:bell','اصلی',false],
  ['customers','مشتریان من','lucide:users','اصلی',true],
  ['conversations','مکالمات AI','lucide:messages-square','اصلی',false],
  ['demands','تقاضاها','lucide:clipboard-list','عملیات',false],
@@ -48,6 +49,12 @@ async function loadDashboard(){
  $('ovNotes').innerHTML=(d.recent_notes||[]).length?d.recent_notes.map(noteRow).join(''):empty('هنوز یادداشتی ثبت نشده است.','از بخش «وظایف و پیگیری» اولین یادداشت یا نتیجه تماس را ثبت کنید.');
 }
 LOADERS.dashboard=loadDashboard;
+/* ---------- phase 9: my notifications center (own rows only) ---------- */
+async function loadMyNotifs(){const el=$('list-notifications'); const {d}=await api('/api/advisor/notifications'); const items=d.items||[]; const u=$('notifUnread'); if(u)u.textContent=d.unread?fa(d.unread)+' خوانده‌نشده':'';
+ el.innerHTML=items.length?items.map(n=>`<div class="note-row" style="${n.read_at?'opacity:.65':''}"><span class="badge ${n.read_at?'':'b-s'}">${esc(n.kind)}</span> <b>${esc(n.title)}</b> <span style="color:#71717A">${dtFa(n.created_at)}</span><div style="margin-top:6px;font-size:13px">${esc(n.body)}</div><div class="row" style="margin-top:6px">${n.link_path?`<button class="btn small" onclick="go('${esc(n.link_path)}')">مشاهده در بخش مربوطه</button>`:''}${n.read_at?'':`<button class="btn small ghost" onclick="notifRead(${n.id})">علامت خوانده‌شدن</button>`}</div></div>`).join(''):empty('اعلان ثبت‌شده‌ای ندارید.', 'تخصیص مشتری و بازدید و پیگیری‌های عقب‌افتادهٔ شما اینجا دیده می‌شوند.');}
+LOADERS.notifications=loadMyNotifs;
+window.notifRead=async id=>{const {r}=await api('/api/advisor/notifications/'+id+'/read',{method:'POST'}); if(r.ok)loadMyNotifs();};
+window.notifReadAll=async()=>{const {r}=await api('/api/advisor/notifications/read-all',{method:'POST'}); if(r.ok)loadMyNotifs();};
 /* ---------- phase 8: assigned AI Chat data only ---------- */
 const shortId=s=>{s=String(s||'');return s.length>18?s.slice(0,12)+'…':s};
 const reqText=r=>{if(!r)return'—';const p=[];const m={buy:'خرید',rent:'اجاره',transaction:'نوع معامله',property_type:'نوع ملک',budget_max:'حداکثر بودجه',budget_min:'حداقل بودجه',area_min:'حداقل متراژ',area_max:'حداکثر متراژ',rooms_min:'حداقل اتاق',rooms_max:'حداکثر اتاق'};for(const[k,v]of Object.entries(r)){if(v===null||v===''||v===false||(Array.isArray(v)&&!v.length))continue;p.push((m[k]||k)+' = '+(Array.isArray(v)?fa(v.length):esc(v)))}return p.length?p.join(' · '):'دارای تقاضا است.'};

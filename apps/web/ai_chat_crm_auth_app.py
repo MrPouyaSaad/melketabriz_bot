@@ -542,6 +542,8 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             from core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 result = _data().assign_customer(customer_id, target["keycloak_subject"], target["username"], context.username, int(clock()))
+                _reporter_notify("customer_assigned", advisor_subject=target["keycloak_subject"], advisor_bale_id=target.get("bale_user_id") or "", customer_id=customer_id)
+                await _reporter_flush()
                 return {"ok": True, **result}
             except _DE as exc:
                 _raise_data(exc)
@@ -585,6 +587,8 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                     data.assign_customer(_row[0], target["keycloak_subject"], target["username"], context.username, int(clock()))
                 except _DE as exc:
                     _raise_data(exc)
+            _reporter_notify("visit_assigned", advisor_subject=target["keycloak_subject"], advisor_bale_id=target.get("bale_user_id") or "", visit_id=visit_id)
+            await _reporter_flush()
             return {"ok": True, **result}
 
         @app.post("/api/manager/visits/{visit_id}/complete")
@@ -654,9 +658,113 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                     "body": "[%s] %s" % (kind, str(body.get("body") or "").strip()),
                     "next_followup_at": int(body.get("next_followup_at") or 0),
                 }, int(clock()))
+                if kind == "visit":
+                    _reporter_notify("visit_result", note_id=note["id"])
+                    await _reporter_flush()
                 return {"ok": True, "note": note}
             except ValueError as exc:
                 raise AuthError(400, str(exc)) from None
+
+        def _reporter_notify(kind: str, **kw) -> None:
+            """Phase 09 hook: record a CRM-reporter notification. Never raises."""
+            try:
+                from core.ai_chat_crm_reporter import notify_customer_assigned as _nca, notify_visit_assigned as _nva, notify_visit_result as _nvr
+                _eng = getattr(repository, "engine", None)
+                if _eng is None:
+                    return
+                _now = int(clock())
+                if kind == "customer_assigned":
+                    _nca(_eng, **kw, now=_now)
+                elif kind == "visit_assigned":
+                    _nva(_eng, **kw, now=_now)
+                elif kind == "visit_result":
+                    _nvr(_eng, now=_now, **kw)
+            except Exception:
+                pass
+
+        async def _reporter_flush() -> None:
+            try:
+                from core.ai_chat_crm_reporter import flush_pending as _FP
+                _eng = getattr(repository, "engine", None)
+                if _eng is not None:
+                    await _FP(_eng, environment, int(clock()))
+            except Exception:
+                pass
+
+        def _reporter_scan() -> None:
+            try:
+                from core.ai_chat_crm_reporter import scan_events as _SE
+                from core.ai_chat_crm_data import CRMData as _CD2
+                _eng = getattr(repository, "engine", None)
+                if _eng is None:
+                    return
+                _rows = arepo.list("") if arepo is not None else []
+                _SE(_eng, environment, int(clock()), data=_CD2(_eng, environment), advisor_rows=_rows)
+            except Exception:
+                pass
+
+        @app.get("/api/manager/notifications")
+        def manager_notifications(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
+            _reporter_scan()
+            from core.ai_chat_crm_reporter import list_notifications as _LN
+            _eng = getattr(repository, "engine", None)
+            if _eng is None:
+                return {"ok": True, "items": [], "unread": 0, "panel": PANEL_MANAGER}
+            return _LN(_eng, PANEL_MANAGER)
+
+        @app.post("/api/manager/notifications/read-all")
+        async def manager_notifications_read_all(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "panel.manager.access"):
+                raise AuthError(403, "insufficient permission")
+            from core.ai_chat_crm_reporter import mark_all_read as _MAR
+            _eng = getattr(repository, "engine", None)
+            n = _MAR(_eng, PANEL_MANAGER, None, int(clock())) if _eng is not None else 0
+            return {"ok": True, "updated": n}
+
+        @app.post("/api/manager/notifications/{notification_id}/read")
+        async def manager_notification_read(notification_id: int, request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "panel.manager.access"):
+                raise AuthError(403, "insufficient permission")
+            from core.ai_chat_crm_reporter import mark_read as _MR
+            _eng = getattr(repository, "engine", None)
+            ok = _MR(_eng, PANEL_MANAGER, None, notification_id, int(clock())) if _eng is not None else False
+            if not ok:
+                raise AuthError(404, "notification not found")
+            return {"ok": True}
+
+        @app.get("/api/manager/reporter/settings")
+        def manager_reporter_settings(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
+            from core.ai_chat_crm_reporter import get_settings as _GS
+            _eng = getattr(repository, "engine", None)
+            if _eng is None:
+                raise AuthError(503, "Service unavailable")
+            return {"ok": True, **_GS(_eng, environment)}
+
+        @app.post("/api/manager/reporter/settings")
+        async def manager_update_reporter_settings(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "advisors.manage"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            from core.ai_chat_crm_reporter import update_settings as _US
+            _eng = getattr(repository, "engine", None)
+            if _eng is None:
+                raise AuthError(503, "Service unavailable")
+            try:
+                return {"ok": True, **_US(_eng, body)}
+            except ValueError as exc:
+                raise AuthError(400, str(exc)) from None
+
+        @app.post("/api/manager/reporter/flush")
+        async def manager_reporter_flush(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "advisors.manage"):
+                raise AuthError(403, "insufficient permission")
+            _reporter_scan()
+            from core.ai_chat_crm_reporter import flush_pending as _FP2
+            _eng = getattr(repository, "engine", None)
+            if _eng is None:
+                raise AuthError(503, "Service unavailable")
+            return await _FP2(_eng, environment, int(clock()))
+
 
         @app.get("/api/manager/settings")
         def manager_settings(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
@@ -668,6 +776,9 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 "احراز هویت مشاور": _set("AI_CHAT_CRM_ADVISOR_OIDC_CLIENT_SECRET"),
                 "مدیر Keycloak (ایجاد حساب مشاور)": _set("AI_CHAT_CRM_KEYCLOAK_ADMIN_PASSWORD"),
                 "بات بله (ارسال دعوت‌نامه)": _set("AI_CHAT_CRM_BALE_BOT_TOKEN") or _set("BALE_TOKEN"),
+                "بات گزارشگر اختصاصی AI Chat CRM": _set("AI_CHAT_CRM_REPORTER_BALE_BOT_TOKEN"),
+                "گیرندگان گزارشگر (مدیر)": _set("AI_CHAT_CRM_REPORTER_MANAGER_BALE_IDS"),
+                "ساعت گزارش روزانه گزارشگر": _set("AI_CHAT_CRM_REPORTER_DAILY_TIME"),
             }}
 
         @app.get("/advisors", include_in_schema=False, dependencies=[Depends(current_session)])
@@ -890,6 +1001,13 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                     "body": "[%s] %s" % (kind, str(body.get("body") or "").strip()),
                     "next_followup_at": int(body.get("next_followup_at") or 0),
                 }, int(clock()))
+                if kind == "visit":
+                    try:
+                        from core.ai_chat_crm_reporter import notify_visit_result as _nvr2, flush_pending as _FP3
+                        _nvr2(_eng, now=int(clock()), note_id=note["id"])
+                        await _FP3(_eng, environment, int(clock()))
+                    except Exception:
+                        pass
                 return {"ok": True, "note": note}
             except ValueError as exc:
                 raise AuthError(400, str(exc)) from None
@@ -926,6 +1044,43 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 raise AuthError(400, str(exc)) from None
 
 
+        @app.get("/api/advisor/notifications")
+        def advisor_notifications(context: SessionContext = Depends(permission_dependency("panel.advisor.access"))):
+            try:
+                from core.ai_chat_crm_reporter import scan_events as _SE2
+                from core.ai_chat_crm_data import CRMData as _CD3
+                from core.ai_chat_crm_advisors import AdvisorRepository as _AR2
+                _eng = getattr(repository, "engine", None)
+                if _eng is not None:
+                    _SE2(_eng, environment, int(clock()), data=_CD3(_eng, environment), advisor_rows=_AR2(_eng).list(""))
+            except Exception:
+                pass
+            from core.ai_chat_crm_reporter import list_notifications as _LN2
+            _eng = getattr(repository, "engine", None)
+            if _eng is None:
+                return {"ok": True, "items": [], "unread": 0, "panel": PANEL_ADVISOR}
+            return _LN2(_eng, PANEL_ADVISOR, context.subject)
+
+        @app.post("/api/advisor/notifications/read-all")
+        async def advisor_notifications_read_all(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "panel.advisor.access"):
+                raise AuthError(403, "insufficient permission")
+            from core.ai_chat_crm_reporter import mark_all_read as _MAR2
+            _eng = getattr(repository, "engine", None)
+            n = _MAR2(_eng, PANEL_ADVISOR, context.subject, int(clock())) if _eng is not None else 0
+            return {"ok": True, "updated": n}
+
+        @app.post("/api/advisor/notifications/{notification_id}/read")
+        async def advisor_notification_read(notification_id: int, request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "panel.advisor.access"):
+                raise AuthError(403, "insufficient permission")
+            from core.ai_chat_crm_reporter import mark_read as _MR2
+            _eng = getattr(repository, "engine", None)
+            ok = _MR2(_eng, PANEL_ADVISOR, context.subject, notification_id, int(clock())) if _eng is not None else False
+            if not ok:
+                raise AuthError(404, "notification not found")
+            return {"ok": True}
+
         @app.get("/api/advisor/notes")
         def advisor_notes(context: SessionContext = Depends(permission_dependency("cases.followup_assigned"))):
             return {"ok": True, "items": _work_for(context).list_notes(context.subject)}
@@ -949,6 +1104,15 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 note = _work_for(context).create_note(context.subject, data, int(clock()))
             except ValueError as exc:
                 raise AuthError(400, str(exc)) from None
+            if note.get("kind") == "visit_result":
+                try:
+                    from core.ai_chat_crm_reporter import notify_visit_result as _nvr3, flush_pending as _FP4
+                    _eng2 = getattr(repository, "engine", None)
+                    if _eng2 is not None:
+                        _nvr3(_eng2, now=int(clock()), note_id=note["id"])
+                        await _FP4(_eng2, environment, int(clock()))
+                except Exception:
+                    pass
             return JSONResponse({"ok": True, "note": note}, status_code=201)
 
         @app.get("/api/advisor/profile")

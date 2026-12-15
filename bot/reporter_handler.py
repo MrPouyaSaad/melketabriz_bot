@@ -384,6 +384,30 @@ async def handle_update(update, client, *, expected_reporter_id: str | None = No
         return True
     # Dedicated AI Chat reporter: /start only binds the configured private chat;
     # it never changes the central reporter identity or subscription records.
+    if expected_reporter_id and match.group(1).lower() == "start":
+        _parts = text.split(None, 1)
+        _start_arg = _parts[1].strip() if len(_parts) == 2 else ""
+        if _start_arg.startswith("rpadm_"):
+            from core.db import session_scope as _admin_scope
+            from core.reporter_control import redeem_invite as _redeem_admin
+            _sender_id = str(getattr(sender, "id", ""))
+            _chat_id = str(getattr(chat, "id", ""))
+            with _admin_scope() as _adb:
+                _res = _redeem_admin(_adb, expected_reporter_id, _start_arg[6:], _sender_id, _chat_id)
+            _status = _res.get("status")
+            _message = {
+                "pending_approval": "✅ درخواست اتصال شما ثبت شد. پس از تأیید سوپرادمین، دریافت گزارش‌ها فعال می‌شود.",
+                "expired": "لینک دعوت منقضی شده است؛ از سوپرادمین لینک جدید بخواهید.",
+                "already_used": "این لینک دعوت قبلاً استفاده شده و در انتظار تأیید است.",
+                "duplicate": "این حساب بله قبلاً برای همین بات گزارشگر ثبت شده است.",
+                "reporter_mismatch": "این لینک برای این بات گزارشگر معتبر نیست.",
+            }.get(_status, "لینک دعوت نامعتبر است؛ از سوپرادمین لینک جدید بخواهید.")
+            if client is not None and chat is not None:
+                try:
+                    await client.send_message(getattr(chat, "id"), _message)
+                except Exception:
+                    pass
+            return True
     if expected_reporter_id:
         from core.db import session_scope
         from core.ai_chat_advisors import advisor_invite_preview, create_advisor_invite

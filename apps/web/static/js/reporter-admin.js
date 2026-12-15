@@ -1,55 +1,110 @@
 (() => {
   'use strict';
 
-  // Form submit: disable button while submitting
-  document.querySelectorAll('.reporter-secure-form').forEach(form => form.addEventListener('submit', () => {
-    const button = form.querySelector('button[type="submit"],button:not([type])');
-    if (button) { button.disabled = true; button.textContent = 'در حال بررسی…'; }
-  }));
+  const BOT_LABELS = {
+    central: 'بات گزارشگر مرکزی Advisor24',
+    ai_chat: 'بات گزارشگر اختصاصی AI Chat',
+  };
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
-  // AI Chat reporter status: fetch from data-endpoint and render inline cards
-  const statusRoot = document.getElementById('ai-chat-reporter-status');
-  if (statusRoot && statusRoot.dataset.endpoint) {
-    (async () => {
-      const grid = statusRoot.querySelector('.ai-status-grid');
-      const label = (key, fallback) => {
-        const map = {
-          inactive: 'غیرفعال', active: 'فعال', not_configured: 'ثبت نشده',
-          verified: 'تأیید شده', pending: 'در انتظار', disabled: 'غیرفعال',
-        };
-        return map[key] || key || fallback;
-      };
-      try {
-        const response = await fetch(statusRoot.dataset.endpoint, { credentials: 'same-origin' });
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        const reporter = data.reporter || {};
-        const configured = reporter.configured === true;
-        const cards = [];
-        cards.push(`<div class="ai-status-card"><small>ثبت شده</small><b>${configured ? 'بله' : 'خیر'}</b></div>`);
-        cards.push(`<div class="ai-status-card"><small>وضعیت</small><b>${label(reporter.status, '—')}</b></div>`);
-        cards.push(`<div class="ai-status-card"><small>اتصال</small><b>${label(reporter.connection_status, '—')}</b></div>`);
-        if (reporter.bale_bot_id) {
-          cards.push(`<div class="ai-status-card"><small>شناسه بله</small><b dir="ltr">${reporter.bale_bot_id}</b></div>`);
-        }
-        if (reporter.username) {
-          cards.push(`<div class="ai-status-card"><small>نام کاربری</small><b>@${reporter.username}</b></div>`);
-        }
-        if (reporter.verified_at) {
-          cards.push(`<div class="ai-status-card"><small>آخرین تأیید</small><b>${reporter.verified_at}</b></div>`);
-        }
-        grid.innerHTML = cards.join('');
-      } catch {
-        grid.innerHTML = '<div class="ai-status-card"><small>وضعیت</small><b>دریافت ناموفق بود</b></div>';
+  /* Modal: token change / add admin */
+  const tokenModal = $('#rp-token-modal');
+  const adminModal = $('#rp-admin-modal');
+  const setupModal = (modal, form, openerSelector) => {
+    if (!modal || !form) return;
+    $$(openerSelector).forEach(button => {
+      button.addEventListener('click', () => {
+        const key = button.dataset.openToken || button.dataset.openAdmin;
+        const suffix = button.dataset.openToken ? '/token' : '/admins';
+        form.action = `/api/admin/reporter/${key}${suffix}`;
+        $$('[data-modal-bot]', form).forEach(node => { node.textContent = BOT_LABELS[key] || key; });
+        if (typeof modal.showModal === 'function') modal.showModal();
+        else modal.setAttribute('open', '');
+        const first = form.querySelector('input:not([type="hidden"]):not([type="hidden"])');
+        if (first) first.focus();
+      });
+    });
+    $$('[data-close-modal]', modal).forEach(button => {
+      button.addEventListener('click', () => modal.close ? modal.close() : modal.removeAttribute('open'));
+    });
+    modal.addEventListener('click', event => {
+      if (event.target === modal) modal.close ? modal.close() : modal.removeAttribute('open');
+    });
+  };
+  setupModal(tokenModal, $('#rp-token-form'), '[data-open-token]');
+  setupModal(adminModal, $('#rp-admin-form'), '[data-open-admin]');
+
+  /* Per-bot tabs */
+  const activateView = (botKey, view, scroll = false) => {
+    const bot = document.getElementById(`bot-${botKey}`);
+    if (!bot) return;
+    $$(`[data-rp-tab="${botKey}"]`, bot).forEach(tab => {
+      const active = tab.dataset.rpView === view;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', String(active));
+    });
+    $$(`[data-rp-panel="${botKey}"]`, bot).forEach(panel => {
+      panel.classList.toggle('is-active', panel.dataset.rpViewPanel === view);
+    });
+    if (scroll) {
+      const nav = $('.rp-tabs', bot);
+      if (nav) nav.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+  $$('[data-rp-tab]').forEach(tab => {
+    tab.addEventListener('click', () => activateView(tab.dataset.rpTab, tab.dataset.rpView));
+  });
+  $$('[data-rp-open-view]').forEach(button => {
+    button.addEventListener('click', () => activateView(button.dataset.rpOpenView, button.dataset.rpTarget, true));
+  });
+
+  /* Confirm destructive forms */
+  $$('form[data-confirm]').forEach(form => {
+    form.addEventListener('submit', event => {
+      if (!window.confirm(form.dataset.confirm || 'ادامه می‌دهید؟')) event.preventDefault();
+    });
+  });
+
+  /* Loading state + duplicate submit guard */
+  $$('form').forEach(form => {
+    if (form.id === 'rp-token-form' || form.id === 'rp-admin-form') return;
+    form.addEventListener('submit', event => {
+      if (event.defaultPrevented) return;
+      if (form.dataset.submitting === '1') { event.preventDefault(); return; }
+      form.dataset.submitting = '1';
+      const button = form.querySelector('button[type="submit"], button:not([type])');
+      if (button) {
+        button.classList.add('is-loading');
+        button.setAttribute('aria-busy', 'true');
+        const label = button.textContent;
+        if (label && button.classList.contains('rp-btn')) button.textContent = 'در حال انجام…';
       }
-    })();
-  }
+    });
+  });
 
-  // Operational logs panel (existing functionality)
-  const root = document.querySelector('[data-operational-logs]');
+  /* Copy invite links */
+  $$('[data-copy]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const value = button.dataset.copy || '';
+      const original = button.textContent;
+      try {
+        await navigator.clipboard.writeText(value);
+        button.textContent = 'کپی شد';
+        button.classList.add('is-copied');
+        setTimeout(() => { button.textContent = original; button.classList.remove('is-copied'); }, 1600);
+      } catch {
+        window.prompt('لینک را کپی کنید:', value);
+      }
+    });
+  });
+
+  /* Operational logs (kept from previous page) */
+  const root = $('[data-operational-logs]');
   if (!root) return;
-  root.innerHTML = '<form class="management-filters"><label>سطح<select name="level"><option value="">همه</option><option>INFO</option><option>WARNING</option><option>ERROR</option></select></label><label>دسته<input name="category"></label><label>جستجو<input name="q" type="search"></label><label>از<input type="date" name="start"></label><label>تا<input type="date" name="end"></label><button class="button secondary">اعمال / تازه‌سازی</button></form><p role="status" data-meta></p><div data-rows></div><div class="pagination"><button class="button ghost small" data-prev>قبلی</button><span data-page></span><button class="button ghost small" data-next>بعدی</button></div>';
-  let page = 1, pages = 1;
+  root.innerHTML = '<form class="management-filters rp-log-filters"><label>سطح<select name="level"><option value="">همه</option><option>INFO</option><option>WARNING</option><option>ERROR</option></select></label><label>دسته<input name="category"></label><label>جستجو<input name="q" type="search"></label><label>از<input type="date" name="start"></label><label>تا<input type="date" name="end"></label><button class="button secondary">اعمال / تازه‌سازی</button></form><p role="status" data-meta></p><div data-rows class="rp-log-rows"></div><div class="pagination"><button class="button ghost small" data-prev>قبلی</button><span data-page></span><button class="button ghost small" data-next>بعدی</button></div>';
+  let page = 1;
+  let pages = 1;
   const load = async () => {
     const params = new URLSearchParams(new FormData(root.querySelector('form')));
     params.set('page', page);

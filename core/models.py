@@ -314,7 +314,47 @@ class ReporterBot(Base):
     last_delivery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    worker_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ReporterAdmin(Base):
+    """Unified admin directory and invite workflow for both reporter bots."""
+    __tablename__ = "reporter_admins"
+    __table_args__ = (
+        UniqueConstraint("reporter_id", "bale_user_id", name="uq_reporter_admin_bale_user"),
+        Index("ix_reporter_admin_reporter_status", "reporter_id", "status"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reporter_id: Mapped[int] = mapped_column(ForeignKey("reporter_bots.id"), index=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True, index=True)
+    organization_id: Mapped[str] = mapped_column(String(120), default="melketabriz", index=True)
+    display_name: Mapped[str] = mapped_column(String(200), default="")
+    bale_user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    bale_chat_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending_connection", index=True)
+    receive_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    invite_token: Mapped[str | None] = mapped_column(String(120), nullable=True, unique=True, index=True)
+    invite_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ReporterSetting(Base):
+    """Per-reporter report type, recipient, and schedule settings."""
+    __tablename__ = "reporter_settings"
+    reporter_id: Mapped[int] = mapped_column(ForeignKey("reporter_bots.id"), primary_key=True)
+    setting_key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    setting_value: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 

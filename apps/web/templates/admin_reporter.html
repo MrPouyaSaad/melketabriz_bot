@@ -1,165 +1,396 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/bot-pages.css?v=20261215">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/bot-pages.css?v=20261216">{% endblock %}
+{% macro icon(name, cls='rp-ico') -%}
+<svg class="{{ cls }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == 'bot' -%}<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/>
+{%- elif name == 'users' -%}<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
+{%- elif name == 'key' -%}<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>
+{%- elif name == 'plug' -%}<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>
+{%- elif name == 'send' -%}<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>
+{%- elif name == 'power' -%}<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>
+{%- elif name == 'userplus' -%}<path d="M2 21a8 8 0 0 1 13.292-6"/><circle cx="10" cy="8" r="5"/><path d="M19 16v6M22 19h-6"/>
+{%- elif name == 'settings' -%}<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>
+{%- elif name == 'history' -%}<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>
+{%- elif name == 'link' -%}<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+{%- elif name == 'copy' -%}<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+{%- elif name == 'check' -%}<path d="M20 6 9 17l-5-5"/>
+{%- elif name == 'x' -%}<path d="M18 6 6 18M6 6l12 12"/>
+{%- elif name == 'refresh' -%}<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>
+{%- elif name == 'trash' -%}<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>
+{%- elif name == 'shield' -%}<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>
+{%- elif name == 'alert' -%}<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/>
+{%- elif name == 'activity' -%}<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+{%- elif name == 'clock' -%}<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
+{%- elif name == 'undo' -%}<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+{%- elif name == 'plus' -%}<path d="M5 12h14M12 5v14"/>
+{%- else -%}<circle cx="12" cy="12" r="9"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
 {% block content %}
-<div class="reporter-page">
-  <header class="reporter-hero">
-    <div class="reporter-hero-main">
-      <span class="reporter-hero-symbol" aria-hidden="true">◉</span>
+{% set saved_messages = {
+  'token_saved': 'توکن با موفقیت ثبت شد. اتصال با بله تأیید شد.',
+  'connection_verified': 'اتصال با بله با موفقیت بررسی شد.',
+  'test_sent': 'پیام آزمایشی ارسال شد.',
+  'enabled': 'ارسال گزارش‌ها فعال شد.',
+  'deactivated': 'ارسال گزارش‌ها غیرفعال شد.',
+  'invite_created': 'لینک دعوت ساخته شد. آن را کپی و برای ادمین ارسال کنید.',
+  'approved': 'ادمین تأیید شد و دریافت گزارش برای او فعال شد.',
+  'rejected': 'درخواست ادمین رد شد.',
+  'receive_updated': 'وضعیت دریافت گزارش به‌روزرسانی شد.',
+  'link_regenerated': 'لینک اتصال جدید ساخته شد.',
+  'revoked': 'دسترسی ادمین لغو شد.',
+  'admin_deleted': 'ادمین حذف شد.',
+  'settings_saved': 'تنظیمات گزارش‌ها ذخیره شد.',
+  'report_sent': 'گزارش دستی ارسال شد.',
+  'retried': 'ارسال مجدد با موفقیت انجام شد.'
+} %}
+{% set error_messages = {
+  'invalid_token': 'توکن نامعتبر است یا متعلق به بات نیست.',
+  'network_error': 'ارتباط با بله برقرار نشد؛ دوباره تلاش کنید.',
+  'bale_unavailable': 'سرویس بله موقتاً در دسترس نیست.',
+  'bale_error': 'بررسی اتصال در بله ناموفق بود.',
+  'encryption_unavailable': 'کلید رمزگذاری در دسترس نیست.',
+  'identity_mismatch': 'هویت بات با رکورد ثبت‌شده یکسان نیست.',
+  'identity_in_use': 'این بات قبلاً برای رکورد دیگری ثبت شده است.',
+  'not_configured': 'ابتدا توکن بات را ثبت کنید.',
+  'connection_not_verified': 'ابتدا اتصال بات را بررسی و تأیید کنید.',
+  'test_fixture': 'پیکربندی آزمایشی قابل فعال‌سازی نیست.',
+  'needs_admin': 'برای فعال‌سازی، حداقل یک ادمین تأییدشده لازم است.',
+  'admin_name_required': 'نام ادمین را وارد کنید.',
+  'bot_not_configured': 'ابتدا توکن و نام کاربری بات را ثبت کنید.',
+  'admin_not_pending': 'این درخواست در وضعیت قابل تأیید نیست.',
+  'admin_not_approved': 'این ادمین هنوز تأیید نشده است.',
+  'admin_no_chat': 'این ادمین هنوز گفت‌وگوی خصوصی را متصل نکرده است.',
+  'test_failed': 'ارسال پیام آزمایشی ناموفق بود.',
+  'invalid_report_type': 'نوع گزارش انتخاب‌شده معتبر نیست.',
+  'report_disabled': 'این نوع گزارش غیرفعال است.',
+  'reporter_inactive': 'بات گزارشگر فعال نیست یا اتصال آن تأیید نشده است.',
+  'report_failed': 'ارسال گزارش ناموفق بود.',
+  'no_admin': 'ادمین فعالی با مقصد خصوصی برای ارسال وجود ندارد.',
+  'retry_failed': 'تلاش مجدد ناموفق بود.'
+} %}
+<div class="reporter-page rp-page">
+  <header class="rp-header">
+    <div class="rp-header-title">
+      {{ icon('bot', 'rp-ico rp-ico-lg') }}
       <div>
         <span class="eyebrow">مرکز کنترل مشاور ۲۴</span>
-        <h1>بات گزارشگر</h1>
-        <p>گزارش‌های بات‌های مشاور و فروش، جدا از کاربران بات.</p>
+        <h1>مدیریت بات‌های گزارشگر</h1>
       </div>
     </div>
-    <div class="reporter-hero-status">
-      <div><small>بات مرکزی</small><span class="status-pill {{ 'success' if reporter.configured else 'neutral' }}">{{ 'ثبت شده' if reporter.configured else 'ثبت نشده' }}</span></div>
-      <div><small>اعلان‌ها</small><span class="status-pill {{ 'success' if reporter.status == 'active' else 'neutral' }}">{{ 'فعال' if reporter.status == 'active' else 'غیرفعال' }}</span></div>
+    <div class="rp-header-meta">
+      <span class="rp-chip"><i class="rp-dot {{ 'ok' if not pending_approvals else 'warn' }}"></i>درخواست‌های در انتظار تأیید: {{ pending_approvals|length }}</span>
+      <a class="rp-chip rp-chip-link" href="#pending-approvals">مشاهده درخواست‌ها</a>
     </div>
   </header>
 
-  {% include "partials/bot_categories.html" %}
+  {% if error %}<div class="notice error rp-notice" role="alert">{{ error_messages.get(error, 'عملیات انجام نشد؛ دوباره بررسی کنید.') }}</div>{% endif %}
+  {% if saved %}<div class="notice ok rp-notice" role="status">{{ saved_messages.get(saved, 'عملیات با موفقیت انجام شد.') }}{% if request.query_params.get('warning') == 'approval_notice_failed' %} — پیام اطلاع‌رسانی به ادمین ارسال نشد.{% endif %}</div>{% endif %}
+  {% if request.query_params.get('warning') == 'approval_notice_failed' and not saved %}<div class="notice info rp-notice">ادمین تأیید شد، اما ارسال پیام اطلاع‌رسانی به گفت‌وگوی او ناموفق بود.</div>{% endif %}
 
-  {% if reporter.test_transport %}<div class="notice info" role="status">پیش‌نمایش ایزوله با کلاینت شبیه‌سازی‌شده؛ هیچ بررسی هویت یا تحویل پیام این محیط، تأیید واقعی بله نیست.</div>{% endif %}
-  {% if error %}<div class="notice error" role="alert">{{ {'invalid_token':'توکن نامعتبر است یا هویت دریافت‌شده متعلق به بات نیست.','network_error':'ارتباط با بله برقرار نشد؛ تنظیم قبلی حفظ شد.','bale_unavailable':'بله موقتاً در دسترس نیست؛ دوباره تلاش کنید.','encryption_unavailable':'رمزگذاری یا خواندن امن توکن امکان‌پذیر نیست.','identity_mismatch':'هویت با رکورد فعلی متفاوت است؛ اطلاعات قبلی حفظ شد.','ai_chat_not_configured':'ابتدا توکن بات گزارشگر اختصاصی AI Chat را در همین بخش ثبت کنید؛ سپس می‌توانید ادمین را اضافه کنید.','ai_chat_duplicate_admin':'این شناسهٔ بله قبلاً برای گزارشگر AI Chat ثبت شده است.'}.get(error,'عملیات انجام نشد؛ دوباره بررسی کنید.') }}</div>{% endif %}
-  {% if saved %}<div class="notice {{ 'error' if saved == 'test_failed' else 'ok' }}" role="status">{{ {'reset':'تنظیم فعال گزارشگر بازنشانی شد؛ پشتیبان و سوابق محفوظ‌اند.','verified':'اتصال با getMe بررسی شد؛ این به معنی تحویل پیام نیست.','enabled':'ارسال اعلان فعال شد.','deactivated':'ارسال اعلان غیرفعال شد.','test_sent':'درخواست ارسال پیام آزمایشی با موفقیت انجام شد.','test_failed':'ارسال پیام آزمایشی ناموفق بود؛ مقصد مدیر بات و تاریخچه را بررسی کنید.'}.get(saved,'هویت بله تأیید و توکن رمزگذاری شد. تحویل پیام هنوز نیازمند اتصال مدیر بات است.') }}</div>{% endif %}
-  {% if reporter.known_test_fixture %}<div class="notice error" role="alert"><b>پیکربندی آزمایشی شناسایی شد</b><p>این هویت دقیقاً متعلق به دادهٔ ساختگی تست داخلی است، نه گزارشگر عملیاتیِ تأییدشده. توکن و مسیر اجرا خودکار تغییر نکرده‌اند. از بخش بازنشانی امن استفاده کنید، سپس توکن بات واقعی‌تان را ثبت کنید.</p></div>{% endif %}
+  <section class="rp-card rp-pending" id="pending-approvals">
+    <div class="rp-section-head">
+      <div class="rp-section-title">{{ icon('shield') }}<h2>درخواست‌های در انتظار تأیید</h2></div>
+      <span class="rp-badge {{ 'warn' if pending_approvals else 'muted' }}">{{ pending_approvals|length }} درخواست</span>
+    </div>
+    {% if pending_approvals %}
+    <div class="table-wrap rp-table-wrap">
+      <table class="rp-table">
+        <thead><tr><th>بات</th><th>نام ادمین</th><th>شناسه بله</th><th>تاریخ اتصال</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+        <tbody>
+        {% for a in pending_approvals %}
+        <tr>
+          <td data-label="بات">{{ a.bot_label }}</td>
+          <td data-label="نام ادمین"><b>{{ a.display_name }}</b></td>
+          <td data-label="شناسه بله" dir="ltr">{{ a.bale_user_id or '—' }}</td>
+          <td data-label="تاریخ اتصال" dir="ltr">{{ a.connected_at or '—' }}</td>
+          <td data-label="وضعیت"><span class="rp-badge warn">{{ a.status_label }}</span></td>
+          <td data-label="عملیات">
+            <div class="rp-row-actions">
+              <form method="post" action="/api/admin/reporter/{{ a.bot_key }}/admins/{{ a.id }}/approve" class="rp-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="rp-btn rp-btn-ok">{{ icon('check') }}تأیید</button>
+              </form>
+              <form method="post" action="/api/admin/reporter/{{ a.bot_key }}/admins/{{ a.id }}/reject" class="rp-inline-form" data-confirm="این درخواست رد شود؟">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="rp-btn rp-btn-danger">{{ icon('x') }}رد</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="rp-empty">درخواست تأییدی در انتظار نیست.</p>
+    {% endif %}
+  </section>
 
-  <div class="reporter-tabs" role="tablist" aria-label="بخش‌های بات گزارشگر">
-    <button type="button" role="tab" id="reporter-tab-central" aria-controls="reporter-panel-central" aria-selected="true" class="is-active" data-reporter-tab="central"><span aria-hidden="true">◉</span>بات مرکزی</button>
-    <button type="button" role="tab" id="reporter-tab-ai-chat" aria-controls="reporter-panel-ai-chat" aria-selected="false" data-reporter-tab="ai-chat"><span aria-hidden="true">✦</span>بات AI Chat</button>
-  </div>
-
-  <div class="reporter-panel is-active" id="reporter-panel-central" role="tabpanel" aria-labelledby="reporter-tab-central" data-reporter-panel="central">
-    {% if reporter.configured %}
-    <section class="reporter-card">
-      <div class="reporter-identity">
-        <span class="reporter-symbol" aria-hidden="true">◉</span>
+  {% for key in ['central', 'ai_chat'] %}
+  {% set bot = bots[key] %}
+  {% set bot_admins = admins[key] %}
+  {% set bot_settings = report_settings[key] %}
+  {% set bot_history = histories[key] %}
+  {% set bot_failed = failed_logs[key] %}
+  <section class="rp-card rp-bot" id="bot-{{ key }}" data-rp-bot="{{ key }}">
+    <div class="rp-bot-head">
+      <div class="rp-bot-id">
+        <span class="rp-bot-icon">{{ icon('bot', 'rp-ico rp-ico-lg') }}</span>
         <div>
-          <span class="eyebrow">{{ 'هویت آزمایشی' if reporter.known_test_fixture else 'گزارش‌های مدیران بات‌ها' }}</span>
-          <h2>بات گزارشگر مرکزی</h2>
-          <b>{{ reporter.display_name or 'نام ثبت نشده' }}</b><p dir="ltr">@{{ reporter.username }}</p>
+          <span class="eyebrow">{{ 'بات مرکزی' if key == 'central' else 'اختصاصی AI Chat' }}</span>
+          <h2>{{ bot.label }}</h2>
+          <div class="rp-bot-sub">
+            <span><b>{{ bot.display_name or 'نام ثبت نشده' }}</b></span>
+            <span dir="ltr">{{ ('@' ~ bot.username) if bot.username else 'بدون نام کاربری' }}</span>
+            <span>شناسه: <b dir="ltr">{{ bot.bale_bot_id or '—' }}</b></span>
+          </div>
         </div>
       </div>
-      <dl class="detail-list">
-        <div><dt>نوع ثبت</dt><dd>{{ 'ساختگی / تست داخلی' if reporter.known_test_fixture else 'هویت تأییدشده با بله' }}</dd></div>
-        <div><dt>شناسه بله</dt><dd dir="ltr">{{ reporter.bale_bot_id }}</dd></div>
-        <div><dt>اتصال</dt><dd>{{ 'تست ساختگی؛ اعتبار عملیاتی ندارد' if reporter.known_test_fixture else ('getMe تأیید شده' if reporter.connection_status == 'verified' else 'نیازمند بررسی') }}</dd></div>
-        <div><dt>اعلان‌ها</dt><dd>{{ 'فعال' if reporter.status == 'active' else 'غیرفعال' }}</dd></div>
-        <div><dt>آخرین بررسی هویت</dt><dd>{{ reporter.verified_at or 'بررسی نشده' }}</dd></div>
-        <div><dt>آخرین تحویل</dt><dd>{{ 'دادهٔ تست؛ تأیید واقعی نیست' if reporter.known_test_fixture else (reporter.last_delivery_at or 'تحویلی ثبت نشده') }}</dd></div>
-        <div><dt>وضعیت تحویل</dt><dd>{{ {'delivered':'درخواست ارسال موفق','failed':'خطای تحویل','never':'هنوز ارسال نشده'}.get(reporter.last_delivery_status,reporter.last_delivery_status) if not reporter.known_test_fixture else 'آزمایشی' }}</dd></div>
-      </dl>
-      {% if reporter.last_error %}<p class="reporter-error">آخرین خطا: {{ reporter.last_error }}</p>{% endif %}
-      <div class="reporter-actions">
-        <form method="post" action="/api/admin/reporter/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button secondary">بررسی اتصال</button></form>
-        <form method="post" action="/api/admin/reporter/{{ 'deactivate' if reporter.status == 'active' else 'enable' }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button ghost">{{ 'غیرفعال‌کردن اعلان‌ها' if reporter.status == 'active' else 'فعال‌کردن اعلان‌ها' }}</button></form>
+      <div class="rp-bot-badges">
+        <span class="rp-badge {{ 'ok' if bot.connection_status == 'verified' else ('warn' if bot.configured else 'muted') }}">{{ icon('plug') }}اتصال بله: {{ bot.connection_label }}</span>
+        <span class="rp-badge {{ 'ok' if bot.sending_enabled else 'muted' }}">{{ icon('power') }}ارسال گزارش: {{ bot.sending_label }}</span>
+        <span class="rp-badge {{ 'ok' if bot.service_code == 'active' else ('warn' if bot.service_code == 'stale' else 'muted') }}">{{ icon('activity') }}سرویس پردازش: {{ bot.service_label }}</span>
       </div>
-    </section>
-    {% else %}
-    <section class="reporter-card">
-      <div class="reporter-empty">
-        <div class="reporter-symbol" aria-hidden="true">◉</div>
-        <h2>هنوز بات گزارشگر ثبت نشده است</h2>
-        <p>باتی را که قبلاً در بله ساخته‌اید با توکنش ثبت کنید. بات جدیدی ساخته نمی‌شود.</p>
-      </div>
-      <form class="reporter-secure-form" id="reporter-registration" method="post" action="/api/admin/reporter/token">
+    </div>
+
+    <div class="rp-stats">
+      <div class="rp-stat"><small>اعتبار توکن</small><b class="{{ 't-ok' if bot.token_status == 'verified' else ('t-warn' if bot.configured else 't-muted') }}">{{ bot.token_label }}</b></div>
+      <div class="rp-stat"><small>اتصال به بله</small><b>{{ bot.connection_label }}</b></div>
+      <div class="rp-stat"><small>سرویس پردازش پیام</small><b>{{ bot.service_label }}</b></div>
+      <div class="rp-stat"><small>وضعیت ارسال گزارش</small><b>{{ bot.sending_label }}</b></div>
+      <div class="rp-stat"><small>ادمین‌های تأییدشده</small><b>{{ bot.approved_count }}</b></div>
+      <div class="rp-stat"><small>ادمین‌های در انتظار تأیید</small><b class="{{ 't-warn' if bot.pending_count else '' }}">{{ bot.pending_count }}</b></div>
+      <div class="rp-stat"><small>آخرین ارتباط موفق</small><b dir="ltr">{{ bot.last_contact_at or '—' }}</b></div>
+      <div class="rp-stat rp-stat-error"><small>آخرین خطا</small><b title="{{ bot.last_error }}">{{ bot.last_error or 'خطایی ثبت نشده' }}</b></div>
+    </div>
+
+    <div class="rp-actions">
+      <button type="button" class="rp-btn rp-btn-primary" data-open-token="{{ key }}">{{ icon('key') }}ثبت یا تغییر توکن</button>
+      <form method="post" action="/api/admin/reporter/{{ key }}/verify" class="rp-inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <h3>ثبت بات گزارشگر</h3>
-        <p>توکن فقط برای بررسی هویت به بله فرستاده و سپس رمزگذاری می‌شود. در صفحه و تاریخچه نمایش داده نمی‌شود.</p>
-        <label>توکن بات موجود در بله<input name="token" type="password" required minlength="16" maxlength="500" autocomplete="new-password" spellcheck="false" dir="ltr"></label>
-        <label>برچسب داخلی (اختیاری)<input name="label" maxlength="200" placeholder="مثلاً گزارشگر اصلی مشاور ۲۴"></label>
-        <button class="button primary">بررسی هویت و ثبت امن</button>
+        <button class="rp-btn">{{ icon('plug') }}بررسی اتصال</button>
       </form>
-    </section>
-    {% endif %}
+      <form method="post" action="/api/admin/reporter/{{ key }}/test" class="rp-inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="rp-btn">{{ icon('send') }}ارسال پیام آزمایشی</button>
+      </form>
+      <form method="post" action="/api/admin/reporter/{{ key }}/toggle" class="rp-inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="rp-btn {{ 'rp-btn-warn' if bot.sending_enabled else 'rp-btn-ok' }}">{{ icon('power') }}{{ 'غیرفعال کردن گزارشگر' if bot.sending_enabled else 'فعال کردن گزارشگر' }}</button>
+      </form>
+      <button type="button" class="rp-btn rp-btn-primary" data-open-admin="{{ key }}">{{ icon('userplus') }}افزودن ادمین</button>
+      <button type="button" class="rp-btn" data-rp-open-view="{{ key }}" data-rp-target="settings">{{ icon('settings') }}تنظیمات گزارش‌ها</button>
+      <button type="button" class="rp-btn" data-rp-open-view="{{ key }}" data-rp-target="history">{{ icon('history') }}تاریخچه ارسال‌ها</button>
+    </div>
 
-    <div class="reporter-grid">
-      <section class="reporter-card">
-        <div class="reporter-card-head"><div><span class="eyebrow">تنظیم مقصد</span><h2>اتصال خودکار مدیران بات‌ها</h2></div></div>
-        <p>بعد از ثبت گزارشگر، مدیرِ دارای هویت Bale تأییدشده فقط یک‌بار در گفت‌وگوی خصوصی گزارشگر <code>/start</code> می‌فرستد؛ بات‌های فعالِ متصل به همان حساب خودکار پیوند می‌خورند.</p>
-        <ol class="reporter-steps">
-          <li>توکن بات گزارشگر واقعی را ثبت و اتصال را تأیید کنید.</li>
-          <li>هویت مدیر و حساب Owner را در پنل مشاور ۲۴ تأیید کنید.</li>
-          <li>مدیر بات در گفت‌وگوی خصوصی گزارشگر <code>/start</code> بفرستد.</li>
-          <li>وضعیت اتصال مقصد را در جدول همین صفحه بررسی کنید.</li>
-        </ol>
-        <p class="muted-text">شناسهٔ چت بات مشاور به‌تنهایی مقصد معتبر گزارشگر نیست؛ مقصد خصوصی گزارشگر جداگانه و امن ذخیره می‌شود.</p>
-      </section>
+    <nav class="rp-tabs" aria-label="بخش‌های {{ bot.label }}">
+      <button type="button" class="is-active" data-rp-tab="{{ key }}" data-rp-view="admins">{{ icon('users') }}ادمین‌ها <span class="rp-count">{{ bot_admins|length }}</span></button>
+      <button type="button" data-rp-tab="{{ key }}" data-rp-view="settings">{{ icon('settings') }}تنظیمات گزارش‌ها</button>
+      <button type="button" data-rp-tab="{{ key }}" data-rp-view="history">{{ icon('history') }}تاریخچه ارسال‌ها {% if bot_failed %}<span class="rp-count danger">{{ bot_failed|length }}</span>{% endif %}</button>
+    </nav>
 
-      {% if reporter.configured and not reporter.known_test_fixture %}
-      <section class="reporter-card">
-        <div class="reporter-card-head"><div><span class="eyebrow">آزمایش مسیر</span><h2>ارسال اعلان آزمایشی</h2></div></div>
-        <p>یک پیام نمونه به مقصد خصوصی مدیرِ انتخاب‌شده می‌رود. نتیجه در تاریخچهٔ تحویل ثبت می‌شود.</p>
-        <form class="reporter-secure-form" method="post" action="/api/admin/reporter/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>بات مشاور<select name="tenant_id" required><option value="">یک صاحب متصل انتخاب کنید</option>{% for target in reporter.targets if target.connected %}<option value="{{ target.id }}">{{ target.label }} — {{ 'تست' if target.environment == 'test' else 'عملیاتی' }}</option>{% endfor %}</select></label><button class="button secondary">ارسال اعلان آزمایشی</button></form>
-      </section>
+    <div class="rp-view is-active" data-rp-panel="{{ key }}" data-rp-view-panel="admins">
+      <div class="table-wrap rp-table-wrap">
+        <table class="rp-table rp-admin-table">
+          <thead><tr><th>نام ادمین</th><th>شناسه بله</th><th>تاریخ اتصال</th><th>وضعیت تأیید</th><th>وضعیت دریافت گزارش</th><th>آخرین ارسال موفق</th><th>عملیات</th></tr></thead>
+          <tbody>
+          {% for a in bot_admins %}
+          <tr>
+            <td data-label="نام ادمین">
+              <b>{{ a.display_name }}</b>
+              {% if a.invite_link %}
+              <div class="rp-invite">
+                <code dir="ltr">{{ a.invite_link }}</code>
+                <button type="button" class="rp-btn rp-btn-xs" data-copy="{{ a.invite_link }}" title="کپی لینک دعوت">{{ icon('copy') }}کپی</button>
+              </div>
+              <small class="rp-muted">انقضا: <span dir="ltr">{{ a.invite_expires_at or '—' }}</span></small>
+              {% endif %}
+              {% if a.last_error %}<small class="rp-error-text" title="{{ a.last_error }}">آخرین خطا: {{ a.last_error }}</small>{% endif %}
+            </td>
+            <td data-label="شناسه بله" dir="ltr">{{ a.bale_user_id or '—' }}</td>
+            <td data-label="تاریخ اتصال" dir="ltr">{{ a.connected_at or '—' }}</td>
+            <td data-label="وضعیت تأیید"><span class="rp-badge {{ {'active':'ok','pending_approval':'warn','pending_connection':'info','inactive':'muted','rejected':'danger','link_expired':'danger'}.get(a.status_code,'muted') }}">{{ a.status_label }}</span></td>
+            <td data-label="وضعیت دریافت گزارش"><span class="rp-badge {{ 'ok' if a.approved and a.receive_enabled else 'muted' }}">{{ a.receive_label }}</span></td>
+            <td data-label="آخرین ارسال موفق" dir="ltr">{{ a.last_success_at or '—' }}</td>
+            <td data-label="عملیات">
+              <div class="rp-row-actions">
+                {% if a.pending_approval %}
+                <form method="post" action="/api/admin/reporter/{{ key }}/admins/{{ a.id }}/approve" class="rp-inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rp-btn rp-btn-xs rp-btn-ok" title="تأیید درخواست">{{ icon('check') }}تأیید</button></form>
+                <form method="post" action="/api/admin/reporter/{{ key }}/admins/{{ a.id }}/reject" class="rp-inline-form" data-confirm="درخواست این ادمین رد شود؟"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rp-btn rp-btn-xs rp-btn-danger" title="رد درخواست">{{ icon('x') }}رد</button></form>
+                {% endif %}
+                {% if a.can_test %}
+                <form method="post" action="/api/admin/reporter/{{ key }}/admins/{{ a.id }}/test" class="rp-inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rp-btn rp-btn-xs" title="ارسال پیام آزمایشی">{{ icon('send') }}آزمایشی</button></form>
+                {% endif %}
+                {% if a.can_receive_toggle %}
+                <form method="post" action="/api/admin/reporter/{{ key }}/admins/{{ a.id }}/toggle-receive" class="rp-inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rp-btn rp-btn-xs" title="فعال یا غیرفعال کردن دریافت گزارش">{{ icon('power') }}{{ 'توقف دریافت' if a.receive_enabled else 'فعال‌سازی دریافت' }}</button></form>
+                {% endif %}
+                <form method="post" action="/api/admin/reporter/{{ key }}/admins/{{ a.id }}/regenerate-link" class="rp-inline-form" data-confirm="لینک اتصال جدید ساخته شود؟ لینک قبلی باطل می‌شود."><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rp-btn rp-btn-xs" title="تولید مجدد لینک اتصال">{{ icon('refresh') }}لینک جدید</button></form>
+                {% if a.status == 'approved' or a.status == 'pending_connection' or a.status == 'pending_approval' %}
+                <form method="post" action="/api/admin/reporter/{{ key }}/admins/{{ a.id }}/revoke" class="rp-inline-form" data-confirm="دسترسی این ادمین لغو شود؟"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rp-btn rp-btn-xs rp-btn-warn" title="لغو دسترسی">{{ icon('shield') }}لغو دسترسی</button></form>
+                {% endif %}
+                <form method="post" action="/api/admin/reporter/{{ key }}/admins/{{ a.id }}/delete" class="rp-inline-form" data-confirm="این ادمین برای همیشه حذف شود؟"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rp-btn rp-btn-xs rp-btn-danger" title="حذف ادمین">{{ icon('trash') }}حذف</button></form>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="rp-empty">هنوز ادمینی برای این بات ثبت نشده است. با دکمه «افزودن ادمین» یک لینک دعوت بسازید.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="rp-view" data-rp-panel="{{ key }}" data-rp-view-panel="settings">
+      <form method="post" action="/api/admin/reporter/{{ key }}/settings" class="rp-settings-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="rp-subhead"><h3>{{ icon('settings') }}انواع گزارش و گیرندگان</h3><p>هر نوع گزارش را فعال یا غیرفعال کنید و گیرنده‌های آن را انتخاب کنید. بدون انتخاب گیرنده، همه ادمین‌های فعال دریافت می‌کنند.</p></div>
+        <div class="rp-report-types">
+          {% for t in bot_settings.types %}
+          <div class="rp-report-type">
+            <label class="rp-check"><input type="checkbox" name="enabled_{{ t.event_key }}" value="1" {{ 'checked' if t.enabled }}><b>{{ t.label }}</b></label>
+            <div class="rp-recipients">
+              {% set eligible = bot_admins|selectattr('approved')|list %}
+              {% if eligible %}
+                {% for a in eligible %}
+                <label class="rp-check rp-check-sm"><input type="checkbox" name="recipient_{{ t.event_key }}" value="{{ a.id }}" {{ 'checked' if a.id in t.recipient_ids }}><span>{{ a.display_name }}</span></label>
+                {% endfor %}
+              {% else %}
+                <small class="rp-muted">ادمین تأییدشده‌ای وجود ندارد.</small>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="rp-schedule">
+          <div class="rp-subhead"><h3>{{ icon('clock') }}زمان‌بندی گزارش</h3></div>
+          <label class="rp-check"><input type="checkbox" name="schedule_enabled" value="1" {{ 'checked' if bot_settings.schedule_enabled }}><span>ارسال زمان‌بندی‌شده روزانه فعال باشد</span></label>
+          <label class="rp-field-inline"><span>ساعت ارسال (تهران)</span><input type="time" name="schedule_time" value="{{ bot_settings.schedule_time }}" dir="ltr"></label>
+        </div>
+        <div class="rp-form-actions"><button class="rp-btn rp-btn-primary">{{ icon('check') }}ذخیره تنظیمات</button></div>
+      </form>
+
+      <form method="post" action="/api/admin/reporter/{{ key }}/send-report" class="rp-manual-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="rp-subhead"><h3>{{ icon('send') }}ارسال دستی گزارش</h3><p>گزارش به گیرندگان انتخاب‌شده نوع گزارش (یا همه ادمین‌های فعال) ارسال می‌شود.</p></div>
+        <div class="rp-form-grid">
+          <label>نوع گزارش
+            <select name="event_type" required>
+              {% for t in bot_settings.types %}<option value="{{ t.event_key }}">{{ t.label }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>متن پیام (اختیاری)
+            <input name="text" maxlength="3500" placeholder="خالی بگذارید تا خلاصه خودکار ارسال شود">
+          </label>
+        </div>
+        <div class="rp-form-actions"><button class="rp-btn rp-btn-primary">{{ icon('send') }}ارسال گزارش دستی</button></div>
+      </form>
+    </div>
+
+    <div class="rp-view" data-rp-panel="{{ key }}" data-rp-view-panel="history">
+      {% if bot_failed %}
+      <div class="rp-subhead"><h3 class="t-danger">{{ icon('alert') }}پیام‌های ناموفق</h3><p>تلاش مجدد فقط برای پیام‌های ناموفق دارای محتوای قابل ارسال فعال است.</p></div>
+      <div class="table-wrap rp-table-wrap rp-failed-wrap">
+        <table class="rp-table">
+          <thead><tr><th>رویداد</th><th>خطا</th><th>تلاش</th><th>زمان ثبت</th><th>عملیات</th></tr></thead>
+          <tbody>
+          {% for row in bot_failed %}
+          <tr>
+            <td data-label="رویداد">{{ row.event_type }}</td>
+            <td data-label="خطا">{{ row.error or '—' }}</td>
+            <td data-label="تلاش">{{ row.attempts }}</td>
+            <td data-label="زمان ثبت" dir="ltr">{{ row.created_at }}</td>
+            <td data-label="عملیات">
+              {% if row.can_retry %}
+              <form method="post" action="/api/admin/reporter/{{ key }}/deliveries/{{ row.id }}/retry" class="rp-inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rp-btn rp-btn-xs rp-btn-warn">{{ icon('undo') }}تلاش مجدد</button></form>
+              {% else %}<span class="rp-muted">قابل تلاش مجدد نیست</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+      <div class="rp-subhead"><h3>{{ icon('history') }}تاریخچه ارسال‌ها</h3><p>آخرین ۴۰ رویداد ارسال این بات؛ بدون هیچ توکن یا متن حساس.</p></div>
+      <div class="table-wrap rp-table-wrap">
+        <table class="rp-table">
+          <thead><tr><th>رویداد</th><th>وضعیت</th><th>تلاش</th><th>خطا</th><th>زمان ثبت</th><th>زمان تحویل</th><th>عملیات</th></tr></thead>
+          <tbody>
+          {% for row in bot_history %}
+          <tr>
+            <td data-label="رویداد">{{ row.event_type }}</td>
+            <td data-label="وضعیت"><span class="rp-badge {{ 'ok' if row.status == 'delivered' else ('warn' if row.status in ['sending','pending'] else 'danger') }}">{{ {'delivered':'تحویل‌شده','failed':'ناموفق','sending':'در حال ارسال','pending':'در انتظار'}.get(row.status, row.status) }}</span></td>
+            <td data-label="تلاش">{{ row.attempts }}</td>
+            <td data-label="خطا">{{ row.error or '—' }}</td>
+            <td data-label="زمان ثبت" dir="ltr">{{ row.created_at }}</td>
+            <td data-label="زمان تحویل" dir="ltr">{{ row.delivered_at }}</td>
+            <td data-label="عملیات">
+              {% if row.can_retry %}
+              <form method="post" action="/api/admin/reporter/{{ key }}/deliveries/{{ row.id }}/retry" class="rp-inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rp-btn rp-btn-xs rp-btn-warn">{{ icon('undo') }}تلاش مجدد</button></form>
+              {% else %}<span class="rp-muted">—</span>{% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="rp-empty">تاریخچه ارسالی ثبت نشده است.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if key == 'central' %}
+      <details class="rp-details">
+        <summary>{{ icon('alert') }}بازنشانی امن تنظیمات بات مرکزی</summary>
+        <p>پیش از تغییر پشتیبان دیتابیس گرفته می‌شود. فقط تنظیم فعال گزارشگر پاک می‌شود و تاریخچه حفظ می‌شود.</p>
+        <form method="post" action="/api/admin/reporter/reset" data-confirm="تنظیمات گزارشگر مرکزی بازنشانی شود؟">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label class="rp-check"><input type="checkbox" name="confirmation" value="RESET_CENTRAL_REPORTER" required><span>تأیید می‌کنم تنظیم گزارشگر مرکزی بازنشانی شود.</span></label>
+          <button class="rp-btn rp-btn-danger">{{ icon('refresh') }}پشتیبان و بازنشانی</button>
+        </form>
+      </details>
       {% endif %}
     </div>
+  </section>
+  {% endfor %}
 
-    <section class="reporter-card">
-      <div class="reporter-card-head"><div><span class="eyebrow">وضعیت مقصدها</span><h2>وضعیت اتصال مدیران</h2></div><small>{{ reporter.targets|length }} مدیر</small></div>
-      <div class="table-wrap"><table><thead><tr><th>بات مشاور</th><th>مدیر بات</th><th>محیط</th><th>هویت مدیر</th><th>مقصد اعلان</th></tr></thead><tbody>{% for target in reporter.targets %}<tr><td data-label="بات">{{ target.label }}</td><td data-label="مدیر">{{ target.owner }}</td><td data-label="محیط">{{ 'تست' if target.environment == 'test' else 'عملیاتی' }}</td><td data-label="هویت">{{ 'تأیید شده' if target.verified else 'نیازمند تأیید' }}</td><td data-label="مقصد">{{ target.destination_status }}</td></tr>{% else %}<tr><td colspan="5" class="empty-state">هنوز مدیری برای اتصال بات موجود نیست.</td></tr>{% endfor %}</tbody></table></div>
-    </section>
-
-    <section class="reporter-card">
-      <div class="reporter-card-head"><div><span class="eyebrow">سوابق</span><h2>تاریخچهٔ تحویل</h2></div><small>صفحه {{ history_page }} از {{ history_pages }}</small></div>
-      {% if reporter.known_test_fixture %}<div class="notice info">ارسال‌های موفقِ این پیکربندی آزمایشی، تحویل واقعی بله محسوب نمی‌شوند.</div>{% endif %}
-      <div class="table-wrap"><table><thead><tr><th>رویداد</th><th>وضعیت / منبع سابقه</th><th>خطا</th><th>زمان ثبت</th><th>زمان ارسال</th></tr></thead><tbody>{% for row in logs %}<tr><td data-label="رویداد">{{ row.event_type }}</td><td data-label="وضعیت">{{ row.status }}<small class="muted-text"> · {{ row.origin }}</small></td><td data-label="خطا">{{ row.error or '—' }}</td><td data-label="ثبت" dir="ltr">{{ row.created_at }}</td><td data-label="ارسال" dir="ltr">{{ row.delivered_at }}</td></tr>{% else %}<tr><td colspan="5" class="empty-state">سابقهٔ تحویلی ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div>
-      <div class="pagination">{% if history_page > 1 %}<a href="/admin/reporter?history_page={{ history_page-1 }}">قبلی</a>{% endif %}<span>صفحه {{ history_page }} از {{ history_pages }}</span>{% if history_page < history_pages %}<a href="/admin/reporter?history_page={{ history_page+1 }}">بعدی</a>{% endif %}</div>
-    </section>
-
-    <section class="reporter-card">
-      <div class="reporter-card-head"><div><span class="eyebrow">عیب‌یابی</span><h2>لاگ‌های فنی گزارشگر</h2></div></div>
-      <p>جدیدترین رویدادهای فنی؛ بدون متن پیام مشتری یا توکن.</p>
+  <section class="rp-card">
+    <details class="rp-details">
+      <summary>{{ icon('activity') }}لاگ‌های فنی گزارشگر</summary>
       <div data-operational-logs data-endpoint="/api/admin/reporter/logs"></div>
-    </section>
-
-    <details class="reporter-danger">
-      <summary>بازنشانی امن تنظیمات گزارشگر</summary>
-      <p>پیش از تغییر، پشتیبان کامل دیتابیس تهیه می‌شود. فقط تنظیم فعال گزارشگر پاک می‌شود؛ حساب‌ها، فروش، سفارش‌ها، هویت صاحبان و تاریخچهٔ تحویل حذف نمی‌شوند. رکوردهای قطعی تست گزارشگر بایگانی می‌شوند.</p>
-      <form method="post" action="/api/admin/reporter/reset"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label><input type="checkbox" name="confirmation" value="RESET_CENTRAL_REPORTER" required>تأیید می‌کنم تنظیم گزارشگر فعلی بازنشانی شود تا بات واقعی‌ام را مجدداً ثبت کنم.</label><button class="button secondary">تهیه پشتیبان و بازنشانی گزارشگر</button></form>
     </details>
-  </div>
-
-  <div class="reporter-panel" id="reporter-panel-ai-chat" role="tabpanel" aria-labelledby="reporter-tab-ai-chat" data-reporter-panel="ai-chat">
-    <section class="reporter-card">
-      <div class="reporter-identity">
-        <span class="reporter-symbol" aria-hidden="true">✦</span>
-        <div>
-          <span class="eyebrow">AI Chat</span>
-          <h2>بات گزارشگر AI Chat</h2>
-          <p>بات مستقل بازدیدهای AI Chat؛ تا ثبت مقصد خصوصی و تأیید آن خاموش می‌ماند.</p>
-        </div>
-      </div>
-      <div id="ai-chat-reporter-status" data-endpoint="/api/admin/ai-chat/reporter">
-        <div class="ai-status-grid"><div class="ai-status-card"><small>وضعیت</small><b>در حال دریافت…</b></div></div>
-      </div>
-    </section>
-
-    <div class="reporter-grid">
-      <section class="reporter-card">
-        <div class="reporter-card-head"><div><span class="eyebrow">هویت بات</span><h2>ثبت یا تعویض توکن</h2></div></div>
-        <p>توکن بات اختصاصی AI Chat را ثبت کنید. توکن رمزگذاری‌شده ذخیره می‌شود و در صفحه نمایش داده نمی‌شود.</p>
-        <form method="post" action="/api/admin/ai-chat/reporter/token" class="reporter-secure-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>توکن بات اختصاصی<input name="token" type="password" required minlength="16" maxlength="500" autocomplete="new-password" dir="ltr"></label><button class="button secondary">ثبت یا تعویض بات AI Chat</button></form>
-      </section>
-
-      <section class="reporter-card">
-        <div class="reporter-card-head"><div><span class="eyebrow">کنترل ارسال</span><h2>فعال یا خاموش‌کردن گزارشگر</h2></div></div>
-        <p>ارسال فقط پس از تأیید مقصد خصوصی فعال می‌شود. خاموش‌کردن، تنظیمات را پاک نمی‌کند.</p>
-        <div class="reporter-actions">
-          <form method="post" action="/api/admin/ai-chat/reporter/enable"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button primary">فعال‌کردن پس از تأیید مقصد</button></form>
-          <form method="post" action="/api/admin/ai-chat/reporter/deactivate"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button ghost">خاموش‌کردن گزارشگر AI Chat</button></form>
-        </div>
-      </section>
-    </div>
-
-    <section class="reporter-card">
-      <div class="reporter-card-head"><div><span class="eyebrow">مقصد خصوصی</span><h2>ادمین‌های مجاز</h2></div></div>
-      <p>ادمین باید در گفت‌وگوی خصوصی بات اختصاصی <code>/start</code> بزند؛ پیام آزمایشی و تأیید یک‌بارمصرف از همین مسیر انجام می‌شود.</p>
-      <form method="post" action="/api/admin/ai-chat/admins" class="reporter-secure-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>شناسه حساب بله<input name="bale_user_id" required maxlength="100" dir="ltr"></label><label>چت‌آیدی خصوصی بله<input name="bale_chat_id" required maxlength="100" dir="ltr"></label><button class="button primary">افزودن ادمین در انتظار تأیید</button></form>
-    </section>
-  </div>
-
-  <script src="/static/js/reporter-admin.js?v=1" defer></script>
-  <script src="/static/js/bot-pages.js?v=1" defer></script>
+  </section>
 </div>
+
+<dialog class="rp-modal" id="rp-token-modal" aria-labelledby="rp-token-title">
+  <form method="post" id="rp-token-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="rp-modal-head"><h3 id="rp-token-title">{{ icon('key') }}ثبت یا تغییر توکن</h3><button type="button" class="rp-modal-close" data-close-modal aria-label="بستن">{{ icon('x') }}</button></div>
+    <p class="rp-modal-bot" data-modal-bot></p>
+    <label class="rp-modal-field">توکن بات در بله
+      <input type="password" name="token" required minlength="16" maxlength="500" autocomplete="new-password" spellcheck="false" dir="ltr" placeholder="توکن را اینجا وارد کنید">
+    </label>
+    <p class="rp-modal-note">توکن فقط برای بررسی هویت به بله فرستاده و رمزگذاری‌شده ذخیره می‌شود. در صفحه و لاگ نمایش داده نمی‌شود.</p>
+    <div class="rp-form-actions"><button class="rp-btn rp-btn-primary">{{ icon('check') }}بررسی و ذخیره</button><button type="button" class="rp-btn" data-close-modal>انصراف</button></div>
+  </form>
+</dialog>
+
+<dialog class="rp-modal" id="rp-admin-modal" aria-labelledby="rp-admin-title">
+  <form method="post" id="rp-admin-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="rp-modal-head"><h3 id="rp-admin-title">{{ icon('userplus') }}افزودن ادمین با لینک دعوت</h3><button type="button" class="rp-modal-close" data-close-modal aria-label="بستن">{{ icon('x') }}</button></div>
+    <p class="rp-modal-bot" data-modal-bot></p>
+    <label class="rp-modal-field">نام ادمین
+      <input type="text" name="display_name" required maxlength="200" autocomplete="off" placeholder="مثلاً مدیر گزارش‌ها">
+    </label>
+    <ol class="rp-steps">
+      <li>لینک دعوت یک‌بارمصرف با انقضای ۲۴ ساعته ساخته می‌شود.</li>
+      <li>لینک را کپی و برای شخص ارسال کنید.</li>
+      <li>شخص لینک را باز کرده و بات را Start می‌کند.</li>
+      <li>درخواست او در «درخواست‌های در انتظار تأیید» نمایش داده می‌شود و شما تأیید یا رد می‌کنید.</li>
+    </ol>
+    <div class="rp-form-actions"><button class="rp-btn rp-btn-primary">{{ icon('link') }}ساخت لینک دعوت</button><button type="button" class="rp-btn" data-close-modal>انصراف</button></div>
+  </form>
+</dialog>
+
+<script src="/static/js/reporter-admin.js?v=20261216" defer></script>
 {% endblock %}

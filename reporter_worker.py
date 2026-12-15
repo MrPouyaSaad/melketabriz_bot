@@ -53,6 +53,12 @@ async def _poll_registered_reporter(client, stop: asyncio.Event,
                     message="reporter update handling failed",
                     technical_detail=exc,
                 )
+        try:
+            from core.reporter_control import heartbeat, maybe_send_scheduled_report
+            heartbeat("central")
+            await maybe_send_scheduled_report("central")
+        except Exception:
+            pass
 
 
 async def _wait_or_stop(stop: asyncio.Event, seconds: float = 5) -> None:

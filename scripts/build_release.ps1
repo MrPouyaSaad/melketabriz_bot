@@ -111,6 +111,15 @@ $featureModules = @{
             "apps\web\static\js\reporter-admin.js",
             "apps\web\static\js\reporter-recipients.js",
             "apps\web\static\css\reporter-recipients.css",
+            "apps\web\static\fonts\YekanBakhFaNum-Bold.woff2",
+            "apps\web\static\fonts\YekanBakhFaNum-Regular.woff2",
+            "apps\web\static\fonts\YekanBakhFaNum-SemiBold.woff2",
+            "core\reporter.py",
+            "core\reporter_control.py",
+            "reporter_worker.py",
+            "deploy\migrations\20261216_0001_reporter_control.sql",
+            "deploy\advisor24-web@.service",
+            "deploy\advisor24-reporter@.service",
             "core\ai_chat_crm_auth.py",
             "core\ai_chat_crm_accounts.py",
             "core\ai_chat_crm_authorization.py",
@@ -139,7 +148,7 @@ $featureModules = @{
             "deploy\keycloak\advisor24-ai-chat-crm-realm.json"
         )
         requiredPackages = @("fastapi", "uvicorn[standard]", "sqlalchemy", "cryptography", "requests", "argon2-cffi", "baleRobot")
-        affectedServices = @("CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT")
+        affectedServices = @("CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT", "WEB_UNIT", "REPORTER_UNIT")
         requirementsFile = "requirements-ai-chat.txt"
     }
     "search_pagination" = @{

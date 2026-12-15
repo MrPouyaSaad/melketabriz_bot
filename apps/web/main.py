@@ -41,6 +41,7 @@ from core.search_link_refresh import refresh_status, run_refresh, update_schedul
 from core import management
 from core.runtime import create_command
 from core.reporter import deliver_report, reporter_view
+from core import reporter_control as rc
 from core.reporter_admin import backup_reporter_database, known_reporter_fixture_ids, lock_central_reporter, reset_central_reporter
 from core.security import decrypt_ai_chat_reporter_token, decrypt_token, encrypt_ai_chat_reporter_token, encrypt_token, hash_password, issue_csrf, issue_session, read_session, revoke_session, verify_csrf, verify_password
 from core.ai_chat_advisors import approve_advisor
@@ -978,75 +979,415 @@ def _ensure_reporter(db) -> ReporterBot:
 @app.get("/admin/reporter", response_class=HTMLResponse)
 async def admin_reporter_page(request: Request, session: dict = Depends(require_superadmin), error: str = "", saved: str = "") -> HTMLResponse:
     csrf = _admin_csrf(request)
+    now = datetime.now(timezone.utc)
     with session_scope() as db:
-        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
-        page = max(1, int(request.query_params.get("history_page", "1")) if request.query_params.get("history_page", "1").isdigit() else 1)
-        history_query = select(ReporterDeliveryLog).where(ReporterDeliveryLog.reporter_id == reporter.id) if reporter else select(ReporterDeliveryLog).where(False)
-        history_total = db.scalar(select(func.count()).select_from(history_query.subquery())) or 0
-        logs = db.scalars(history_query.order_by(ReporterDeliveryLog.created_at.desc()).offset((page - 1) * 25).limit(25)).all()
-        fixture_ids = known_reporter_fixture_ids(db)
-        reporter_targets = []
-        subscribed_owner_ids = set()
-        if (reporter and reporter.bale_bot_id and reporter.token_ciphertext
-                and reporter.status == "active" and reporter.connection_status == "verified"):
-            for subscription, source_tenant, mapped_owner in db.execute(
-                select(BaleOwnerIdentity, Tenant, Owner)
-                .join(Tenant, Tenant.id == BaleOwnerIdentity.tenant_id)
-                .join(Owner, Owner.id == BaleOwnerIdentity.owner_id)
-                .where(
-                    BaleOwnerIdentity.status == "verified",
-                    BaleOwnerIdentity.verification_method.in_(("superadmin_mapping", "admin_mapping")),
-                    BaleOwnerIdentity.verified_by.is_not(None),
-                    BaleOwnerIdentity.reporter_enabled.is_(True),
-                    BaleOwnerIdentity.reporter_bot_id == str(reporter.bale_bot_id),
-                )
-            ):
-                if (mapped_owner.is_active and mapped_owner.role == "owner"
-                        and source_tenant.bot_type == "advisor"
-                        and source_tenant.status in {"active", "connection_verified", "running"}
-                        and source_tenant.owner_id == mapped_owner.id
-                        and subscription.reporter_chat_id):
-                    subscribed_owner_ids.add(mapped_owner.id)
-        for tenant, identity, owner in db.execute(select(Tenant, BaleOwnerIdentity, Owner)
-                .outerjoin(BaleOwnerIdentity, BaleOwnerIdentity.tenant_id == Tenant.id)
-                .outerjoin(Owner, Owner.id == Tenant.owner_id)
-                .where(Tenant.bot_type == "advisor", Tenant.status != "archived").order_by(Tenant.display_name)):
-            if tenant.id in fixture_ids:
+        rc.ensure_reporter_admins(db)
+        db.flush()
+        rows = {key: rc.get_reporter(db, key) for key in rc.BOT_KEYS}
+        bots = {key: rc.bot_status_view(db, rows[key], key, now) for key in rc.BOT_KEYS}
+        admins = {key: rc.admin_views(db, rows[key], now) for key in rc.BOT_KEYS}
+        pending_approvals = []
+        for key in rc.BOT_KEYS:
+            for item in admins[key]:
+                if item["pending_approval"]:
+                    pending_approvals.append({**item, "bot_key": key, "bot_label": rc.BOT_LABELS[key]})
+        report_settings = {key: rc.report_settings_view(db, rows[key]) for key in rc.BOT_KEYS}
+        histories = {}
+        failed_logs = {}
+        for key in rc.BOT_KEYS:
+            row = rows[key]
+            if row is None:
+                histories[key], failed_logs[key] = [], []
                 continue
-            verified = bool(identity and identity.status == "verified"
-                and identity.verification_method in {"superadmin_mapping", "admin_mapping"}
-                and identity.verified_by is not None and identity.owner_id == tenant.owner_id
-                and owner and owner.is_active and owner.role == "owner")
-            connected = bool(owner and owner.id in subscribed_owner_ids
-                and tenant.bot_type == "advisor" and tenant.status in {"active", "connection_verified", "running"})
-            reporter_targets.append({
-                "id": tenant.id,
-                "label": tenant.display_name or tenant.bot_id,
-                "owner": owner.display_name if owner else "تعیین نشده",
-                "environment": tenant.environment,
-                "verified": verified,
-                "connected": connected,
-                "destination_status": "اعلان‌ها فعال" if connected else ("متوقف" if owner and identity and identity.reporter_chat_id else "اتصال ثبت نشده"),
-            })
-        view = reporter_view(reporter)
-        view["targets"] = reporter_targets
-        last_reset = db.scalar(select(func.max(AdminAudit.created_at)).where(AdminAudit.action == "reporter.reset", AdminAudit.target == "central"))
-        label_audit = db.scalar(select(AdminAudit).where(AdminAudit.action == "reporter.configured", AdminAudit.target == "central").order_by(AdminAudit.id.desc()).limit(1))
-        view["label"] = ""
-        if label_audit and (not last_reset or label_audit.created_at > last_reset):
-            try:
-                view["label"] = json.loads(label_audit.detail).get("label", "")
-            except (TypeError, ValueError, AttributeError):
-                pass
-        log_views = [{"event_type": row.event_type, "status": row.status, "origin": "پیکربندی قبلی؛ سابقهٔ محفوظ" if last_reset and row.created_at <= last_reset else ("تست داخلی؛ تحویل واقعی نیست" if view["known_test_fixture"] else "پیکربندی فعلی"), "error": row.error or "", "created_at": row.created_at.strftime("%Y-%m-%d %H:%M"), "delivered_at": row.delivered_at.strftime("%Y-%m-%d %H:%M") if row.delivered_at else "—"} for row in logs]
-        ai_chat_reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
-        ai_chat_admins = db.scalars(select(AIChatReporterAdmin).where(
-            AIChatReporterAdmin.owner_id == int(session["owner_id"])).order_by(AIChatReporterAdmin.id)).all()
-        _audit(db, session, "reporter.configuration.viewed", "central", "central reporter configuration viewed")
-    response = _user_template(request, session, "بات گزارشگر مرکزی", template="admin_reporter.html", category="reporter", reporter=view, logs=log_views, history_page=page, history_pages=max(1, (history_total + 24) // 25), csrf_token=csrf, error=error, saved=saved)
+            logs = db.scalars(select(ReporterDeliveryLog).where(
+                ReporterDeliveryLog.reporter_id == row.id
+            ).order_by(ReporterDeliveryLog.created_at.desc()).limit(40)).all()
+            histories[key] = [rc.delivery_log_view(item) for item in logs]
+            failed_logs[key] = [rc.delivery_log_view(item) for item in logs if item.status == "failed"]
+        _audit(db, session, "reporter.configuration.viewed", "central", "reporter control center viewed")
+    response = _user_template(
+        request, session, "مرکز کنترل بات‌های گزارشگر", template="admin_reporter.html",
+        category="reporter", bots=bots, admins=admins, pending_approvals=pending_approvals,
+        report_settings=report_settings, histories=histories, failed_logs=failed_logs,
+        csrf_token=csrf, error=error, saved=saved,
+    )
     if not request.cookies.get(CSRF_COOKIE) or not verify_csrf(request.cookies.get(CSRF_COOKIE)):
         response.set_cookie(CSRF_COOKIE, csrf, httponly=False, samesite="lax", secure=APP_BASE_URL.startswith("https://"), max_age=SESSION_TTL_SECONDS)
     return response
+
+
+def _reporter_key_checked(bot_key: str) -> str:
+    if not rc.valid_bot_key(bot_key):
+        raise HTTPException(status_code=404, detail="reporter not found")
+    return bot_key
+
+
+@app.post("/api/admin/reporter/{bot_key}/token")
+async def reporter_control_token(
+    bot_key: str, token: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    token = token.strip()
+    if not re.fullmatch(r"[A-Za-z0-9:_-]{16,500}", token):
+        return RedirectResponse(f"/admin/reporter?error=invalid_token#bot-{bot_key}", status_code=303)
+    verification = await verify_token(token, require_bot=True)
+    if not verification.ok:
+        return RedirectResponse(f"/admin/reporter?error={quote(verification.code, safe='')}#bot-{bot_key}", status_code=303)
+    try:
+        encrypted = encrypt_ai_chat_reporter_token(token) if bot_key == "ai_chat" else encrypt_token(token)
+    except RuntimeError:
+        return RedirectResponse(f"/admin/reporter?error=encryption_unavailable#bot-{bot_key}", status_code=303)
+    backup = await _reporter_backup() if bot_key == "central" else ""
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        if reporter is None:
+            reporter = ReporterBot(singleton_key=bot_key, status="inactive")
+            db.add(reporter)
+            db.flush()
+        duplicate = db.scalar(select(ReporterBot.id).where(
+            ReporterBot.bale_bot_id == verification.bale_bot_id,
+            ReporterBot.id != reporter.id,
+        ))
+        tenant_identity = db.scalar(select(BaleBotIdentity.id).where(
+            BaleBotIdentity.bale_bot_id == verification.bale_bot_id))
+        if duplicate or tenant_identity:
+            return RedirectResponse(f"/admin/reporter?error=identity_in_use#bot-{bot_key}", status_code=303)
+        now = datetime.now(timezone.utc)
+        reporter.token_ciphertext = encrypted
+        reporter.bale_bot_id = verification.bale_bot_id
+        reporter.username = verification.username
+        reporter.display_name = verification.display_name
+        reporter.connection_status = "verified"
+        reporter.verified_at = now
+        reporter.last_contact_at = now
+        reporter.last_error = ""
+        if reporter.status != "active":
+            reporter.status = "inactive"
+        _audit(db, session, f"reporter.{bot_key}.token_saved", bot_key,
+               json.dumps({"backup": backup, "bale_bot_id": verification.bale_bot_id}, ensure_ascii=False))
+    return RedirectResponse(f"/admin/reporter?saved=token_saved#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/verify")
+async def reporter_control_verify(
+    bot_key: str, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    result = await rc.check_connection(bot_key)
+    with session_scope() as db:
+        _audit(db, session, f"reporter.{bot_key}.connection_checked", bot_key, result.get("code", ""))
+    if result.get("ok"):
+        return RedirectResponse(f"/admin/reporter?saved=connection_verified#bot-{bot_key}", status_code=303)
+    return RedirectResponse(f"/admin/reporter?error={quote(result.get('code', 'unknown'), safe='')}#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/test")
+async def reporter_control_test(
+    bot_key: str, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    result = await rc.send_test_message(bot_key)
+    with session_scope() as db:
+        _audit(db, session, f"reporter.{bot_key}.test", bot_key,
+               "sent=" + str(result.get("sent", 0)))
+    if result.get("ok"):
+        return RedirectResponse(f"/admin/reporter?saved=test_sent#bot-{bot_key}", status_code=303)
+    return RedirectResponse(f"/admin/reporter?error={quote(result.get('code', 'test_failed'), safe='')}#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/toggle")
+async def reporter_control_toggle(
+    bot_key: str, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    saved, error = "", ""
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        if reporter is None or not reporter.token_ciphertext:
+            error = "not_configured"
+        elif reporter.status == "active":
+            reporter.status = "inactive"
+            _audit(db, session, f"reporter.{bot_key}.disabled", bot_key, "report sending disabled")
+            saved = "deactivated"
+        else:
+            if reporter.connection_status != "verified":
+                error = "connection_not_verified"
+            elif reporter_view(reporter)["known_test_fixture"] and bot_key == "central":
+                error = "test_fixture"
+            else:
+                reporter.status = "active"
+                _audit(db, session, f"reporter.{bot_key}.enabled", bot_key, "report sending enabled")
+                saved = "enabled"
+    if error:
+        return RedirectResponse(f"/admin/reporter?error={quote(error, safe='')}#bot-{bot_key}", status_code=303)
+    return RedirectResponse(f"/admin/reporter?saved={saved}#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/admins")
+async def reporter_control_admin_add(
+    bot_key: str, display_name: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    name = " ".join(display_name.split()).strip()
+    if not name or len(name) > 200:
+        return RedirectResponse(f"/admin/reporter?error=admin_name_required#bot-{bot_key}", status_code=303)
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        if reporter is None or not reporter.bale_bot_id or not reporter.token_ciphertext or not reporter.username:
+            return RedirectResponse(f"/admin/reporter?error=bot_not_configured#bot-{bot_key}", status_code=303)
+        row = rc.create_invite(db, reporter, name, int(session["owner_id"]))
+        _audit(db, session, f"reporter.{bot_key}.admin_invited", bot_key,
+               json.dumps({"admin_id": row.id, "name": row.display_name}, ensure_ascii=False))
+    return RedirectResponse(f"/admin/reporter?saved=invite_created#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/admins/{admin_id}/approve")
+async def reporter_control_admin_approve(
+    bot_key: str, admin_id: int, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        row = db.get(rc.ReporterAdmin, admin_id)
+        if reporter is None or row is None or row.reporter_id != reporter.id:
+            raise HTTPException(status_code=404, detail="admin not found")
+        if row.status not in {"pending_approval", "approved"}:
+            return RedirectResponse(f"/admin/reporter?error=admin_not_pending#bot-{bot_key}", status_code=303)
+        rc.approve_admin(db, reporter, row, int(session["owner_id"]))
+        _audit(db, session, f"reporter.{bot_key}.admin_approved", bot_key,
+               json.dumps({"admin_id": row.id, "name": row.display_name}, ensure_ascii=False))
+    notified = await rc.notify_admin_approved(bot_key, admin_id)
+    suffix = "" if notified else "&warning=approval_notice_failed"
+    return RedirectResponse(f"/admin/reporter?saved=approved{suffix}#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/admins/{admin_id}/reject")
+async def reporter_control_admin_reject(
+    bot_key: str, admin_id: int, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        row = db.get(rc.ReporterAdmin, admin_id)
+        if reporter is None or row is None or row.reporter_id != reporter.id:
+            raise HTTPException(status_code=404, detail="admin not found")
+        rc.reject_admin(db, reporter, row)
+        _audit(db, session, f"reporter.{bot_key}.admin_rejected", bot_key,
+               json.dumps({"admin_id": row.id, "name": row.display_name}, ensure_ascii=False))
+    return RedirectResponse(f"/admin/reporter?saved=rejected#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/admins/{admin_id}/toggle-receive")
+async def reporter_control_admin_toggle_receive(
+    bot_key: str, admin_id: int, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        row = db.get(rc.ReporterAdmin, admin_id)
+        if reporter is None or row is None or row.reporter_id != reporter.id:
+            raise HTTPException(status_code=404, detail="admin not found")
+        if row.status != "approved":
+            return RedirectResponse(f"/admin/reporter?error=admin_not_approved#bot-{bot_key}", status_code=303)
+        rc.toggle_receive(db, reporter, row)
+        _audit(db, session, f"reporter.{bot_key}.admin_receive_toggled", bot_key,
+               json.dumps({"admin_id": row.id, "receive_enabled": bool(row.receive_enabled)}))
+    return RedirectResponse(f"/admin/reporter?saved=receive_updated#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/admins/{admin_id}/regenerate-link")
+async def reporter_control_admin_regenerate(
+    bot_key: str, admin_id: int, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        row = db.get(rc.ReporterAdmin, admin_id)
+        if reporter is None or row is None or row.reporter_id != reporter.id:
+            raise HTTPException(status_code=404, detail="admin not found")
+        if not reporter.username or not reporter.bale_bot_id:
+            return RedirectResponse(f"/admin/reporter?error=bot_not_configured#bot-{bot_key}", status_code=303)
+        rc.regenerate_invite(db, reporter, row)
+        _audit(db, session, f"reporter.{bot_key}.admin_link_regenerated", bot_key,
+               json.dumps({"admin_id": row.id}))
+    return RedirectResponse(f"/admin/reporter?saved=link_regenerated#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/admins/{admin_id}/revoke")
+async def reporter_control_admin_revoke(
+    bot_key: str, admin_id: int, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        row = db.get(rc.ReporterAdmin, admin_id)
+        if reporter is None or row is None or row.reporter_id != reporter.id:
+            raise HTTPException(status_code=404, detail="admin not found")
+        rc.revoke_admin(db, reporter, row)
+        _audit(db, session, f"reporter.{bot_key}.admin_revoked", bot_key,
+               json.dumps({"admin_id": row.id, "name": row.display_name}, ensure_ascii=False))
+    return RedirectResponse(f"/admin/reporter?saved=revoked#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/admins/{admin_id}/delete")
+async def reporter_control_admin_delete(
+    bot_key: str, admin_id: int, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        row = db.get(rc.ReporterAdmin, admin_id)
+        if reporter is None or row is None or row.reporter_id != reporter.id:
+            raise HTTPException(status_code=404, detail="admin not found")
+        name = row.display_name
+        rc.delete_admin(db, reporter, row)
+        _audit(db, session, f"reporter.{bot_key}.admin_deleted", bot_key,
+               json.dumps({"admin_id": admin_id, "name": name}, ensure_ascii=False))
+    return RedirectResponse(f"/admin/reporter?saved=admin_deleted#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/admins/{admin_id}/test")
+async def reporter_control_admin_test(
+    bot_key: str, admin_id: int, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        row = db.get(rc.ReporterAdmin, admin_id)
+        if reporter is None or row is None or row.reporter_id != reporter.id:
+            raise HTTPException(status_code=404, detail="admin not found")
+        if not row.bale_chat_id:
+            return RedirectResponse(f"/admin/reporter?error=admin_no_chat#bot-{bot_key}", status_code=303)
+    result = await rc.send_test_message(bot_key, admin_id)
+    with session_scope() as db:
+        _audit(db, session, f"reporter.{bot_key}.admin_test", bot_key, json.dumps({"admin_id": admin_id}))
+    if result.get("ok"):
+        return RedirectResponse(f"/admin/reporter?saved=test_sent#bot-{bot_key}", status_code=303)
+    return RedirectResponse(f"/admin/reporter?error=test_failed#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/settings")
+async def reporter_control_settings(
+    bot_key: str, request: Request, session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    form = await request.form()
+    if not _csrf_ok(str(form.get("csrf_token", "")), request.cookies.get(CSRF_COOKIE)):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    schedule_time = str(form.get("schedule_time", "08:00")).strip()
+    if not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", schedule_time):
+        schedule_time = "08:00"
+    with session_scope() as db:
+        reporter = rc.get_reporter(db, bot_key)
+        if reporter is None:
+            return RedirectResponse(f"/admin/reporter?error=not_configured#bot-{bot_key}", status_code=303)
+        for event_key, _label in rc.REPORT_TYPES.get(bot_key, []):
+            enabled = str(form.get("enabled_" + event_key, "")) in {"1", "on", "true"}
+            rc.set_setting(db, reporter.id, "enabled:" + event_key, "1" if enabled else "0")
+            ids = []
+            for key, value in form.multi_items():
+                if key == "recipient_" + event_key and str(value).isdigit():
+                    ids.append(int(value))
+            rc.set_setting(db, reporter.id, "recipients:" + event_key, json.dumps(sorted(set(ids))))
+        rc.set_setting(db, reporter.id, "schedule_enabled",
+                       "1" if str(form.get("schedule_enabled", "")) in {"1", "on", "true"} else "0")
+        rc.set_setting(db, reporter.id, "schedule_time", schedule_time)
+        _audit(db, session, f"reporter.{bot_key}.settings_updated", bot_key,
+               json.dumps({"schedule_time": schedule_time}))
+    return RedirectResponse(f"/admin/reporter?saved=settings_saved#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/send-report")
+async def reporter_control_send_report(
+    bot_key: str, request: Request, session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    form = await request.form()
+    if not _csrf_ok(str(form.get("csrf_token", "")), request.cookies.get(CSRF_COOKIE)):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    event_type = str(form.get("event_type", "")).strip()
+    valid_types = {key for key, _label in rc.REPORT_TYPES.get(bot_key, [])}
+    if event_type not in valid_types:
+        return RedirectResponse(f"/admin/reporter?error=invalid_report_type#bot-{bot_key}", status_code=303)
+    text = str(form.get("text", ""))[:3500]
+    admin_ids = [int(value) for key, value in form.multi_items()
+                 if key == "admin_id" and str(value).isdigit()]
+    result = await rc.send_manual_report(bot_key, event_type, admin_ids or None, text)
+    with session_scope() as db:
+        _audit(db, session, f"reporter.{bot_key}.manual_report", bot_key,
+               json.dumps({"event_type": event_type, "sent": result.get("sent", 0)}))
+    if result.get("ok"):
+        return RedirectResponse(f"/admin/reporter?saved=report_sent#bot-{bot_key}", status_code=303)
+    code = result.get("code", "report_failed")
+    return RedirectResponse(f"/admin/reporter?error={quote(code, safe='')}#bot-{bot_key}", status_code=303)
+
+
+@app.post("/api/admin/reporter/{bot_key}/deliveries/{log_id}/retry")
+async def reporter_control_retry_delivery(
+    bot_key: str, log_id: int, csrf_token: Annotated[str, Form()] = "",
+    csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
+    session: dict = Depends(require_superadmin),
+) -> RedirectResponse:
+    _reporter_key_checked(bot_key)
+    if not _csrf_ok(csrf_token, csrf_cookie):
+        raise HTTPException(status_code=403, detail="invalid csrf token")
+    ok = await rc.retry_delivery(bot_key, log_id)
+    with session_scope() as db:
+        _audit(db, session, f"reporter.{bot_key}.delivery_retry", bot_key,
+               json.dumps({"log_id": log_id, "ok": bool(ok)}))
+    if ok:
+        return RedirectResponse(f"/admin/reporter?saved=retried#bot-{bot_key}", status_code=303)
+    return RedirectResponse(f"/admin/reporter?error=retry_failed#bot-{bot_key}", status_code=303)
 
 
 def _ensure_ai_chat_reporter(db) -> ReporterBot:

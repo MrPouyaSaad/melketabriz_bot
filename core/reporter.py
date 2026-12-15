@@ -235,6 +235,11 @@ async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
                 or not platform_owner or not platform_owner.is_active or platform_owner.role != "owner"):
             record_log(level="WARNING", category="reporter.delivery", bot_id="__reporter__", message="report delivery skipped: reporter or verified owner unavailable")
             return False
+        from .reporter_control import report_type_enabled
+        if not report_type_enabled(db, reporter, event_type):
+            record_log(level="INFO", category="reporter.delivery", bot_id="__reporter__",
+                       message="report type disabled for central reporter")
+            return False
         original_idempotency_key = idempotency_key
         central_visit = event_type == "org.visit.ready"
         if idempotency_key and not _idempotency_key_scoped and not central_visit:
@@ -386,7 +391,18 @@ async def _deliver_owner_report(*, tenant_id: int, event_type: str, text: str,
         if reporter:
             reporter.last_delivery_status = "delivered"
             reporter.last_delivery_at = utcnow()
+            reporter.last_contact_at = utcnow()
             reporter.last_error = ""
+        try:
+            from .models import ReporterAdmin as _RA
+            admin_row = db.scalar(select(_RA).where(
+                _RA.reporter_id == reporter.id,
+                _RA.bale_user_id == str(identity.bale_user_id),
+            )) if reporter else None
+            if admin_row:
+                admin_row.last_success_at = utcnow()
+        except Exception:
+            pass
     record_log(level="INFO", category="reporter.delivery", bot_id="__reporter__", message="report delivered")
     return True
 
@@ -507,11 +523,51 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str,
         if not re.fullmatch(r"org-visit-ready:[0-9a-f]{32}", idempotency_key):
             return False
     if event_type in {"ai_chat.lead", "org.mission.report", "org.visit.ready"}:
-        return await _deliver_owner_report(
+        owner_ok = await _deliver_owner_report(
             tenant_id=tenant_id, event_type=event_type, text=text,
             idempotency_key=idempotency_key, _idempotency_key_scoped=_idempotency_key_scoped,
             expected_owner_id=expected_owner_id, reply_markup=reply_markup,
         )
+        with session_scope() as db:
+            reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "central"))
+            tenant = db.get(Tenant, tenant_id)
+            if not reporter or not tenant:
+                return owner_ok
+            from . import reporter_control as _rc
+            if not _rc.report_type_enabled(db, reporter, event_type):
+                return owner_ok
+            owner_targets = set(db.scalars(select(BaleOwnerIdentity.reporter_chat_id).where(
+                BaleOwnerIdentity.owner_id == tenant.owner_id,
+                BaleOwnerIdentity.status == "verified",
+                BaleOwnerIdentity.reporter_enabled.is_(True),
+                BaleOwnerIdentity.reporter_bot_id == str(reporter.bale_bot_id),
+                BaleOwnerIdentity.reporter_chat_id.is_not(None),
+            )).all())
+            allowed = _rc.allowed_admin_bale_ids(db, reporter, event_type)
+            admin_rows = db.scalars(select(_rc.ReporterAdmin).where(
+                _rc.ReporterAdmin.reporter_id == reporter.id,
+                _rc.ReporterAdmin.status == "approved",
+                _rc.ReporterAdmin.receive_enabled.is_(True),
+                _rc.ReporterAdmin.bale_chat_id.is_not(None),
+            ).order_by(_rc.ReporterAdmin.id)).all()
+            admin_targets = []
+            for admin in admin_rows:
+                if admin.bale_chat_id in owner_targets:
+                    continue
+                if allowed is not None and str(admin.bale_user_id or "") not in allowed:
+                    continue
+                admin_targets.append((admin.id, str(admin.bale_chat_id), str(admin.bale_user_id or "")))
+            reporter_id = reporter.id
+            rendered = _with_source_name(text, tenant.display_name or tenant.bot_id, tenant.bot_id)
+            admin_key = idempotency_key or f"adhoc:{event_type}:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:24]}"
+        admin_ok = False
+        if admin_targets:
+            admin_ok = await _deliver_central_admins(
+                reporter_id=reporter_id, targets=admin_targets, event_type=event_type,
+                text=rendered, idempotency_key=admin_key,
+                idempotency_key_scoped=_idempotency_key_scoped,
+            )
+        return owner_ok or admin_ok
     owner_ok = await _deliver_owner_report(
         tenant_id=tenant_id, event_type=event_type, text=text,
         idempotency_key=idempotency_key, _idempotency_key_scoped=_idempotency_key_scoped,
@@ -542,8 +598,25 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str,
                 and (event_type == "consultation.request" and row.consultation_enabled
                      or event_type == "visit.request" and row.visit_enabled
                      or event_type == "reporter.test")]
-    if not work:
-        return owner_ok
+        from . import reporter_control as _rc
+        admin_targets = []
+        try:
+            allowed = _rc.allowed_admin_bale_ids(db, reporter, event_type)
+            admin_rows = db.scalars(select(_rc.ReporterAdmin).where(
+                _rc.ReporterAdmin.reporter_id == reporter.id,
+                _rc.ReporterAdmin.status == "approved",
+                _rc.ReporterAdmin.receive_enabled.is_(True),
+                _rc.ReporterAdmin.bale_chat_id.is_not(None),
+            ).order_by(_rc.ReporterAdmin.id)).all()
+            for admin in admin_rows:
+                if admin.bale_chat_id in owner_targets:
+                    continue
+                if allowed is not None and str(admin.bale_user_id or "") not in allowed:
+                    continue
+                admin_targets.append((admin.id, str(admin.bale_chat_id), str(admin.bale_user_id or "")))
+        except Exception:
+            admin_targets = []
+        reporter_id = reporter.id
     rendered = _with_source_name(text, tenant.display_name or tenant.bot_id, tenant.bot_id)
     extra_ok = False
     for recipient_id, _target in work:
@@ -552,7 +625,98 @@ async def deliver_report(*, tenant_id: int, event_type: str, text: str,
             idempotency_key=recipient_key, _idempotency_key_scoped=_idempotency_key_scoped,
         ):
             extra_ok = True
-    return owner_ok or extra_ok
+    admin_ok = False
+    if admin_targets:
+        admin_ok = await _deliver_central_admins(
+            reporter_id=reporter_id, targets=admin_targets, event_type=event_type,
+            text=rendered, idempotency_key=recipient_key,
+            idempotency_key_scoped=_idempotency_key_scoped,
+        )
+    return owner_ok or extra_ok or admin_ok
+
+
+async def _deliver_central_admins(*, reporter_id: int, targets: list, event_type: str,
+                                  text: str, idempotency_key: str,
+                                  idempotency_key_scoped: bool = False) -> bool:
+    """Deliver one central report to each selected approved ReporterAdmin."""
+    from .models import ReporterAdmin
+    with session_scope() as db:
+        reporter = db.get(ReporterBot, reporter_id)
+        if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
+                or not reporter.token_ciphertext):
+            return False
+        try:
+            token = decrypt_token(reporter.token_ciphertext)
+        except Exception:
+            return False
+        work = []
+        for admin_id, chat_id, user_id in targets:
+            base_key = idempotency_key if idempotency_key_scoped else _tenant_idempotency_key(0, idempotency_key)
+            key = f"admin:{admin_id}:{base_key}"[:200]
+            previous = db.scalar(select(ReporterDeliveryLog).where(
+                ReporterDeliveryLog.idempotency_key == key))
+            if previous and previous.status == "delivered":
+                continue
+            if previous is None:
+                previous = ReporterDeliveryLog(
+                    reporter_id=reporter.id, tenant_id=None, bale_owner_id=user_id or None,
+                    event_type=event_type, status="sending", payload_text=text,
+                    attempts=1, idempotency_key=key)
+                db.add(previous)
+            else:
+                previous.status, previous.error, previous.delivered_at = "sending", None, None
+                previous.payload_text = text
+                previous.attempts = (previous.attempts or 0) + 1
+            db.flush()
+            work.append((previous.id, admin_id, chat_id))
+    if not work:
+        return False
+    sent_any = False
+    client = None
+    try:
+        client = default_client_factory(token)
+        for log_id, admin_id, chat_id in work:
+            with session_scope() as db:
+                admin = db.get(ReporterAdmin, admin_id)
+                if (not admin or admin.status != "approved" or not admin.receive_enabled
+                        or str(admin.bale_chat_id or "") != chat_id):
+                    continue
+            try:
+                await client.send_message(chat_id, text)
+            except Exception:
+                with session_scope() as db:
+                    log = db.get(ReporterDeliveryLog, log_id)
+                    admin = db.get(ReporterAdmin, admin_id)
+                    reporter = db.get(ReporterBot, reporter_id)
+                    if log:
+                        log.status, log.error = "failed", "delivery_failed"
+                    if admin:
+                        admin.last_error = "delivery_failed"
+                    if reporter:
+                        reporter.last_delivery_status, reporter.last_error = "failed", "delivery_failed"
+                continue
+            with session_scope() as db:
+                log = db.get(ReporterDeliveryLog, log_id)
+                admin = db.get(ReporterAdmin, admin_id)
+                reporter = db.get(ReporterBot, reporter_id)
+                now = utcnow()
+                if log:
+                    log.status, log.error, log.delivered_at = "delivered", None, now
+                if admin:
+                    admin.last_success_at, admin.last_error = now, None
+                if reporter:
+                    reporter.last_delivery_status = "delivered"
+                    reporter.last_delivery_at = now
+                    reporter.last_contact_at = now
+                    reporter.last_error = ""
+            sent_any = True
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+    return sent_any
 
 
 async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup=None) -> bool:
@@ -566,11 +730,23 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
         return False
     with session_scope() as db:
         reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        if reporter is not None:
+            from . import reporter_control as _rc
+            if not _rc.report_type_enabled(db, reporter, "ai_chat.visit.ready"):
+                return False
         admins = db.scalars(select(AIChatReporterAdmin).where(
             AIChatReporterAdmin.reporter_id == (reporter.id if reporter else -1),
             AIChatReporterAdmin.status == "verified",
             AIChatReporterAdmin.bale_chat_id.is_not(None),
         ).order_by(AIChatReporterAdmin.id)).all()
+        if reporter is not None:
+            try:
+                from . import reporter_control as _rc2
+                allowed = _rc2.allowed_admin_bale_ids(db, reporter, "ai_chat.visit.ready")
+                if allowed is not None:
+                    admins = [row for row in admins if str(row.bale_user_id or "") in allowed]
+            except Exception:
+                pass
         if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
                 or not reporter.token_ciphertext or not admins):
             record_log(
@@ -624,6 +800,26 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
                     log = db.get(ReporterDeliveryLog, log_id)
                     if log:
                         log.status, log.delivered_at = "delivered", utcnow()
+                    reporter_row = db.get(ReporterBot, reporter.id)
+                    if reporter_row:
+                        reporter_row.last_delivery_status = "delivered"
+                        reporter_row.last_delivery_at = utcnow()
+                        reporter_row.last_contact_at = utcnow()
+                        reporter_row.last_error = ""
+                    try:
+                        from .models import ReporterAdmin as _RA2
+                        legacy_id = admin_by_destination.get(destination)
+                        legacy_admin = db.get(AIChatReporterAdmin, legacy_id) if legacy_id else None
+                        if legacy_admin:
+                            admin_row = db.scalar(select(_RA2).where(
+                                _RA2.reporter_id == reporter.id,
+                                _RA2.bale_user_id == str(legacy_admin.bale_user_id),
+                            ))
+                            if admin_row:
+                                admin_row.last_success_at = utcnow()
+                                admin_row.last_error = None
+                    except Exception:
+                        pass
             sent = True
     finally:
         if client is not None:

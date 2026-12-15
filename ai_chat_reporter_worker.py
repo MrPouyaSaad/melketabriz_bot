@@ -56,6 +56,12 @@ async def main():
                 for update in updates:
                     offset = update.update_id + 1
                     await handle_update(update, client, expected_reporter_id=reporter_id)
+                try:
+                    from core.reporter_control import heartbeat, maybe_send_scheduled_report
+                    heartbeat("ai_chat")
+                    await maybe_send_scheduled_report("ai_chat")
+                except Exception:
+                    pass
         except asyncio.TimeoutError:
             pass
         except Exception as exc:

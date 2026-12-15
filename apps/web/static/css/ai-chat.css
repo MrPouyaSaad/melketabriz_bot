@@ -5451,3 +5451,5 @@ main::-webkit-scrollbar-track { background: transparent; }
 .chat-v2 .property-card-media .share-card-icon-btn svg{width:15px;height:15px}
 .chat-v2 .property-card-media .property-card-title{padding-inline-end:52px}
 .chat-v2 .property-card-media .property-card-title{padding-inline-end:0;text-align:center}
+.chat-v2 .tabbar[data-active="visits"]::before{transform:translateX(-200%)}
+.chat-v2[dir="ltr"] .tabbar[data-active="visits"]::before,.chat-v2 .tabbar[data-active="visits"]:dir(ltr)::before{transform:translateX(200%)}

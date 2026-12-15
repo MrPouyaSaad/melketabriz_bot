@@ -142,10 +142,12 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator('#send').count(), 0)
         self.page.locator('.tabbar').first.wait_for(state='visible', timeout=5000)
         self.assertEqual(self.page.locator('html').get_attribute('data-theme'), 'light')
+        self.page.locator('[data-tab="profile"]').click(); self.page.locator('#panel-profile:not([hidden])').wait_for(timeout=5000)
         self.page.locator('#theme-toggle').click()
         expect(self.page.locator('html')).to_have_attribute('data-theme', 'dark')
         self.page.locator('#theme-toggle').click()
         expect(self.page.locator('html')).to_have_attribute('data-theme', 'light')
+        self.page.locator('[data-tab="chat"]').click(); self.page.locator('#panel-profile').wait_for(state='hidden', timeout=5000)
 
     def tearDown(self):
         self.context.close()

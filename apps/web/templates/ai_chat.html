@@ -7,8 +7,8 @@
   <script>(function(){try{var t=localStorage.getItem("advisor24-ai-chat-theme-v1");if(t!=="dark"&&t!=="light")t="light";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#0f1621":"#f2f5f9");}catch(e){document.documentElement.dataset.theme="light";}})();</script>
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-26">
-  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-26"></script>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-28">
+  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-28"></script>
 </head>
 <body class="chat-v2">
   <div class="app">
@@ -22,13 +22,8 @@
         </div>
       </div>
       <div class="header-actions">
-        <button id="theme-toggle" type="button" class="theme-toggle" title="تغییر به تم تیره" aria-label="تغییر به تم تیره" aria-pressed="false">
-          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/></svg>
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>
-        </button>
-      <button id="new-chat" class="new-chat" title="شروع گفت‌وگوی جدید" aria-label="شروع گفت‌وگوی جدید">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M18 3l3 3-10 10-4 1 1-4z"/></svg><span class="new-chat-label">گفت‌وگوی جدید</span>
-      </button>
+        
+      
       </div>
     </header>
 
@@ -68,9 +63,13 @@
           <p>اطلاعات تماس ثبت‌شدهٔ شما در این گفت‌وگو</p>
         </div>
       </div>
-      <div id="profile-rows" class="tab-list"></div>
+      <div id="profile-rows" class="tab-list"></div><div class="profile-theme-row"><button id="theme-toggle" type="button" class="theme-toggle" title="تغییر به تم تیره" aria-label="تغییر به تم تیره" aria-pressed="false">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>
+        </button><span class="profile-theme-label">ظاهر گفت‌وگو</span></div>
     </section>
 
+    <button id="new-chat" class="new-chat-float" type="button" title="شروع گفت‌وگوی جدید" aria-label="شروع گفت‌وگوی جدید"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M18 3l3 3-10 10-4 1 1-4z"/></svg><span class="new-chat-float-label">گفت‌وگوی جدید</span></button>
     <div class="composer-area">
       <button id="to-bottom" class="to-bottom" hidden title="رفتن به آخرین پیام" aria-label="رفتن به آخرین پیام">↓</button>
       <button id="stop" type="button" hidden title="توقف پاسخ">■ توقف</button>
@@ -78,13 +77,13 @@
 
     <nav class="tabbar" data-active="chat" role="tablist" aria-label="بخش‌های دستیار">
         <button class="tab is-active" type="button" role="tab" data-tab="chat" aria-selected="true" aria-label="چت" title="چت">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8A2.5 2.5 0 0 1 17.5 16H9l-4.2 3.6c-.4.3-1 .1-1-.4z"/><path d="M8.8 8.4 12 6.1l3.2 2.3"/><path d="M10 8v3.2M14 8v3.2M10 11.2h4"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8A2.5 2.5 0 0 1 17.5 16H9l-4.2 3.6c-.4.3-1 .1-1-.4z"/><path d="M8.8 8.4 12 6.1l3.2 2.3"/><path d="M10 8v3.2M14 8v3.2M10 11.2h4"/></svg><span class="tab-label">چت</span>
         </button>
         <button class="tab" type="button" role="tab" data-tab="visits" aria-selected="false" aria-label="فعالیت‌های شما" title="فعالیت‌های شما">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.5 3.8v16.4"/><circle cx="6.5" cy="6.4" r="2.2"/><circle cx="6.5" cy="12" r="2.2"/><circle cx="6.5" cy="17.6" r="2.2"/><path d="M11.2 6.4H19M11.2 12h5.4M11.2 17.6h7.8"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.5 3.8v16.4"/><circle cx="6.5" cy="6.4" r="2.2"/><circle cx="6.5" cy="12" r="2.2"/><circle cx="6.5" cy="17.6" r="2.2"/><path d="M11.2 6.4H19M11.2 12h5.4M11.2 17.6h7.8"/></svg><span class="tab-label">فعّالیت‌ها</span>
         </button>
         <button class="tab" type="button" role="tab" data-tab="profile" aria-selected="false" aria-label="پروفایل" title="پروفایل">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l7 2.6v5.2c0 4.6-3 7.7-7 9.2-4-1.5-7-4.6-7-9.2V5.6z"/><circle cx="12" cy="10" r="2.6"/><path d="M8.2 16.8c.8-1.9 2.2-2.8 3.8-2.8s3 .9 3.8 2.8"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l7 2.6v5.2c0 4.6-3 7.7-7 9.2-4-1.5-7-4.6-7-9.2V5.6z"/><circle cx="12" cy="10" r="2.6"/><path d="M8.2 16.8c.8-1.9 2.2-2.8 3.8-2.8s3 .9 3.8 2.8"/></svg><span class="tab-label">پروفایل</span>
         </button>
     </nav>
 

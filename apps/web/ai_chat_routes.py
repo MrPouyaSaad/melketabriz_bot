@@ -642,6 +642,8 @@ async def property_card_details(request: Request, property_code: str):
 # ---------------------------------------------------------------------------
 _MEDIA_TTL = 7 * 24 * 3600.0
 _MEDIA_CACHE_LIMIT = 96 * 1024 * 1024
+_MEDIA_DISK_DIR = None
+_MEDIA_DISK_LOCK = None
 _MEDIA_DEADLINE = 20.0
 _MEDIA_MAX_CONCURRENT = 10
 # Card thumbnails ask for a fixed width so the proxy can send a few KB instead
@@ -708,7 +710,14 @@ def _shrink_media(content: bytes, width: int) -> bytes:
                 image = image.convert("RGB")
             image.thumbnail((width, width * 2), Image.Resampling.LANCZOS)
             output = _io.BytesIO()
-            image.save(output, "JPEG", quality=80, optimize=True, progressive=True)
+            # WebP is ~30% smaller than JPEG at the same visual quality:
+            # on a VPN/high-latency link that is directly faster to first
+            # paint. Only fall back to JPEG if the encoder is unavailable.
+            try:
+                image.save(output, "WEBP", quality=72, method=1)
+            except Exception:
+                output = _io.BytesIO()
+                image.save(output, "JPEG", quality=80, optimize=True, progressive=True)
             return output.getvalue()
 
 
@@ -733,6 +742,65 @@ def _fetch_media_sync(url, width=0):
     if not width:
         return prepare_image_bytes(raw)
     return _shrink_media(raw, width)
+
+
+def _media_disk_dir():
+    global _MEDIA_DISK_DIR, _MEDIA_DISK_LOCK
+    if _MEDIA_DISK_DIR is not None:
+        return _MEDIA_DISK_DIR
+    import threading as _threading
+    _MEDIA_DISK_LOCK = _threading.Lock()
+    base = os.getenv("ADVISOR24_RUNTIME_IMAGE_DIR", "") or os.getenv("IMAGES_DIR", "")
+    if not base:
+        base = "/tmp/advisor24-media-proxy"
+    try:
+        os.makedirs(base, exist_ok=True)
+        probe = os.path.join(base, ".probe")
+        with open(probe, "w") as fh:
+            fh.write("ok")
+        os.unlink(probe)
+    except OSError:
+        _MEDIA_DISK_DIR = ""
+        return ""
+    _MEDIA_DISK_DIR = base
+    return base
+
+
+def _disk_media_read(key):
+    base = _media_disk_dir()
+    if not base:
+        return None
+    meta_path = os.path.join(base, key + ".meta")
+    data_path = os.path.join(base, key + ".bin")
+    try:
+        with open(meta_path, encoding="utf-8") as fh:
+            parts = fh.read().split("|", 1)
+        expires = float(parts[0])
+        if expires <= time.time():
+            return None
+        with open(data_path, "rb") as fh:
+            data = fh.read()
+        return (parts[1].strip(), data)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _disk_media_write(key, media_type, content):
+    base = _media_disk_dir()
+    if not base:
+        return
+    try:
+        with _MEDIA_DISK_LOCK:
+            meta_path = os.path.join(base, key + ".meta")
+            data_path = os.path.join(base, key + ".bin")
+            tmp = data_path + ".tmp"
+            with open(tmp, "wb") as fh:
+                fh.write(content)
+            os.replace(tmp, data_path)
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                fh.write(f"{time.time() + _MEDIA_TTL}|{media_type}")
+    except OSError:
+        return
 
 
 def _cache_media(key, media_type, content):
@@ -765,6 +833,11 @@ async def ai_chat_media(src: str, w: str = "", retry: str = ""):
         return Response(cached[2], media_type=cached[1], headers=_MEDIA_HEADERS)
     if cached and (cached[0] <= time.time() or force):
         _media_cache.pop(key, None)
+    if not force:
+        disk = _disk_media_read(key)
+        if disk:
+            _media_type, _data = disk
+            return Response(_data, media_type=_media_type, headers=_MEDIA_HEADERS)
     if _media_slots is None:
         _media_slots = asyncio.Semaphore(_MEDIA_MAX_CONCURRENT)
 
@@ -786,6 +859,7 @@ async def ai_chat_media(src: str, w: str = "", retry: str = ""):
     if not media_type:
         raise HTTPException(415, "این نوع تصویر پشتیبانی نمی‌شود.")
     _cache_media(key, media_type, content)
+    _disk_media_write(key, media_type, content)
     headers = dict(_MEDIA_HEADERS)
     if force:
         headers["Cache-Control"] = "no-store"

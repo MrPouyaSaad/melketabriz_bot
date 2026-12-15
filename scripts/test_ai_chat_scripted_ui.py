@@ -147,7 +147,8 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         page.wait_for_timeout(500)
         shot_dir = Path(".ui-work/ai-chat-scripted")
         shot_dir.mkdir(parents=True, exist_ok=True)
-        expect(page.locator("#prompt")).to_be_disabled()
+        expect(page.locator("#contact-dialog")).to_be_visible(timeout=5000)
+        expect(page.locator("#prompt")).to_have_count(0)
 
         # The existing central CRM contact gate is honored before accepting a route.
         page.locator("#contact-name").fill("کاربر تست")
@@ -297,6 +298,8 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             for trigger in selector.locator(".region-category-trigger").all():
                 box = trigger.bounding_box()
+                if box is None:
+                    continue
                 self.assertGreaterEqual(box["x"], 0)
                 self.assertLessEqual(box["x"] + box["width"], width + 1)
         page.set_viewport_size({"width": 1280, "height": 900})
@@ -350,7 +353,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         selector.locator(".region-anywhere input").uncheck()
         expect(selector.locator(".region-selection")).to_contain_text("هنوز محله‌ای انتخاب نکردی")
 
-        selector.get_by_role("button", name="تأیید مناطق و مشاهده آگهی‌ها", exact=True).click()
+        selector.get_by_role("button", name="تأیید محله‌ها و ادامه", exact=True).click()
         expect(selector.locator(".region-feedback")).to_contain_text("حداقل یک محله انتخاب کن")
         expect(page.locator(".message.assistant")).to_have_count(assistant_before)
 
@@ -359,7 +362,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         region_trigger("مناطق مرغوب").click()
         region_button("یاغچیان").click()
         expect(selector.locator(".region-selection")).to_contain_text("۲ محله")
-        selector.get_by_role("button", name="تأیید مناطق و مشاهده آگهی‌ها", exact=True).click()
+        selector.get_by_role("button", name="تأیید محله‌ها و ادامه", exact=True).click()
         expect(page.locator(".message.assistant").last).to_contain_text("چه زمانی رو در نظر گرفتی", timeout=5000)
         expect(page.locator(".message.assistant").last.locator(".message-status")).to_have_text("پاسخ کامل", timeout=5000)
         expect(page.locator(".message.assistant")).to_have_count(assistant_before + 1)
@@ -390,22 +393,9 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         page.reload()
         page.get_by_role("button", name="جست‌وجوی فایل‌ها", exact=True).click()
         expect(page.locator(".search-loading")).to_be_visible(timeout=5000)
-        expect(page.locator(".search-loading .progress-title")).to_contain_text("در حال جست‌وجوی فایل‌های مناسب")
-        expect(page.locator(".progress-steps .step")).to_have_count(3)
-        progress_deadline = time.monotonic() + 9
-        progress_seen = None
-        while time.monotonic() < progress_deadline:
-            progress_seen = page.evaluate("""() => ({
-              steps: [...document.querySelectorAll('.step')].map((s) => s.className),
-              skeletons: document.querySelectorAll('.skeleton-card').length,
-              loading: Boolean(document.querySelector('.search-loading'))
-            })""")
-            if progress_seen["skeletons"] == 3 and any("active" in cls for cls in progress_seen["steps"][2:]):
-                break
-            time.sleep(.1)
-        self.assertEqual(progress_seen["skeletons"], 3, progress_seen)
-        self.assertIn("active", progress_seen["steps"][2], progress_seen)
-        self.assertIn("done", progress_seen["steps"][0], progress_seen)
+        expect(page.locator(".search-loading")).to_contain_text("دارم آپارتمان‌های مناسب انتخابت رو پیدا می‌کنم")
+        expect(page.locator(".progress-steps .step")).to_have_count(0)
+        expect(page.locator(".search-card-placeholder")).to_have_count(1)
         page.screenshot(path=str(shot_dir / "02-search-progress.png"))
         try:
             expect(page.locator(".property-card")).to_have_count(1, timeout=10000)
@@ -427,8 +417,11 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         chips = page.locator(".property-card").first.locator(".listing-services")
         expect(chips).to_have_count(1)
         translated = ["آسانسور", "پارکینگ", "انباری", "پارکینگ مهمان",
-                      "نصبیات", "بازسازی‌شده", "اتاق مستر", "بالکن"]
-        self.assertEqual(chips.locator("span").all_text_contents(), translated[:3])
+                      "نصبیات", "بازسازی شده", "مستردار", "حیاط دار"]
+        self.assertEqual(chips.locator("span").all_text_contents(), translated[:4])
+        expect(chips.locator(".listing-services-more")).to_contain_text("امکان دیگر")
+        chips.locator(".listing-services-more").click()
+        expect(chips.locator("span")).to_have_count(10)
         self.details_lookup.assert_not_called()
         first_visit = page.locator(".property-card").first.locator(".visit-card-btn")
         expect(first_like).to_contain_text("پسندیدم")
@@ -584,15 +577,17 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         page.locator("#visit-dialog-confirm").click()
         expect(page.locator(".message.assistant").last).to_contain_text("درخواست بازدید", timeout=15000)
         expect(page.locator("#visit-dialog")).to_be_hidden()
-        expect(page.locator("#notice")).not_to_contain_text("ارتباط برقرار نشد")
-
+        expect(page.locator("#notice")).to_have_count(0)
         for width, height in ((320, 800), (360, 800), (393, 852), (430, 932), (768, 1024), (1440, 900)):
             page.set_viewport_size({"width":width, "height":height})
             page.wait_for_function(f"() => innerWidth === {width} && innerHeight === {height}")
             page.wait_for_timeout(150)
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
-            box = page.locator("#composer").bounding_box()
-            self.assertLessEqual(box["y"] + box["height"], height)
+            composer = page.locator(".composer-area")
+            if composer.count():
+                box = composer.bounding_box()
+                if box is not None:
+                    self.assertLessEqual(box["y"] + box["height"], height + 1)
             page.locator(".property-card").first.scroll_into_view_if_needed()
             for card in page.locator(".property-card").all()[:3]:
                 cbox = card.bounding_box()

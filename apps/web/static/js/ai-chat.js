@@ -1,4 +1,4 @@
-/* =========================================================
+﻿/* =========================================================
    دستیار هوشمند مهندس احمدی — ai-chat.js
    مدیریت گفت‌وگو، استریم پاسخ، کارت‌های ملک و نشست کاربر
    ========================================================= */
@@ -135,6 +135,7 @@
     'مناطق اقتصادی': {icon: '◈', description: 'محله‌هایی برای بررسی گزینه‌های کم‌هزینه‌تر؛ مثل حجتی و عباسی'}
   };
   const REGION_CONFIRM_TEXT = 'تأیید مناطق';
+  const REGION_CONFIRM_VIEW_TEXT = 'تأیید محله‌ها و ادامه';
   const REGION_ANYWHERE_SEND_TEXT = 'فرقی نمی‌کنه، خودت پیشنهاد بده';
   let regionCategories = null;
   let regionSelected = [];
@@ -157,6 +158,10 @@
     'خب، بریم ببینیم دنبال چه کاری هستی؟ 🌱'
   ];
   let searchAlignedId = null;
+  let activeSearchText = '';
+  let activeSearchState = '';
+  let searchRetryText = '';
+  let sendInFlightKey = '';
   const resultsSeenCards = new Map();
   const revealedResultCodes = new Set();
   const animatedResultCodes = new Set();
@@ -205,6 +210,7 @@
       btn.classList.toggle('is-selected', isClicked || btn.classList.contains('is-selected'));
       if (isClicked) {
         btn.setAttribute('aria-pressed', 'true');
+        if (!isSearchTrigger(activeSearchText)) btn.classList.add('is-loading');
       }
     });
   }
@@ -324,47 +330,22 @@
     return wrap;
   }
 
-  function createNextPageLoading() {
-    const box = el('div', undefined, 'next-page-loading');
+  function createSearchLoading() {
+    const box = el('div', undefined, 'search-loading');
     box.setAttribute('role', 'status');
-    const title = el('div', undefined, 'next-loading-title');
-    title.append(el('span', undefined, 'next-loading-spinner'), el('span', 'در حال دریافت پیشنهادهای بعدی...'));
-    box.append(title, createSkeletonCards());
+    box.setAttribute('aria-label', 'در حال جست‌وجو');
+    box.append(el('p', 'دارم آپارتمان‌های مناسب انتخابت رو پیدا می‌کنم…', 'search-loading-text'));
+    const placeholder = el('div', undefined, 'search-card-placeholder');
+    placeholder.setAttribute('aria-hidden', 'true');
+    placeholder.append(el('div', undefined, 'sk-photo skeleton-img'), el('div', undefined, 'skeleton-line sk-line a'), el('div', undefined, 'skeleton-line sk-line b'));
+    box.append(placeholder);
     return box;
   }
 
-  function createSearchLoading() {
-    const box = el('div', undefined, 'search-loading');
-    box.setAttribute('aria-label', 'در حال جست‌وجوی فایل‌های مناسب');
-    const progress = el('div', undefined, 'progress-box');
-    const steps = el('div', undefined, 'progress-steps');
-    const texts = ['دریافت نیاز و محدوده انتخابی شما', 'جست‌وجو بین فایل‌های موجود', 'آماده‌سازی نتایج و تصاویر آگهی‌ها'];
-    const details = ['در حال بررسی انتخاب‌های شما...', 'داریم فایل‌های متناسب رو پیدا می‌کنیم...', 'در حال آماده‌سازی کارت‌های آگهی...'];
-    texts.forEach((text, index) => {
-      const step = el('div', undefined, 'step' + (index === 0 ? ' active' : ''));
-      step.dataset.step = index;
-      step.append(el('span', '', 'state'), el('span', text));
-      steps.append(step);
-    });
-    const detail = el('div', details[0], 'step-detail');
-    const mount = el('div', undefined, 'skeleton-mount');
-    progress.append(el('div', 'در حال جست‌وجوی فایل‌های مناسب', 'progress-title'), steps, detail);
-    box.append(progress, mount);
-    let current = 0;
-    const timer = window.setInterval(() => {
-      if (!box.isConnected) {
-        window.clearInterval(timer);
-        return;
-      }
-      if (current >= 2) return;
-      current += 1;
-      steps.querySelectorAll('.step').forEach((step, index) => {
-        step.className = 'step ' + (index < current ? 'done' : index === current ? 'active' : '');
-        step.querySelector('.state').textContent = index < current ? '✓' : '';
-      });
-      detail.textContent = details[current];
-      if (current === 2 && !mount.firstChild) mount.append(createSkeletonCards());
-    }, 1100);
+  function createNextPageLoading() {
+    const box = el('div', undefined, 'next-page-loading');
+    box.setAttribute('role', 'status');
+    box.append(el('p', 'در حال دریافت فایل بعدی…', 'next-loading-title'));
     return box;
   }
 
@@ -394,6 +375,7 @@
   };
   let budgetRangeState = null;
   let budgetValues = {priceMin: 10, priceMax: 50, areaMin: 90, areaMax: 160};
+let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   let budgetConfirming = false;
   let budgetDirty = false;
   let budgetSyncToken = 0;
@@ -866,18 +848,33 @@
      کنترل اسکرول
      --------------------------------------------------------- */
 
-  function bottom() {
-    if (!area) {
-      return;
-    }
+  const atChatBottom = () => Boolean(area) && area.scrollHeight - area.scrollTop - area.clientHeight < 100;
 
+  function bottom() {
+    if (!area) return;
     area.scrollTop = messages.some(m => m.role === 'user') || !area.querySelector('.portrait')
       ? area.scrollHeight
       : 0;
+    follow = true;
+    if (toBottomButton) toBottomButton.hidden = true;
+  }
 
-    if (toBottomButton) {
-      toBottomButton.hidden = true;
+  function alignLatestQuestion() {
+    if (!area) return;
+    if (!follow) {
+      if (toBottomButton) toBottomButton.hidden = false;
+      return;
     }
+    const last = [...list.querySelectorAll('.message.assistant')].pop();
+    if (!last) { bottom(); return; }
+    const target = last.querySelector('.flow-choice, .region-selector, .budget-range-selector, .property-card') || last;
+    const areaRect = area.getBoundingClientRect();
+    const headerEl = area.querySelector('.header');
+    const headerH = headerEl ? headerEl.getBoundingClientRect().height : 0;
+    const dockH = (document.querySelector('.tabbar')?.getBoundingClientRect().height || 64) + 16;
+    const top = target.getBoundingClientRect().top - areaRect.top + area.scrollTop;
+    area.scrollTop = Math.max(0, top - headerH - 12 - dockH);
+    if (toBottomButton) toBottomButton.hidden = atChatBottom();
   }
 
   /* ---------------------------------------------------------
@@ -899,6 +896,8 @@
     if (newChatButton) {
       newChatButton.disabled = !ready || busy;
     }
+    const floatBtn = document.getElementById('new-chat');
+    if (floatBtn) floatBtn.disabled = !ready || busy;
 
     document
       .querySelectorAll('[data-prompt]')
@@ -1307,28 +1306,74 @@
     });
   }
 
-  const grip = $('sheet-grip');
+    const grip = $('sheet-grip');
+  const infoScroll = $('gallery-info-scroll');
+  const SHEET_STATES = ['closed', 'half', 'full'];
+  let sheetState = 'half';
+  let sheetDrag = null;
+
+  function sheetHeight(state) {
+    const box = imageLightbox;
+    if (!box || !state) return 0;
+    if (state === 'full') return Math.round(box.clientHeight * 0.92);
+    if (state === 'closed') return 58;
+    return Math.round(Math.min(box.clientHeight * 0.44, 400));
+  }
+
+  function paintSheet(heightPx, animate = false) {
+    const info = imageLightbox.querySelector('.pd-info');
+    if (!info) return;
+    info.style.transition = animate && !lightboxReducedMotion() ? 'height .32s cubic-bezier(.22,1,.36,1)' : 'none';
+    info.style.height = heightPx ? `${Math.round(heightPx)}px` : '';
+  }
+
+  function setSheetState(state, animate = true) {
+    const next = SHEET_STATES.includes(state) ? state : 'half';
+    sheetState = next;
+    imageLightbox.classList.toggle('show-full', next === 'full');
+    imageLightbox.classList.toggle('sheet-closed', next === 'closed');
+    imageLightbox.classList.toggle('sheet-half', next === 'half');
+    imageLightbox.dataset.sheetState = next;
+    grip?.setAttribute?.('aria-expanded', String(next !== 'closed'));
+    grip?.setAttribute?.('aria-label', next === 'full' ? 'جمع کردن مشخصات' : next === 'closed' ? 'باز کردن مشخصات' : 'بستن مشخصات');
+    if (grip) grip.textContent = next === 'closed' ? 'مشاهده مشخصات' : '';
+    const scroll = $('gallery-info-scroll');
+    if (scroll) scroll.style.overflowY = next === 'full' ? 'auto' : 'hidden';
+    paintSheet(sheetHeight(next), animate);
+  }
+
+  function nearestSheetState(heightPx) {
+    return SHEET_STATES.map((state) => [state, Math.abs(sheetHeight(state) - heightPx)])
+      .sort((a, b) => a[1] - b[1])[0][0];
+  }
+
   function showFull(enabled) {
-    imageLightbox.classList.toggle('show-full', enabled);
-    grip.setAttribute('aria-expanded', String(!enabled));
-    grip.textContent = enabled ? 'نمایش مشخصات' : '';
+    setSheetState(enabled ? 'full' : 'half');
   }
+
   function openFullscreenViewer() {
-    if (lightboxImages.length) showFull(!imageLightbox.classList.contains('show-full'));
+    if (!lightboxImages.length && !lightboxCard) return;
+    const order = ['closed', 'half', 'full'];
+    const index = order.indexOf(sheetState);
+    setSheetState(order[Math.min(order.length - 1, index + 1)]);
   }
-  grip.onclick = openFullscreenViewer;
-  let gripStart;
-  grip.onpointerdown = e => {
-    gripStart = e.clientY;
-    grip.setPointerCapture(e.pointerId);
-  };
-  grip.onpointerup = e => {
-    const dy = e.clientY - gripStart;
-    if (Math.abs(dy) < 20 || !lightboxImages.length) return;
-    showFull(dy > 0);
-    grip.onclick = () => {};
-    setTimeout(() => { grip.onclick = openFullscreenViewer; }, 100);
-  };
+
+  if (grip) grip.onclick = () => { if (!(sheetDrag && sheetDrag.moved)) openFullscreenViewer(); };
+  if (grip) grip.onpointerdown = (e) => { sheetDrag = {id: e.pointerId, startY: e.clientY, startH: sheetHeight(sheetState), moved: false}; grip.setPointerCapture?.(e.pointerId); };
+  if (grip) grip.onpointermove = (e) => { if (!sheetDrag || e.pointerId !== sheetDrag.id) return; const dy = sheetDrag.startY - e.clientY; if (Math.abs(dy) > 4) sheetDrag.moved = true; if (sheetDrag.moved) paintSheet(sheetDrag.startH + dy, false); };
+  const endSheetDrag = (e) => { if (!sheetDrag || e.pointerId !== sheetDrag.id) return; const dy = sheetDrag.startY - e.clientY; const moved = sheetDrag.moved; sheetDrag = null; if (!moved || Math.abs(dy) < 6) setSheetState(sheetState, false); else setSheetState(nearestSheetState(sheetHeight(sheetState) + dy)); };
+  if (grip) grip.onpointerup = endSheetDrag;
+  if (grip) grip.onpointercancel = endSheetDrag;
+  if (grip) grip.onkeydown = (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setSheetState(sheetState === 'full' ? 'half' : 'closed'); } if (e.key === 'ArrowUp') { e.preventDefault(); setSheetState(sheetState === 'closed' ? 'half' : 'full'); } if (e.key === 'Home') { e.preventDefault(); setSheetState('closed'); } if (e.key === 'End') { e.preventDefault(); setSheetState('full'); } };
+
+
+  const dragStart = (e) => { if (infoScroll) infoScroll.dataset.dragY = e.clientY; };
+  const dragMove = (e) => { if (!infoScroll) return; const y = Number(infoScroll.dataset.dragY); if (!y || infoScroll.scrollTop > 0) return; if (e.clientY - y > 50) { setSheetState(sheetState === 'full' ? 'half' : 'closed'); infoScroll.dataset.dragY = ''; } };
+  const dragEnd = () => { if (infoScroll) infoScroll.dataset.dragY = ''; };
+  infoScroll?.addEventListener?.('pointerdown', dragStart);
+  infoScroll?.addEventListener?.('pointermove', dragMove);
+  infoScroll?.addEventListener?.('pointerup', dragEnd);
+  infoScroll?.addEventListener?.('pointercancel', dragEnd);
 
   // Reuse the active gallery track so cinema never fetches a second set of photos.
   const tour = $('tour');
@@ -1489,6 +1534,16 @@
       if (idx < 0 || idx >= total) return;
       const img = lightboxTrack.children[idx]?.querySelector('img');
       if (img && !img.hasAttribute('src')) img.src = lightboxImages[idx];
+    });
+    // Warm the next two slides' bytes into the HTTP cache while the user
+    // looks at the current one: on VPN/high-latency links the swipe then
+    // paints instantly instead of waiting for a fresh round-trip.
+    if ('serviceWorker' in navigator) { /* HTTP cache-Control already immutable */ }
+    [lightboxIndex + 2, lightboxIndex - 2].forEach((idx) => {
+      if (idx < 0 || idx >= total) return;
+      const pre = new Image();
+      pre.decoding = 'async';
+      pre.src = lightboxImages[idx];
     });
   }
 
@@ -1762,13 +1817,16 @@
     return facts;
   }
 
+  const NEGATIVE_AMENITY_RE = /(ندارد|نمی.?باشد|فاقد|بدون|✗|×|❌)/i;
+
   function buildGalleryAmenities(card, includeLegacy = true) {
     const seen = new Set();
     const out = [];
     const push = (raw) => {
       expandAmenityText(raw).forEach((text) => {
+        if (!text || NEGATIVE_AMENITY_RE.test(text)) return;
         const key = amenityKey(text);
-        if (!text || seen.has(key)) return;
+        if (seen.has(key)) return;
         seen.add(key);
         out.push(text);
       });
@@ -1779,6 +1837,17 @@
     if (card?.extraParking === true || card?.extraParking === 1) push('پارکینگ اضافی');
     if (includeLegacy && card && card.advantages) push(card.advantages);
     return out;
+  }
+
+  const CARD_AMENITY_LIMIT = 4;
+  const expandedAmenities = new Set();
+
+  function cardAmenities(card) {
+    const code = card && card.code ? String(card.code) : '';
+    return {
+      items: buildGalleryAmenities(card, true),
+      expanded: Boolean(code && expandedAmenities.has(code)),
+    };
   }
 
   // Lazy per-property details: fetched only when the dialog opens, cached
@@ -2108,7 +2177,7 @@
       const titleWords = titleKey.split(' ').filter((word) => word.length > 2);
       if (titleWords.length && key.length <= 90) {
         const extra = key.split(' ').filter((word) => word.length > 2 && !titleWords.includes(word));
-        if (extra.length <= 3) return false;
+        if (extra.length <= 1) return false;
       }
       return true;
     });
@@ -2259,7 +2328,7 @@
     updateGalleryLikeButton();
     buildLightboxThumbs();
     renderLightboxPhoto();
-    showFull(false);
+    setSheetState('half', false);
     if (!imageLightbox.open) {
       imageLightbox.showModal();
       history.pushState({chatGallery:true}, '');
@@ -2719,11 +2788,25 @@
       ]);
     }
     media.append(stack);
-    const confirmed = buildGalleryAmenities(card, false);
-    // Amenities are plain text; the tick mark comes from CSS, not a glyph icon.
-    factRow(body, 'listing-services', [['lift','آسانسور'], ['car','پارکینگ'], ['box','انباری']]
-      .filter(([, label]) => confirmed.includes(label))
-      .map(([, label]) => [null, label]));
+    const {items: confirmed, expanded} = cardAmenities(card);
+    if (confirmed.length) {
+      const row = el('div', undefined, 'listing-services');
+      const visible = expanded ? confirmed : confirmed.slice(0, CARD_AMENITY_LIMIT);
+      row.append(...visible.map((label) => el('span', label)));
+      if (!expanded && confirmed.length > CARD_AMENITY_LIMIT) {
+        const more = el('button', `+ ${faNum(confirmed.length - CARD_AMENITY_LIMIT)} امکان دیگر`, 'listing-services-more');
+        more.type = 'button';
+        more.setAttribute('aria-expanded', 'false');
+        more.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (card.code) expandedAmenities.add(String(card.code));
+          row.replaceChildren(...cardAmenities(card).items.map((label) => el('span', label)));
+          window.requestAnimationFrame(() => fitListingFacts(document));
+        });
+        row.append(more);
+      }
+      body.append(row);
+    }
   }
 
   function renderPropertyCards(article, message) {
@@ -2824,7 +2907,7 @@
               image.hidden = false;
               image.src = retryMediaUrl(coverUrl);
             });
-            wrap.append(el('span', 'تصویر در دسترس نیست', 'no-image-label'), retryBtn);
+            wrap.append(el('span', 'تصویر بارگذاری نشد', 'no-image-label'), retryBtn);
             media.append(wrap);
           }
         });
@@ -2870,8 +2953,10 @@
         event.stopPropagation();
         openVisitDialog(card);
       });
-      const details = el('button', 'دیدن تصاویر', 'listing-open');
-      details.prepend(icon('photo'));
+      const hasPhotos = images.length > 0;
+      const details = el('button', hasPhotos ? 'دیدن تصاویر' : 'جزئیات آگهی', 'listing-open');
+      if (hasPhotos) details.prepend(icon('photo'));
+      details.type = 'button';
       actions.append(likeBtn, visitBtn, details);
       const hasNextProperty = Array.isArray(message._buttons)
         && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)
@@ -2902,13 +2987,23 @@
       body.append(actions, feedbackEl);
       item.append(media, body);
       const openGallery = (event) => showLightbox(getCardImages(card, GALLERY_IMAGE_WIDTH), 0, card, event.currentTarget);
-      details.onclick = media.onclick = openGallery;
-      media.onkeydown = event => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          openGallery(event);
-        }
+      details.onclick = (event) => {
+        if (hasPhotos) openGallery(event);
+        else showLightbox([], 0, card, event.currentTarget);
       };
+      if (hasPhotos) {
+        media.onclick = openGallery;
+        media.onkeydown = event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            openGallery(event);
+          }
+        };
+      } else {
+        media.removeAttribute('role');
+        media.removeAttribute('tabindex');
+        media.setAttribute('aria-hidden', 'true');
+      }
       const segmentNote = key ? noteByFirstCode.get(key) : '';
       if (segmentNote) {
         const noteEl = el('div', undefined, 'batch-note');
@@ -3154,7 +3249,7 @@
     box.append(anywhereLabel);
 
     const actions = el('div', undefined, 'region-selector-actions');
-    const confirmButton = el('button', 'تأیید مناطق و مشاهده آگهی‌ها', 'region-btn-primary');
+    const confirmButton = el('button', REGION_CONFIRM_VIEW_TEXT, 'region-btn-primary');
     confirmButton.type = 'button';
     confirmButton.disabled = controlsDisabled;
     confirmButton.addEventListener('click', async () => {
@@ -3365,7 +3460,8 @@
     const controlsDisabled = busy || contactRequired || budgetConfirming;
 
     box.append(el('h3', 'چه محدوده‌ای مدنظرت هست؟', 'br-heading'));
-    box.append(el('p', 'برای هر بخش، حداقل و حداکثر رو مشخص کن؛ نوار مشخص‌شده محدوده انتخابی تو رو نشون می‌ده.', 'br-sub'));
+    box.append(el('p', 'بازهٔ پیشنهادی پایین را می‌توانی با نوار یا عدد تغییر بدهی.', 'br-sub'));
+    box.append(el('p', 'بازهٔ پیشنهادی — نه انتخاب قطعی تو', 'br-proposed-note'));
 
     const grid = el('div', undefined, 'br-grid');
     Object.entries(BUDGET_KIND_META).forEach(([kind, meta]) => {
@@ -3408,15 +3504,26 @@
       card.append(fields);
 
       const hint = el('div', undefined, 'br-edit-hint');
-      const pencil = el('span', '✎', 'br-pencil');
-      pencil.setAttribute('aria-hidden', 'true');
-      hint.append(pencil, document.createTextNode(' برای واردکردن عدد دقیق، روی عدد بزن.'));
+      hint.textContent = 'بازه پیشنهادی — با نوار یا عدد تغییرش بده';
       card.append(hint);
-
+      if (kind === 'price') {
+        const onlyMaxLabel = el('label', undefined, 'br-option');
+        const onlyMaxInput = el('input'); onlyMaxInput.type = 'checkbox'; onlyMaxInput.checked = Boolean(budgetOnlyMax.price);
+        onlyMaxInput.addEventListener('change', () => { budgetOnlyMax.price = onlyMaxInput.checked; if (onlyMaxInput.checked) budgetValues.priceMin = 0; budgetDirty = true; budgetDraw(box); syncBudgetDraft(); const cb = box.querySelector('.br-option input'); if (cb) cb.checked = onlyMaxInput.checked; });
+        onlyMaxLabel.append(onlyMaxInput, el('span', 'فقط سقف بودجه مهم است'));
+        card.append(onlyMaxLabel);
+      }
+      if (kind === 'area') {
+        const anyLabel = el('label', undefined, 'br-option');
+        const anyInput = el('input'); anyInput.type = 'checkbox'; anyInput.checked = Boolean(budgetAnyArea);
+        anyInput.addEventListener('change', () => { budgetAnyArea = anyInput.checked; if (anyInput.checked) { budgetValues.areaMin = 0; budgetValues.areaMax = BUDGET_KIND_META.area.ceiling; } budgetDirty = true; budgetDraw(box); syncBudgetDraft(); });
+        anyLabel.append(anyInput, el('span', 'متراژ فرقی نمی‌کند'));
+        card.append(anyLabel);
+      }
       const typeGuide = el('p', undefined, 'br-type-guide');
       typeGuide.textContent = kind === 'price'
-        ? '✍️ روی همین عددها بزن و بودجه دلخواهت رو تایپ کن؛ مثلاً «۱۲ میلیارد تومان»'
-        : '✍️ روی همین عددها بزن و متراژ دلخواهت رو بنویس؛ مثلاً «۱۲۰ تا ۱۵۰ متر»';
+        ? 'برای عدد دقیق، روی عدد بزن و تایپ کن.'
+        : 'برای عدد دقیق، روی عدد بزن و تایپ کن.';
       card.append(typeGuide);
 
       const rangeWrap = el('div', undefined, 'br-range-wrap');
@@ -3831,9 +3938,10 @@
         }
         button.disabled = busy;
         button.addEventListener('click', () => {
-          // Freeze the group: only THIS button shows the loading shimmer.
-          // No animation-delay entrance is replayed, no other button moves.
+          if (busy || sendInFlightKey) return;
           pendingChoiceLabel = cleanLabel;
+          activeSearchText = cleanLabel;
+          if (isSearchTrigger(cleanLabel)) activeSearchState = 'searching';
           markChoicesPending(article);
           choices.querySelectorAll('.flow-choice').forEach((sibling) => {
             sibling.classList.remove('is-loading');
@@ -3843,19 +3951,7 @@
           button.classList.add('is-pending-click', 'is-selected');
           button.setAttribute('aria-pressed', 'true');
           button.disabled = true;
-          follow = true;
           send(label);
-          // After send() pushed the user message and re-rendered, scroll the
-          // page to the new turn so the loading state is in view.
-          window.requestAnimationFrame(() => {
-            const fresh = article.querySelector('.flow-choice.is-pending-click')
-              || article.querySelector('.flow-choice.is-selected');
-            if (fresh) fresh.scrollIntoView({
-              block: 'nearest',
-              behavior: reduced.matches ? 'instant' : 'smooth'
-            });
-            else bottom();
-          });
         });
         choices.append(button);
       });
@@ -3936,7 +4032,9 @@
     hidePageLoader();
 
     if (follow && !willReveal) {
-      bottom();
+      alignLatestQuestion();
+    } else if (!follow && toBottomButton) {
+      toBottomButton.hidden = false;
     }
   }
 
@@ -4068,7 +4166,8 @@
         return;
       }
       const submit = contactForm.querySelector('button[type="submit"]');
-      if (submit) submit.disabled = true;
+      const submitLabel = submit ? submit.textContent : '';
+      if (submit) { submit.disabled = true; submit.textContent = 'در حال ثبت…'; submit.setAttribute('aria-busy', 'true'); }
       try {
         await api('contact', {
           method: 'POST',
@@ -4084,7 +4183,7 @@
       } catch (error) {
         contactError.textContent = error.message;
       } finally {
-        if (submit) submit.disabled = false;
+        if (submit) { submit.disabled = false; submit.removeAttribute('aria-busy'); if (submitLabel) submit.textContent = submitLabel; }
       }
     });
   }
@@ -4136,14 +4235,20 @@
 
   async function send(text, retry = '') {
     const normalizedText = String(text || '').trim();
+    const sendKey = retry ? `retry:${retry}` : normalizedText;
 
     if (
       busy ||
+      sendInFlightKey ||
       !ready ||
       (!normalizedText && !retry)
     ) {
       return;
     }
+    sendInFlightKey = sendKey;
+    activeSearchText = normalizedText;
+    activeSearchState = isSearchTrigger(normalizedText) ? 'searching'
+      : isNextPageLabel(normalizedText) ? 'next-loading' : '';
 
     window.clearTimeout(poll);
 
@@ -4367,6 +4472,9 @@
         );
       }
     } catch (error) {
+      const wasSearch = isSearchTrigger(normalizedText);
+      activeSearchState = error.name === 'AbortError' ? 'cancelled' : wasSearch ? 'error' : '';
+      if (wasSearch) searchRetryText = normalizedText;
       answer.status = 'interrupted';
 
       if (error.name === 'AbortError') {
@@ -4380,6 +4488,22 @@
 
       if (!started) {
         sync({messages: previousMessages});
+        if (wasSearch) {
+          document.querySelector('.search-failed')?.remove();
+          const retryBox = el('div', undefined, 'search-failed');
+          retryBox.setAttribute('role', 'alert');
+          const msg = activeSearchState === 'cancelled' ? 'جست‌وجو لغو شد.' : 'جست‌وجو خطا داد.';
+          retryBox.append(el('p', `${msg} محله‌ها، بودجه و متراژ حفظ شدند.`));
+          const again = el('button', 'تلاش دوباره', 'pd-retry-btn search-retry');
+          again.type = 'button';
+          again.addEventListener('click', () => {
+            if (busy || sendInFlightKey) return;
+            send(searchRetryText || normalizedText || 'جست‌وجوی فایل‌ها');
+          });
+          retryBox.append(again);
+          list.append(retryBox);
+          if (follow) alignLatestQuestion();
+        }
 
         void retry;
         void normalizedText;
@@ -4401,6 +4525,13 @@
 
       controller = null;
       busy = false;
+      sendInFlightKey = '';
+      if (done && isSearchTrigger(normalizedText)) {
+        activeSearchState = (answer.cards && answer.cards.length) ? '' : 'empty';
+      } else if (!isSearchTrigger(normalizedText)) {
+        activeSearchState = '';
+      }
+      updateControls();
 
       // Cards rendered while busy carry disabled next-buttons (the
       // in-card «مشاهده فایل بعدی» button binds disabled=busy at render
@@ -4485,6 +4616,7 @@
   if (stopButton) {
     stopButton.addEventListener('click', () => {
       if (controller) {
+        activeSearchState = 'cancelled';
         controller.abort();
       }
     });
@@ -4527,11 +4659,12 @@
   const resetError = $('reset-error');
   let resetting = false;
 
-  if (newChatButton && resetDialog) {
-    newChatButton.addEventListener('click', () => {
+  const newChatFloat = $('new-chat');
+  const newChatTarget = newChatFloat || newChatButton;
+  if (newChatTarget && resetDialog) {
+    newChatTarget.addEventListener('click', () => {
       if (resetError) resetError.textContent = '';
       if (!messages.length) {
-        // Nothing to confirm yet: just resync so the welcome is fresh.
         load();
         return;
       }

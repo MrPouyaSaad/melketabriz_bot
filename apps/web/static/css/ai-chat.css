@@ -5420,3 +5420,18 @@ main::-webkit-scrollbar-track { background: transparent; }
 .chat-v2 .composer-area:has(>#stop:not([hidden])){background:none;padding:0;pointer-events:none}
 .chat-v2 .composer-area:has(>#stop:not([hidden]))>#stop{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:12;margin:0;min-height:36px;padding:7px 16px;pointer-events:auto;background:color-mix(in srgb,var(--paper) 72%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 4px 16px #00000012}
 .chat-v2 .composer-area:has(>#stop:not([hidden]))>#stop:active{transform:translateX(-50%) scale(.97)}
+
+/* Card actions: [photos | next] row, [like | visit] row; share icon on photo */
+.chat-v2 .property-card-actions-second{margin-top:2cqw}
+.chat-v2 .property-card-media .share-card-icon-btn{position:absolute;top:12px;left:12px;z-index:3;width:38px;height:38px;min-width:38px;min-height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:#fff;background:color-mix(in srgb,var(--paper) 72%,transparent);border:1px solid #ffffff55;border-radius:999px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 16px #0003}
+.chat-v2 .property-card-media .share-card-icon-btn svg{width:17px;height:17px}
+.chat-v2 .property-card-media .share-card-icon-btn:active{transform:scale(.95)}
+
+/* Dark theme switch: on = dark, off = light */
+.chat-v2 .profile-theme-row{justify-content:space-between}
+.chat-v2 .theme-switch{display:inline-flex;align-items:center;gap:8px;padding:2px;background:none;border:0;color:var(--text)}
+.chat-v2 .theme-switch-track{position:relative;width:48px;height:27px;flex:none;border-radius:999px;background:var(--border-strong);transition:background-color .2s ease}
+.chat-v2 .theme-switch-thumb{position:absolute;top:3px;inset-inline-start:3px;width:21px;height:21px;border-radius:999px;background:#fff;box-shadow:0 1px 5px #0004;transition:transform .2s ease}
+.chat-v2 .theme-switch[aria-checked="true"] .theme-switch-track{background:var(--ink)}
+.chat-v2 .theme-switch[aria-checked="true"] .theme-switch-thumb{transform:translateX(-21px)}
+.chat-v2 .theme-switch:focus-visible{outline:2px solid var(--mint-text);outline-offset:2px}

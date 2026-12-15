@@ -539,10 +539,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     }
 
     if (themeToggleButton) {
-      const label = next === 'light' ? 'تغییر به تم تیره' : 'تغییر به تم روشن';
-      themeToggleButton.title = label;
-      themeToggleButton.setAttribute('aria-label', label);
-      themeToggleButton.setAttribute('aria-pressed', String(next === 'dark'));
+      const dark = next === 'dark';
+      themeToggleButton.title = 'تم تاریک';
+      themeToggleButton.setAttribute('aria-label', 'تم تاریک');
+      themeToggleButton.setAttribute('aria-checked', String(dark));
+      themeToggleButton.setAttribute('aria-pressed', String(dark));
     }
 
     if (persist) {
@@ -3066,13 +3067,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const details = el('button', hasPhotos ? 'دیدن تصاویر' : 'جزئیات آگهی', 'listing-open');
       if (hasPhotos) details.prepend(icon('photo'));
       details.type = 'button';
-      const shareBtn = el('button', undefined, 'share-card-btn');
+      const shareBtn = el('button', undefined, 'share-card-btn share-card-icon-btn');
       shareBtn.type = 'button';
       shareBtn.setAttribute('aria-label', 'اشتراک‌گذاری آگهی');
       shareBtn.title = 'اشتراک‌گذاری آگهی';
-      shareBtn.append(icon('share'), el('span', 'اشتراک', 'share-btn-label'));
+      shareBtn.append(icon('share'));
       shareBtn.addEventListener('click', (event) => { event.stopPropagation(); shareProperty(card, shareBtn); });
-      actions.append(likeBtn, visitBtn, details, shareBtn);
+      media.append(shareBtn);
+      actions.append(details);
       const hasNextProperty = Array.isArray(message._buttons)
         && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)
         && renderedIndex === message.cards.length;
@@ -3099,7 +3101,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         };
       }
       actions.append(nextBtn);
-      body.append(actions, feedbackEl);
+      const secondRow = el('div', undefined, 'property-card-actions property-card-actions-second');
+      secondRow.append(likeBtn, visitBtn);
+      body.append(actions, secondRow, feedbackEl);
       item.append(media, body);
       const openGallery = (event) => showLightbox(getCardImages(card, GALLERY_IMAGE_WIDTH), 0, card, event.currentTarget);
       details.onclick = (event) => {

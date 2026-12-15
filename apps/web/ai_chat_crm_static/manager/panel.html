@@ -1,41 +1,70 @@
 <!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0D47A1">
+<meta name="theme-color" content="#09090B">
 <title>مشاور24 | پنل مدیر</title>
+<link rel="icon" href="/panel-assets/manager/icons/icon-192.png">
 <link rel="manifest" href="/panel-assets/manager/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/panel-assets/manager/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/panel-assets/manager/panel.css"></head><body>
+<link rel="stylesheet" href="/panel-assets/manager/panel.css">
+<script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
+</head><body>
 <div class="layout">
 <aside class="sidebar" id="sidebar">
- <div class="brand"><img src="/panel-assets/manager/logo.png" alt="مشاور24"><div><b>مشاور24</b><small>پنل مدیر · سامانه هوشمند ملک تبریز</small></div></div>
+ <div class="side-head">
+  <div class="brand"><span class="brand-icon"><img src="/panel-assets/manager/logo.png" alt="ملک تبریز"></span><span class="brand-name">ملک تبریز</span></div>
+  <div class="side-sub">مدیریت هوشمند چت و CRM</div>
+ </div>
  <nav class="nav" id="nav" aria-label="منوی اصلی"></nav>
- <div class="row" style="margin-top:18px"><button class="btn ghost small" id="logoutBtn">خروج از حساب</button></div>
+ <div class="side-foot">
+  <div class="user-card">
+   <img src="/panel-assets/manager/logo.png" alt="مدیر">
+   <div style="flex:1;min-width:0"><div class="user-name">مدیر سامانه</div><div class="user-role">مدیر</div></div>
+   <button class="icon-btn" id="logoutBtn" title="خروج از حساب" aria-label="خروج از حساب"><iconify-icon icon="lucide:log-out"></iconify-icon></button>
+  </div>
+ </div>
 </aside>
 <main class="main">
- <div class="topbar"><div><button class="btn small menu-btn" id="menuBtn">☰ منو</button> <h1 id="title" style="display:inline">نمای کلی</h1><div class="sub">پنل مدیریت · axis-m4.advisor24.ir</div></div></div>
+ <header class="topbar">
+  <div style="display:flex;align-items:center;gap:14px;min-width:0">
+   <button class="btn small menu-btn" id="menuBtn"><iconify-icon icon="lucide:menu"></iconify-icon> منو</button>
+   <div class="crumb">خانه <iconify-icon icon="lucide:chevron-left"></iconify-icon> <span class="cur" id="crumbCur">نمای کلی</span></div>
+  </div>
+  <div class="top-actions">
+   <div class="gsearch"><iconify-icon icon="lucide:search"></iconify-icon><input id="globalSearch" type="text" placeholder="جستجوی مشتری، ملک یا مشاور..." aria-label="جستجوی سراسری"></div>
+  </div>
+ </header>
+ <div class="content" id="content">
 
  <section class="page" id="page-overview">
-  <div class="card"><div class="grid" id="ovStats"></div></div>
-  <div class="card"><h2>آخرین مشاوران</h2><div id="ovRecent"></div></div>
+  <div class="page-head"><h1>نمای کلی عملیات</h1><span class="date-pill"><iconify-icon icon="lucide:calendar"></iconify-icon><span id="todayLabel"></span></span></div>
+  <div class="stats" id="ovStats"></div>
+  <div class="ov-grid">
+   <div class="card ov-wide" style="margin-bottom:0"><h2><iconify-icon icon="lucide:filter"></iconify-icon> آخرین مشاوران</h2><div id="ovRecent"></div></div>
+   <div class="ov-side">
+    <div class="card" style="margin-bottom:0"><h2><iconify-icon icon="lucide:alert-circle"></iconify-icon> موارد نیازمند توجه</h2><div id="ovAttention"></div></div>
+    <div class="card" style="margin-bottom:0;background:linear-gradient(145deg,rgba(37,99,235,.18),rgba(24,24,27,.9));border-color:rgba(59,130,246,.3)"><h2><iconify-icon icon="lucide:sparkles"></iconify-icon> پیشنهاد هوشمند</h2><div id="ovTip" style="font-size:13px;color:#A1A1AA;line-height:2">پس از اتصال سرویس‌های داده در مرحلهٔ هشتم، پیشنهادها بر اساس دادهٔ واقعی ساخته می‌شوند.</div></div>
+   </div>
+  </div>
  </section>
 
- <section class="page" id="page-conversations"><div class="card"><input placeholder="جست‌وجو در مکالمات…" aria-label="جست‌وجو"><div class="row"><button class="btn small">همه</button><button class="btn small">باز</button><button class="btn small">بسته</button></div><div id="list-conversations"></div></div></section>
- <section class="page" id="page-customers"><div class="card"><input placeholder="جست‌وجوی مشتری…" aria-label="جست‌وجوی مشتری"><div class="row"><button class="btn small">همه</button><button class="btn small">خریدار</button><button class="btn small">فروشنده</button><button class="btn small">اجاره</button></div><div id="list-customers"></div></div></section>
- <section class="page" id="page-demands"><div class="card"><input placeholder="جست‌وجوی تقاضا…" aria-label="جست‌وجوی تقاضا"><div class="row"><button class="btn small">همه</button><button class="btn small">فعال</button><button class="btn small">در انتظار</button><button class="btn small">بایگانی</button></div><div id="list-demands"></div></div></section>
- <section class="page" id="page-visits"><div class="card"><input type="date" aria-label="تاریخ بازدید"><div class="row"><button class="btn small">امروز</button><button class="btn small">این هفته</button><button class="btn small">همه</button></div><div id="list-visits"></div></div></section>
+ <section class="page" id="page-conversations"><div class="card"><h2><iconify-icon icon="lucide:messages-square"></iconify-icon> مرکز مکالمات</h2><input placeholder="جست‌وجو در مکالمات…" aria-label="جست‌وجو"><div class="row"><button class="btn small">همه</button><button class="btn small ghost">باز</button><button class="btn small ghost">بسته</button></div><div id="list-conversations"></div></div></section>
+ <section class="page" id="page-customers"><div class="card"><h2><iconify-icon icon="lucide:users"></iconify-icon> مشتریان و CRM</h2><input placeholder="جست‌وجوی مشتری…" aria-label="جست‌وجوی مشتری"><div class="row"><button class="btn small">همه</button><button class="btn small ghost">خریدار</button><button class="btn small ghost">فروشنده</button><button class="btn small ghost">اجاره</button></div><div id="list-customers"></div></div></section>
+ <section class="page" id="page-demands"><div class="card"><h2><iconify-icon icon="lucide:clipboard-list"></iconify-icon> تقاضاهای ملکی</h2><input placeholder="جست‌وجوی تقاضا…" aria-label="جست‌وجوی تقاضا"><div class="row"><button class="btn small">همه</button><button class="btn small ghost">فعال</button><button class="btn small ghost">در انتظار</button><button class="btn small ghost">بایگانی</button></div><div id="list-demands"></div></div></section>
+ <section class="page" id="page-visits"><div class="card"><h2><iconify-icon icon="lucide:calendar-range"></iconify-icon> درخواست‌های بازدید</h2><input type="date" aria-label="تاریخ بازدید"><div class="row"><button class="btn small">امروز</button><button class="btn small ghost">این هفته</button><button class="btn small ghost">همه</button></div><div id="list-visits"></div></div></section>
 
  <section class="page" id="page-advisors">
-  <div class="card"><h2>ایجاد مشاور</h2>
-   <form id="advCreate"><div id="advFields"></div><button class="btn" type="submit">ایجاد مشاور و ارسال دعوت‌نامه</button></form></div>
-  <div class="card"><input id="aq" placeholder="جست‌وجو: نام، موبایل، نام کاربری، شناسه بله" aria-label="جست‌وجوی مشاور"><div id="advBody"></div></div>
+  <div class="card"><h2><iconify-icon icon="lucide:user-plus"></iconify-icon> ایجاد مشاور</h2>
+   <form id="advCreate"><div id="advFields"></div><button class="btn" type="submit"><iconify-icon icon="lucide:user-check"></iconify-icon> ایجاد مشاور و ارسال دعوت‌نامه</button></form></div>
+  <div class="card"><h2><iconify-icon icon="lucide:users"></iconify-icon> مشاوران</h2><input id="aq" placeholder="جست‌وجو: نام، موبایل، نام کاربری، شناسه بله" aria-label="جست‌وجوی مشاور"><div id="advBody"></div></div>
  </section>
 
- <section class="page" id="page-tasks"><div class="card"><input placeholder="جست‌وجوی وظیفه…" aria-label="جست‌وجوی وظیفه"><div class="row"><button class="btn small">همه</button><button class="btn small">امروز</button><button class="btn small">سررسید گذشته</button><button class="btn small">انجام‌شده</button></div><div id="list-tasks"></div></div></section>
- <section class="page" id="page-ads"><div class="card"><input placeholder="جست‌وجوی آگهی…" aria-label="جست‌وجوی آگهی"><div class="row"><button class="btn small">همه</button><button class="btn small">منتشرشده</button><button class="btn small">پیش‌نویس</button></div><div id="list-ads"></div></div></section>
- <section class="page" id="page-campaigns"><div class="card"><input placeholder="جست‌وجوی کمپین…" aria-label="جست‌وجوی کمپین"><div class="row"><button class="btn">ساخت لینک جدید</button><button class="btn small ghost">همه</button><button class="btn small ghost">فعال</button></div><div id="list-campaigns"></div></div></section>
- <section class="page" id="page-reports"><div class="card"><div class="row"><select aria-label="بازه گزارش"><option>۷ روز اخیر</option><option>۳۰ روز اخیر</option><option>امسال</option></select><button class="btn small">به‌روزرسانی</button></div><div id="list-reports"></div></div></section>
- <section class="page" id="page-ai"><div class="card"><div class="row"><button class="btn small">دستیارها</button><button class="btn small ghost">قالب پاسخ</button><button class="btn small ghost">لاگ گفت‌وگو</button></div><div id="list-ai"></div></div></section>
- <section class="page" id="page-settings"><div class="card"><h2>تنظیمات سامانه</h2><div id="setBody"></div></div></section>
+ <section class="page" id="page-tasks"><div class="card"><h2><iconify-icon icon="lucide:check-square"></iconify-icon> پیگیری‌ها و وظایف</h2><input placeholder="جست‌وجوی وظیفه…" aria-label="جست‌وجوی وظیفه"><div class="row"><button class="btn small">همه</button><button class="btn small ghost">امروز</button><button class="btn small ghost">سررسید گذشته</button><button class="btn small ghost">انجام‌شده</button></div><div id="list-tasks"></div></div></section>
+ <section class="page" id="page-ads"><div class="card"><h2><iconify-icon icon="lucide:building-2"></iconify-icon> آگهی‌ها و اشتراک‌گذاری</h2><input placeholder="جست‌وجوی آگهی…" aria-label="جست‌وجوی آگهی"><div class="row"><button class="btn small">همه</button><button class="btn small ghost">منتشرشده</button><button class="btn small ghost">پیش‌نویس</button></div><div id="list-ads"></div></div></section>
+ <section class="page" id="page-campaigns"><div class="card"><h2><iconify-icon icon="lucide:megaphone"></iconify-icon> کمپین‌ها و لینک‌ساز</h2><input placeholder="جست‌وجوی کمپین…" aria-label="جست‌وجوی کمپین"><div class="row"><button class="btn"><iconify-icon icon="lucide:link"></iconify-icon> ساخت لینک جدید</button><button class="btn small ghost">همه</button><button class="btn small ghost">فعال</button></div><div id="list-campaigns"></div></div></section>
+ <section class="page" id="page-reports"><div class="card"><h2><iconify-icon icon="lucide:pie-chart"></iconify-icon> تحلیل و گزارش‌ها</h2><div class="row"><select aria-label="بازه گزارش"><option>۷ روز اخیر</option><option>۳۰ روز اخیر</option><option>امسال</option></select><button class="btn small">به‌روزرسانی</button></div><div id="list-reports"></div></div></section>
+ <section class="page" id="page-ai"><div class="card"><h2><iconify-icon icon="lucide:cpu"></iconify-icon> مدیریت هوش مصنوعی</h2><div class="row"><button class="btn small">دستیارها</button><button class="btn small ghost">قالب پاسخ</button><button class="btn small ghost">لاگ گفت‌وگو</button></div><div id="list-ai"></div></div></section>
+ <section class="page" id="page-settings"><div class="card"><h2><iconify-icon icon="lucide:settings"></iconify-icon> تنظیمات سامانه</h2><div id="setBody"></div></div></section>
+ </div>
 </main></div>
 <div class="toast" id="toast"></div>
 <script src="/panel-assets/manager/panel.js"></script>

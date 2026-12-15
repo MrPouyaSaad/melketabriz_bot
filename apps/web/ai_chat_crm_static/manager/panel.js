@@ -5,13 +5,17 @@ const fa=n=>Number(n||0).toLocaleString('fa-IR');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),3400)}
 async function api(path,opts={}){const r=await fetch(path,{headers:H,...opts});const d=await r.json().catch(()=>({}));return{r,d}}
-const empty=(t,s='هنوز داده‌ای ثبت نشده است. این بخش پس از اتصال سرویس مربوطه در مرحلهٔ هشتم دادهٔ واقعی نشان می‌دهد.')=>`<div class="empty"><div style="font-size:30px">∅</div><div>${esc(t)}</div><div style="font-size:12px">${esc(s)}</div></div>`;
+const empty=(t,s='هنوز داده‌ای ثبت نشده است. این بخش پس از اتصال سرویس مربوطه در مرحلهٔ هشتم دادهٔ واقعی نشان می‌دهد.')=>`<div class="empty"><iconify-icon icon="lucide:inbox"></iconify-icon><div>${esc(t)}</div><div style="font-size:12px">${esc(s)}</div></div>`;
 const badge=s=>`<span class="badge ${s==='sent'||s==='active'?'b-s':s==='failed'||s==='disabled'?'b-f':'b-p'}">${esc(s)}</span>`;
-const PAGES=[['overview','نمای کلی','▦'],['conversations','مرکز مکالمات','✉'],['customers','مشتریان و CRM','☰'],['demands','تقاضاهای ملکی','⌂'],['visits','درخواست‌های بازدید','🗓'],['advisors','مدیریت مشاوران','👥'],['tasks','پیگیری‌ها و وظایف','✓'],['ads','آگهی‌ها و اشتراک‌گذاری','📣'],['campaigns','کمپین‌ها و لینک‌ساز','🔗'],['reports','تحلیل و گزارش‌ها','📊'],['ai','مدیریت هوش مصنوعی','✦'],['settings','تنظیمات','⚙']];
-$('nav').innerHTML=PAGES.map(([k,l,i])=>`<button data-page="${k}"><span>${i}</span>${l}</button>`).join('');
+const PAGES=[['overview','نمای کلی','lucide:layout-grid','اصلی'],['conversations','مرکز مکالمات','lucide:messages-square','اصلی'],['customers','مشتریان و CRM','lucide:users','اصلی'],['demands','تقاضاهای ملکی','lucide:clipboard-list','عملیات'],['visits','درخواست‌های بازدید','lucide:calendar-range','عملیات'],['advisors','مدیریت مشاوران','lucide:user-check','عملیات'],['tasks','پیگیری‌ها و وظایف','lucide:check-square','عملیات'],['ads','آگهی‌ها و اشتراک‌گذاری','lucide:building-2','بازاریابی و ابزار'],['campaigns','کمپین‌ها و لینک‌ساز','lucide:megaphone','بازاریابی و ابزار'],['reports','تحلیل و گزارش‌ها','lucide:pie-chart','بازاریابی و ابزار'],['ai','مدیریت هوش مصنوعی','lucide:cpu','بازاریابی و ابزار'],['settings','تنظیمات','lucide:settings','بازاریابی و ابزار']];
+(function renderNav(){let html='',last='';
+ for(const[k,l,i,g]of PAGES){if(g!==last){if(last)html+='</div>';html+=`<div class="nav-group"><div class="nav-group-title">${g}</div>`;last=g;}
+  html+=`<button data-page="${k}"><iconify-icon icon="${i}"></iconify-icon>${l}</button>`;}
+ html+='</div>';$('nav').innerHTML=html;})();
 function go(k){document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===k));
  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+k));
- $('sidebar').classList.remove('open'); const pg=PAGES.find(p=>p[0]===k); $('title').textContent=pg?pg[1]:''; location.hash=k;
+ $('sidebar').classList.remove('open'); const pg=PAGES.find(p=>p[0]===k); if($('crumbCur'))$('crumbCur').textContent=pg?pg[1]:''; const tEl=$('title'); if(tEl)tEl.textContent=pg?pg[1]:''; location.hash=k;
+ $('content').scrollTop=0;
  if(LOADERS[k])LOADERS[k]();}
 $('nav').addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(b)go(b.dataset.page)});
 $('menuBtn').onclick=()=>$('sidebar').classList.toggle('open');
@@ -20,8 +24,14 @@ const LOADERS={};
 async function loadOverview(){
  const {d}=await api('/api/manager/overview');
  if(!d.ok){$('ovStats').innerHTML=empty('دادهٔ نمای کلی در دسترس نیست.');return}
- $('ovStats').innerHTML=[['مشتریان',d.customers],['تقاضای فعال',d.demands],['بازدید امروز',d.visits_today],['مکالمهٔ باز',d.open_conversations],['وظیفهٔ سررسید',d.due_tasks],['مشاور فعال',d.active_advisors]]
-  .map(([l,v])=>`<div class="stat"><span>${l}</span><b>${fa(v)}</b></div>`).join('');
+ $('ovStats').innerHTML=[['کل مشتریان',d.customers,'lucide:users-2','ic-blue'],['تقاضای فعال',d.demands,'lucide:clipboard-list','ic-emerald'],['مکالمات باز',d.open_conversations,'lucide:messages-square','ic-orange'],['بازدید امروز',d.visits_today,'lucide:calendar-clock','ic-blue'],['وظیفهٔ سررسید',d.due_tasks,'lucide:check-square','ic-orange'],['مشاور فعال',d.active_advisors,'lucide:user-check','ic-emerald']]
+  .map(([l,v,ic,cls])=>`<div class="stat" onclick="go('${cls==='ic-emerald'?'advisors':'conversations'}')"><div class="stat-top"><span class="stat-ic ${cls}"><iconify-icon icon="${ic}"></iconify-icon></span></div><div class="stat-label">${l}</div><div class="stat-val">${fa(v)}</div></div>`).join('');
+ const attn=[];
+ if(d.open_conversations>0)attn.push(['مکالمهٔ باز','lucide:message-circle','ic-orange',d.open_conversations]);
+ if(d.due_tasks>0)attn.push(['وظیفهٔ سررسید گذشته','lucide:alarm-clock','ic-orange',d.due_tasks]);
+ if(d.visits_today>0)attn.push(['بازدید امروز','lucide:calendar-clock','ic-blue',d.visits_today]);
+ $('ovAttention').innerHTML=attn.length?attn.map(([l,ic,cls,n])=>`<div class="attn-row"><span style="display:flex;gap:10px;align-items:center"><span class="act-ic ${cls}"><iconify-icon icon="${ic}"></iconify-icon></span>${l}</span><span class="badge b-p">${fa(n)} مورد</span></div>`).join(''):empty('موردی نیاز به توجه نیست.','با ثبت اولین فعالیت‌ها، موارد مهم اینجا دیده می‌شوند.');
+ try{$('todayLabel').textContent=new Intl.DateTimeFormat('fa-IR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date());}catch(e){}
  $('ovRecent').innerHTML=(d.recent_advisors||[]).length?`<table><thead><tr><th>مشاور</th><th>نام کاربری</th><th>وضعیت</th></tr></thead><tbody>${d.recent_advisors.map(a=>`<tr><td>${esc(a.first_name)} ${esc(a.last_name)}</td><td dir="ltr">${esc(a.username)}</td><td>${badge(a.status)}</td></tr>`).join('')}</tbody></table>`:empty('هنوز مشاوری ثبت نشده است.','پس از ایجاد اولین مشاور، خلاصهٔ فعالیت او اینجا دیده می‌شود.');
 }
 LOADERS.overview=loadOverview;
@@ -57,5 +67,6 @@ $('advCreate').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntri
  const{r,d}=await api('/api/manager/advisors',{method:'POST',body:JSON.stringify(data)});
  toast(r.ok?('حساب ایجاد شد. ارسال دعوت‌نامه: '+(d.invite_sent?'موفق':'ناموفق')):('خطا: '+(d.detail||r.status)));loadAdvisors();};
 $('aq').oninput=loadAdvisors;
+if($('globalSearch'))$('globalSearch').addEventListener('input',e=>{const v=e.target.value.trim(); if(location.hash.slice(1)==='advisors'){$('aq').value=v;loadAdvisors();} else if(v){const t=$('aq'); if(t){t.value=v;go('advisors');}}});
 $('logoutBtn').onclick=async()=>{const{r}=await api('/api/auth/logout',{method:'POST'});if(r.ok)location.href='/login';};
 go(location.hash.slice(1)||'overview');

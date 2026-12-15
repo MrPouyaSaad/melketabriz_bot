@@ -590,7 +590,16 @@ def _load_property_details_sync(code):
     result = lookup_filing_property(code, include_images=True)
     if not isinstance(result, dict) or result.get("status") != "found":
         return None
-    return _public_property_details(code, result.get("specifications") or {})
+    specs = result.get("specifications") or {}
+    payload = _public_property_details(code, specs)
+    if payload is None:
+        return None
+    trade = str(specs.get("trade_type_code") or specs.get("trade_type") or "").strip().lower()
+    if trade in {"rent", "rent_and_mortgage", "mortgage", "رهن و اجاره", "رهن", "اجاره"} or specs.get("rent") is not None:
+        payload["transaction"] = "rent"
+    elif trade in {"sale", "buy", "فروش", "خرید"} or specs.get("price") is not None:
+        payload["transaction"] = "buy"
+    return payload
 
 
 @router.get("/ai-chat/a/{property_code}", include_in_schema=False)
@@ -622,6 +631,8 @@ async def shared_property(request: Request, property_code: str):
     served only for this request and is not cached.
     """
     check_origin(request)
+    await limit(request, "shared-read", 60, 60)
+    await limit(request, "shared-read-day", 600, 86400)
     workspace, _, _cookie = await service_context(request)
     if workspace != CENTRAL_WORKSPACE:
         raise HTTPException(404, "AI Chat unavailable")
@@ -648,6 +659,55 @@ async def shared_property(request: Request, property_code: str):
     if payload.get("publication_state") == "published":
         _property_details_cache[property_code] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
     return JSONResponse(payload, headers=HEADERS)
+
+
+@router.post("/ai-chat/cards/{property_code}/adoption")
+async def adopt_shared_property(request: Request, property_code: str):
+    """Make a shared-link card usable in the current conversation."""
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    if not re.fullmatch(r"[0-9]{1,32}", property_code):
+        raise HTTPException(422, "کد فایل معتبر نیست.")
+    await limit(request, "shared-adopt", 30, 60)
+    token = await session(request, workspace, cookie)
+    contact = await db_call("contact_status", token, workspace)
+    if contact["contact_required"]:
+        raise HTTPException(409, "contact_required")
+    cached = _property_details_cache.get(property_code)
+    if cached and cached[0] > time.time():
+        payload = cached[1]
+    else:
+        task = _property_details_inflight.get(property_code)
+        if task is None:
+            task = asyncio.ensure_future(run_in_threadpool(_load_property_details_sync, property_code))
+            _property_details_inflight[property_code] = task
+            task.add_done_callback(lambda _task, c=property_code: _property_details_inflight.pop(c, None))
+        try:
+            payload = await task
+        except Exception:
+            logger.warning("shared adoption load failed code=%s", property_code)
+            raise HTTPException(503, "جزئیات ملک موقتاً در دسترس نیست؛ دوباره تلاش کن.") from None
+    if not payload:
+        raise HTTPException(404, "این فایل یافت نشد.")
+    if payload.get("publication_state") == "unpublished":
+        raise HTTPException(404, "این فایل دیگر منتشر نیست.")
+    if payload.get("publication_state") == "published":
+        _property_details_cache[property_code] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
+    card = public_cards([payload])[0]
+    transaction = payload.get("transaction")
+    if transaction not in {"buy", "rent"}:
+        raise HTTPException(409, "نوع معاملهٔ این آگهی مشخص نیست.")
+    await db_call("record_property_cards", token, workspace, [card])
+    try:
+        from core.ai_chat_crm import CRMError
+        from core.central_customer import CentralCRM
+        crm = CentralCRM(store())
+        await run_in_threadpool(lambda: crm.adopt_shared_property(token, property_code, transaction))
+    except Exception:
+        logger.warning("shared visit adoption failed code=%s", property_code, exc_info=True)
+    return JSONResponse({"adopted": True, "code": str(property_code)}, headers=HEADERS)
 
 
 @router.get("/ai-chat/organization/cards/{property_code}/details")

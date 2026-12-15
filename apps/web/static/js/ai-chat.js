@@ -116,6 +116,7 @@
   };
 
   let messages = [];
+  const sharedAdMessages = new Map();
   let controller = null;
   let busy = false;
   let actionOnlyInput = false;
@@ -400,6 +401,12 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   area.prepend(header);
   const openContactDialog = () => {
     if (!contactDialog || contactDialog.open) return;
+    const heading = $('contact-dialog-title');
+    const lead = document.querySelector('.contact-dialog-lead');
+    const submit = contactForm?.querySelector('button[type="submit"]');
+    if (heading) heading.textContent = 'برای ادامه، خودتان را معرفی کنید';
+    if (lead) lead.textContent = 'برای ثبت پسندیدن یا درخواست بازدید، نام و شمارهٔ موبایل‌تان را وارد کنید.';
+    if (submit) submit.textContent = 'ثبت اطلاعات';
     if (typeof contactDialog.showModal === 'function') {
       contactDialog.showModal();
     } else {
@@ -1873,7 +1880,18 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 30000);
       try {
-        const response = await api(`organization/cards/${encodeURIComponent(code)}/details`, {signal: controller.signal});
+        const isShared = sharedAdMessages.has(String(code));
+        const path = isShared && contactRequired
+          ? `shared/${encodeURIComponent(code)}`
+          : `organization/cards/${encodeURIComponent(code)}/details`;
+        const response = await api(path, {signal: controller.signal});
+        if (!response.ok && isShared && path.startsWith('organization/')) {
+          const sharedResponse = await api(`shared/${encodeURIComponent(code)}`, {signal: controller.signal});
+          if (!sharedResponse.ok) throw new Error('جزئیات کامل ملک دریافت نشد.');
+          const sharedData = await sharedResponse.json();
+          if (!sharedData || !sharedData.code) throw new Error('جزئیات کامل ملک دریافت نشد.');
+          return sharedData;
+        }
         if (!response.ok) throw new Error('جزئیات کامل ملک دریافت نشد.');
         const data = await response.json();
         if (!data || !data.code) throw new Error('جزئیات کامل ملک دریافت نشد.');
@@ -2375,6 +2393,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   async function toggleCardLike(card, button) {
     if (!card || !card.code || (button && button.disabled)) return;
+    if (contactRequired) { openContactDialog(); return; }
     const desired = !card.liked;
     if (button) {
       button.disabled = true;
@@ -2478,6 +2497,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   function openVisitDialog(card) {
     if (!card || !card.code) {
       notice('کد این آگهی در دسترس نیست.');
+      return;
+    }
+    if (contactRequired) {
+      openContactDialog();
+      notice('برای درخواست بازدید، اول نام و شمارهٔ موبایل‌تان را ثبت کنید.');
       return;
     }
     const summary = $('visit-dialog-summary');
@@ -2857,6 +2881,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     } catch (e) { return ''; }
   }
 
+  async function adoptSharedCard(cardOrMessage) {
+    const card = cardOrMessage && cardOrMessage.cards && cardOrMessage.cards[0] ? cardOrMessage.cards[0] : cardOrMessage;
+    if (contactRequired || !card || !card.code) return;
+    try {
+      await api(`cards/${encodeURIComponent(card.code)}/adoption`, {method: 'POST'});
+    } catch (e) { /* like/visit remain available in the normal chat flow */ }
+  }
+
   async function openSharedAd(code) {
     const clean = String(code || '').trim();
     if (!/^[0-9]{1,32}$/.test(clean)) return;
@@ -2865,6 +2897,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const card = await response.json();
       if (!card || !card.code) throw new Error('این آگهی یافت نشد.');
       const message = {id: 'shared-ad-' + clean, role: 'assistant', content: '', cards: [card]};
+      sharedAdMessages.set(clean, message);
       messages = [...messages.filter((m) => m.id !== message.id), message];
       const node = el('article', undefined, 'message assistant shared-ad-message');
       node.dataset.id = message.id;
@@ -2875,6 +2908,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       nodes.set(message.id, node);
       render(message);
       hidePageLoader();
+      await adoptSharedCard(card);
       window.requestAnimationFrame(() => {
         const item = node.querySelector('.property-card');
         if (item) item.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
@@ -4090,7 +4124,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     messages = Array.isArray(state.messages)
       ? state.messages
       : [];
-
+    const sharedCode = sharedCodeFromLocation();
+    if (sharedCode) {
+      const kept = sharedAdMessages.get(sharedCode);
+      if (kept) messages = [...messages.filter((m) => m.id !== kept.id), kept];
+    }
     const activeIds = new Set(
       messages.map((message) => message.id)
     );
@@ -4266,6 +4304,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         });
         storeContact(name, mobile);
         await load();
+        const sharedCodeAfterContact = sharedCodeFromLocation();
+        if (sharedCodeAfterContact) await adoptSharedCard(sharedAdMessages.get(sharedCodeAfterContact));
         closeContactDialog();
         void contactRequired;
       } catch (error) {

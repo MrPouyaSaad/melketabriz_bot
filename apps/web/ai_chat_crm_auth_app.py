@@ -143,7 +143,17 @@ def create_app(
         if request.url.path in ("/", "/login", "/advisors", "/activate", "/panel") or request.url.path.startswith("/panel"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
-                "img-src 'self' data:; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+                "img-src 'self' data:; script-src 'self' 'unsafe-inline' https://code.iconify.design; "
+                "connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'"
+            )
+        elif request.url.path == "/sw.js" or request.url.path.startswith("/panel-assets/"):
+            # Static files and the service worker itself: let the browser load
+            # and run them. Without this they keep the strict CSP below and
+            # every fetch is blocked (ERR_FAILED / CSP refused to connect).
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self'; connect-src 'self'; "
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
+                "worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'"
             )
         return response
 

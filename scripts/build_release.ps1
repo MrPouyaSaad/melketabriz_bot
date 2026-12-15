@@ -238,7 +238,7 @@ try {
         # Copy deploy systemd templates (only web for ai_chat)
         $templateNames = @()
         foreach ($svc in $module.affectedServices) {
-            if (($svc -like 'CRM_*_UNIT') -and $templateNames -notcontains 'ai-chat-crm') { $templateNames += 'ai-chat-crm' }
+            if ($svc -like 'CRM_*_UNIT') { if ($templateNames -notcontains 'ai-chat-crm') { $templateNames += 'ai-chat-crm' } }
             elseif ($svc -eq 'AI_CHAT_REPORTER_UNIT' -and $templateNames -notcontains 'ai-chat-reporter') { $templateNames += 'ai-chat-reporter' }
             elseif ($svc -eq 'AI_CHAT_VISIT_UNIT' -and $templateNames -notcontains 'ai-chat-visit') { $templateNames += 'ai-chat-visit' }
             else {

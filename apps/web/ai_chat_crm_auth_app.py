@@ -328,7 +328,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             )
             _clear_flow_cookies(response, service)
             return response
-        response = RedirectResponse("/api/auth/session", status_code=303)
+        response = RedirectResponse("/panel", status_code=303)
         ttl = service.session_ttl
         response.set_cookie(
             definition.session_cookie,

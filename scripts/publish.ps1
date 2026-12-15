@@ -489,7 +489,7 @@ try {
         $planCommand += ' --release-scope ' + $Scope + ' --feature-module ' + (BashQuote $FeatureModule)
     }
     if ($ReviewedWebDropinSha256) {
-        if ($Scope -ne 'FEATURE_RELEASE' -or $FeatureModule -ne 'ai_chat' -or $ReviewedWebDropinSha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Reviewed drop-in approval requires ai_chat feature scope and an exact lowercase SHA256' }
+        if ($Scope -ne 'FEATURE_RELEASE' -or $FeatureModule -notin @('ai_chat', 'ai_chat_crm') -or $ReviewedWebDropinSha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Reviewed drop-in approval requires ai_chat or ai_chat_crm feature scope and an exact lowercase SHA256' }
         $planCommand += ' --reviewed-web-dropin-sha256 ' + (BashQuote $ReviewedWebDropinSha256)
     }
     $planOutput = & ssh.exe -p $remotePort $remote $planCommand

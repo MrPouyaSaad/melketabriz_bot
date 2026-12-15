@@ -179,8 +179,6 @@ FEATURE_RELEASE_MODULES = {
         "requirements_file": "requirements-ai-chat.txt",
         "affected_services": ["CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT", "WEB_UNIT", "REPORTER_UNIT"],
         "unit_templates": {
-            "advisor24-web@.service": "WEB_UNIT",
-            "advisor24-reporter@.service": "REPORTER_UNIT",
             "advisor24-ai-chat-crm@.service": "CRM_MANAGER_UNIT",
             "advisor24-ai-chat-reporter@.service": "AI_CHAT_REPORTER_UNIT",
         },
@@ -698,7 +696,7 @@ def assert_dropins_clear(config: dict[str, str]) -> None:
         approved = config.get("REVIEWED_WEB_DROPIN_SHA256", "")
         expected = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system")) / (config["WEB_UNIT"] + ".d") / "99-ai-chat-scripted.conf"
         if (paths == [str(expected)] and config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE
-                and config.get("FEATURE_MODULE") == "ai_chat" and unit == config["WEB_UNIT"]
+                and config.get("FEATURE_MODULE") in {"ai_chat", "ai_chat_crm"} and unit == config["WEB_UNIT"]
                 and re.fullmatch(r"[0-9a-f]{64}", approved) and expected.is_file()
                 and not expected.is_symlink() and sha256(expected) == approved
                 and expected.read_text().strip() == "[Service]\nEnvironment=AI_CHAT_SCRIPTED_FLOW_ENABLED=1"

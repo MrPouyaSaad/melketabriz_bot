@@ -95,7 +95,7 @@ $featureModules = @{
             "scripts\deployment_preflight.py",
             "deploy\keycloak\advisor24-ai-chat-crm-realm.json"
         )
-        requiredPackages = @("fastapi", "uvicorn", "sqlalchemy", "cryptography", "requests", "baleRobot")
+        requiredPackages = @("fastapi", "uvicorn[standard]", "sqlalchemy", "cryptography", "requests", "baleRobot")
         affectedServices = @("CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT")
         requirementsFile = ""
     }

@@ -90,6 +90,13 @@ def main() -> int:
     adv_redirect = f"http://localhost:{ADVISOR_PORT}/auth/callback"
     env = {
         "BOT_ENVIRONMENT": "test",
+        # Optional real AI Chat store (read-only in the panels). If the
+        # file exists it is used; otherwise panels show honest empty
+        # states (source='unavailable') and never fake data.
+        "AI_CHAT_DB_PATH": str(
+            __import__("os").environ.get("AI_CHAT_DB_PATH")
+            or Path(__file__).resolve().parent.parent / "runtime_data" / "ai_chat.sqlite3"
+        ),
         "AI_CHAT_CRM_TOKEN_ENCRYPTION_KEY": TEST_FERNET_KEY,
         "AI_CHAT_CRM_MANAGER_OIDC_ISSUER": idp.issuer,
         "AI_CHAT_CRM_MANAGER_OIDC_CLIENT_ID": "advisor24-ai-chat-crm-manager",

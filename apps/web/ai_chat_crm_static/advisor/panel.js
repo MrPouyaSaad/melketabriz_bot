@@ -48,13 +48,52 @@ async function loadDashboard(){
  $('ovNotes').innerHTML=(d.recent_notes||[]).length?d.recent_notes.map(noteRow).join(''):empty('هنوز یادداشتی ثبت نشده است.','از بخش «وظایف و پیگیری» اولین یادداشت یا نتیجه تماس را ثبت کنید.');
 }
 LOADERS.dashboard=loadDashboard;
-/* ---------- sections without backend yet (phase 8): own items only ---------- */
-for(const k of ['customers','conversations','demands','visits','ads','report']){
- LOADERS[k]=async()=>{const el=$('list-'+k); if(!el||el.dataset.done)return; el.dataset.done='1';
-  const {r,d}=await api('/api/advisor/sections/'+k);
-  el.innerHTML=d.ok?empty(d.empty_text||'موردی ثبت نشده است.'):empty('این بخش هنوز به سرویس متصل نیست.','اتصال داده در مرحلهٔ هشتم انجام می‌شود و فقط موارد اختصاص‌یافته به شما نمایش داده می‌شود.');};
+/* ---------- phase 8: assigned AI Chat data only ---------- */
+const shortId=s=>{s=String(s||'');return s.length>18?s.slice(0,12)+'…':s};
+const reqText=r=>{if(!r)return'—';const p=[];const m={buy:'خرید',rent:'اجاره',transaction:'نوع معامله',property_type:'نوع ملک',budget_max:'حداکثر بودجه',budget_min:'حداقل بودجه',area_min:'حداقل متراژ',area_max:'حداکثر متراژ',rooms_min:'حداقل اتاق',rooms_max:'حداکثر اتاق'};for(const[k,v]of Object.entries(r)){if(v===null||v===''||v===false||(Array.isArray(v)&&!v.length))continue;p.push((m[k]||k)+' = '+(Array.isArray(v)?fa(v.length):esc(v)))}return p.length?p.join(' · '):'دارای تقاضا است.'};
+const outcomeForm=cid=>`<div class="note-row"><b>ثبت نتیجه</b><div class="row" style="margin-top:8px"><select id="ok-${cid}"><option value="call">نتیجه تماس</option><option value="visit">نتیجه بازدید</option><option value="negotiation">مذاکره</option><option value="deal">معامله</option></select><input id="ob-${cid}" placeholder="متن نتیجه…"><input type="datetime-local" id="on-${cid}" aria-label="پیگیری بعدی"><button class="btn small" onclick="recordOutcome('${cid}')">ثبت</button></div></div>`;
+window.recordOutcome=async cid=>{const kind=($('ok-'+cid)||{}).value||'call'; const body=($('ob-'+cid)||{}).value||''; const ndt=($('on-'+cid)||{}).value; let nxt=0; if(ndt){const t=Date.parse(ndt); if(!isNaN(t))nxt=Math.floor(t/1000);} const {r,d}=await api('/api/advisor/outcomes',{method:'POST',body:JSON.stringify({kind,customer_id:cid,body,next_followup_at:nxt})}); toast(r.ok?'نتیجه ثبت شد.':'خطا: '+((d&&d.detail)||r.status)); if(r.ok)loadDashboard();};
+const shareForm=cid=>`<div class="note-row"><b>اشتراک آگهی با مشتری</b><div class="row" style="margin-top:8px"><input id="sc-${cid}" placeholder="کد ملک" dir="ltr"><input id="sn-${cid}" placeholder="یادداشت (اختیاری)"><button class="btn small" onclick="shareAd('${cid}')">اشتراک</button></div></div>`;
+window.shareAd=async cid=>{const {r,d}=await api('/api/advisor/ads/share',{method:'POST',body:JSON.stringify({customer_id:cid,property_code:($('sc-'+cid)||{}).value||'',note:($('sn-'+cid)||{}).value||''})}); toast(r.ok?'آگهی اشتراک‌گذاری شد.':'خطا: '+((d&&d.detail)||r.status)); if(r.ok)LOADERS.ads();};
+async function openMyCustomer(cid){
+ const {r,d}=await api('/api/advisor/customers/'+encodeURIComponent(cid));
+ const el=$('list-customers'); if(!el)return; go('customers');
+ if(!r.ok||!d.ok){el.innerHTML=empty('پروفایل مشتری اختصاص‌یافته در دسترس نیست.');return}
+ const p=d.profile||{};
+ const demands=(p.demand_requests||[]).map(x=>`<div class="note-row"><b>تقاضا</b> <span style="color:#71717A">${dtFa(x.created_at)}</span><div style="margin-top:6px;font-size:13px">${esc(reqText(x.requirements))}</div><div style="font-size:12px;color:#71717A;margin-top:4px">فایل مناسب: ${x.has_matching_files?fa((x.suggested_codes||[]).length)+' فایل':'— ندارد'}</div></div>`).join('')||empty('تقاضایی برای این مشتری ثبت نشده است.');
+ const visits=(p.visits||[]).map(v=>`<div class="note-row"><b>درخواست بازدید</b> <span class="badge">${esc(v.request_status||v.status)}</span> <span style="color:#71717A">${dtFa(v.created_at)}</span><div style="margin-top:4px" dir="ltr">${esc(v.property_code||'')}</div></div>`).join('')||empty('درخواست بازدیدی ثبت نشده است.');
+ const ads=p.suggested_ads||{};
+ const adsHtml=`<div class="note-row"><b>آگهی‌های معرفی‌شده</b><div dir="ltr" style="margin-top:4px">${(ads.suggested||[]).map(a=>esc(a.code)).join('، ')||'—'}</div></div><div class="note-row"><b>آگهی‌های مشاهده‌شده</b><div dir="ltr" style="margin-top:4px">${(ads.seen||[]).map(a=>esc(a.code)+' ('+dtFa(a.at)+')').join('، ')||'—'}</div></div><div class="note-row"><b>آگهی‌های پسندیده‌شده</b><div dir="ltr" style="margin-top:4px">${(ads.liked||[]).map(a=>esc(a.code)).join('، ')||'—'}</div></div>`;
+ el.innerHTML=`<div class="note-row"><button class="btn small ghost" onclick="LOADERS.customers()">بازگشت به فهرست</button> <b>مشتری من</b> <span dir="ltr">${esc(p.customer_id)}</span> <span class="badge ${p.phone_verified?'b-s':'b-f'}">موبایل تأییدشده: ${p.phone_verified?'بله':'خیر'}</span></div>${demands}<h3>آگهی‌ها</h3>${adsHtml}<h3>درخواست‌های بازدید</h3>${visits}${outcomeForm(p.customer_id)}${shareForm(p.customer_id)}`;
 }
-/* ---------- tasks & notes (own rows only) ---------- */
+window.openMyCustomer=openMyCustomer;
+async function openMyConv(idv){
+ const {r,d}=await api('/api/advisor/conversations/'+encodeURIComponent(idv));
+ const el=$('list-conversations'); if(!el)return; go('conversations');
+ if(!r.ok||!d.ok){el.innerHTML=empty('تاریخچهٔ مکالمه در دسترس نیست.');return}
+ const c=d.detail||{}; const msgs=(c.messages||[]).map(m=>`<div class="note-row"><span class="badge ${m.role==='user'?'b-p':'b-s'}">${esc(m.role)}</span><div style="white-space:pre-wrap;margin-top:6px">${esc(m.content||'')}</div></div>`).join('')||empty('پیام مکالمه در دسترس نیست.', c.expired_session?'نشست این مکالمه منقضی شده است.':'');
+ el.innerHTML=`<div class="note-row"><button class="btn small ghost" onclick="LOADERS.conversations()">بازگشت به فهرست</button> <b>مکالمه</b> <span dir="ltr">${esc(c.conversation_id)}</span> <span style="color:#71717A">${dtFa(c.created_at)}</span></div><div class="note-row"><b>تقاضا</b><div style="margin-top:4px;font-size:13px">${esc(reqText(c.requirements))}</div></div>${msgs}`;
+}
+window.openMyConv=openMyConv;
+async function loadMyCustomers(){const el=$('list-customers'); const q=($('custQ')||{}).value||''; const {d}=await api('/api/advisor/sections/customers?q='+encodeURIComponent(q)); const items=d.items||[];
+ el.innerHTML=items.length?items.map(c=>`<div class="note-row"><span dir="ltr">${esc(shortId(c.customer_id))}</span> <span class="badge ${c.phone_verified?'b-s':'b-f'}">${c.phone_verified?'موبایل تأییدشده':'بدون موبایل تأییدشده'}</span> <span style="color:#71717A">آخرین مکالمه: ${dtFa(c.last_conversation_at)}</span><div style="margin-top:6px;font-size:13px">${fa(c.conversations)} مکالمه · ${fa(c.demands)} تقاضا · ${fa(c.visits)} بازدید</div><div class="row" style="margin-top:6px"><button class="btn small" onclick="openMyCustomer('${esc(c.customer_id)}')">مشاهده پروفایل مشتری</button></div></div>`).join(''):empty(d.source==='unavailable'?'منبع داده در دسترس نیست.':'مشتری اختصاص‌یافته‌ای ندارم.', d.scope?'فقط مشتریان تخصیص‌یافته به شما نمایش داده می‌شوند.':'');}
+LOADERS.customers=loadMyCustomers;
+async function loadMyDemands(){const el=$('list-demands'); const {d}=await api('/api/advisor/sections/demands'); const items=d.items||[];
+ const row=x=>`<div class="note-row"><span dir="ltr">${esc(shortId(x.customer_id))}</span> <span class="badge ${x.has_matching_files?'b-s':'b-p'}">${x.has_matching_files?'دارای فایل مناسب':'بدون فایل مناسب'}</span><div style="margin-top:6px;font-size:13px">${esc(reqText(x.requirements))}</div><div style="font-size:12px;color:#71717A;margin-top:4px">به‌روزرسانی: ${dtFa(x.updated_at)}</div></div>`;
+ el.innerHTML=items.length?items.map(row).join(''):empty(d.source==='unavailable'?'منبع تقاضاها در دسترس نیست.':'تقاضای فعالی برای مشتریان من ثبت نشده است.');}
+LOADERS.demands=loadMyDemands;
+async function loadMyVisits(){const el=$('list-visits'); const {d}=await api('/api/advisor/sections/visits'); const items=d.items||[];
+ el.innerHTML=items.length?items.map(v=>`<div class="note-row"><span class="badge">${esc(v.request_status||v.status)}</span> <span style="color:#71717A">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div style="font-size:12px;color:#71717A;margin-top:4px">مشتری: <span dir="ltr">${esc(shortId(v.customer_id||''))}</span></div>${outcomeForm(v.customer_id||'')}</div>`).join(''):empty(d.source==='unavailable'?'منبع بازدیدها در دسترس نیست.':'درخواست بازدیدی برای مشتریان من ثبت نشده است.');}
+LOADERS.visits=loadMyVisits;
+async function loadMyConvs(){const el=$('list-conversations'); const {d}=await api('/api/advisor/sections/conversations'); const items=d.items||[];
+ el.innerHTML=items.length?items.map(c=>`<div class="note-row"><span dir="ltr">${esc(shortId(c.conversation_id))}</span> <span style="color:#71717A">${dtFa(c.created_at)}</span><div style="font-size:12px;color:#71717A;margin-top:4px">مشتری: <span dir="ltr">${esc(shortId(c.customer_id))}</span></div><div class="row" style="margin-top:6px"><button class="btn small" onclick="openMyConv('${esc(c.conversation_id)}')">تاریخچه مکالمه</button></div></div>`).join(''):empty(d.source==='unavailable'?'منبع مکالمات در دسترس نیست.':'مکالمه‌ای برای مشتریان من ثبت نشده است.');}
+LOADERS.conversations=loadMyConvs;
+async function loadMyAds(){const el=$('list-ads'); const {d}=await api('/api/advisor/sections/ads'); const items=d.items||[];
+ el.innerHTML=items.length?items.map(a=>`<div class="note-row"><span dir="ltr">${esc(a.property_code||'')}</span> <span style="color:#71717A">${dtFa(a.created_at)}</span><div style="font-size:12px;color:#71717A;margin-top:4px">وضعیت: ${esc(a.status||'—')} · مشتری: <span dir="ltr">${esc(shortId(a.customer_id||''))}</span>${a.note?' · '+esc(a.note):''}</div></div>`).join(''):empty('اشتراک‌گذاری آگهی ثبت‌شده‌ای ندارم.', 'آگهی‌های معرفی‌شده، مشاهده‌شده و پسندیده‌شده در پروفایل هر مشتری نمایش داده می‌شوند.');}
+LOADERS.ads=loadMyAds;
+async function loadMyReport(){const el=$('list-report'); const {d}=await api('/api/advisor/sections/report');
+ el.innerHTML=d.ok?`<div class="note-row"><b>گزارش عملکرد من (فقط مشتریان اختصاص‌یافته)</b><div style="margin-top:8px;font-size:13px;line-height:2">مشتری: ${fa(d.customers)} · تقاضا: ${fa(d.demands)} · مکالمه: ${fa(d.open_conversations)} · بازدید: ${fa(d.visits_total)} · تقاضای بدون فایل: ${fa(d.without_files)}</div><div style="font-size:12px;color:#71717A">وضعیت بازدیدها: ${esc(Object.entries(d.visit_status_counts||{}).map(([k,v])=>k+' = '+fa(v)).join('، ')||'—')}</div></div>`:empty('گزارش در دسترس نیست.');}
+LOADERS.report=loadMyReport;/* ---------- tasks & notes (own rows only) ---------- */
 async function loadTasks(){
  const {d}=await api('/api/advisor/notes');
  const items=d.items||[];
@@ -72,9 +111,7 @@ async function submitNote(form,kindOverride){
 }
 $('noteForm').onsubmit=e=>{e.preventDefault();submitNote(e.target);};
 $('visitForm').onsubmit=e=>{e.preventDefault();submitNote(e.target,'visit_result');};
-if($('custQ'))$('custQ').addEventListener('input',()=>{
- /* customer directory arrives in phase 8; the search box sits on that section */
-});
+if($('custQ'))$('custQ').addEventListener('input',()=>{ if(location.hash.slice(1)==='customers')loadMyCustomers(); });
 /* ---------- profile ---------- */
 LOADERS.profile=async()=>{
  const {d}=await api('/api/advisor/profile');

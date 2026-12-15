@@ -448,21 +448,215 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             counts = {"customers": 0, "demands": 0, "visits_today": 0,
                       "open_conversations": 0, "due_tasks": 0, "active_advisors": 0}
             recent: list = []
+            source = "unavailable"
             if _eng is not None:
                 _repo = _AR(_eng)
                 _all = _repo.list("")
                 counts["active_advisors"] = sum(1 for a in _all if a["status"] == "active")
                 recent = _all[:5]
-            return {"ok": True, **counts, "recent_advisors": recent,
-                    "note": "اعداد مشتری، تقاضا، بازدید، مکالمه و وظیفه پس از اتصال سرویس در مرحلهٔ هشتم مقدار واقعی می‌گیرند و فعلاً صفر هستند."}
+                from core.ai_chat_crm_data import CRMData as _CD
+                _ov = _CD(_eng, environment).overview()
+                source = _ov.get("source", "unavailable")
+                for _k in ("customers", "demands", "open_conversations", "visits_today"):
+                    counts[_k] = _ov.get(_k, 0)
+                # Due follow-ups across every advisor (manager scope).
+                from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+                _wr = _WR(_eng)
+                _now = int(clock())
+                _due = 0
+                for _a in _all:
+                    _subj = _a.get("keycloak_subject") or ""
+                    if _subj:
+                        _due += sum(1 for n in _wr.list_notes(_subj)
+                                    if n["next_followup_at"] and n["next_followup_at"] <= _now)
+                counts["due_tasks"] = _due
+            return {"ok": True, **counts, "recent_advisors": recent, "source": source}
 
         _SECTIONS = {"conversations", "customers", "demands", "visits", "tasks", "ads", "campaigns", "reports", "ai"}
 
+        def _data():
+            from core.ai_chat_crm_data import CRMData as _CD
+            _eng = getattr(repository, "engine", None)
+            return _CD(_eng, environment)
+
+        def _raise_data(exc):
+            code = str(exc)
+            status = 503 if code == "source_unavailable" else 403 if code == "not_assigned" else 404 if code == "not_found" else 409 if code == "slug_exists" else 400
+            raise AuthError(status, code) from None
+
         @app.get("/api/manager/sections/{name}")
-        def manager_section(name: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
+        def manager_section(name: str, q: str = "", context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
             if name not in _SECTIONS:
                 raise AuthError(404, "section not found")
-            return {"ok": True, "items": [], "empty_text": "موردی ثبت نشده است.", "ready_for_phase8": True}
+            data = _data()
+            if name == "customers":
+                return data.customers(q=q)
+            if name == "demands":
+                return data.demands()
+            if name == "visits":
+                return data.visits()
+            if name == "conversations":
+                return data.conversations(q=q)
+            if name == "tasks":
+                return {"ok": True, "source": "crm_notes", "items": [], "note": "وظایف در یادداشت‌های مشاوران ثبت می‌شود؛ فهرست کامل در بخش پیگیری‌ها نمایش داده می‌شود."}
+            if name == "ads":
+                return {"ok": True, "source": "ai_chat", "items": [], "note": "آگهی‌های معرفی‌شده، مشاهده‌شده و پسندیده‌شده در پروفایل هر مشتری نمایش داده می‌شوند."}
+            if name == "campaigns":
+                return data.list_campaigns()
+            if name == "reports":
+                return data.report()
+            if name == "ai":
+                return {"ok": True, "source": "ai_chat", "items": [], "note": "کیفیت مکالمات از تاریخچهٔ کامل هر مکالمه در مرکز مکالمات بررسی می‌شود."}
+            raise AuthError(404, "section not found")
+
+        @app.get("/api/manager/customers/{customer_id}")
+        def manager_customer_detail(customer_id: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                return _data().customer_profile(customer_id)
+            except _DE as exc:
+                _raise_data(exc)
+
+        @app.get("/api/manager/conversations/{conversation_id}")
+        def manager_conversation_detail(conversation_id: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                return _data().conversation_detail(conversation_id)
+            except _DE as exc:
+                _raise_data(exc)
+
+        async def _manager_json(request: Request) -> dict:
+            try:
+                return await request.json()
+            except Exception:
+                raise AuthError(400, "invalid request") from None
+
+        @app.post("/api/manager/customers/{customer_id}/assign")
+        async def manager_assign_customer(customer_id: str, request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "customers.manage"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            target = arepo.get_by_username(str(body.get("advisor_username") or ""))
+            if target is None or not target.get("keycloak_subject"):
+                raise AuthError(400, "advisor not found")
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                result = _data().assign_customer(customer_id, target["keycloak_subject"], target["username"], context.username, int(clock()))
+                return {"ok": True, **result}
+            except _DE as exc:
+                _raise_data(exc)
+
+        @app.post("/api/manager/visits/{visit_id}/assign")
+        async def manager_assign_visit(visit_id: str, request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "cases.refer"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            target = arepo.get_by_username(str(body.get("advisor_username") or ""))
+            if target is None or not target.get("keycloak_subject"):
+                raise AuthError(400, "advisor not found")
+            data = _data()
+            arm_owner = data.arm_owner_for("advisor", target["keycloak_subject"])
+            if arm_owner is None:
+                raise AuthError(400, "advisor ARM link required")
+            try:
+                arm_tenant = int(body.get("advisor_tenant_id") or 0)
+            except (TypeError, ValueError):
+                raise AuthError(400, "invalid advisor_tenant_id") from None
+            if arm_tenant <= 0:
+                raise AuthError(400, "advisor_tenant_id is required")
+            from core.ai_chat_store import ChatStore as _CS
+            from core.central_customer import CentralCRM as _CC
+            from core.ai_chat_crm import CRMError as _CE
+            try:
+                result = _CC(_CS(data.db_path())).assign(visit_id, arm_owner, arm_tenant)
+            except _CE as exc:
+                raise AuthError(400, str(exc)) from None
+            # Keep the panel customer scope in sync with the central
+            # assignment so the advisor can see this customer right away.
+            import sqlite3 as _sq
+            _db = _sq.connect("file:%s?mode=ro" % data.db_path().replace(chr(92), "/"), uri=True)
+            try:
+                _row = _db.execute("SELECT customer_id FROM chat_central_visits WHERE id=?", (visit_id,)).fetchone()
+            finally:
+                _db.close()
+            if _row:
+                from core.ai_chat_crm_data import CRMDataError as _DE
+                try:
+                    data.assign_customer(_row[0], target["keycloak_subject"], target["username"], context.username, int(clock()))
+                except _DE as exc:
+                    _raise_data(exc)
+            return {"ok": True, **result}
+
+        @app.post("/api/manager/visits/{visit_id}/complete")
+        async def manager_complete_visit(visit_id: str, request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "cases.followup"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            data = _data()
+            try:
+                arm_owner = int(body.get("owner_id") or 0)
+            except (TypeError, ValueError):
+                raise AuthError(400, "invalid owner_id") from None
+            if arm_owner <= 0:
+                raise AuthError(400, "owner_id is required")
+            from core.ai_chat_store import ChatStore as _CS
+            from core.central_customer import CentralCRM as _CC
+            from core.ai_chat_crm import CRMError as _CE
+            try:
+                result = _CC(_CS(data.db_path())).complete_visit(visit_id, arm_owner)
+                return {"ok": True, **result}
+            except _CE as exc:
+                raise AuthError(400, str(exc)) from None
+
+        @app.post("/api/manager/advisors/{advisor_id}/link-owner")
+        async def manager_link_owner(advisor_id: int, request: Request, context: SessionContext = Depends(csrf_session)):
+            repo = _mgr(request, context)
+            current = repo.get(advisor_id)
+            if current is None or not current.get("keycloak_subject"):
+                raise AuthError(404, "advisor not found")
+            body = await _manager_json(request)
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                result = _data().link_owner("advisor", current["keycloak_subject"], body.get("arm_owner_id"), int(clock()))
+                return {"ok": True, **result}
+            except _DE as exc:
+                _raise_data(exc)
+
+        @app.post("/api/manager/campaigns")
+        async def manager_create_campaign(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "panel.manager.access"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                result = _data().create_campaign(str(body.get("slug") or ""), str(body.get("title") or ""), str(body.get("code") or ""), context.username, int(clock()))
+                return {"ok": True, **result}
+            except _DE as exc:
+                _raise_data(exc)
+
+        @app.post("/api/manager/outcomes")
+        async def manager_record_outcome(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "cases.followup"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            kind = str(body.get("kind") or "")
+            if kind not in ("call", "visit", "negotiation", "deal"):
+                raise AuthError(400, "invalid outcome kind")
+            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR2
+            _eng = getattr(repository, "engine", None)
+            if _eng is None or arepo is None:
+                raise AuthError(503, "Service unavailable")
+            note_kind = {"call": "call_result", "visit": "visit_result", "negotiation": "note", "deal": "note"}[kind]
+            try:
+                note = _WR2(_eng).create_note(context.subject, {
+                    "kind": note_kind,
+                    "customer_ref": str(body.get("customer_id") or ""),
+                    "body": "[%s] %s" % (kind, str(body.get("body") or "").strip()),
+                    "next_followup_at": int(body.get("next_followup_at") or 0),
+                }, int(clock()))
+                return {"ok": True, "note": note}
+            except ValueError as exc:
+                raise AuthError(400, str(exc)) from None
 
         @app.get("/api/manager/settings")
         def manager_settings(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
@@ -611,6 +805,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                       "active_demands": 0, "due_followups": 0, "my_notes": 0}
             recent: list = []
             upcoming: list = []
+            source = "unavailable"
             _eng = getattr(repository, "engine", None)
             if _eng is not None:
                 _repo = _WR(_eng)
@@ -619,17 +814,117 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
                 counts["due_followups"] = sum(1 for n in _mine if n["next_followup_at"] and n["next_followup_at"] <= int(clock()))
                 recent = _mine[:5]
                 upcoming = _repo.upcoming_followups(context.subject, now=int(clock()))[:5]
-            return {"ok": True, **counts, "recent_notes": recent, "upcoming": upcoming,
-                    "note": "اعداد مشتری، مکالمه، بازدید و تقاضا پس از اتصال سرویس‌ها در مرحلهٔ هشتم فقط برای مشتریان اختصاص‌یافته به شما مقدار واقعی می‌گیرند و فعلاً صفر هستند."}
+                from core.ai_chat_crm_data import CRMData as _CD
+                _ov = _CD(_eng, environment).overview(subject=context.subject)
+                source = _ov.get("source", "unavailable")
+                counts["assigned_customers"] = _ov.get("customers", 0)
+                counts["open_conversations"] = _ov.get("open_conversations", 0)
+                counts["active_demands"] = _ov.get("demands", 0)
+                counts["upcoming_visits"] = _ov.get("visits_total", 0)
+            return {"ok": True, **counts, "recent_notes": recent, "upcoming": upcoming, "source": source}
 
         _ADV_SECTIONS = {"customers", "conversations", "demands", "visits", "ads", "report"}
 
+        def _adv_data():
+            from core.ai_chat_crm_data import CRMData as _CD
+            _eng = getattr(repository, "engine", None)
+            return _CD(_eng, environment)
+
         @app.get("/api/advisor/sections/{name}")
-        def advisor_section(name: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
+        def advisor_section(name: str, q: str = "", context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
             if name not in _ADV_SECTIONS:
                 raise AuthError(404, "section not found")
-            return {"ok": True, "items": [], "empty_text": "موردی برای شما ثبت نشده است.", "ready_for_phase8": True,
-                    "scope": "assigned_to_current_advisor_only"}
+            data = _adv_data()
+            subj = context.subject
+            if name == "customers":
+                return data.customers(subject=subj, q=q)
+            if name == "conversations":
+                return data.conversations(subject=subj, q=q)
+            if name == "demands":
+                return data.demands(subject=subj)
+            if name == "visits":
+                return data.visits(subject=subj)
+            if name == "ads":
+                return data.list_shares(advisor_subject=subj)
+            if name == "report":
+                return data.report(subject=subj)
+            raise AuthError(404, "section not found")
+
+        @app.get("/api/advisor/customers/{customer_id}")
+        def advisor_customer_detail(customer_id: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                return _adv_data().customer_profile(customer_id, subject=context.subject)
+            except _DE as exc:
+                _code = str(exc)
+                raise AuthError(403 if _code == "not_assigned" else 404, _code) from None
+
+        @app.get("/api/advisor/conversations/{conversation_id}")
+        def advisor_conversation_detail(conversation_id: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                return _adv_data().conversation_detail(conversation_id, subject=context.subject)
+            except _DE as exc:
+                _code = str(exc)
+                raise AuthError(403 if _code == "not_assigned" else 404, _code) from None
+
+        @app.post("/api/advisor/outcomes")
+        async def advisor_record_outcome(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "cases.followup_assigned"):
+                raise AuthError(403, "insufficient permission")
+            try:
+                body = await request.json()
+            except Exception:
+                raise AuthError(400, "invalid request") from None
+            kind = str(body.get("kind") or "")
+            if kind not in ("call", "visit", "negotiation", "deal"):
+                raise AuthError(400, "invalid outcome kind")
+            customer_ref = str(body.get("customer_id") or "")
+            if customer_ref and customer_ref not in _adv_data()._assigned_customer_ids(context.subject):
+                raise AuthError(403, "not_assigned")
+            note_kind = {"call": "call_result", "visit": "visit_result", "negotiation": "note", "deal": "note"}[kind]
+            try:
+                note = _work_for(context).create_note(context.subject, {
+                    "kind": note_kind,
+                    "customer_ref": customer_ref,
+                    "body": "[%s] %s" % (kind, str(body.get("body") or "").strip()),
+                    "next_followup_at": int(body.get("next_followup_at") or 0),
+                }, int(clock()))
+                return {"ok": True, "note": note}
+            except ValueError as exc:
+                raise AuthError(400, str(exc)) from None
+
+        @app.post("/api/advisor/ads/share")
+        async def advisor_share_ad(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "cases.followup_assigned"):
+                raise AuthError(403, "insufficient permission")
+            try:
+                body = await request.json()
+            except Exception:
+                raise AuthError(400, "invalid request") from None
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                result = _adv_data().share_ad(str(body.get("customer_id") or ""), str(body.get("property_code") or ""), context.subject, str(body.get("note") or ""), int(clock()))
+                return {"ok": True, **result}
+            except _DE as exc:
+                _code = str(exc)
+                raise AuthError(403 if _code == "not_assigned" else 400, _code) from None
+
+        @app.post("/api/advisor/ads/suggest")
+        async def advisor_suggest_ads(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "cases.followup_assigned"):
+                raise AuthError(403, "insufficient permission")
+            try:
+                body = await request.json()
+            except Exception:
+                raise AuthError(400, "invalid request") from None
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                result = _adv_data().suggest_ads(str(body.get("conversation_id") or ""), list(body.get("codes") or []), body.get("updated_at"))
+                return {"ok": True, **result}
+            except _DE as exc:
+                raise AuthError(400, str(exc)) from None
+
 
         @app.get("/api/advisor/notes")
         def advisor_notes(context: SessionContext = Depends(permission_dependency("cases.followup_assigned"))):

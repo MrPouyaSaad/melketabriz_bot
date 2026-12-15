@@ -5435,3 +5435,6 @@ main::-webkit-scrollbar-track { background: transparent; }
 .chat-v2 .theme-switch[aria-checked="true"] .theme-switch-track{background:var(--ink)}
 .chat-v2 .theme-switch[aria-checked="true"] .theme-switch-thumb{transform:translateX(-21px)}
 .chat-v2 .theme-switch:focus-visible{outline:2px solid var(--mint-text);outline-offset:2px}
+.chat-v2 .theme-switch{width:auto;height:auto;min-width:0;min-height:0;display:inline-flex;align-items:center;padding:2px;background:none;border:0}
+.chat-v2 .theme-switch svg{display:none}
+.chat-v2 .theme-switch:hover{background:none;border:0;color:var(--text)}

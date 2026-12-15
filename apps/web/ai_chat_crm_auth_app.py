@@ -231,6 +231,9 @@ def create_app(
 
         return dependency
 
+    # Secure cookies except in test mode, where http://localhost is allowed.
+    _cookie_secure = str(environment.get("BOT_ENVIRONMENT", "")).strip().lower() != "test"
+
     def _set_flow_cookies(response: Response, cookies: Mapping[str, str]) -> None:
         for name, value in cookies.items():
             response.set_cookie(
@@ -239,7 +242,7 @@ def create_app(
                 max_age=OIDC_STATE_TTL_SECONDS,
                 path="/auth",
                 httponly=True,
-                secure=True,
+                secure=_cookie_secure,
                 samesite="lax",
             )
 
@@ -333,7 +336,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             max_age=ttl,
             path="/",
             httponly=True,
-            secure=True,
+            secure=_cookie_secure,
             samesite="lax",
         )
         response.set_cookie(
@@ -342,7 +345,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             max_age=ttl,
             path="/",
             httponly=False,
-            secure=True,
+            secure=_cookie_secure,
             samesite="lax",
         )
         _clear_flow_cookies(response, service)
@@ -572,6 +575,88 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             return {"ok": True, "must_set_password_on_next_login": True}
 
     if panel == PANEL_ADVISOR:
+        @app.get("/panel", include_in_schema=False, dependencies=[Depends(current_session)])
+        def advisor_panel_page():
+            return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "advisor" / "panel.html")
+
+        def _work(request: Request):
+            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            _eng = getattr(request.app.state.crm_repository, "engine", None)
+            if _eng is None:
+                raise AuthError(503, "Service unavailable")
+            return _WR(_eng)
+
+        @app.get("/api/advisor/overview")
+        def advisor_overview(context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
+            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            counts = {"assigned_customers": 0, "open_conversations": 0, "upcoming_visits": 0,
+                      "active_demands": 0, "due_followups": 0, "my_notes": 0}
+            recent: list = []
+            upcoming: list = []
+            _eng = getattr(repository, "engine", None)
+            if _eng is not None:
+                _repo = _WR(_eng)
+                _mine = _repo.list_notes(context.subject)
+                counts["my_notes"] = len(_mine)
+                counts["due_followups"] = sum(1 for n in _mine if n["next_followup_at"] and n["next_followup_at"] <= int(clock()))
+                recent = _mine[:5]
+                upcoming = _repo.upcoming_followups(context.subject, now=int(clock()))[:5]
+            return {"ok": True, **counts, "recent_notes": recent, "upcoming": upcoming,
+                    "note": "اعداد مشتری، مکالمه، بازدید و تقاضا پس از اتصال سرویس‌ها در مرحلهٔ هشتم فقط برای مشتریان اختصاص‌یافته به شما مقدار واقعی می‌گیرند و فعلاً صفر هستند."}
+
+        _ADV_SECTIONS = {"customers", "conversations", "demands", "visits", "ads", "report"}
+
+        @app.get("/api/advisor/sections/{name}")
+        def advisor_section(name: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
+            if name not in _ADV_SECTIONS:
+                raise AuthError(404, "section not found")
+            return {"ok": True, "items": [], "empty_text": "موردی برای شما ثبت نشده است.", "ready_for_phase8": True,
+                    "scope": "assigned_to_current_advisor_only"}
+
+        @app.get("/api/advisor/notes")
+        def advisor_notes(context: SessionContext = Depends(permission_dependency("cases.followup_assigned"))):
+            return {"ok": True, "items": _work_for(context).list_notes(context.subject)}
+
+        def _work_for(context: SessionContext):
+            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            _eng = getattr(repository, "engine", None)
+            if _eng is None:
+                raise AuthError(503, "Service unavailable")
+            return _WR(_eng)
+
+        @app.post("/api/advisor/notes")
+        async def create_advisor_note(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "cases.followup_assigned"):
+                raise AuthError(403, "insufficient permission")
+            try:
+                data = await request.json()
+            except Exception:
+                raise AuthError(400, "invalid request") from None
+            try:
+                note = _work_for(context).create_note(context.subject, data, int(clock()))
+            except ValueError as exc:
+                raise AuthError(400, str(exc)) from None
+            return JSONResponse({"ok": True, "note": note}, status_code=201)
+
+        @app.get("/api/advisor/profile")
+        def advisor_profile(context: SessionContext = Depends(permission_dependency("panel.advisor.access"))):
+            from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            profile = {"username": context.username, "subject": context.subject,
+                       "first_name": "", "last_name": "", "mobile": "", "status": ""}
+            _eng = getattr(repository, "engine", None)
+            if _eng is not None:
+                _repo = _AR(_eng)
+                row = _repo.get_by_username(context.username)
+                if row is None:
+                    for _cand in _repo.list(""):
+                        if _cand.get("keycloak_subject") == context.subject:
+                            row = _cand
+                            break
+                if row is not None:
+                    profile.update({"first_name": row["first_name"], "last_name": row["last_name"],
+                                    "mobile": row["mobile"], "status": row["status"]})
+            return {"ok": True, "profile": profile}
+
         @app.get("/activate", include_in_schema=False)
         def activate_page():
             return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "advisor" / "activate.html")

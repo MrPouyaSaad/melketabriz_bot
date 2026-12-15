@@ -236,9 +236,14 @@ def build_panel_config(panel: str, env: Mapping[str, str] | None = None) -> Pane
     expected_scheme = "http" if redirect_uri.startswith("http://") else "https"
     if (
         redirect.scheme != expected_scheme
-        or redirect.hostname != definition.host
         or redirect.path != "/auth/callback"
         or redirect.fragment
+    ):
+        raise AuthConfigError("redirect URI must exactly match the panel host")
+    # Local test mode only (BOT_ENVIRONMENT=test): a loopback redirect such as
+    # http://localhost:8085/auth/callback is allowed, like the real panel host.
+    if redirect.hostname != definition.host and not (
+        _test_http_allowed(env) and _is_loopback(redirect.hostname)
     ):
         raise AuthConfigError("redirect URI must exactly match the panel host")
     raw_origins = env.get(prefix + "ALLOWED_ORIGINS", f"https://{definition.host}")

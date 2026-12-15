@@ -72,6 +72,7 @@ FEATURE_RELEASE_MODULES = {
             "requirements-ai-chat.txt",
             "deploy/advisor24-web@.service",
             "deploy/release.py",
+            "requirements-ai-chat.txt",
             "scripts/deployment_preflight.py",
         ],
         "required_packages": ["httpx", "fastapi", "pydantic", "python-dotenv"],
@@ -165,6 +166,7 @@ FEATURE_RELEASE_MODULES = {
             "deploy/keycloak/advisor24-ai-chat-crm-realm.json",
         ],
         "required_packages": ["fastapi", "uvicorn[standard]", "sqlalchemy", "cryptography", "requests", "argon2-cffi", "baleRobot"],
+        "requirements_file": "requirements-ai-chat.txt",
         "affected_services": ["CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT"],
         "unit_templates": {
             "advisor24-ai-chat-crm@.service": "CRM_MANAGER_UNIT",

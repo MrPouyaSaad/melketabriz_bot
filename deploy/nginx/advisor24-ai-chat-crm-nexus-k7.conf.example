@@ -1,0 +1,49 @@
+# AI Chat CRM - Super Admin Application (nexus-k7.advisor24.ir)
+# Inactive fail-closed template. Do not enable before the TLS certificate exists.
+# Before Phase 3 authentication exists, every HTTPS request returns a controlled 503.
+# This vhost matches only nexus-k7.advisor24.ir and never proxies to an existing service.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name nexus-k7.advisor24.ir;
+    server_tokens off;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type "text/plain";
+    }
+
+    location / {
+        return 308 https://nexus-k7.advisor24.ir$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name nexus-k7.advisor24.ir;
+    server_tokens off;
+
+    ssl_certificate /etc/letsencrypt/live/nexus-k7.advisor24.ir/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/nexus-k7.advisor24.ir/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_tickets off;
+
+    autoindex off;
+    access_log off;
+    error_log /var/log/nginx/advisor24-ai-chat-crm-nexus-k7-error.log crit;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+    add_header Cache-Control "no-store" always;
+    add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'" always;
+
+    location / {
+        return 503 "Service unavailable\n";
+    }
+}

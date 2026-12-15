@@ -3885,6 +3885,17 @@
       actionOnlyInput = state.input_mode === 'action_only';
     }
     contactRequired = Boolean(state.contact_required);
+    // A manual contact submit calls load() directly after registering;
+    // autoRegisterContact() below already started for the fresh session,
+    // so the dialog must not reopen mid-flight. But the converse also
+    // broke «گفت‌وگوی جدید»: the contact was auto-registered against the
+    // OLD session, the server then reported contact_required=true for the
+    // fresh one, and autoContactState stayed 'done' forever, so the
+    // re-registration never fired and every choice button stayed disabled
+    // (updateControls: disabled = !ready || contactRequired || busy).
+    // Keep trying while the server still requires the contact, and clear
+    // a stale 'done' so the saved name/mobile register on the new session.
+    if (autoContactState === 'done' && contactRequired) autoContactState = 'idle';
     if (contactRequired && !(scriptedFlowEnabled && state.intro_pending)) {
       const savedContact = readStoredContact();
       if (savedContact.name && savedContact.mobile) autoRegisterContact();
@@ -4008,6 +4019,14 @@
         );
       } else {
         notice('');
+        // Nothing is generating and the server still wants the saved
+        // contact (e.g. right after «گفت‌وگوی جدید» deleted the old
+        // session): retry the silent registration instead of leaving
+        // every button disabled until a manual reload.
+        if (state.contact_required && autoContactState === 'idle') {
+          const savedContact = readStoredContact();
+          if (savedContact.name && savedContact.mobile) autoRegisterContact();
+        }
       }
     } catch (error) {
       notice(error.message);
@@ -4613,8 +4632,11 @@
         return load();
       })
       .catch(() => {
-        autoContactState = 'failed';
-        openContactDialog();
+        // Silent registration can fail transiently (the server also
+        // rejects a contact posted against a just-deleted session).
+        // Reset to idle instead of opening the dialog: the next poll
+        // retries, and only an empty saved contact opens the form.
+        autoContactState = 'idle';
       });
   }
 

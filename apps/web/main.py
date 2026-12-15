@@ -1163,14 +1163,14 @@ async def ai_chat_admin_add(
     with session_scope() as db:
         reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
         if not reporter or not reporter.bale_bot_id:
-            raise HTTPException(status_code=409, detail="configure AI Chat reporter first")
+            return RedirectResponse("/admin/reporter?error=ai_chat_not_configured", status_code=303)
         existing = db.scalar(select(AIChatReporterAdmin).where(
             AIChatReporterAdmin.reporter_id == reporter.id,
             AIChatReporterAdmin.owner_id == int(session["owner_id"]),
             AIChatReporterAdmin.bale_user_id == bale_user_id.strip(),
         ))
         if existing:
-            raise HTTPException(status_code=409, detail="این شناسه حساب بله قبلاً ثبت شده است")
+            return RedirectResponse("/admin/reporter?error=ai_chat_duplicate_admin", status_code=303)
         row = AIChatReporterAdmin(reporter_id=reporter.id, owner_id=int(session["owner_id"]),
             organization_id="melketabriz", bale_user_id=bale_user_id.strip(),
             bale_chat_id=bale_chat_id.strip(), status="pending")

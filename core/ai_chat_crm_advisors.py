@@ -124,7 +124,7 @@ class AdvisorRepository:
     def update(self, advisor_id: int, values: dict, now: int) -> dict | None:
         ensure_schema(self.engine)
         values = {k: v for k, v in values.items() if k in
-                  ("first_name", "last_name", "mobile", "bale_user_id", "username", "status", "keycloak_subject")}
+                  ("first_name", "last_name", "mobile", "username", "status", "keycloak_subject")}
         if not values:
             return self.get(advisor_id)
         with self.engine.begin() as conn:
@@ -164,7 +164,10 @@ class AdvisorRepository:
         return self.auth_repository.revoke_subject_sessions(subject, reason, now)
 
 
-def validate_advisor_input(first_name: str, last_name: str, mobile: str, bale_user_id: str, username: str = "") -> dict:
+def validate_advisor_input(first_name: str, last_name: str, mobile: str, bale_user_id: str = "", username: str = "") -> dict:
+    # Bale id is never entered manually any more: it is captured from the
+    # real /start message via the one-time invite link. Legacy callers may
+    # still pass a value; it is validated but normally left empty here.
     first, last = (first_name or "").strip(), (last_name or "").strip()
     mob = re.sub(r"[\s-]", "", mobile or "")
     bale = (bale_user_id or "").strip()
@@ -172,7 +175,7 @@ def validate_advisor_input(first_name: str, last_name: str, mobile: str, bale_us
         raise ValueError("نام و نام خانوادگی لازم است")
     if not _MOBILE.fullmatch(mob):
         raise ValueError("شمارهٔ موبایل معتبر نیست")
-    if not re.fullmatch(r"[0-9]{4,32}", bale):
+    if bale and not re.fullmatch(r"[0-9]{4,32}", bale):
         raise ValueError("شناسهٔ تأییدشدهٔ کاربر در بله معتبر نیست")
     user = (username or "").strip().lower()
     if user and not _USERNAME.fullmatch(user):

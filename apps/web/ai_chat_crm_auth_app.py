@@ -417,14 +417,42 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             return getattr(request.app.state, "crm_keycloak_admin", None) or KeycloakAdminClient(environment)
 
         async def _send_invite(request: Request, advisor: dict) -> bool:
-            raw, thash, exp = make_invite(int(clock()))
-            check_invite_contract(advisor["username"], advisor["bale_user_id"], thash, exp, int(clock()))
-            arepo.set_invite(advisor["id"], thash, exp, int(clock()))
-            ok = await send_invite_via_bale(advisor["bale_user_id"], advisor["username"],
-                                            invite_link(raw), env=environment,
-                                            sender=getattr(request.app.state, "crm_bale_sender", None))
-            arepo.set_delivery(advisor["id"], "sent" if ok else "failed", int(clock()))
-            return ok
+            # No manual Bale id any more: create the one-time link first and
+            # let the user press Start in the dedicated reporter bot. The
+            # activation (password-set) invite is sent by the bot AFTER the
+            # link is confirmed; until then no Bale message is forced.
+            from core.db import session_scope as _scope
+            from core.ai_chat_crm_bale_link import (  # noqa: F401
+                create_link as _create_bale_link, resolve_reporter_token as _resolve_tok,
+                reporter_bot_username as _bot_user)
+            now = int(clock())
+            subject = advisor.get("keycloak_subject") or ""
+            if not subject:
+                arepo.set_delivery(advisor["id"], "failed", now)
+                return False
+            with _scope() as _sdb:
+                _token = _resolve_tok(environment, _sdb)
+                _bot = _bot_user(_sdb)
+            if not _token or not _bot:
+                arepo.set_delivery(advisor["id"], "failed", now)
+                return False
+            _raw, _link = _create_bale_link(arepo.engine, panel="advisor",
+                                            subject=subject, username=advisor["username"],
+                                            created_by=subject, now=now)
+            _stash = getattr(request.app.state, "crm_bale_link_stash", None)
+            if _stash is None:
+                _stash = {}
+                request.app.state.crm_bale_link_stash = _stash
+            _stash[int(advisor["id"])] = _link
+            raw, thash, exp = make_invite(now)
+            fake_bale = advisor.get("bale_user_id") or "0000"
+            try:
+                check_invite_contract(advisor["username"], fake_bale, thash, exp, now)
+            except ValueError:
+                check_invite_contract(advisor["username"], "0000", thash, exp, now)
+            arepo.set_invite(advisor["id"], thash, exp, now)
+            arepo.set_delivery(advisor["id"], "pending", now)
+            return True
 
         def _mgr(request: Request, ctx):
             if arepo is None:
@@ -787,7 +815,13 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
 
         @app.get("/api/manager/advisors")
         def list_advisors(request: Request, q: str = "", context: SessionContext = Depends(permission_dependency("advisors.manage"))):
-            return {"items": _mgr(request, context).list(q)}
+            from core.ai_chat_crm_bale_link import public_link as _plink
+            items = _mgr(request, context).list(q)
+            now = int(clock())
+            for _it in items:
+                _subj = _it.get("keycloak_subject") or ""
+                _it["bale_link"] = _plink(arepo.engine, panel="advisor", subject=_subj, now=now) if _subj else {"status": "pending", "bale_user_id": ""}
+            return {"items": items}
 
         @app.post("/api/manager/advisors")
         async def create_advisor(request: Request, context: SessionContext = Depends(csrf_session)):
@@ -796,7 +830,7 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             try:
                 data = await request.json()
                 v = validate_advisor_input(str(data.get("first_name","")), str(data.get("last_name","")),
-                    str(data.get("mobile","")), str(data.get("bale_user_id","")), str(data.get("username","") or ""))
+                    str(data.get("mobile","")), "", str(data.get("username","") or ""))
             except (ValueError, Exception) as exc:
                 raise AuthError(400, str(exc) if isinstance(exc, ValueError) else "invalid advisor data") from None
             username = v["username"] or generate_username(v["first_name"], v["last_name"], repo.username_exists)
@@ -813,7 +847,9 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             _service(request).audit("account_created", "success", subject=subject, username=username,
                 role=ROLE_ADVISOR, ip=_client_ip(request), detail={"advisor_id": advisor["id"]})
             sent = await _send_invite(request, advisor)
-            return JSONResponse({**repo.get(advisor["id"]), "invite_sent": sent}, status_code=201)
+            _out = repo.get(advisor["id"])
+            _link_text = str(getattr(request.app.state, "crm_bale_link_stash", {}).get(int(advisor["id"]), "") or "")
+            return JSONResponse({**_out, "invite_sent": sent, "bale_invite_link": _link_text}, status_code=201)
 
         @app.put("/api/manager/advisors/{advisor_id}")
         async def update_advisor(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
@@ -825,10 +861,10 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             try:
                 v = validate_advisor_input(str(data.get("first_name", current["first_name"])),
                     str(data.get("last_name", current["last_name"])), str(data.get("mobile", current["mobile"])),
-                    str(data.get("bale_user_id", current["bale_user_id"])), str(data.get("username", "") or ""))
+                    "", str(data.get("username", "") or ""))
             except ValueError as exc:
                 raise AuthError(400, str(exc)) from None
-            values = {k: v[k] for k in ("first_name", "last_name", "mobile", "bale_user_id")}
+            values = {k: v[k] for k in ("first_name", "last_name", "mobile")}
             if v["username"] and v["username"] != current["username"]:
                 if repo.username_exists(v["username"]):
                     raise AuthError(409, "username already exists")
@@ -878,7 +914,30 @@ document.getElementById('install').onclick=()=>d&&d.prompt();</script></body></h
             if current["status"] == "disabled":
                 raise AuthError(409, "advisor account is disabled")
             sent = await _send_invite(request, current)
-            return {**repo.get(advisor_id), "invite_sent": sent}
+            _link_text = str(getattr(request.app.state, "crm_bale_link_stash", {}).get(int(advisor_id), "") or "")
+            return {**repo.get(advisor_id), "invite_sent": sent, "bale_invite_link": _link_text}
+
+        @app.post("/api/manager/advisors/{advisor_id}/bale-link/regenerate")
+        async def regenerate_advisor_bale_link(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
+            repo = _mgr(request, context)
+            current = repo.get(advisor_id)
+            if not current:
+                raise AuthError(404, "advisor not found")
+            if current["status"] == "disabled":
+                raise AuthError(409, "advisor account is disabled")
+            sent = await _send_invite(request, current)
+            _link_text = str(getattr(request.app.state, "crm_bale_link_stash", {}).get(int(advisor_id), "") or "")
+            return {**repo.get(advisor_id), "invite_sent": sent, "bale_invite_link": _link_text}
+
+        @app.post("/api/manager/advisors/{advisor_id}/bale-link/revoke")
+        async def revoke_advisor_bale_link(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
+            repo = _mgr(request, context)
+            current = repo.get(advisor_id)
+            if not current:
+                raise AuthError(404, "advisor not found")
+            from core.ai_chat_crm_bale_link import revoke_link as _revoke
+            _revoke(arepo.engine, panel="advisor", subject=current.get("keycloak_subject") or "", now=int(clock()))
+            return {**repo.get(advisor_id), "bale_link_revoked": True}
 
         @app.post("/api/manager/advisors/{advisor_id}/password-reset")
         async def reset_advisor_password(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):

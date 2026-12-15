@@ -17,6 +17,11 @@ _TEST_CALLBACK = re.compile(r"^ai_chat_test:(\d+):([A-Za-z0-9_-]{20,80})$")
 _ADVISOR_MENU_CALLBACK = re.compile(r"^ai_advisor:(add|list|stats)$")
 
 
+def _engine7():
+    from core.db import engine as _eng7
+    return _eng7
+
+
 def _open_reporter_access_db():
     """Open the configured reporter-access store; tests replace this function."""
     path = os.getenv("ADVISOR24_AI_CHAT_REPORTER_ACCESS_DB", "").strip()
@@ -391,6 +396,37 @@ async def handle_update(update, client, *, expected_reporter_id: str | None = No
                 sender_id = str(getattr(sender, "id", ""))
                 args = text.split(None, 1)
                 start_arg = args[1].strip() if len(args) == 2 else ""
+                if match.group(1).lower() == "start" and start_arg.startswith("aicrm_"):
+                    # CRM account one-time link: capture the real Bale ids
+                    # from this update, then send username + password link.
+                    import time as _t7
+                    from core.ai_chat_crm_bale_link import (confirm_link as _cl7,
+                        confirmation_message as _cm7)
+                    from core.ai_chat_crm_reporter import panel_link as _plink7
+                    _msg7 = "لینک اتصال نامعتبر، منقضی یا قبلاً مصرف شده است."
+                    try:
+                        _row7 = _cl7(_engine7(), raw_token=start_arg[6:],
+                                    bale_user_id=sender_id,
+                                    bale_chat_id=str(getattr(chat, "id", "")),
+                                    now=int(_t7.time()))
+                        _panel7 = str(_row7.get("account_panel") or "advisor")
+                        _uname7 = str(_row7.get("account_username") or "")
+                        _plink_url = _plink7(_panel7, "overview", None)
+                        _pw_link = _plink_url.split("#")[0].rstrip("/") + "/auth/login"
+                        _msg7 = _cm7(username=_uname7, panel=_panel7,
+                                     password_link=_pw_link, panel_url=_plink_url)
+                    except ValueError as _e7:
+                        _code = str(_e7)
+                        _msg7 = {"invalid_link": "لینک اتصال نامعتبر است.",
+                                 "link_expired": "لینک اتصال منقضی شده است؛ از مدیر لینک جدید بخواهید.",
+                                 "link_already_used": "این لینک قبلاً مصرف شده است.",
+                                 "bale_already_linked": "این حساب بله به حساب دیگری متصل است."}.get(_code, "لینک اتصال نامعتبر یا منقضی است.")
+                    if client is not None and chat is not None:
+                        try:
+                            await client.send_message(getattr(chat, "id"), _msg7)
+                        except Exception:
+                            pass
+                    return True
                 if match.group(1).lower() == "start" and start_arg.startswith("aiadv_"):
                     try:
                         advisor = advisor_invite_preview(db, raw_token=start_arg[6:])

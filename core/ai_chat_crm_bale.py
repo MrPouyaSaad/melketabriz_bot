@@ -24,7 +24,17 @@ async def send_invite_via_bale(bale_user_id: str, username: str, activation_link
     e = os.environ if env is None else env
     try:
         if sender is None:
-            token = (e.get("AI_CHAT_CRM_BALE_BOT_TOKEN") or e.get("BALE_TOKEN") or "").strip()
+            # Dedicated AI Chat reporter token only. The general Advisor24
+            # reporter (BALE_TOKEN) is never a fallback here; if the
+            # dedicated token is missing we fail closed (return False).
+            token = ""
+            try:
+                from core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
+                from core.db import session_scope as _sc2
+                with _sc2() as _sdb2:
+                    token = (_rrt(e, _sdb2) or "").strip()
+            except Exception:
+                token = str(e.get("AI_CHAT_CRM_REPORTER_BALE_BOT_TOKEN") or "").strip()
             if not token or not bale_user_id:
                 return False
             from core.bale import default_client_factory

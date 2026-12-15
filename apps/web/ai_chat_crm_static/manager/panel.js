@@ -108,26 +108,33 @@ LOADERS.settings=async()=>{const {d}=await api('/api/manager/settings');
  $('setBody').innerHTML=d.ok?`<table><tbody>${Object.entries(d.settings).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`+await loadReporterSettings()+`<div class="note" style="color:var(--muted);font-size:12px;margin-top:10px">توکن و گیرندگان بات گزارشگر از تنظیمات سرور خوانده می‌شوند؛ فعال/غیرفعال‌کردن هر نوع اعلان و ساعت گزارش روزانه از همین بخش انجام می‌شود.</div>`
  :empty('تنظیمات در دسترس نیست.');};
 /* ---------- advisors (phase 5, unchanged endpoints) ---------- */
-const AFIELDS=[['first_name','نام'],['last_name','نام خانوادگی'],['mobile','شماره موبایل (09…)'],['bale_user_id','شناسه تأییدشده کاربر در بله'],['username','نام کاربری (خالی = تولید خودکار)']];
+const AFIELDS=[['first_name','نام'],['last_name','نام خانوادگی'],['mobile','شماره موبایل (09…)'],['username','نام کاربری (خالی = تولید خودکار)']];
+const baleState=a=>{const l=a.bale_link||{};return l.status==='confirmed'?'🟢 متصل':l.status==='expired'?'🔴 منقضی‌شده':l.status==='revoked'?'⚪ لغوشده':'🟡 در انتظار اتصال';};
+window.copyBaleLink=async id=>{const{r,d}=await api(`/api/manager/advisors/${id}/bale-link/regenerate`,{method:'POST',body:JSON.stringify({})});if(r.ok&&d.bale_invite_link){try{await navigator.clipboard.writeText(d.bale_invite_link);}catch(e){} toast('لینک اتصال جدید کپی شد.'); prompt('لینک اتصال به بله (کپی کنید):',d.bale_invite_link);}else toast('خطا در تولید لینک اتصال.'); loadAdvisors();};
+window.revokeBaleLink=async id=>{if(!confirm('اتصال بلهٔ این مشاور لغو شود؟'))return; const{r}=await api(`/api/manager/advisors/${id}/bale-link/revoke`,{method:'POST',body:JSON.stringify({})}); toast(r.ok?'اتصال لغو شد.':'خطا: '+r.status); loadAdvisors();};
 $('advFields').innerHTML=AFIELDS.map(([k,l])=>`<label>${l}</label><input name="${k}" ${k==='username'?'dir="ltr"':''}>`).join('');
 async function loadAdvisors(){const {d}=await api('/api/manager/advisors?q='+encodeURIComponent($('aq').value));
  const items=d.items||[];
- $('advBody').innerHTML=items.length?`<table><thead><tr><th>مشاور</th><th>موبایل</th><th>نام کاربری</th><th>وضعیت حساب</th><th>وضعیت ارسال دعوت‌نامه</th><th>عملیات</th></tr></thead><tbody>${items.map(a=>`<tr>
- <td>${esc(a.first_name)} ${esc(a.last_name)}</td><td dir="ltr">${esc(a.mobile)}</td><td dir="ltr">${esc(a.username)}</td><td>${badge(a.status)}</td><td>${badge(a.invite_delivery_status)}</td>
+ $('advBody').innerHTML=items.length?`<table><thead><tr><th>مشاور</th><th>موبایل</th><th>نام کاربری</th><th>وضعیت حساب</th><th>وضعیت اتصال بله</th><th>عملیات</th></tr></thead><tbody>${items.map(a=>`<tr>
+ <td>${esc(a.first_name)} ${esc(a.last_name)}</td><td dir="ltr">${esc(a.mobile)}</td><td dir="ltr">${esc(a.username)}</td><td>${badge(a.status)}</td><td>${baleState(a)}</td>
  <td><div class="row">
  <button class="btn small" onclick="advAct(${a.id},'status',{enabled:${a.status==='disabled'?'true':'false'}})">${a.status==='disabled'?'فعال‌سازی':'غیرفعال‌سازی'}</button>
  <button class="btn small" onclick="advAct(${a.id},'resend-invite',{})">ارسال مجدد دعوت‌نامه</button>
  <button class="btn small" onclick="advAct(${a.id},'password-reset',{})">بازیابی رمز عبور</button>
  <button class="btn small" onclick="advAct(${a.id},'revoke-sessions',{})">لغو نشست‌ها</button>
- <button class="btn small" onclick="advEdit(${a.id},'${esc(a.first_name)}','${esc(a.last_name)}','${esc(a.mobile)}','${esc(a.bale_user_id)}')">ویرایش</button>
+ <button class="btn small" onclick="advEdit(${a.id},'${esc(a.first_name)}','${esc(a.last_name)}','${esc(a.mobile)}')">ویرایش</button>
+ <button class="btn small ghost" onclick="copyBaleLink(${a.id})">لینک اتصال بله</button>
+ <button class="btn small ghost" onclick="revokeBaleLink(${a.id})">لغو اتصال بله</button>
  </div></td></tr>`).join('')}</tbody></table>`:empty('مشاوری ثبت نشده است.','با فرم بالا اولین مشاور را ایجاد کنید.');}
 LOADERS.advisors=loadAdvisors;
 window.advAct=async(id,path,body)=>{const{r}=await api(`/api/manager/advisors/${id}/${path}`,{method:'POST',body:JSON.stringify(body)});toast(r.ok?'انجام شد.':'خطا: '+r.status);loadAdvisors();};
-window.advEdit=async(id,fn,ln,mob,bale)=>{const f=prompt('نام',fn),l=prompt('نام خانوادگی',ln),m=prompt('موبایل',mob),b=prompt('شناسه بله',bale);if(!f||!l||!m||!b)return;
- const{r}=await api(`/api/manager/advisors/${id}`,{method:'PUT',body:JSON.stringify({first_name:f,last_name:l,mobile:m,bale_user_id:b})});toast(r.ok?'ویرایش ذخیره شد.':'خطا: '+r.status);loadAdvisors();};
+window.advEdit=async(id,fn,ln,mob)=>{const f=prompt('نام',fn),l=prompt('نام خانوادگی',ln),m=prompt('موبایل',mob);if(!f||!l||!m)return;
+ const{r}=await api(`/api/manager/advisors/${id}`,{method:'PUT',body:JSON.stringify({first_name:f,last_name:l,mobile:m})});toast(r.ok?'ویرایش ذخیره شد.':'خطا: '+r.status);loadAdvisors();};
 $('advCreate').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));
  const{r,d}=await api('/api/manager/advisors',{method:'POST',body:JSON.stringify(data)});
- toast(r.ok?('حساب ایجاد شد. ارسال دعوت‌نامه: '+(d.invite_sent?'موفق':'ناموفق')):('خطا: '+(d.detail||r.status)));loadAdvisors();};
+ if(r.ok&&d.bale_invite_link&&d.bale_invite_link!=='https://ble.ir/?start=aicrm_'){try{await navigator.clipboard.writeText(d.bale_invite_link);}catch(err){} toast('حساب ایجاد شد. لینک اتصال بله کپی شد؛ آن را برای مشاور ارسال کنید.');}
+ else toast(r.ok?'حساب ایجاد شد. لینک اتصال بله در دسترس نیست؛ ابتدا توکن گزارشگر اختصاصی را تنظیم کنید.':('خطا: '+(d.detail||r.status)));
+ loadAdvisors();};
 $('aq').oninput=loadAdvisors;
 if($('globalSearch'))$('globalSearch').addEventListener('input',e=>{const v=e.target.value.trim(); if(location.hash.slice(1)==='advisors'){$('aq').value=v;loadAdvisors();} else if(v){const t=$('aq'); if(t){t.value=v;go('advisors');}}});
 $('logoutBtn').onclick=async()=>{const{r}=await api('/api/auth/logout',{method:'POST'});if(r.ok)location.href='/login';};

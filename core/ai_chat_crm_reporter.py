@@ -127,15 +127,38 @@ def daily_time(engine, env) -> str:
     return "08:00"
 
 
+def _confirmed_bale_id(engine, panel: str, subject: str = "") -> str:
+    """Confirmed Bale id only; manual/pending ids never receive notices."""
+    try:
+        from core.ai_chat_crm_bale_link import confirmed_bale_id, ensure_schema as _lens
+        _lens(engine)
+        return confirmed_bale_id(engine, panel=panel, subject=subject or "")
+    except Exception:
+        return ""
+
+
 def manager_bale_ids(env) -> list[str]:
     e = os.environ if env is None else env
     raw = str(e.get("AI_CHAT_CRM_REPORTER_MANAGER_BALE_IDS") or "")
     return [x.strip() for x in raw.split(",") if x.strip()]
 
 
-def reporter_token(env) -> str:
+def reporter_token(env, engine=None) -> str:
     e = os.environ if env is None else env
-    return str(e.get("AI_CHAT_CRM_REPORTER_BALE_BOT_TOKEN") or "").strip()
+    token = str(e.get("AI_CHAT_CRM_REPORTER_BALE_BOT_TOKEN") or "").strip()
+    if token:
+        return token
+    # Fall back to the token stored on the dedicated ai_chat ReporterBot
+    # row (registered in the main Advisor24 panel). Never the central bot.
+    if engine is not None:
+        try:
+            from core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
+            from core.db import session_scope as _sc
+            with _sc() as _sdb:
+                return _rrt(env, _sdb) or ""
+        except Exception:
+            return ""
+    return ""
 
 
 def get_settings(engine, env) -> dict:
@@ -143,7 +166,7 @@ def get_settings(engine, env) -> dict:
         "kinds": {k: kind_enabled(engine, k) for k in KINDS},
         "kind_labels": dict(KIND_LABELS),
         "daily_time": daily_time(engine, env),
-        "token_configured": bool(reporter_token(env)),
+        "token_configured": bool(reporter_token(env, engine)),
         "manager_recipients_configured": bool(manager_bale_ids(env)),
     }
 
@@ -251,21 +274,23 @@ def _past_daily_time(now: int, hhmm: str) -> bool:
 
 # -- event hooks ---------------------------------------------------------
 
-def notify_customer_assigned(engine, advisor_subject: str, advisor_bale_id: str,
-                             customer_id: str, now: int) -> dict:
+def notify_customer_assigned(engine, advisor_subject: str, advisor_bale_id: str = "",
+                             customer_id: str = "", now: int = 0) -> dict:
+    _bid = _confirmed_bale_id(engine, "advisor", advisor_subject) or advisor_bale_id
     return enqueue(engine, kind="customer_assigned",
                    dedupe_key="customer_assigned:%s:%s" % (_hash(advisor_subject)[:16], customer_id),
-                   panel="advisor", subject=advisor_subject, bale_user_id=advisor_bale_id,
+                   panel="advisor", subject=advisor_subject, bale_user_id=_bid,
                    title="مشتری جدید به شما اختصاص داده شد",
                    body="مدیر سامانه مشتری جدیدی را به شما اختصاص داد. جزئیات در پنل شماست.",
                    section="customers", now=now)
 
 
-def notify_visit_assigned(engine, advisor_subject: str, advisor_bale_id: str,
-                          visit_id: str, now: int) -> dict:
+def notify_visit_assigned(engine, advisor_subject: str, advisor_bale_id: str = "",
+                          visit_id: str = "", now: int = 0) -> dict:
+    _bid = _confirmed_bale_id(engine, "advisor", advisor_subject) or advisor_bale_id
     return enqueue(engine, kind="visit_assigned",
                    dedupe_key="visit_assigned:%s" % visit_id,
-                   panel="advisor", subject=advisor_subject, bale_user_id=advisor_bale_id,
+                   panel="advisor", subject=advisor_subject, bale_user_id=_bid,
                    title="درخواست بازدید به شما اختصاص داده شد",
                    body="درخواست بازدید جدیدی به شما اختصاص داده شد. جزئیات در پنل شماست.",
                    section="visits", now=now)
@@ -334,7 +359,7 @@ def scan_events(engine, env, now: int, data=None, advisor_rows=None) -> dict:
                 r = enqueue(engine, kind="overdue_followup",
                             dedupe_key="overdue:%s:%s" % (_hash(subj)[:16], _today_key(now)),
                             panel="advisor", subject=subj,
-                            bale_user_id=adv.get("bale_user_id") or "",
+                            bale_user_id=_confirmed_bale_id(engine, "advisor", subj),
                             title="پیگیری عقب‌افتاده دارید",
                             body="%s پیگیری شما سررسید گذشته است." % due,
                             section="tasks", now=now)
@@ -364,7 +389,7 @@ def scan_events(engine, env, now: int, data=None, advisor_rows=None) -> dict:
                           % (my.get("customers", 0), my.get("demands", 0), my.get("visits_total", 0)))
                 r = enqueue(engine, kind="daily_report",
                             dedupe_key="daily_report:advisor:%s:%s" % (_hash(subj)[:16], _today_key(now)),
-                            panel="advisor", subject=subj, bale_user_id=adv.get("bale_user_id") or "",
+                            panel="advisor", subject=subj, bale_user_id=_confirmed_bale_id(engine, "advisor", subj),
                             title="گزارش روزانه عملکرد من", body=body_a, section="report", now=now)
                 if r.get("id") and not r.get("duplicate"):
                     created["daily_report"] += 1
@@ -397,7 +422,7 @@ async def flush_pending(engine, env, now: int, sender=None, limit: int = 20) -> 
     used by tests; production always uses the reporter-only token.
     """
     ensure_schema(engine)
-    token = reporter_token(env)
+    token = reporter_token(env, engine)
     if sender is None and not token:
         return {"ok": True, "no_token": True, "sent": 0, "failed": 0, "pending": 0}
     stmt = select(notifications).where(and_(
@@ -418,6 +443,21 @@ async def flush_pending(engine, env, now: int, sender=None, limit: int = 20) -> 
         text = _message_text(row, env)
         targets = ([row["recipient_bale_user_id"]] if row["recipient_panel"] == "advisor"
                    else manager_bale_ids(env))
+        if row["recipient_panel"] == "advisor":
+            # Confirmed-only: deliver only if the stored id is a confirmed
+            # link for some account (checked by membership below).
+            try:
+                from core.ai_chat_crm_bale_link import ensure_schema as _le2, links_table as _lt2
+                _le2(engine)
+                with engine.begin() as _c2:
+                    _hit = _c2.execute(select(_lt2.c.id).where(and_(
+                        _lt2.c.account_panel == "advisor",
+                        _lt2.c.bale_user_id == str(row["recipient_bale_user_id"]),
+                        _lt2.c.status == "confirmed"))).first()
+                if _hit is None:
+                    targets = []  # stay pending; never send to unconfirmed id
+            except Exception:
+                targets = []
         targets = [t for t in targets if t]
         if not targets:
             # No Bale recipient configured: keep the panel row, do not burn attempts.

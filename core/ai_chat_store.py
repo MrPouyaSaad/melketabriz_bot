@@ -191,6 +191,57 @@ class ChatStore:
                        (json.dumps(messages, ensure_ascii=False), "scripted-intro" if queue else None, next_due, session_id))
             return bool(queue)
 
+    def reset_to_main_menu(self, token):
+        """Return central flow to the route step without deleting history.
+
+        Keeps every existing message. Resets flow state to a fresh route
+        state (keeping conversation/customer ids and contact), then appends
+        ONE menu-only assistant message (buttons, no welcome text/photo).
+        Returns the appended message id.
+        """
+        session_id = self.digest(token)
+        from core.ai_chat_flow import ROUTES, new_state as _new_state
+        now = time.time()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._central_flow_schema(db):
+                raise ChatConflict()
+            row = db.execute(
+                "SELECT s.messages,c.id,c.customer_id FROM sessions s JOIN chat_conversations c ON c.session_id=s.id "
+                "WHERE s.id=? AND s.expires>? AND c.workspace=?",
+                (session_id, now, CENTRAL_WORKSPACE),
+            ).fetchone()
+            if not row:
+                raise ChatConflict()
+            messages = json.loads(row[0])
+            conversation_id, customer_id = row[1], row[2]
+            state_row = db.execute("SELECT state_json FROM central_chat_state WHERE session_id=?", (session_id,)).fetchone()
+            old_state = json.loads(state_row[0]) if state_row else {}
+            fresh = _new_state(conversation_id, customer_id or (old_state or {}).get("customer_id"))
+            # keep identity-ish fields so contact/flow stay consistent
+            for key in ("customer_id",):
+                if (old_state or {}).get(key) and not fresh.get(key):
+                    fresh[key] = old_state[key]
+            fresh["last_activity"] = now
+            fresh["intro_started"] = True
+            menu_message = {
+                "id": f"main-menu-{int(now * 1000)}",
+                "role": "assistant",
+                "content": "",
+                "status": "complete",
+                "buttons": list(ROUTES.values()),
+            }
+            messages.append(menu_message)
+            db.execute(
+                "INSERT INTO central_chat_state VALUES (?,?,?,?) "
+                "ON CONFLICT(session_id) DO UPDATE SET conversation_id=excluded.conversation_id, "
+                "state_json=excluded.state_json, updated_at=excluded.updated_at",
+                (session_id, conversation_id, json.dumps(fresh, ensure_ascii=False, separators=(",", ":")), now),
+            )
+            db.execute("UPDATE sessions SET messages=?,active=NULL,lease=0 WHERE id=?",
+                       (json.dumps(messages, ensure_ascii=False), session_id))
+            return menu_message["id"]
+
     def save_central_state(self, token, conversation_id, state):
         """Atomically persist the central flow checkpoint and idempotency data."""
         session_id = self.digest(token)

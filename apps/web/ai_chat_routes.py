@@ -368,6 +368,26 @@ async def new_session(request: Request):
     return response
 
 
+@router.post("/ai-chat/organization/main-menu")
+@router.post("/ai-chat/main-menu")
+async def main_menu(request: Request):
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    token = await session(request, workspace, cookie)
+    flow_enabled = bool(os.getenv("AI_CHAT_SCRIPTED_FLOW_ENABLED") == "1"
+                        and await db_call("central_flow_ready"))
+    if not flow_enabled:
+        raise HTTPException(404, "AI Chat unavailable")
+    await limit(request, "main-menu", 60, 60)
+    try:
+        message_id = await db_call("reset_to_main_menu", token)
+    except ChatConflict:
+        raise HTTPException(409, "منوی اصلی در دسترس نیست؛ صفحه را تازه کنید.") from None
+    return JSONResponse({"ok": True, "message_id": message_id}, headers=HEADERS)
+
+
 @router.post("/ai-chat/organization/region-selection")
 @router.post("/ai-chat/region-selection")
 async def region_selection(request: Request):
@@ -623,7 +643,10 @@ async def property_card_details(request: Request, property_code: str):
 _MEDIA_TTL = 7 * 24 * 3600.0
 _MEDIA_CACHE_LIMIT = 96 * 1024 * 1024
 _MEDIA_DEADLINE = 12.0
-_MEDIA_MAX_CONCURRENT = 6
+_MEDIA_MAX_CONCURRENT = 10
+# Card thumbnails ask for a fixed width so the proxy can send a few KB instead
+# of the full-size photo. Only these buckets are cached.
+_MEDIA_WIDTHS = {320, 800, 1200}
 _MEDIA_HEADERS = {
     "Cache-Control": "public, max-age=604800, immutable",
     "X-Content-Type-Options": "nosniff",
@@ -646,13 +669,53 @@ def _media_type_of(content: bytes) -> str:
     return ""
 
 
-def _fetch_media_sync(url):
+def _requested_width(value) -> int:
+    try:
+        width = int(str(value or "").strip())
+    except (TypeError, ValueError):
+        return 0
+    return width if width in _MEDIA_WIDTHS else 0
+
+
+def _shrink_media(content: bytes, width: int) -> bytes:
+    """Decode once at a reduced size; small bytes reach the browser faster."""
+    import io as _io
+    import warnings as _warnings
+    from PIL import Image, ImageOps
+    from bot.images import MAX_DOWNLOAD_BYTES, MAX_IMAGE_PIXELS
+
+    if len(content) > MAX_DOWNLOAD_BYTES:
+        raise ValueError("media byte budget")
+    with _warnings.catch_warnings():
+        _warnings.simplefilter("error", Image.DecompressionBombWarning)
+        with Image.open(_io.BytesIO(content)) as image:
+            if image.format not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > MAX_IMAGE_PIXELS:
+                raise ValueError("media format/pixel budget")
+            # JPEG sources decode at 1/2, 1/4 or 1/8 scale instead of full size.
+            image.draft("RGB", (width * 2, width * 2))
+            image = ImageOps.exif_transpose(image)
+            image.load()
+            if image.mode in {"RGBA", "LA", "P"}:
+                rgba = image.convert("RGBA")
+                image = Image.new("RGB", rgba.size, "white")
+                image.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                image = image.convert("RGB")
+            image.thumbnail((width, width * 2), Image.Resampling.LANCZOS)
+            output = _io.BytesIO()
+            image.save(output, "JPEG", quality=80, optimize=True, progressive=True)
+            return output.getvalue()
+
+
+def _fetch_media_sync(url, width=0):
     # Reuses the bot's hardened downloader: public address only, byte budget,
     # redirect revalidation and a decoded-size limit.
     from bot.images import fetch_image_bytes, prepare_image_bytes
 
     raw = fetch_image_bytes(url, time.monotonic() + _MEDIA_DEADLINE)
-    return prepare_image_bytes(raw)
+    if not width:
+        return prepare_image_bytes(raw)
+    return _shrink_media(raw, width)
 
 
 def _cache_media(key, media_type, content):
@@ -667,14 +730,15 @@ def _cache_media(key, media_type, content):
 
 
 @router.get("/ai-chat/media")
-async def ai_chat_media(src: str):
+async def ai_chat_media(src: str, w: str = ""):
     global _media_slots
     url = (src or "").strip()
     parsed = urlsplit(url)
     if (not url or len(url) > 2048 or parsed.scheme != "https" or not parsed.hostname
             or parsed.username or parsed.password):
         raise HTTPException(400, "آدرس تصویر معتبر نیست.")
-    key = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    width = _requested_width(w)
+    key = hashlib.sha256(f"{width}\n{url}".encode("utf-8")).hexdigest()
     cached = _media_cache.get(key)
     if cached and cached[0] > time.time():
         _media_cache.move_to_end(key)
@@ -684,13 +748,13 @@ async def ai_chat_media(src: str):
     if _media_slots is None:
         _media_slots = asyncio.Semaphore(_MEDIA_MAX_CONCURRENT)
 
-    async def _limited(target):
+    async def _limited(target, target_width):
         async with _media_slots:
-            return await run_in_threadpool(_fetch_media_sync, target)
+            return await run_in_threadpool(_fetch_media_sync, target, target_width)
 
     task = _media_inflight.get(key)
     if task is None:
-        task = asyncio.ensure_future(_limited(url))
+        task = asyncio.ensure_future(_limited(url, width))
         _media_inflight[key] = task
         task.add_done_callback(lambda _task, c=key: _media_inflight.pop(c, None))
     try:

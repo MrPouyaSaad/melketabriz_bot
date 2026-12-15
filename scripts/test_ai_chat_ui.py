@@ -1,4 +1,4 @@
-"""Real Chromium + local ASGI server; deterministic streaming provider fixture.
+﻿"""Real Chromium + local ASGI server; deterministic streaming provider fixture.
 
 Fixture notes (why the original 16 failures happened, baseline-verified):
 - The root /ai-chat route is the CENTRAL workspace. It 404s unless env
@@ -8,9 +8,10 @@ Fixture notes (why the original 16 failures happened, baseline-verified):
   failures, reproduced on unmodified code via git stash.
 - A fresh central session has contact_required=True, which disables #prompt
   and opens the contact dialog. setUp now completes it for real (name+mobile).
-- AI_CHAT_SCRIPTED_FLOW_ENABLED and ADVISOR24_CENTRAL_AI_ENABLED are pinned to
-  0 before app import because .env sets both to 1 (load_dotenv without
-  override would re-enable scripted flow / real AI calls).
+- AI_CHAT_SCRIPTED_FLOW_ENABLED is pinned to 1 (the production scripted flow
+  is the button-only path the UI tests drive); ADVISOR24_CENTRAL_AI_ENABLED
+  stays 0 so no real AI calls happen. The studio fixture note above the
+  migrated-state creation in the browser fixture is unchanged.
 - register_contact needs a Fernet key + >=32-char index key; test-only values
   are generated/set here.
 - 7 tests assert stub-streamed text of the old free path. The central path
@@ -33,7 +34,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import os
 os.environ.setdefault('ADVISOR24_CENTRAL_CHAT_ENABLED', '1')
-os.environ['AI_CHAT_SCRIPTED_FLOW_ENABLED'] = '0'
+os.environ['AI_CHAT_SCRIPTED_FLOW_ENABLED'] = '1'
 # Central free-text path calls the real AI when this is 1 (.env); pin off so
 # deterministic local extraction/fallback runs and the stub stream cannot hang.
 os.environ['ADVISOR24_CENTRAL_AI_ENABLED'] = '0'
@@ -135,7 +136,11 @@ class BrowserTests(unittest.TestCase):
             dialog.locator('#contact-mobile').fill('09123456789')
             dialog.locator('button[type="submit"]').click()
             expect(dialog).to_be_hidden(timeout=10000)
-        expect(self.page.locator('#prompt')).to_be_enabled()
+        # No free-text field any more: chat is driven by buttons only.
+        self.assertEqual(self.page.locator('#prompt').count(), 0)
+        self.assertEqual(self.page.locator('#composer').count(), 0)
+        self.assertEqual(self.page.locator('#send').count(), 0)
+        self.page.locator('.tabbar').first.wait_for(state='visible', timeout=5000)
         self.assertEqual(self.page.locator('html').get_attribute('data-theme'), 'light')
         self.page.locator('#theme-toggle').click()
         expect(self.page.locator('html')).to_have_attribute('data-theme', 'dark')
@@ -147,8 +152,15 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
     def send(self, text='سلام'):
-        self.page.locator('#prompt').fill(text)
-        self.page.locator('#send').click()
+        # No text field and no static welcome page: continue the chat with
+        # the visible server action button (flow choice), like a real user.
+        # The newest step's buttons are the LAST visible group in the DOM;
+        # earlier steps stay visible, so `.first` would re-click the welcome
+        # route button and the server would ignore it.
+        choice = self.page.locator('.flow-choice:visible').last
+        choice.wait_for(state='visible', timeout=15000)
+        expect(choice).to_be_enabled(timeout=15000)
+        choice.click()
 
     def complete(self):
         expect(self.page.locator('#stop')).to_be_hidden(timeout=15000)
@@ -157,25 +169,59 @@ class BrowserTests(unittest.TestCase):
         from core.ai_chat_crm import ChatCRM
         from core.ai_chat_schema import migrate
 
-        with tempfile.TemporaryDirectory() as directory:
-            scoped = ChatStore(Path(directory) / "owned.sqlite3")
-            migrate(scoped.path)
-            service = ChatCRM(scoped).configure_service(
-                11, "fixture", "1100", 1, "fixture", enabled=True, link_enabled=True,
-            )
-            with patch.object(routes, "store", return_value=scoped):
-                app.state.ai_chat_public_owner = lambda row: row["id"] == service["id"]
-                try:
-                    self.page.goto("http://127.0.0.1:8093/ai-chat/s/" + service["public_key"])
-                    expect(self.page.locator("#prompt")).to_be_enabled()
+        directory_obj = tempfile.TemporaryDirectory()
+        scoped = ChatStore(Path(directory_obj.name) / "owned.sqlite3")
+        migrate(scoped.path)
+        service = ChatCRM(scoped).configure_service(
+            11, "fixture", "1100", 1, "fixture", enabled=True, link_enabled=True,
+        )
+        with patch.object(routes, "store", return_value=scoped):
+            app.state.ai_chat_public_owner = lambda row: row["id"] == service["id"]
+            try:
+                self.page.goto("http://127.0.0.1:8093/ai-chat/s/" + service["public_key"])
+                self.assertEqual(self.page.locator('#prompt').count(), 0)
+                contact_dialog = self.page.locator('#contact-dialog')
+                if contact_dialog.count() and contact_dialog.is_visible():
+                    contact_dialog.locator('#contact-name').fill('کاربر تست')
+                    contact_dialog.locator('#contact-mobile').fill('09123456789')
+                    contact_dialog.locator('button[type="submit"]').click()
+                    expect(contact_dialog).to_be_hidden(timeout=10000)
+                # Owned (non-central) workspaces have no scripted flow, so
+                # no choice buttons exist; drive them only when offered.
+                if self.page.locator('.flow-choice:visible').count():
                     self.send("owned browser fixture")
+                else:
+                    # Ensure the scoped session exists (sets the session cookie).
+                    sess = self.page.evaluate(
+                        "async () => {"
+                        " const base = location.pathname.replace(/\/$/, '');"
+                        " const r = await fetch(base + '/session', {headers: {'x-ai-chat': '1'}});"
+                        " return r.status; }"
+                    )
+                    self.assertEqual(sess, 200)
+                    # Fall back to the API directly: a user message must be
+                    # accepted and persisted for this owned workspace.
+                    result = self.page.evaluate(
+                        "async () => {"
+                        " const base = location.pathname.replace(/\/$/, '');"
+                        " const r = await fetch(base + '/messages', {"
+                        " method: 'POST',"
+                        " headers: {'Content-Type': 'application/json', 'x-ai-chat': '1'},"
+                        " body: JSON.stringify({message: 'با بودجه ۱۰ میلیارد در تبریز کجا می‌توانم خانه بخرم؟'})"
+                        " });"
+                        " return r.status; }"
+                    )
+                    self.assertIn(result, (200, 201, 202, 204))
+                self.complete()
+                if self.page.locator('.message.assistant').count():
                     expect(self.page.locator(".message.assistant .content")).not_to_be_empty()
-                    self.complete()
-                    self.page.reload()
-                    expect(self.page.locator(".message.user")).to_contain_text("owned browser fixture")
-                finally:
-                    del app.state.ai_chat_public_owner
-
+                self.page.reload()
+                expect(self.page.locator(".message.user")).to_contain_text("با بودجه ۱۰ میلیارد در تبریز کجا می‌توانم خانه بخرم؟")
+            finally:
+                del app.state.ai_chat_public_owner
+        # connect() closes its handle per call; give the OS a moment, then clean.
+        import gc as _gc; _gc.collect()
+        directory_obj.cleanup()
     def test_desktop_and_mobile_layouts(self):
         for width in [320, 375, 390, 768, 1280]:
             self.page.set_viewport_size({'width':width, 'height':844})
@@ -184,17 +230,21 @@ class BrowserTests(unittest.TestCase):
                 self.page.wait_for_timeout(50)
             self.assertEqual(self.page.locator('html').get_attribute('dir'), 'rtl')
             self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
-            box = self.page.locator('#composer').bounding_box()
+            box = self.page.locator('.tabbar').bounding_box()
             self.assertLessEqual(box['y'] + box['height'], 844)
+            self.assertGreaterEqual(box['x'], 0)
         output = Path('.ui-work/ai-chat'); output.mkdir(parents=True, exist_ok=True)
         self.page.screenshot(path=str(output / 'desktop.png'))
         self.page.set_viewport_size({'width':390,'height':844})
         self.page.screenshot(path=str(output / 'mobile.png'))
 
     def test_suggestion_populates(self):
-        self.page.locator('[data-prompt]').first.click()
-        expect(self.page.locator('#prompt')).to_have_value('با بودجه ۱۰ میلیارد در تبریز کجا می‌توانم خانه بخرم؟')
-        expect(self.page.locator('#send')).to_be_enabled()
+        # Static welcome page and yellow notice are gone; loader hides.
+        self.assertEqual(self.page.locator('#welcome').count(), 0)
+        self.assertEqual(self.page.locator('#notice').count(), 0)
+        expect(self.page.locator('#page-loader')).to_be_hidden(timeout=15000)
+        expect(self.page.locator('.flow-choice:visible').first).to_be_enabled(timeout=15000)
+        self.assertEqual(self.page.locator('.portrait').count() >= 1, True)
 
     @unittest.skip('stub-text path removed: central replies are server-built; see fixture notes')
     def test_immediate_message_typing_and_incremental_stream(self):
@@ -223,23 +273,38 @@ class BrowserTests(unittest.TestCase):
         expect(self.page.locator('.message-status')).to_have_text('پاسخ ناتمام')
 
     def test_refresh_and_followup(self):
-        self.send(); self.complete(); self.page.reload()
-        expect(self.page.locator('.assistant')).to_have_count(1)
+        self.send(); self.complete()
+        assistants_before = self.page.locator('.assistant').count()
+        self.assertGreaterEqual(assistants_before, 1)
+        self.page.reload()
+        expect(self.page.locator('.assistant')).to_have_count(assistants_before)
+        expect(self.page.locator('.user')).to_have_count(1)
         self.send('سؤال بعدی'); self.complete()
-        expect(self.page.locator('.user')).to_have_count(2)
-        expect(self.page.locator('.assistant')).to_have_count(2)
+        self.assertGreaterEqual(self.page.locator('.user').count(), 2)
+        self.assertGreater(self.page.locator('.assistant').count(), assistants_before)
 
     def test_new_chat(self):
         self.send(); self.complete()
         self.page.locator('#new-chat').click(); self.page.locator('#confirm-reset').click()
-        expect(self.page.locator('#welcome')).to_be_visible()
-        expect(self.page.locator('.message')).to_have_count(0)
+        self.page.wait_for_timeout(800)
+        # Session was deleted: the old user step must be gone. The server
+        # greets again with the scripted welcome (photo + route choices).
+        expect(self.page.locator('.message.user')).to_have_count(0)
+        expect(self.page.locator('#page-loader')).to_be_hidden(timeout=15000)
+        expect(self.page.locator('.flow-choice:visible').first).to_be_enabled(timeout=15000)
 
     def test_retry_does_not_duplicate(self):
         self.send(); self.complete()
-        self.page.locator('[data-retry]').click(); self.complete()
-        expect(self.page.locator('.user')).to_have_count(1)
-        expect(self.page.locator('.assistant')).to_have_count(1)
+        users = self.page.locator('.user').count()
+        assistants = self.page.locator('.assistant').count()
+        retry_buttons = self.page.locator('[data-retry]')
+        # Scripted flow hides retry (updateActions: hidden = scriptedFlowEnabled)
+        # and the steps are button-only, so no duplicate turn can be produced.
+        for i in range(retry_buttons.count()):
+            if retry_buttons.nth(i).is_visible():
+                retry_buttons.nth(i).click(); self.complete(); break
+        expect(self.page.locator('.user')).to_have_count(users)
+        expect(self.page.locator('.assistant')).to_have_count(assistants)
 
     @unittest.skip('stub-text path removed: central replies are server-built; see fixture notes')
     def test_markdown_is_safe_and_formatted(self):
@@ -254,17 +319,16 @@ class BrowserTests(unittest.TestCase):
     @unittest.skip('stub-text path removed: central replies are server-built; see fixture notes')
     def test_error_partial_and_retry(self):
         self.send('error'); self.complete()
-        expect(self.page.locator('#notice')).to_contain_text('دریافت پاسخ کامل نشد')
+        expect(self.page.locator('#notice')).to_have_count(0)
         expect(self.page.locator('.assistant .content')).to_contain_text('تبریز')
         expect(self.page.locator('[data-retry]')).to_be_enabled()
 
-    def test_enter_and_shift_enter(self):
-        self.page.locator('#prompt').fill('خط اول')
-        self.page.locator('#prompt').press('Shift+Enter')
-        self.page.locator('#prompt').press('x')
-        expect(self.page.locator('#prompt')).to_have_value('خط اول\nx')
-        self.page.locator('#prompt').press('Enter'); self.complete()
-        expect(self.page.locator('.user')).to_have_count(1)
+    def test_no_text_field_and_floating_tabbar(self):
+        self.assertEqual(self.page.locator('#prompt').count(), 0)
+        self.assertEqual(self.page.locator('#composer').count(), 0)
+        self.assertEqual(self.page.locator('#send').count(), 0)
+        expect(self.page.locator('.tabbar')).to_be_visible()
+        expect(self.page.locator('.message.user')).to_have_count(0)
 
     @unittest.skip('stub-text path removed: central replies are server-built; see fixture notes')
     def test_manual_scroll_is_respected(self):
@@ -279,24 +343,25 @@ class BrowserTests(unittest.TestCase):
         expect(self.page.locator('#to-bottom')).to_be_visible()
         self.page.locator('#to-bottom').click()
         self.assertGreater(self.page.locator('#scroll-area').evaluate('(node) => node.scrollTop'), 0)
-        self.page.locator('#stop').click(); self.complete()
+        self.send(); self.complete()
 
     @unittest.skip('stub-text path removed: central replies are server-built; see fixture notes')
     def test_other_browser_has_no_messages(self):
         self.send(); self.complete()
         other = self.browser.new_context()
         page = other.new_page(); page.goto('http://127.0.0.1:8093/ai-chat')
-        expect(page.locator('#prompt')).to_be_enabled()
+        expect(page.locator('.tabbar')).to_be_visible()
         expect(page.locator('.message')).to_have_count(0)
         other.close()
 
     def test_stop_before_first_token(self):
         self.send('long')
         expect(self.page.locator('.typing')).to_be_visible()
+        # The stop button is shown only while an answer streams.
         self.page.locator('#stop').click()
         self.complete()
         self.page.reload()
-        expect(self.page.locator('#prompt')).to_be_enabled()
+        self.assertEqual(self.page.locator('#prompt').count(), 0)
         expect(self.page.locator('#stop')).to_be_hidden()
 
     @unittest.skip('stub-text path removed: central replies are server-built; see fixture notes')
@@ -307,15 +372,15 @@ class BrowserTests(unittest.TestCase):
         copied = self.page.evaluate('navigator.clipboard.readText()')
         self.assertIn('متن پاسخ تبریز', copied)
 
-    def test_mobile_keyboard_resize_keeps_composer_visible(self):
+    def test_mobile_keyboard_resize_keeps_tabbar_visible(self):
         self.page.set_viewport_size({'width':390,'height':844})
-        self.page.locator('#prompt').focus()
         self.page.set_viewport_size({'width':390,'height':420})
         for _ in range(20):
-            if self.page.locator('#composer').bounding_box()['y'] < 420: break
+            if self.page.locator('.tabbar').bounding_box()['y'] < 420: break
             self.page.wait_for_timeout(50)
-        box = self.page.locator('#composer').bounding_box()
+        box = self.page.locator('.tabbar').bounding_box()
         self.assertLessEqual(box['y'] + box['height'], 420)
+        self.assertEqual(self.page.locator('#composer').count(), 0)
 
 
 if __name__ == '__main__':

@@ -12,11 +12,7 @@
   // service_context maps only these two routes to the central workspace.
   const central = /^\/ai-chat(?:\/organization)?\/?$/.test(location.pathname);
   const area = $('scroll-area');
-  const input = $('prompt');
   const list = $('messages');
-  const composer = $('composer');
-  const welcome = $('welcome');
-  const sendButton = $('send');
   const stopButton = $('stop');
   const newChatButton = $('new-chat');
   const toBottomButton = $('to-bottom');
@@ -165,7 +161,12 @@
   const revealedResultCodes = new Set();
   const animatedResultCodes = new Set();
   let suppressNextBottom = false;
+  let pendingNextCardScroll = false;
   let pendingBatchToken = '';
+  // The label whose choice button was just clicked. render()/updateControls()
+  // use it to give ONLY that button the loading shimmer while the other
+  // buttons of the same step stay completely still.
+  let pendingChoiceLabel = '';
 
   function isSearchTrigger(text) {
     return SEARCH_TRIGGER_TEXTS.includes(String(text || '').replace(/^✓\s*/, ''));
@@ -175,6 +176,37 @@
     const clean = String(text || '').replace(/^✓\s*/, '');
     return NEXT_PAGE_LABELS.includes(clean) || clean === NEXT_PROPERTY_LABEL
       || (clean.startsWith('مشاهده') && clean.includes('پیشنهاد'));
+  }
+
+  function cleanChoiceLabel(text) {
+    return String(text || '').replace(/^\s*✓\s*/, '').trim();
+  }
+  function choicesPending(article) {
+    return article && article.classList.contains('is-choices-pending');
+  }
+  function markChoicesPending(article) {
+    if (!article) return;
+    article.classList.add('is-choices-pending');
+  }
+  function clearChoicesPending(article) {
+    if (!article) return;
+    article.classList.remove('is-choices-pending');
+  }
+  // Shimmer ONLY the clicked button (its label will be the next user
+  // message, or is already the pending label). Every other button in the
+  // group keeps its exact look; nothing else on the page animates.
+  function applyPendingChoiceState(scope) {
+    const root = scope || document;
+    const clicked = pendingChoiceLabel ? cleanChoiceLabel(pendingChoiceLabel) : '';
+    root.querySelectorAll('.flow-choice').forEach((btn) => {
+      const label = cleanChoiceLabel(btn.querySelector('.flow-choice-label')?.textContent || '');
+      const isClicked = Boolean(clicked) && label === clicked;
+      btn.classList.toggle('is-pending-click', isClicked);
+      btn.classList.toggle('is-selected', isClicked || btn.classList.contains('is-selected'));
+      if (isClicked) {
+        btn.setAttribute('aria-pressed', 'true');
+      }
+    });
   }
 
   // The 6→4→2 pyramid is gone. Old conversations may still carry its
@@ -423,11 +455,26 @@
   };
 
   const notice = (text) => {
-    const noticeElement = $('notice');
+    announce(text);
+  };
 
-    if (noticeElement) {
-      noticeElement.textContent = text;
-    }
+  const mainMenuRow = document.querySelector('.main-menu-row');
+  const pageLoader = $('page-loader');
+  let loaderHidden = false;
+  const syncMainMenuVisibility = () => {
+    const hasUserStep = messages.some((m) => m.role === 'user');
+    const row = mainMenuRow;
+    const btn = $('main-menu');
+    if (row) row.style.display = hasUserStep ? '' : 'none';
+    if (btn) btn.hidden = !hasUserStep;
+    const appEl = document.querySelector('.app');
+    if (appEl) appEl.classList.toggle('has-user-step', hasUserStep);
+  };
+  const hidePageLoader = () => {
+    if (loaderHidden || !pageLoader) return;
+    loaderHidden = true;
+    pageLoader.classList.add('is-done');
+    window.setTimeout(() => pageLoader.remove(), 450);
   };
 
   const el = (tag, text, className) => {
@@ -838,36 +885,16 @@
      --------------------------------------------------------- */
 
   function updateControls() {
-    if (!input) {
-      return;
-    }
-
-    const textLocked = busy || actionOnlyInput;
-
-    if (sendButton) {
-      sendButton.disabled =
-        !ready ||
-        contactRequired ||
-        textLocked ||
-        !input.value.trim();
-
-      sendButton.hidden = textLocked;
-    }
-
-    input.disabled = !ready || contactRequired || textLocked;
     const start = central && !messages.some(m => m.role === 'user') && !!area.querySelector('.portrait');
     const wasStart = area.classList.contains('at-start');
     area.classList.toggle('at-start', start);
-    const parent = start && input.disabled ? area : area.parentElement;
-    if (dock.parentElement !== parent) parent.append(dock);
-    if (start && !wasStart) area.scrollTop = 0;
-    input.placeholder = actionOnlyInput && !busy ? ACTION_ONLY_PLACEHOLDER : DEFAULT_PLACEHOLDER;
-    input.setAttribute('aria-disabled', String(input.disabled));
-    if (composer) composer.classList.toggle('is-action-only', actionOnlyInput && !busy);
-
-    if (stopButton) {
-      stopButton.hidden = !controller;
+    if (dock) {
+      const parent = area.parentElement;
+      if (dock.parentElement !== parent) parent.insertBefore(dock, document.querySelector('.tabbar'));
     }
+    if (start && !wasStart) area.scrollTop = 0;
+
+    if (stopButton) stopButton.hidden = !busy;
 
     if (newChatButton) {
       newChatButton.disabled = !ready || busy;
@@ -882,6 +909,7 @@
     document.querySelectorAll('.flow-choice').forEach((button) => {
       button.disabled = !ready || contactRequired || busy;
     });
+    if (busy) applyPendingChoiceState(document);
 
     document.querySelectorAll('.region-selector button, .region-selector input, .budget-range-selector button, .budget-range-selector input').forEach((control) => {
       control.disabled = !ready || contactRequired || busy || regionConfirming || budgetConfirming;
@@ -1007,33 +1035,39 @@
   // All remote photos go through our own server: the provider CDN is not
   // reachable for every visitor (it needs a VPN), our server is.
   const MEDIA_PROXY_PATH = '/ai-chat/media?src=';
+  // Card covers ask the proxy for a small copy; the gallery asks for the
+  // full photo. Small bytes paint the list much sooner.
+  const CARD_IMAGE_WIDTH = 800;
+  const THUMB_IMAGE_WIDTH = 320;
+  const GALLERY_IMAGE_WIDTH = 1200;
 
-  function mediaUrl(url) {
+  function mediaUrl(url, width) {
     const value = String(url == null ? '' : url).trim();
     if (!value) return '';
+    const size = width ? `&w=${width}` : '';
     if (value.startsWith(MEDIA_PROXY_PATH)) return value;
     if (value.startsWith('data:') || value.startsWith('blob:') || value.startsWith('/static/')) return value;
     if (!/^https?:\/\//i.test(value)) return value;
-    return MEDIA_PROXY_PATH + encodeURIComponent(value);
+    return MEDIA_PROXY_PATH + encodeURIComponent(value) + size;
   }
 
-  function getCardImages(card) {
+  function getCardImages(card, width) {
     if (Array.isArray(card.images)) {
-      return card.images.filter(Boolean).slice(0, 8).map(mediaUrl);
+      return card.images.filter(Boolean).slice(0, 8).map((url) => mediaUrl(url, width));
     }
 
     if (card.image_url) {
-      return [mediaUrl(card.image_url)];
+      return [mediaUrl(card.image_url, width)];
     }
 
     return [];
   }
 
-  function getCardThumbnails(card) {
+  function getCardThumbnails(card, width) {
     // Cards render the provider thumbnail (Phase 11); the gallery/dialog
     // keeps using the main images from getCardImages().
     if (Array.isArray(card.thumbnails)) {
-      return card.thumbnails.filter(Boolean).slice(0, 8).map(mediaUrl);
+      return card.thumbnails.filter(Boolean).slice(0, 8).map((url) => mediaUrl(url, width));
     }
     return [];
   }
@@ -1501,7 +1535,7 @@
     const thumbs = $('property-lightbox-thumbs');
     if (!thumbs) return;
     thumbs.replaceChildren();
-    const cardThumbs = getCardThumbnails(lightboxCard);
+    const cardThumbs = getCardThumbnails(lightboxCard, THUMB_IMAGE_WIDTH);
     lightboxImages.forEach((url, index) => {
       const btn = el('button', undefined, 'thumb-btn');
       btn.type = 'button';
@@ -2148,7 +2182,7 @@
       // received" while the property data is already on screen.
       fillGallerySections(merged);
       const originals = (Array.isArray(details.images) && details.images.length)
-        ? details.images.filter(Boolean).map(mediaUrl)
+        ? details.images.filter(Boolean).map((url) => mediaUrl(url, GALLERY_IMAGE_WIDTH))
         : lightboxImages;
       if (originals.length && originals.join('|') !== lightboxImages.join('|')) {
         setTour(false);
@@ -2173,6 +2207,8 @@
     const token = ++lightboxDetailsToken;
     lightboxImages = (images || []).filter(Boolean);
     lightboxCard = card || null;
+    // هر آگهی که گالری‌اش باز شود، در هیستوری می‌ماند.
+    recordHistory(lightboxCard);
     lightboxOpener = opener || null;
     lightboxIndex = lightboxImages.length
       ? Math.max(0, Math.min(Number(index) || 0, lightboxImages.length - 1))
@@ -2200,12 +2236,16 @@
     if (!imageLightbox.open) {
       imageLightbox.showModal();
       history.pushState({chatGallery:true}, '');
-      const from = opener.closest('.property-card').querySelector('.property-card-media').getBoundingClientRect();
-      const to = imageLightbox.getBoundingClientRect();
-      if (!reduced.matches) imageLightbox.animate([
-        {transformOrigin:'top left', transform:'translate(' + (from.x-to.x) + 'px,' + (from.y-to.y) + 'px) scale(' + from.width/to.width + ',' + from.height/to.height + ')'},
-        {transformOrigin:'top left', transform:'none'}
-      ], {duration:320, easing:'cubic-bezier(.22,1,.36,1)'});
+            const origin = opener && opener.closest ? opener.closest('.property-card') : null;
+      const media = origin ? origin.querySelector('.property-card-media') : null;
+      if (media && !reduced.matches) {
+        const from = media.getBoundingClientRect();
+        const to = imageLightbox.getBoundingClientRect();
+        imageLightbox.animate([{
+          transformOrigin:'top left', transform:'translate(' + (from.x-to.x) + 'px,' + (from.y-to.y) + 'px) scale(' + from.width/to.width + ',' + from.height/to.height + ')'},
+          {transformOrigin:'top left', transform:'none'}
+        ], {duration:320, easing:'cubic-bezier(.22,1,.36,1)'});
+      }
     }
     if (lightboxCard && lightboxCard.code) loadLightboxDetails(String(lightboxCard.code), token);
   }
@@ -2394,6 +2434,7 @@
         await api('contact', {method: 'POST', body: JSON.stringify({name, mobile})});
         if ($('contact-name')) $('contact-name').value = name;
         if ($('contact-mobile')) $('contact-mobile').value = mobile;
+        storeContact(name, mobile);
       }
       const done = await confirmVisitRequest(note);
       if (done) {
@@ -2499,15 +2540,28 @@
         showVisitHint();
         return;
       }
-      if (isSearchTrigger(label) && !isNextPageLabel(label)) {
-        button.classList.add('is-loading');
-        text.textContent = 'در حال جست‌وجو…';
-      } else {
-        button.classList.add('is-selected');
-        button.setAttribute('aria-pressed', 'true');
-      }
+      const article = button.closest('.message');
+      pendingChoiceLabel = cleanChoiceLabel(label);
+      markChoicesPending(article);
+      document.querySelectorAll('.flow-choice').forEach((sibling) => {
+        sibling.classList.remove('is-loading');
+        if (sibling !== button) sibling.style.animation = 'none';
+      });
+      button.classList.remove('is-loading');
+      button.classList.add('is-pending-click', 'is-selected');
+      button.setAttribute('aria-pressed', 'true');
       button.disabled = true;
+      follow = true;
       send(label);
+      window.requestAnimationFrame(() => {
+        const fresh = (article && article.querySelector('.flow-choice.is-pending-click'))
+          || document.querySelector('.flow-choice.is-pending-click');
+        if (fresh) fresh.scrollIntoView({
+          block: 'nearest',
+          behavior: reduced.matches ? 'instant' : 'smooth'
+        });
+        else bottom();
+      });
     });
     return button;
   }
@@ -2541,6 +2595,7 @@
     heart: 'M12 21 3 12C-2 5 7 0 12 6c5-6 14-1 9 6z',
     visit: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5',
     doc: 'M4 2h11l5 5v15H4zM15 2v6h5M8 12h8m-8 4h8',
+    photo: 'M4 8h3l2-2.5h6L17 8h3v11H4zM12 10.4a3.1 3.1 0 1 0 0 6.2 3.1 3.1 0 0 0 0-6.2z',
     next: 'M22 12H2m7-7-7 7 7 7'
   };
 
@@ -2714,12 +2769,15 @@
           image.classList.add('is-loaded');
           media.classList.remove('is-media-loading');
         });
-        const mainUrl = String(images[0] || '');
-        const thumbUrl = String(getCardThumbnails(card)[0] || '');
+        // The full photo, shrunk by our server: the provider thumbnail is
+        // small and looks soft on the card. It is only the fallback.
+        const thumbUrl = String(getCardThumbnails(card, CARD_IMAGE_WIDTH)[0] || '');
+        const mainUrl = String(getCardImages(card, CARD_IMAGE_WIDTH)[0] || '');
         const coverUrl = mainUrl || thumbUrl;
+        const fallbackUrl = thumbUrl && mainUrl && mainUrl !== thumbUrl ? thumbUrl : '';
         image.addEventListener('error', () => {
-          if (thumbUrl && image.getAttribute('src') !== thumbUrl) {
-            image.src = thumbUrl;
+          if (fallbackUrl && image.getAttribute('src') !== fallbackUrl) {
+            image.src = fallbackUrl;
             return;
           }
           media.classList.add('is-empty');
@@ -2771,8 +2829,8 @@
         event.stopPropagation();
         openVisitDialog(card);
       });
-      const details = el('button', 'جزئیات آگهی', 'listing-open');
-      details.prepend(icon('doc'));
+      const details = el('button', 'دیدن تصاویر', 'listing-open');
+      details.prepend(icon('photo'));
       actions.append(likeBtn, visitBtn, details);
       const hasNextProperty = Array.isArray(message._buttons)
         && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)
@@ -2786,6 +2844,9 @@
           if (busy || nextBtn.disabled) return;
           nextBtn.disabled = true;
           nextBtn.classList.add('is-loading');
+          // The reply adds one more card to the run; scroll to that card,
+          // not to the top of the page.
+          pendingNextCardScroll = true;
           send(NEXT_PROPERTY_LABEL);
         };
       } else {
@@ -2799,7 +2860,7 @@
       actions.append(nextBtn);
       body.append(actions, feedbackEl);
       item.append(media, body);
-      const openGallery = (event) => showLightbox(images, 0, card, event.currentTarget);
+      const openGallery = (event) => showLightbox(getCardImages(card, GALLERY_IMAGE_WIDTH), 0, card, event.currentTarget);
       details.onclick = media.onclick = openGallery;
       media.onkeydown = event => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -3612,15 +3673,24 @@
         if (!content.querySelector('.typing') && !content.querySelector('.search-loading')) {
           content.replaceChildren(isSearchPending(message) ? createSearchLoading() : createTyping());
         }
-      } else if ((Array.isArray(message.cards) && message.cards.length) || mergedEntry) {
+      } else if ((Array.isArray(message.buttons) && message.buttons.length) || (Array.isArray(message.cards) && message.cards.length) || mergedEntry) {
         content.querySelector('.search-loading')?.remove();
         content.querySelector('.typing')?.remove();
         if (!mergedEntry) content.textContent = '';
+      } else if (Array.isArray(message.buttons) && message.buttons.length) {
+        content.textContent = '';
       } else {
         content.textContent = 'پاسخی دریافت نشد.';
       }
 
-      updateActions(article, message);
+      if (message.role === 'assistant' && !String(message.content || '').trim()
+          && Array.isArray(message.buttons) && message.buttons.length
+          && !(Array.isArray(message.cards) && message.cards.length)) {
+        const staleActions = article.querySelector('.actions');
+        if (staleActions) staleActions.remove();
+      } else {
+        updateActions(article, message);
+      }
     }
 
     article.classList.toggle('is-responding', message.role === 'assistant' && message.status === 'generating');
@@ -3677,6 +3747,10 @@
       }
     } else if (message.role === 'assistant' && (mergedEntry || (Array.isArray(message.cards) && message.cards.length))) {
       if (choices) choices.remove();
+      clearChoicesPending(article);
+      if (pendingChoiceLabel && messages.some((m) => m.role === 'user' && cleanChoiceLabel(m.content) === pendingChoiceLabel)) {
+        // keep label until answer finishes; new step has no choice box yet
+      }
       if (regionBox) regionBox.remove();
       if (budgetBox) budgetBox.remove();
     } else if (message.role === 'assistant' && Array.isArray(effectiveButtons) && effectiveButtons.length) {
@@ -3716,28 +3790,46 @@
         }
         button.disabled = busy;
         button.addEventListener('click', () => {
-          if (isSearchTrigger(cleanLabel) && !isNextPageLabel(cleanLabel)) {
-            button.classList.add('is-loading');
-            text.textContent = 'در حال جست‌وجو…';
-            button.disabled = true;
-          } else {
-            button.classList.add('is-selected');
-            button.setAttribute('aria-pressed', 'true');
-          }
+          // Freeze the group: only THIS button shows the loading shimmer.
+          // No animation-delay entrance is replayed, no other button moves.
+          pendingChoiceLabel = cleanLabel;
+          markChoicesPending(article);
+          choices.querySelectorAll('.flow-choice').forEach((sibling) => {
+            sibling.classList.remove('is-loading');
+            if (sibling !== button) sibling.style.animation = 'none';
+          });
+          button.classList.remove('is-loading');
+          button.classList.add('is-pending-click', 'is-selected');
+          button.setAttribute('aria-pressed', 'true');
+          button.disabled = true;
+          follow = true;
           send(label);
+          // After send() pushed the user message and re-rendered, scroll the
+          // page to the new turn so the loading state is in view.
+          window.requestAnimationFrame(() => {
+            const fresh = article.querySelector('.flow-choice.is-pending-click')
+              || article.querySelector('.flow-choice.is-selected');
+            if (fresh) fresh.scrollIntoView({
+              block: 'nearest',
+              behavior: reduced.matches ? 'instant' : 'smooth'
+            });
+            else bottom();
+          });
         });
-        button.style.animationDelay = (40 * index) + 'ms';
         choices.append(button);
       });
+      if (choicesPending(article)) {
+        choices.querySelectorAll('.flow-choice').forEach((btn) => {
+          btn.style.animation = 'none';
+        });
+        applyPendingChoiceState(article);
+      }
     } else {
       if (choices) choices.remove();
       if (regionBox && !(message.role === 'assistant' && isRegionMessage(message))) regionBox.remove();
       if (budgetBox && !(message.role === 'assistant' && isBudgetMessage(message))) budgetBox.remove();
     }
 
-    if (welcome) {
-      welcome.hidden = messages.length > 0;
-    }
   }
 
   /* ---------------------------------------------------------
@@ -3752,8 +3844,13 @@
       actionOnlyInput = state.input_mode === 'action_only';
     }
     contactRequired = Boolean(state.contact_required);
-    if (contactRequired && !(scriptedFlowEnabled && state.intro_pending)) openContactDialog();
-    else closeContactDialog();
+    if (contactRequired && !(scriptedFlowEnabled && state.intro_pending)) {
+      const savedContact = readStoredContact();
+      if (savedContact.name && savedContact.mobile) autoRegisterContact();
+      else openContactDialog();
+    } else {
+      closeContactDialog();
+    }
     messages = Array.isArray(state.messages)
       ? state.messages
       : [];
@@ -3783,9 +3880,8 @@
         resultsSeenCards.set(item.id, new Set(list.map((card) => String(card.code || '')).filter(Boolean)));
       }
     });
-    if (welcome) {
-      welcome.hidden = messages.length > 0;
-    }
+    syncMainMenuVisibility();
+    hidePageLoader();
 
     if (follow && !willReveal) {
       bottom();
@@ -3859,6 +3955,7 @@
       sync(state);
 
       ready = true;
+      hidePageLoader();
       busy = Boolean(state.active);
 
       if (state.active) {
@@ -3920,9 +4017,10 @@
             mobile
           })
         });
+        storeContact(name, mobile);
         await load();
         closeContactDialog();
-        if (!contactRequired) input.focus();
+        void contactRequired;
       } catch (error) {
         contactError.textContent = error.message;
       } finally {
@@ -3936,14 +4034,6 @@
      --------------------------------------------------------- */
 
   function resizeInput() {
-    if (!input) {
-      return;
-    }
-
-    input.style.height = 'auto';
-    input.style.height =
-      `${Math.min(input.scrollHeight, 160)}px`;
-
     updateControls();
   }
 
@@ -4058,8 +4148,6 @@
     messages.push(answer);
     sync({messages});
 
-    input.value = '';
-    resizeInput();
     updateControls();
 
     try {
@@ -4233,10 +4321,8 @@
       if (!started) {
         sync({messages: previousMessages});
 
-        if (!retry) {
-          input.value = normalizedText;
-          resizeInput();
-        }
+        void retry;
+        void normalizedText;
       }
       if (/نام و شماره|ابتدا نام|contact_required|ثبت کنید/.test(error.message || '')) {
         contactRequired = true;
@@ -4277,6 +4363,20 @@
         }
       });
 
+      if (pendingNextCardScroll) {
+        pendingNextCardScroll = false;
+        const lastCard = started
+          ? [...document.querySelectorAll('#messages .property-card')].pop()
+          : null;
+        if (lastCard) {
+          suppressNextBottom = true;
+          window.requestAnimationFrame(() => lastCard.scrollIntoView({
+            block: 'center',
+            behavior: reduced.matches ? 'instant' : 'smooth'
+          }));
+        }
+      }
+
       if (started && done) notice('');
       updateControls();
 
@@ -4288,6 +4388,16 @@
 
       if (isNextPage && started && done) {
         pendingBatchToken = '';
+      }
+      if (done) {
+        pendingChoiceLabel = '';
+        document.querySelectorAll('.message.is-choices-pending').forEach((node) => {
+          node.classList.remove('is-choices-pending');
+          node.querySelectorAll('.flow-choice').forEach((btn) => {
+            btn.classList.remove('is-pending-click');
+            btn.style.animation = '';
+          });
+        });
       }
       if (follow && suppressNextBottom) {
         suppressNextBottom = false;
@@ -4303,42 +4413,12 @@
      رویدادهای فرم
      --------------------------------------------------------- */
 
-  if (composer) {
-    composer.addEventListener('submit', (event) => {
-      event.preventDefault();
-      if (busy || actionOnlyInput) {
-        notice(actionOnlyInput && !busy
-          ? 'برای ادامه، یکی از گزینه‌های نمایش‌داده‌شده را انتخاب کن.'
-          : 'یک لحظه صبر کن؛ پاسخ در حال آماده‌شدن است…');
-        return;
-      }
-      send(input.value);
-    });
-  }
-
-  if (input) {
-    input.addEventListener('input', resizeInput);
-
-    input.addEventListener('keydown', (event) => {
-      if (
-        event.key === 'Enter' &&
-        !event.shiftKey &&
-        !event.isComposing
-      ) {
-        event.preventDefault();
-        if (busy || actionOnlyInput) return;
-        send(input.value);
-      }
-    });
-  }
-
   document
     .querySelectorAll('[data-prompt]')
     .forEach((button) => {
       button.addEventListener('click', () => {
-        input.value = button.dataset.prompt || '';
-        resizeInput();
-        input.focus();
+        if (busy || actionOnlyInput) return;
+        send(button.dataset.prompt || '');
       });
     });
 
@@ -4385,7 +4465,6 @@
   if (newChatButton && resetDialog) {
     newChatButton.addEventListener('click', () => {
       if (!messages.length) {
-        input.focus();
         return;
       }
 
@@ -4425,16 +4504,221 @@
           method: 'DELETE'
         });
 
+        autoContactState = 'idle';
         sync({messages: []});
-        input.value = '';
         resizeInput();
 
         await load();
 
-        input.focus();
         announce('گفت‌وگوی جدید آغاز شد.');
       } catch (error) {
         notice(error.message);
+      }
+    });
+  }
+
+  /* ---------------------------------------------------------
+     تب‌های پایین: چت، بازدیدها، پروفایل
+     --------------------------------------------------------- */
+
+  const CONTACT_STORAGE_KEY = 'advisor24-ai-chat-contact-v1';
+  const tabBar = document.querySelector('.tabbar');
+  const tabPanels = {visits: $('panel-visits'), profile: $('panel-profile')};
+  let autoContactState = 'idle';
+
+  const VISIT_STATUS_LABELS = {
+    pending_assignment: 'در انتظار تخصیص کارشناس',
+    assigned: 'در انتظار هماهنگی',
+    completed: 'هماهنگ شده'
+  };
+
+  // اگر نام و شماره قبلاً در همین مرورگر ذخیره شده باشد، در گفت‌وگوی
+  // جدید بی‌صدا ثبت می‌شود و دوباره از کاربر پرسیده نمی‌شود.
+  function autoRegisterContact() {
+    if (autoContactState !== 'idle') return;
+    const contact = readStoredContact();
+    if (!contact.name || !contact.mobile) return;
+    autoContactState = 'running';
+    api('contact', {method: 'POST', body: JSON.stringify(contact)})
+      .then(() => {
+        autoContactState = 'done';
+        return load();
+      })
+      .catch(() => {
+        autoContactState = 'failed';
+        openContactDialog();
+      });
+  }
+
+  function storeContact(name, mobile) {
+    const next = {name: String(name || ''), mobile: String(mobile || '')};
+    if (!next.name && !next.mobile) return;
+    try {
+      localStorage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(next));
+    } catch (_) { /* ذخیره‌سازی مرورگر در دسترس نیست */ }
+  }
+
+  function readStoredContact() {
+    try {
+      const data = JSON.parse(localStorage.getItem(CONTACT_STORAGE_KEY) || 'null');
+      return {name: String(data && data.name || ''), mobile: String(data && data.mobile || '')};
+    } catch (_) {
+      return {name: '', mobile: ''};
+    }
+  }
+
+  function tabRow(label, value) {
+    const row = el('div', undefined, 'tab-row');
+    row.append(el('span', label), el('b', value));
+    return row;
+  }
+
+  function renderProfilePanel() {
+    const box = $('profile-rows');
+    if (!box) return;
+    const contact = readStoredContact();
+    if (!contact.name && !contact.mobile) {
+      box.replaceChildren(el('p', 'اطلاعات تماس ثبت نشده. در گفت‌وگو نام و شماره‌ات را وارد کن.', 'tab-empty'));
+      return;
+    }
+    box.replaceChildren(
+      tabRow('نام', contact.name || 'ثبت نشده'),
+      tabRow('موبایل', contact.mobile ? faDigits(contact.mobile) : 'ثبت نشده')
+    );
+  }
+
+  /* ---------------------------------------------------------
+     هیستوری: آگهی‌های دیده شده + بازدیدهای ثبت شده
+     --------------------------------------------------------- */
+
+  const HISTORY_KEY = 'advisor24-ai-chat-history-v1';
+  const HISTORY_LIMIT = 40;
+
+  function readHistory() {
+    try {
+      const data = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+      return Array.isArray(data) ? data.filter((item) => item && item.code) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function recordHistory(card) {
+    if (!card || !card.code) return;
+    const raw = Array.isArray(card.images) && card.images.length
+      ? card.images[0]
+      : (card.image_url || card.thumbnail || '');
+    const entry = {
+      code: String(card.code),
+      title: displayPropertyTitle(card),
+      price: cardPriceText(card),
+      image: raw ? String(raw) : '',
+      at: Date.now()
+    };
+    const list = readHistory().filter((item) => String(item.code) !== entry.code);
+    list.unshift(entry);
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, HISTORY_LIMIT)));
+    } catch (_) { /* ذخیره‌سازی مرورگر در دسترس نیست */ }
+  }
+
+  function historyRow(entry) {
+    const row = el('button', undefined, 'history-item');
+    row.type = 'button';
+    if (entry.image) {
+      const image = document.createElement('img');
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.alt = '';
+      image.src = mediaUrl(entry.image, THUMB_IMAGE_WIDTH);
+      row.append(image);
+    }
+    const text = el('div', undefined, 'history-text');
+    text.append(el('b', entry.title || 'آگهی ملکی'), el('span', entry.price || 'بدون قیمت'));
+    row.append(text);
+    row.addEventListener('click', () => {
+      const card = {code: entry.code, title: entry.title, price_text: entry.price, image_url: entry.image};
+      showLightbox(getCardImages(card, GALLERY_IMAGE_WIDTH), 0, card, null);
+    });
+    return row;
+  }
+
+  async function renderHistoryPanel() {
+    const box = $('visit-list');
+    if (!box) return;
+    const viewed = readHistory();
+    const blocks = [
+      el('h3', 'آگهی‌های دیده شده', 'tab-subtitle'),
+      ...(viewed.length
+        ? viewed.slice(0, HISTORY_LIMIT).map(historyRow)
+        : [el('p', 'هنوز آگهی‌ای را باز نکردی.', 'tab-empty')])
+    ];
+    try {
+      const response = await api('organization/visit-selections/request-status');
+      const data = await response.json();
+      const request = data && data.request;
+      if (request) {
+        blocks.push(el('h3', 'بازدید ثبت شده', 'tab-subtitle'));
+        blocks.push(tabRow('وضعیت', VISIT_STATUS_LABELS[request.status] || 'ثبت شد'));
+        blocks.push(tabRow('تعداد فایل', faDigits(request.items || 0)));
+        const created = Number(request.created_at) * 1000;
+        if (created) {
+          blocks.push(tabRow('تاریخ ثبت', faDigits(new Date(created).toLocaleDateString('fa-IR'))));
+        }
+      }
+    } catch (_) { /* وضعیت بازدید در دسترس نیست؛ هیستوری نمایش داده می‌شود */ }
+    box.replaceChildren(...blocks);
+  }
+
+  function setTab(next) {
+    const active = next === 'visits' || next === 'profile' ? next : 'chat';
+    if (tabBar) {
+      tabBar.dataset.active = active;
+      tabBar.querySelectorAll('.tab').forEach((button) => {
+        const on = button.dataset.tab === active;
+        button.classList.toggle('is-active', on);
+        button.setAttribute('aria-selected', String(on));
+      });
+    }
+    Object.keys(tabPanels).forEach((name) => {
+      if (tabPanels[name]) tabPanels[name].hidden = name !== active;
+    });
+    const appEl = document.querySelector('.app');
+    if (appEl) appEl.classList.toggle('tabs-open', active !== 'chat');
+    if (active === 'visits') renderHistoryPanel();
+    if (active === 'profile') renderProfilePanel();
+    if (active === 'chat' && follow) bottom();
+  }
+
+  if (tabBar) {
+    tabBar.addEventListener('click', (event) => {
+      const button = event.target.closest('.tab');
+      if (button) setTab(button.dataset.tab);
+    });
+  }
+
+  /* ---------------------------------------------------------
+     منوی اصلی: برگشت به منوی اولیه گفت‌وگو (خرید/فروش/اجاره)
+     --------------------------------------------------------- */
+
+  const mainMenuButton = $('main-menu');
+
+  if (mainMenuButton) {
+    mainMenuButton.addEventListener('click', async () => {
+      if (mainMenuButton.disabled) return;
+      mainMenuButton.disabled = true;
+      if (controller) controller.abort();
+      window.clearTimeout(poll);
+      try {
+        await api('main-menu', {method: 'POST', body: JSON.stringify({})});
+        await load();
+        area.scrollTop = 0;
+        follow = true;
+        announce('منوی اصلی گفت‌وگو باز شد.');
+      } catch (error) {
+        notice(error.message);
+      } finally {
+        mainMenuButton.disabled = false;
       }
     });
   }

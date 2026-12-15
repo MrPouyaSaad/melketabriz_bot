@@ -7,8 +7,8 @@
   <script>(function(){try{var t=localStorage.getItem("advisor24-ai-chat-theme-v1");if(t!=="dark"&&t!=="light")t="light";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#0f1621":"#f2f5f9");}catch(e){document.documentElement.dataset.theme="light";}})();</script>
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-33">
-  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-33"></script>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-34">
+  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-34"></script>
 </head>
 <body class="chat-v2">
   <div class="app">
@@ -44,6 +44,16 @@
       </div>
     </main>
 
+    <section id="panel-campaigns" class="tab-panel" hidden aria-labelledby="panel-campaigns-title">
+      <div class="tab-panel-head">
+        <span class="tab-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 10v4h3l7 5V5L7 10H4z"/><path d="M17.5 9a4.5 4.5 0 0 1 0 6M19.8 6.8a8 8 0 0 1 0 10.4"/></svg></span>
+        <div class="tab-panel-head-text">
+          <h2 id="panel-campaigns-title">کمپین‌ها</h2>
+          <p>به‌زودی</p>
+        </div>
+      </div>
+    </section>
+
     <section id="panel-visits" class="tab-panel" hidden aria-labelledby="panel-visits-title">
       <div class="tab-panel-head">
         <span class="tab-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M6.5 3.8v16.4"/><circle cx="6.5" cy="6.4" r="2.2"/><circle cx="6.5" cy="12" r="2.2"/><circle cx="6.5" cy="17.6" r="2.2"/><path d="M11.2 6.4H19M11.2 12h5.4M11.2 17.6h7.8"/></svg></span>
@@ -78,6 +88,9 @@
     <nav class="tabbar" data-active="chat" role="tablist" aria-label="بخش‌های دستیار">
         <button class="tab is-active" type="button" role="tab" data-tab="chat" aria-selected="true" aria-label="چت" title="چت">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8A2.5 2.5 0 0 1 17.5 16H9l-4.2 3.6c-.4.3-1 .1-1-.4z"/><path d="M8.8 8.4 12 6.1l3.2 2.3"/><path d="M10 8v3.2M14 8v3.2M10 11.2h4"/></svg><span class="tab-label">چت</span>
+        </button>
+        <button class="tab" type="button" role="tab" data-tab="campaigns" aria-selected="false" aria-label="کمپین‌ها" title="کمپین‌ها">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 10v4h3l7 5V5L7 10H4z"/><path d="M17.5 9a4.5 4.5 0 0 1 0 6M19.8 6.8a8 8 0 0 1 0 10.4"/></svg><span class="tab-label">کمپین‌ها</span>
         </button>
         <button class="tab" type="button" role="tab" data-tab="visits" aria-selected="false" aria-label="فعالیت‌های شما" title="فعالیت‌های شما">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.5 3.8v16.4"/><circle cx="6.5" cy="6.4" r="2.2"/><circle cx="6.5" cy="12" r="2.2"/><circle cx="6.5" cy="17.6" r="2.2"/><path d="M11.2 6.4H19M11.2 12h5.4M11.2 17.6h7.8"/></svg><span class="tab-label">فعّالیت‌ها</span>

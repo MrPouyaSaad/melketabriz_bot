@@ -2788,7 +2788,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   function listingOverlay(card, media, body) {
     const stack = el('div', undefined, 'listing-stack');
-    let title = faDigits(card.title || 'آگهی ملکی');
+    let title = faDigits(card.title || 'آگهی ملکی').replace(/مسکونی/g, '').replace(/\s{2,}/g, ' ').trim();
     if (card.space && !title.includes('متر') && !title.includes(faDigits(card.space))) {
       title += ' ' + faDigits(card.space) + ' متری';
     }
@@ -4875,7 +4875,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   const CONTACT_STORAGE_KEY = 'advisor24-ai-chat-contact-v1';
   const tabBar = document.querySelector('.tabbar');
-  const tabPanels = {visits: $('panel-visits'), profile: $('panel-profile')};
+  const tabPanels = {campaigns: $('panel-campaigns'), visits: $('panel-visits'), profile: $('panel-profile')};
   let autoContactState = 'idle';
 
   const VISIT_STATUS_LABELS = {
@@ -5044,7 +5044,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   }
 
   function setTab(next) {
-    const active = next === 'visits' || next === 'profile' ? next : 'chat';
+    const active = next === 'campaigns' || next === 'visits' || next === 'profile' ? next : 'chat';
     if (tabBar) {
       tabBar.dataset.active = active;
       tabBar.querySelectorAll('.tab').forEach((button) => {

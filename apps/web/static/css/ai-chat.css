@@ -5438,3 +5438,15 @@ main::-webkit-scrollbar-track { background: transparent; }
 .chat-v2 .theme-switch{width:auto;height:auto;min-width:0;min-height:0;display:inline-flex;align-items:center;padding:2px;background:none;border:0}
 .chat-v2 .theme-switch svg{display:none}
 .chat-v2 .theme-switch:hover{background:none;border:0;color:var(--text)}
+
+/* Four bottom tabs: chat, campaigns, activities, profile */
+.chat-v2 .tabbar::before{width:calc((100% - 12px) / 4)}
+.chat-v2 .tabbar[data-active="visits"]::before{transform:translateX(-100%)}
+.chat-v2 .tabbar[data-active="campaigns"]::before{transform:translateX(-100%)}
+.chat-v2 .tabbar[data-active="profile"]::before{transform:translateX(-300%)}
+.chat-v2[dir="ltr"] .tabbar[data-active="campaigns"]::before,.chat-v2 .tabbar[data-active="campaigns"]:dir(ltr)::before{transform:translateX(100%)}
+.chat-v2[dir="ltr"] .tabbar[data-active="profile"]::before,.chat-v2 .tabbar[data-active="profile"]:dir(ltr)::before{transform:translateX(300%)}
+/* Share icon stays clear of the card title */
+.chat-v2 .property-card-media .share-card-icon-btn{top:10px;right:10px;width:34px;height:34px;min-width:34px;min-height:34px;background:color-mix(in srgb, black 42%, transparent);border-color:#ffffff2e;box-shadow:0 3px 10px #0005}
+.chat-v2 .property-card-media .share-card-icon-btn svg{width:15px;height:15px}
+.chat-v2 .property-card-media .property-card-title{padding-inline-end:52px}

@@ -48,6 +48,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "sessions.read",
             "sessions.revoke",
             "stats.read",
+            "campaigns.manage",
         }
     ),  # Phase 10: independent super-admin panel (enforced with MFA in auth).
     ROLE_MANAGER: frozenset(
@@ -59,6 +60,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "cases.followup",
             "roles.assign_advisor",
             "accounts.disable_advisor",
+            "campaigns.manage",
         }
     ),
     ROLE_ADVISOR: frozenset(

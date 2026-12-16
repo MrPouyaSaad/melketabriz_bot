@@ -378,6 +378,20 @@ def run_refresh(*, bot_id: str | None = None, scheduled_date: str | None = None)
         for current_bot, short_id, filters, environment in _eligible_links(bot_id):
             if link_cache.link_status(current_bot, short_id, filters, environment).get("status") not in {"ready", "ready_empty"}:
                 stale += 1
+        # Active AI Chat CRM campaigns use the same Link Builder cache and the
+        # same nightly run/lease; campaigns refresh after saved links.
+        try:
+            from core.ai_chat_crm_campaigns import refresh_due_campaigns
+            campaign_refreshed, campaign_failed, campaign_errors = refresh_due_campaigns(
+                heartbeat=lambda: _heartbeat(token))
+            refreshed += int(campaign_refreshed or 0)
+            failed += int(campaign_failed or 0)
+            for item in campaign_errors or []:
+                errors.append(str(item)[:240])
+        except Exception as exc:
+            record_log(level="WARNING", category="search_link_cache.nightly", bot_id=bot_id or "tenant_001",
+                       message="campaign nightly refresh skipped", technical_detail=exc)
+            errors.append("campaign refresh: " + str(exc)[:200])
         error_text = "; ".join(dict.fromkeys(errors))[:1000] or None
         finished = _now()
         with session_scope() as db:

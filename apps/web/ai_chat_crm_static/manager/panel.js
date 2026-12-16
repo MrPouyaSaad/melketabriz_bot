@@ -80,11 +80,12 @@ LOADERS.visits=loadVisits;
 async function loadConversations(){const el=$('list-conversations'); const {d}=await api('/api/manager/sections/conversations'); const items=d.items||[];
  el.innerHTML=items.length?items.map(c=>`<div class="note-row"><span dir="ltr">${esc(shortId(c.conversation_id))}</span> <span style="color:#A1A1AA">${dtFa(c.created_at)}</span> <span class="badge">${esc(c.outcome||'')}</span><div style="font-size:12px;color:#A1A1AA;margin-top:4px">مشتری: <span dir="ltr">${esc(shortId(c.customer_id))}</span></div><div class="row" style="margin-top:6px"><button class="btn small" onclick="openConv('${esc(c.conversation_id)}')">تاریخچه مکالمه</button></div></div>`).join(''):empty(d.source==='unavailable'?'منبع مکالمات در دسترس نیست.':'مکالمه‌ای ثبت نشده است.');}
 LOADERS.conversations=loadConversations;
-async function loadCampaigns(){const el=$('list-campaigns'); const {d}=await api('/api/manager/sections/campaigns'); const items=d.items||[];
- const form=`<div class="note-row"><b>ساخت کمپین و لینک</b><div class="row" style="margin-top:8px"><input id="campSlug" placeholder="اسلاگ (مثلاً norouz-1405)" dir="ltr"><input id="campTitle" placeholder="عنوان کمپین"><input id="campCode" placeholder="کد ملک (اختیاری)" dir="ltr"><button class="btn small" onclick="createCampaign()">ساخت</button></div></div>`;
- el.innerHTML=form+(items.length?items.map(c=>`<div class="note-row"><b>${esc(c.title||c.slug)}</b> <span class="badge b-s">${esc(c.status||'active')}</span><div dir="ltr" style="margin-top:6px;word-break:break-all">${esc(c.link||'')}</div><div style="font-size:12px;color:#A1A1AA;margin-top:4px">ساخته‌شده توسط ${esc(c.created_by||'')} · ${dtFa(c.created_at)}</div></div>`).join(''):empty('کمپینی ساخته نشده است.', 'با فرم بالا اولین کمپین را بسازید.'));}
-window.createCampaign=async()=>{const {r,d}=await api('/api/manager/campaigns',{method:'POST',body:JSON.stringify({slug:($('campSlug')||{}).value||'',title:($('campTitle')||{}).value||'',code:($('campCode')||{}).value||''})}); toast(r.ok?'کمپین ساخته شد.':'خطا: '+((d&&d.detail)||r.status)); if(r.ok)loadCampaigns();};
-LOADERS.campaigns=loadCampaigns;
+LOADERS.campaigns=function(){
+ var el=$('list-campaigns');
+ if(!el) return;
+ if(!window.AIChatCampaigns){ el.innerHTML='<div class="empty">ماژول کمپین بارگذاری نشد.</div>'; return; }
+ window.AIChatCampaigns.mount(el,{ apiPrefix:'/api/manager/campaigns', request:api, toast:toast, esc:esc, fa:fa, dt:dtFa, showCreators:false });
+};
 async function loadReports(){const el=$('list-reports'); const {d}=await api('/api/manager/sections/reports');
  el.innerHTML=d.ok?`<div class="note-row"><b>آمار واقعی مجموعه</b><div style="margin-top:8px;font-size:13px;line-height:2">مشتری یکتا: ${fa(d.customers)} · تقاضا: ${fa(d.demands)} · مکالمه: ${fa(d.open_conversations)} · بازدید کل: ${fa(d.visits_total)} · بازدید امروز: ${fa(d.visits_today)} · تقاضای بدون فایل: ${fa(d.without_files)}</div><div style="font-size:12px;color:#A1A1AA">وضعیت بازدیدها: ${esc(Object.entries(d.visit_status_counts||{}).map(([k,v])=>k+' = '+fa(v)).join('، ')||'—')}</div></div>`:empty('گزارش در دسترس نیست.');}
 LOADERS.reports=loadReports;

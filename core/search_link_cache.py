@@ -937,6 +937,58 @@ def prepare_all_link_pages(
             return public_status(failed)
 
 
+def read_snapshot_rows(
+    bot_id: str,
+    short_id: str,
+    filters: dict[str, Any],
+    environment: str = "production",
+) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """Read the active campaign snapshot without refreshing or checking TTL.
+
+    Campaign links must stay fast and keep serving the last complete generation
+    until the nightly or manual refresh atomically publishes a new one.
+    """
+    version = filter_version(filters)
+    manifest = _read_json(_manifest_path(bot_id, short_id))
+    generation = str((manifest or {}).get("generation") or "")
+    if generation:
+        path = _link_dir(bot_id, short_id) / "generations" / _safe(generation, "") / _snapshot_filename(1)
+    else:
+        path = _legacy_meta_path(bot_id, short_id, 1)
+    first = _read_json(path)
+    if not first or first.get("filter_version") != version:
+        return "not_prepared", [], {}
+    if str(first.get("environment") or environment) != str(environment):
+        return "not_prepared", [], {}
+    if first.get("status") not in {"ready", "ready_empty"}:
+        return str(first.get("status") or "not_prepared"), [], public_status(first)
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    try:
+        total_pages = max(1, int(first.get("total_pages") or 1))
+    except (TypeError, ValueError):
+        total_pages = 1
+    for page_number in range(1, total_pages + 1):
+        payload = first if page_number == 1 else _read_json(_meta_path(bot_id, short_id, page_number))
+        if not payload or payload.get("filter_version") != version:
+            return "not_prepared", [], {}
+        if payload.get("status") not in {"ready", "ready_empty"}:
+            return str(payload.get("status") or "not_prepared"), [], public_status(payload)
+        for row in payload.get("rows", []):
+            if not isinstance(row, dict):
+                continue
+            identity = str(row.get("code") or row.get("id") or "").strip()
+            if identity and identity in seen:
+                continue
+            if identity:
+                seen.add(identity)
+            rows.append(copy.deepcopy(row))
+    meta = public_status(first)
+    meta["result_count"] = len(rows)
+    meta["total_count"] = len(rows)
+    return ("ready" if rows else "ready_empty"), rows, meta
+
+
 def refresh_pending_search_links(max_links: int = 2, *, bot_ids: set[str] | None = None) -> int:
     """Worker tick: publish new or recently-used expired link pages."""
     candidates: list[tuple[str, str, dict[str, Any], str]] = []

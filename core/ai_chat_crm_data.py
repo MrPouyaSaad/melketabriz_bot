@@ -34,7 +34,7 @@ import re
 import sqlite3
 import time
 
-from sqlalchemy import Column, Integer, MetaData, String, Table, Text, and_, select
+from sqlalchemy import Boolean, Column, Integer, MetaData, String, Table, Text, and_, inspect, select, text as sql_text
 
 from core.ai_chat_store import CENTRAL_WORKSPACE
 
@@ -73,8 +73,53 @@ campaigns = Table(
     Column("code", String(64), nullable=False, default=""),
     Column("created_by", String(64), nullable=False, default=""),
     Column("created_at", Integer, nullable=False),
+    Column("short_id", String(40), nullable=True, index=True),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("filters_json", Text, nullable=False, server_default="{}"),
+    Column("filter_labels_json", Text, nullable=False, server_default="[]"),
+    Column("environment", String(20), nullable=False, server_default="production"),
+    Column("status", String(24), nullable=False, server_default="draft"),
+    Column("is_active", Boolean, nullable=False, server_default="1"),
+    Column("created_by_subject", String(255), nullable=False, server_default=""),
+    Column("created_by_name", String(200), nullable=False, server_default=""),
+    Column("updated_by", String(255), nullable=False, server_default=""),
+    Column("updated_at", Integer, nullable=False, server_default="0"),
+    Column("cache_status", String(24), nullable=False, server_default="pending"),
+    Column("cache_error", Text, nullable=True),
+    Column("cache_count", Integer, nullable=False, server_default="0"),
+    Column("cache_pages", Integer, nullable=False, server_default="0"),
+    Column("last_cache_refresh_at", Integer, nullable=True),
+    Column("last_cache_attempt_at", Integer, nullable=True),
+    Column("cache_attempts", Integer, nullable=False, server_default="0"),
+    Column("cache_lease_token", String(64), nullable=True),
+    Column("cache_lease_until", Integer, nullable=True),
+    Column("entry_count", Integer, nullable=False, server_default="0"),
+    Column("chat_entry_count", Integer, nullable=False, server_default="0"),
+    Column("last_entry_at", Integer, nullable=True),
+    Column("deleted_at", Integer, nullable=True),
+    Column("deleted_by", String(255), nullable=True),
 )
-TABLES = (owner_links, customer_assignments, shares, campaigns)
+campaign_history = Table(
+    "ai_chat_crm_campaign_history", _metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("campaign_id", Integer, nullable=False, index=True),
+    Column("action", String(40), nullable=False),
+    Column("actor_subject", String(255), nullable=False, default=""),
+    Column("actor_name", String(200), nullable=False, default=""),
+    Column("detail", Text, nullable=False, default=""),
+    Column("created_at", Integer, nullable=False),
+)
+campaign_entries = Table(
+    "ai_chat_crm_campaign_entries", _metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("campaign_id", Integer, nullable=False, index=True),
+    Column("event_type", String(24), nullable=False, default="entry"),
+    Column("visitor_hash", String(64), nullable=False, default=""),
+    Column("session_hash", String(64), nullable=False, default=""),
+    Column("dedupe_key", String(128), nullable=False, unique=True),
+    Column("created_at", Integer, nullable=False),
+)
+TABLES = (owner_links, customer_assignments, shares, campaigns, campaign_history, campaign_entries)
 
 OUTCOME_KINDS = ("call", "visit", "negotiation", "deal")
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{2,63}$")
@@ -133,8 +178,46 @@ def _qmark(ids: list[str]) -> str:
     return ",".join("?" for _ in ids)
 
 
+def ensure_campaign_schema(engine) -> None:
+    """Create additive campaign tables/columns without touching old data."""
+    _metadata.create_all(engine, tables=list(TABLES), checkfirst=True)
+    try:
+        inspector = inspect(engine)
+        present = {col["name"] for col in inspector.get_columns("ai_chat_crm_campaigns")}
+    except Exception:
+        return
+    for column in campaigns.columns:
+        if column.name in present:
+            continue
+        try:
+            ddl_type = column.type.compile(dialect=engine.dialect)
+        except Exception:
+            ddl_type = "TEXT"
+        default = ""
+        if column.server_default is not None:
+            raw = getattr(column.server_default, "arg", "")
+            raw_text = str(raw)
+            if column.type.python_type is bool:
+                default = " DEFAULT 1" if raw_text in ("1", "true", "True") else " DEFAULT 0"
+            elif column.type.python_type is int:
+                default = " DEFAULT 0"
+            else:
+                escaped = raw_text.replace("'", "''")
+                default = " DEFAULT '" + escaped + "'"
+        stmt = "ALTER TABLE ai_chat_crm_campaigns ADD COLUMN " + column.name + " " + ddl_type + default
+        try:
+            with engine.begin() as conn:
+                conn.execute(sql_text(stmt))
+        except Exception:
+            pass
+
+
 class CRMData:
     """Phase-08 read/write layer over the real AI Chat store."""
+
+    def ensure_schema(self) -> None:
+        if self.engine is not None:
+            ensure_campaign_schema(self.engine)
 
     def __init__(self, panel_engine, env=None, chat_path: str | None = None):
         self.engine = panel_engine
@@ -144,7 +227,7 @@ class CRMData:
     # -- panel-engine schema -------------------------------------------
     def ensure_schema(self) -> None:
         if self.engine is not None:
-            _metadata.create_all(self.engine, tables=list(TABLES), checkfirst=True)
+            ensure_campaign_schema(self.engine)
 
     # -- AI Chat store connection (read-only) ----------------------------
     def db_path(self) -> str:

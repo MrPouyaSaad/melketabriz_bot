@@ -584,15 +584,12 @@ async function loadTasks(){
 LOADERS.tasks=loadTasks;
 
 /* ---------- campaigns / sources / AI ---------- */
-async function loadCampaigns(){
-  const {r,d}=await api('/api/superadmin/sections/campaigns');
-  if(!r.ok){ $('campBody').innerHTML=errorBlock('دریافت کمپین‌ها ناموفق بود',errText(d,r)); return; }
-  if(d.source==='unavailable'){ $('campBody').innerHTML=stateBlock('error','منبع داده در دسترس نیست',''); return; }
-  const items=d.items||[];
-  if(!items.length){ $('campBody').innerHTML=emptyBlock('کمپینی ساخته نشده است','ساخت کمپین در پنل مدیر انجام می‌شود.'); return; }
-  $('campBody').innerHTML=`<div class="note" style="margin-bottom:10px">${fa(items.length)} کمپین ثبت شده است.</div><div class="cards-grid">${items.map(c=>`<div class="rec-card"><div class="rec-top"><div><div class="rec-title">${esc(c.title||c.slug)}</div><div class="rec-sub">ساخته‌شده توسط ${esc(c.created_by||'—')} · ${dtFa(c.created_at)}</div></div>${badge(c.code?'کد فایل: '+c.code:'بدون کد فایل','b-muted')}</div><div class="tech-box" style="margin:0"><div dir="ltr" style="word-break:break-all;font-size:11.5px;color:#A1A1AA">${esc(c.link||'')}</div></div><div class="rec-foot"><button class="btn small ghost" onclick="copyText('${esc(c.link||'')}')">کپی لینک</button></div></div>`).join('')}</div>`;
-}
-LOADERS.campaigns=loadCampaigns;
+LOADERS.campaigns=function(){
+  const el=$('campBody');
+  if(!el) return;
+  if(!window.AIChatCampaigns){ el.innerHTML=errorBlock('ماژول کمپین بارگذاری نشد',''); return; }
+  window.AIChatCampaigns.mount(el,{ apiPrefix:'/api/superadmin/campaigns', request:api, toast:toast, esc:esc, fa:fa, dt:dtFa, showCreators:true });
+};
 window.copyText=async t=>{ try{ await navigator.clipboard.writeText(t); toast('لینک کپی شد.'); }catch(e){ prompt('لینک را کپی کنید:',t); } };
 async function loadSources(){ $('sourcesBody').innerHTML=todoBlock('تفکیک منبع جذب مشتری توسعه نیافته است','دیتابیس AI Chat منبع ورودی هر مشتری و انتساب به کمپین را ذخیره نمی‌کند؛ عدد حدسی نمایش داده نمی‌شود.')+`<div style="margin-top:10px"><button class="btn small ghost" onclick="go('campaigns')">مشاهده کمپین‌های ثبت‌شده</button></div>`; }
 LOADERS.sources=loadSources;

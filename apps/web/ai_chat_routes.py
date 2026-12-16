@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from cryptography.fernet import Fernet
 from core.settings import AI_CHAT_CONTACT_ENCRYPTION_KEY, AI_CHAT_CONTACT_INDEX_KEY
@@ -248,6 +248,89 @@ async def page(request: Request):
     )
 
 
+CAMPAIGN_COOKIE = "advisor24_campaign"
+
+
+def _campaign_short_id(value: str) -> str:
+    value = str(value or "").strip()
+    return value if re.fullmatch(r"[A-Za-z0-9_-]{6,40}", value) else ""
+
+
+@router.get("/ai-chat/c/{short_id}", include_in_schema=False)
+async def campaign_public_page(request: Request, short_id: str):
+    await service_context(request)
+    await limit(request, "campaign-page", 240, 60)
+    clean_id = _campaign_short_id(short_id)
+    if not clean_id:
+        raise HTTPException(404, "کمپین پیدا نشد.")
+    response = FileResponse(
+        ROOT / "templates" / "campaign_public.html",
+        headers={
+            **HEADERS,
+            "Content-Security-Policy": (
+                "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self'; "
+                "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
+                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+            ),
+        },
+    )
+    response.set_cookie(CAMPAIGN_COOKIE, clean_id, max_age=30 * TTL, httponly=True,
+                        secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    return response
+
+
+@router.get("/ai-chat/c/{short_id}/data")
+async def campaign_public_data(request: Request, short_id: str):
+    await service_context(request)
+    check_origin(request)
+    await limit(request, "campaign-data", 180, 60)
+    clean_id = _campaign_short_id(short_id)
+    if not clean_id:
+        raise HTTPException(404, "کمپین پیدا نشد.")
+    visitor = request.cookies.get(VISITOR_COOKIE, "")
+    if len(visitor) != 43:
+        visitor = secrets.token_urlsafe(32)
+    from core.ai_chat_crm_campaigns import CampaignService
+    try:
+        from core.db import engine as panel_engine
+        service = CampaignService(panel_engine, env=os.environ)
+        payload = await run_in_threadpool(service.public_data, clean_id)
+        if payload.get("ok"):
+            await run_in_threadpool(service.record_event, clean_id, "entry", visitor_token=visitor)
+    except Exception:
+        logger.exception("campaign public data failed")
+        payload = {"ok": False, "state": "unavailable"}
+    response = JSONResponse(payload, headers=HEADERS)
+    response.set_cookie(VISITOR_COOKIE, visitor, max_age=30 * TTL, httponly=True,
+                        secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    return response
+
+
+@router.get("/ai-chat/c/{short_id}/start", include_in_schema=False)
+async def campaign_public_start(request: Request, short_id: str):
+    await service_context(request)
+    clean_id = _campaign_short_id(short_id)
+    if not clean_id:
+        raise HTTPException(404, "کمپین پیدا نشد.")
+    session_cookie = "advisor24_org_chat_session"
+    token = request.cookies.get(session_cookie, "") or request.cookies.get(COOKIE, "")
+    visitor = request.cookies.get(VISITOR_COOKIE, "")
+    if len(visitor) != 43:
+        visitor = secrets.token_urlsafe(32)
+    try:
+        from core.ai_chat_crm_campaigns import CampaignService
+        from core.db import engine as panel_engine
+        service = CampaignService(panel_engine, env=os.environ)
+        await run_in_threadpool(service.record_event, clean_id, "chat_entry",
+                                visitor_token=visitor, session_token=token if len(token) == 43 else "")
+    except Exception:
+        logger.exception("campaign attribution failed")
+    response = RedirectResponse("/ai-chat?campaign=" + clean_id, status_code=302)
+    response.set_cookie(CAMPAIGN_COOKIE, clean_id, max_age=30 * TTL, httponly=True,
+                        secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    return response
+
+
 @router.get("/ai-chat/organization/session")
 @router.get("/ai-chat/s/{public_key}/session")
 @router.get("/ai-chat/session")
@@ -271,6 +354,20 @@ async def get_session(request: Request):
         except ChatConflict:
             raise HTTPException(404, "AI Chat unavailable") from None
         state = {"messages": [], "active": False}
+    # Campaign attribution is best effort and must never break public chat.
+    campaign_id = _campaign_short_id(request.cookies.get(CAMPAIGN_COOKIE, "")) or _campaign_short_id(
+        request.query_params.get("campaign", ""))
+    if campaign_id and len(token) == 43:
+        try:
+            from core.ai_chat_crm_campaigns import CampaignService
+            from core.db import engine as panel_engine
+            await run_in_threadpool(
+                CampaignService(panel_engine, env=os.environ).record_event,
+                campaign_id, "chat_entry", visitor_token=visitor,
+                session_token=token if not created else "",
+            )
+        except Exception:
+            logger.warning("campaign chat attribution failed", exc_info=True)
     flow_enabled = bool(workspace == CENTRAL_WORKSPACE and os.getenv("AI_CHAT_SCRIPTED_FLOW_ENABLED") == "1"
                         and await db_call("central_flow_ready"))
     if flow_enabled and state is not None:

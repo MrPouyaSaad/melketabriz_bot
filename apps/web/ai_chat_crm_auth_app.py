@@ -582,7 +582,10 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             if name == "ads":
                 return {"ok": True, "source": "ai_chat", "items": [], "note": "آگهی‌های معرفی‌شده، مشاهده‌شده و پسندیده‌شده در پروفایل هر مشتری نمایش داده می‌شوند."}
             if name == "campaigns":
-                return data.list_campaigns()
+                if not can(context, "campaigns.manage"):
+                    raise AuthError(403, "insufficient permission")
+                from core.ai_chat_crm_campaigns import CampaignService as _CS
+                return _CS(getattr(repository, "engine", None), environment).list()
             if name == "reports":
                 return data.report()
             if name == "ai":
@@ -706,17 +709,90 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             except _DE as exc:
                 _raise_data(exc)
 
-        @app.post("/api/manager/campaigns")
-        async def manager_create_campaign(request: Request, context: SessionContext = Depends(csrf_session)):
-            if not can(context, "panel.manager.access"):
+        # -- AI Chat CRM campaigns (Link Builder filters + atomic cache) ----
+        def _campaign_service():
+            from core.ai_chat_crm_campaigns import CampaignService as _CS
+            eng = getattr(repository, "engine", None)
+            if eng is None:
+                raise AuthError(503, "سرویس کمپین در دسترس نیست.")
+            return _CS(eng, environment)
+
+        def _campaign_actor(ctx):
+            name = (getattr(ctx, "display_name", None) or getattr(ctx, "name", None)
+                    or ctx.username or "مدیر سامانه")
+            return {"subject": ctx.subject, "username": ctx.username, "name": name}
+
+        def _campaign_call(fn, *args, **kwargs):
+            from core.ai_chat_crm_campaigns import CampaignError as _CE
+            try:
+                return fn(*args, **kwargs)
+            except _CE as exc:
+                raise AuthError(int(getattr(exc, "status", 400)), str(exc)) from None
+
+        @app.get("/api/manager/campaigns/options")
+        def manager_campaign_options(context: SessionContext = Depends(permission_dependency("campaigns.manage"))):
+            return _campaign_call(_campaign_service().options)
+
+        @app.get("/api/manager/campaigns")
+        def manager_campaign_list(include_deleted: bool = False, creator: str = "",
+                                  context: SessionContext = Depends(permission_dependency("campaigns.manage"))):
+            return _campaign_call(_campaign_service().list, include_deleted=include_deleted, creator=creator)
+
+        @app.post("/api/manager/campaigns/preview")
+        async def manager_campaign_preview(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "campaigns.manage"):
                 raise AuthError(403, "insufficient permission")
             body = await _manager_json(request)
-            from core.ai_chat_crm_data import CRMDataError as _DE
-            try:
-                result = _data().create_campaign(str(body.get("slug") or ""), str(body.get("title") or ""), str(body.get("code") or ""), context.username, int(clock()))
-                return {"ok": True, **result}
-            except _DE as exc:
-                _raise_data(exc)
+            payload = body.get("filters") if isinstance(body.get("filters"), dict) else body
+            return _campaign_call(_campaign_service().preview_count, payload)
+
+        @app.post("/api/manager/campaigns")
+        async def manager_create_campaign(request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "campaigns.manage"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            result = _campaign_call(_campaign_service().create, _campaign_actor(context), body,
+                                    draft=bool(body.get("draft")))
+            return {**result, "ok": True}
+
+        @app.get("/api/manager/campaigns/{campaign_id}")
+        def manager_campaign_detail(campaign_id: int, context: SessionContext = Depends(permission_dependency("campaigns.manage"))):
+            return _campaign_call(_campaign_service().detail, campaign_id)
+
+        @app.patch("/api/manager/campaigns/{campaign_id}")
+        async def manager_update_campaign(campaign_id: int, request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "campaigns.manage"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            result = _campaign_call(_campaign_service().update, _campaign_actor(context), campaign_id, body)
+            return {**result, "ok": True}
+
+        @app.post("/api/manager/campaigns/{campaign_id}/refresh")
+        async def manager_refresh_campaign(campaign_id: int, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "campaigns.manage"):
+                raise AuthError(403, "insufficient permission")
+            result = _campaign_call(_campaign_service().start_refresh, campaign_id, actor=_campaign_actor(context))
+            return {"ok": True, "refresh": result}
+
+        @app.post("/api/manager/campaigns/{campaign_id}/toggle")
+        async def manager_toggle_campaign(campaign_id: int, request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "campaigns.manage"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            result = _campaign_call(_campaign_service().toggle, _campaign_actor(context), campaign_id,
+                                    bool(body.get("active")))
+            return {**result, "ok": True}
+
+        @app.delete("/api/manager/campaigns/{campaign_id}")
+        def manager_delete_campaign(campaign_id: int, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "campaigns.manage"):
+                raise AuthError(403, "insufficient permission")
+            return _campaign_call(_campaign_service().soft_delete, _campaign_actor(context), campaign_id)
+
+        @app.get("/api/manager/campaigns/{campaign_id}/history")
+        def manager_campaign_history(campaign_id: int, context: SessionContext = Depends(permission_dependency("campaigns.manage"))):
+            svc = _campaign_service()
+            return {"ok": True, "items": _campaign_call(svc.history, campaign_id)}
 
         @app.post("/api/manager/outcomes")
         async def manager_record_outcome(request: Request, context: SessionContext = Depends(csrf_session)):
@@ -1869,6 +1945,11 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                            context: SessionContext = _perm("superadmin.dashboard.read")):
         if name not in _SA_SECTIONS:
             raise AuthError(404, "section not found")
+        if name == "campaigns":
+            if not _can(context, "campaigns.manage"):
+                raise AuthError(403, "insufficient permission")
+            from core.ai_chat_crm_campaigns import CampaignService as _CS
+            return _CS(_engine, environment).list()
         snap = _cc_snap(request)
         if snap.get("source") != "ai_chat":
             return {"ok": True, "source": snap.get("source"), "items": []}
@@ -2090,3 +2171,86 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     async def superadmin_schedule_visit(visit_id: str, request: Request,
                                         context: SessionContext = _D(csrf_session)):
         raise AuthError(501, "ثبت زمان بازدید در سرویس فعلی CRM توسعه نیافته است.")
+
+    # -- Superadmin campaigns: full global access to all campaigns/creators --
+    def _sa_campaign_service():
+        from core.ai_chat_crm_campaigns import CampaignService as _CS
+        return _CS(_eng(), environment)
+
+    def _sa_campaign_actor(ctx):
+        name = (getattr(ctx, "display_name", None) or getattr(ctx, "name", None)
+                or ctx.username or "مدیر سامانه")
+        return {"subject": ctx.subject, "username": ctx.username, "name": name}
+
+    def _sa_campaign_call(fn, *args, **kwargs):
+        from core.ai_chat_crm_campaigns import CampaignError as _CE
+        try:
+            return fn(*args, **kwargs)
+        except _CE as exc:
+            raise AuthError(int(getattr(exc, "status", 400)), str(exc)) from None
+
+    @app.get("/api/superadmin/campaigns/options")
+    def superadmin_campaign_options(context: SessionContext = _perm("campaigns.manage")):
+        return _sa_campaign_call(_sa_campaign_service().options)
+
+    @app.get("/api/superadmin/campaigns")
+    def superadmin_campaign_list(include_deleted: bool = False, creator: str = "",
+                                 context: SessionContext = _perm("campaigns.manage")):
+        return _sa_campaign_call(_sa_campaign_service().list, include_deleted=include_deleted, creator=creator)
+
+    @app.post("/api/superadmin/campaigns/preview")
+    async def superadmin_campaign_preview(request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "campaigns.manage"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        payload = body.get("filters") if isinstance(body.get("filters"), dict) else body
+        return _sa_campaign_call(_sa_campaign_service().preview_count, payload)
+
+    @app.post("/api/superadmin/campaigns")
+    async def superadmin_create_campaign(request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "campaigns.manage"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        result = _sa_campaign_call(_sa_campaign_service().create, _sa_campaign_actor(context), body,
+                                   draft=bool(body.get("draft")))
+        return {**result, "ok": True}
+
+    @app.get("/api/superadmin/campaigns/{campaign_id}")
+    def superadmin_campaign_detail(campaign_id: int, context: SessionContext = _perm("campaigns.manage")):
+        return _sa_campaign_call(_sa_campaign_service().detail, campaign_id)
+
+    @app.patch("/api/superadmin/campaigns/{campaign_id}")
+    async def superadmin_update_campaign(campaign_id: int, request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "campaigns.manage"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        result = _sa_campaign_call(_sa_campaign_service().update, _sa_campaign_actor(context), campaign_id, body)
+        return {**result, "ok": True}
+
+    @app.post("/api/superadmin/campaigns/{campaign_id}/refresh")
+    async def superadmin_refresh_campaign(campaign_id: int, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "campaigns.manage"):
+            raise AuthError(403, "insufficient permission")
+        result = _sa_campaign_call(_sa_campaign_service().start_refresh, campaign_id,
+                                   actor=_sa_campaign_actor(context))
+        return {"ok": True, "refresh": result}
+
+    @app.post("/api/superadmin/campaigns/{campaign_id}/toggle")
+    async def superadmin_toggle_campaign(campaign_id: int, request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "campaigns.manage"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        result = _sa_campaign_call(_sa_campaign_service().toggle, _sa_campaign_actor(context), campaign_id,
+                                   bool(body.get("active")))
+        return {**result, "ok": True}
+
+    @app.delete("/api/superadmin/campaigns/{campaign_id}")
+    def superadmin_delete_campaign(campaign_id: int, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "campaigns.manage"):
+            raise AuthError(403, "insufficient permission")
+        return _sa_campaign_call(_sa_campaign_service().soft_delete, _sa_campaign_actor(context), campaign_id)
+
+    @app.get("/api/superadmin/campaigns/{campaign_id}/history")
+    def superadmin_campaign_history(campaign_id: int, context: SessionContext = _perm("campaigns.manage")):
+        svc = _sa_campaign_service()
+        return {"ok": True, "items": _sa_campaign_call(svc.history, campaign_id)}

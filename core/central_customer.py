@@ -967,14 +967,11 @@ class CentralCRM(ChatCRM):
                 )
 
                 if has_route:
-                    route = (
-                        "ai_chat"
-                        if os.getenv(
-                            "ADVISOR24_AI_CHAT_VISIT_ROUTE"
-                        )
-                        == "ai_chat"
-                        else "central"
-                    )
+                    route = "central"
+                    if os.getenv("ADVISOR24_AI_CHAT_VISIT_ROUTE") == "ai_chat":
+                        route = "ai_chat"
+                    elif os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED", "").lower() in {"1", "true", "yes", "on"}:
+                        route = "ai_chat"
 
                     db.execute(
                         """

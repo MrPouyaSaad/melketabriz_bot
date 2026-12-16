@@ -137,10 +137,26 @@ def _confirmed_bale_id(engine, panel: str, subject: str = "") -> str:
         return ""
 
 
-def manager_bale_ids(env) -> list[str]:
+def manager_bale_ids(env, engine=None) -> list[str]:
     e = os.environ if env is None else env
     raw = str(e.get("AI_CHAT_CRM_REPORTER_MANAGER_BALE_IDS") or "")
-    return [x.strip() for x in raw.split(",") if x.strip()]
+    out = [x.strip() for x in raw.split(",") if x.strip()]
+    if engine is not None:
+        try:
+            from core.ai_chat_crm_bale_link import ensure_schema as _les, links_table as _lt
+            from sqlalchemy import select as _sel, and_ as _and
+            _les(engine)
+            with engine.begin() as _conn:
+                rows = _conn.execute(_sel(_lt.c.bale_user_id).where(_and(
+                    _lt.c.account_panel == "manager",
+                    _lt.c.status == "confirmed"))).fetchall()
+            for r in rows:
+                bid = str(r[0] or "").strip()
+                if bid and bid not in out:
+                    out.append(bid)
+        except Exception:
+            pass
+    return out
 
 
 def reporter_token(env, engine=None) -> str:
@@ -167,7 +183,7 @@ def get_settings(engine, env) -> dict:
         "kind_labels": dict(KIND_LABELS),
         "daily_time": daily_time(engine, env),
         "token_configured": bool(reporter_token(env, engine)),
-        "manager_recipients_configured": bool(manager_bale_ids(env)),
+        "manager_recipients_configured": bool(manager_bale_ids(env, engine)),
     }
 
 
@@ -442,7 +458,7 @@ async def flush_pending(engine, env, now: int, sender=None, limit: int = 20) -> 
             continue
         text = _message_text(row, env)
         targets = ([row["recipient_bale_user_id"]] if row["recipient_panel"] == "advisor"
-                   else manager_bale_ids(env))
+                   else manager_bale_ids(env, engine))
         if row["recipient_panel"] == "advisor":
             # Confirmed-only: deliver only if the stored id is a confirmed
             # link for some account (checked by membership below).

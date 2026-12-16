@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """Real property card + gallery dialog in both themes, numeric contrast.
 
 Fixture: one real central session (temp store, full migrations). The contact
@@ -261,20 +261,23 @@ def main():
             dialog.locator('#contact-mobile').fill('09123456789')
             dialog.locator('button[type="submit"]').click()
             expect(dialog).to_be_hidden(timeout=10000)
-            expect(page.locator('#prompt')).to_be_enabled()
+            expect(page.locator('.tabbar')).to_be_visible()
 
             cookies = ctx.cookies(BASE + '/ai-chat')
             sess = next((c for c in cookies if c['name'] == 'advisor24_org_chat_session'), None)
             check('session cookie issued', sess is not None, str([c['name'] for c in cookies]))
             tok = sess['value'] if sess else ''
             check('session token length 43', len(tok) == 43, f'len={len(tok)}')
+            check('default: dark theme', page.locator('html').get_attribute('data-theme') == 'dark', str(page.locator('html').get_attribute('data-theme')))
             seed_session(store, tok)
+            page.evaluate('() => localStorage.setItem("advisor24-ai-chat-theme-v1", "light")')
             page.reload()
             page.wait_for_timeout(800)
 
             for theme_name in ('light', 'dark'):
                 if theme_name == 'dark':
-                    page.locator('#theme-toggle').click()
+                    page.locator('[data-tab="profile"]').click(); page.wait_for_timeout(300)
+                    page.locator('#theme-toggle').click(); page.locator('[data-tab="chat"]').click(); page.wait_for_timeout(300)
                     expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
                 check(f'{theme_name}: theme active', theme_of(page) == theme_name)
 
@@ -349,7 +352,7 @@ def main():
                 except Exception:
                     facts_ok = page.locator('#gallery-facts-section').evaluate('e => !e.hidden')
                 check(f'{theme_name}: facts section shown', facts_ok)
-                check(f'{theme_name}: description shown', bool(page.locator('#gallery-description').inner_text().strip()))
+                check(f'{theme_name}: description shown', bool(page.locator('#gallery-description').evaluate('e => e.textContent').strip()))
                 dots = page.locator('#property-lightbox-dots .pd-dot')
                 thumbs = page.locator('#property-lightbox-thumbs > *')
                 check(f'{theme_name}: gallery dots/thumbs >=2', dots.count() >= 2 and thumbs.count() >= 2,
@@ -411,7 +414,8 @@ def main():
             for theme_name in ('light', 'dark'):
                 target = 'light' if theme_name == 'light' else 'dark'
                 if theme_of(page) != target:
-                    page.locator('#theme-toggle').click()
+                    page.locator('[data-tab="profile"]').click(); page.wait_for_timeout(300)
+                    page.locator('#theme-toggle').click(); page.locator('[data-tab="chat"]').click(); page.wait_for_timeout(300)
                     page.wait_for_timeout(350)
                 page.locator('.property-card').first.click()
                 page.wait_for_function("() => document.querySelector('#property-lightbox')?.open", timeout=8000)

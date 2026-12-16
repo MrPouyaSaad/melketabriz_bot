@@ -1056,6 +1056,49 @@ class CentralCRM(ChatCRM):
             return [{"code": row[0], "summary": json.loads(row[1]), "selected_at": row[2]}
                     for row in rows]
 
+    def adopt_shared_property(self, token, property_code, transaction):
+        """Prepare one shared listing for a visit in this conversation.
+
+        Creates only the minimum internal case and suggestion rows that
+        the existing visit flow requires. It does not add requirements
+        to the customer transcript or change the visible chat flow.
+        """
+        property_code = str(property_code or "").strip()
+        if not re.fullmatch(r"[0-9]{1,32}", property_code) or transaction not in {"buy", "rent"}:
+            raise CRMError("invalid_property_code")
+        payload = json.dumps({"transaction": transaction}, sort_keys=True)
+        preferences = json.dumps(dict(DEFAULT_PREFERENCES), sort_keys=True)
+        with self.transaction() as db:
+            conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
+            case = self._load_case(db, conversation["id"])
+            now = time.time()
+            if not case:
+                db.execute(
+                    "INSERT INTO chat_central_cases(conversation_id,requirements,preferences,updated_at) VALUES (?,?,?,?)",
+                    (conversation["id"], payload, preferences, now),
+                )
+                case_updated_at = now
+            else:
+                current = json.loads(case["requirements"] or "{}")
+                if current.get("transaction") != transaction:
+                    db.execute(
+                        "UPDATE chat_central_cases SET requirements=?,updated_at=? WHERE conversation_id=?",
+                        (json.dumps({**current, "transaction": transaction}, sort_keys=True), now, conversation["id"]),
+                    )
+                    case_updated_at = now
+                else:
+                    case_updated_at = case["updated_at"]
+            db.execute(
+                """
+                INSERT INTO chat_central_suggestions(conversation_id,property_code,needs_updated_at,created_at)
+                VALUES (?,?,?,?)
+                ON CONFLICT(conversation_id,property_code) DO UPDATE SET
+                    needs_updated_at=excluded.needs_updated_at, created_at=excluded.created_at
+                """,
+                (conversation["id"], property_code, case_updated_at, now),
+            )
+            return {"adopted": True, "code": property_code}
+
     def toggle_visit_selection(self, token, property_code, selected):
         property_code = str(property_code or "").strip()
         if not re.fullmatch(r"[0-9]{1,32}", property_code) or type(selected) is not bool:

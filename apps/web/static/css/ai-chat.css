@@ -5373,3 +5373,114 @@ main::-webkit-scrollbar-track { background: transparent; }
 }
 .reset-error:empty { display: none; }
 #reset-dialog { border-radius: 20px; }
+
+/* V2.24 buying-experience: three-state sheet, search placeholder, card amenities */
+.search-loading-text{margin:0 0 10px;font-size:13px}
+.search-card-placeholder{border:1px solid var(--border-strong);border-radius:16px;background:var(--soft);padding:12px;display:grid;gap:10px;min-height:180px}
+.search-card-placeholder .sk-photo{height:120px;border-radius:12px}
+.search-failed{border:1px solid var(--border-strong);border-radius:16px;padding:12px;display:grid;gap:10px;background:var(--soft)}
+.listing-services-more{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}
+.br-proposed-note{font-size:12px;opacity:.8;margin:4px 0 10px}
+.br-option{display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:8px}
+#property-lightbox.sheet-closed{--sheet:58px}
+#property-lightbox.sheet-half{--sheet:min(44dvh,400px)}
+#property-lightbox.sheet-half .pd-info,#property-lightbox.sheet-closed .pd-info{bottom:12px;border-radius:28px}
+#property-lightbox.show-full{--sheet:92dvh}
+#property-lightbox.show-full .pd-info{bottom:0;border-radius:28px 28px 0 0}
+#property-lightbox.show-full .pd-info>:not(#sheet-grip){display: revert}
+#property-lightbox:not(.show-full) .pd-info-scroll,#property-lightbox.sheet-half .pd-info-scroll,#property-lightbox.sheet-closed .pd-info-scroll{overflow:hidden}
+#property-lightbox.show-full .pd-info-scroll{overflow-y:auto;height:100%}
+#property-lightbox.sheet-closed .pd-info-scroll{display:none}
+#sheet-grip{touch-action:none;cursor:grab}
+#sheet-grip:active{cursor:grabbing}
+#property-lightbox.show-full .gallery-arrow{z-index:6;top:18%}
+
+/* V2.25 bottom bar: minimal titles, floating controls, theme in profile */
+.chat-v2 .tabbar .tab{flex-direction:column;gap:2px;width:52px;height:46px;border-radius:16px}
+.chat-v2 .tabbar .tab-label{display:block;font-size:9.5px;line-height:1.1;font-weight:600;letter-spacing:0;opacity:.85;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-v2 .tabbar .tab svg{width:18px;height:18px}
+.chat-v2 .tabbar .tab:not(.is-active){background:color-mix(in srgb,var(--paper) 62%,transparent);opacity:.75}
+.chat-v2 .profile-theme-row{display:flex;align-items:center;gap:10px;max-width:506px;margin:14px auto 0;padding:10px 14px;border:1px solid var(--border-strong);border-radius:16px;background:color-mix(in srgb,var(--paper) 72%,transparent)}
+.chat-v2 .profile-theme-label{font-size:12.5px;font-weight:700}
+.new-chat-float{position:fixed;right:12px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:11;display:inline-flex;align-items:center;justify-content:center;min-width:44px;width:44px;height:44px;padding:0;border:1px solid #00000014;border-radius:999px;background:#202020;color:#fff;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 4px 18px #00000026;font-size:12px;font-weight:700}
+.new-chat-float svg{width:20px;height:20px;flex:none}
+.new-chat-float:active{transform:scale(.97)}
+[data-theme="dark"] .new-chat-float{background:#ffffff;color:#171717;border-color:#00000014}
+.chat-v2 #stop{background:#202020;color:#fff;border:1px solid #00000014;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 4px 18px #00000026}
+[data-theme="dark"] .chat-v2 #stop{background:#ffffff;border-color:#00000014;color:#171717}
+.chat-v2 .to-bottom{background:#202020;color:#fff;border-color:#00000014;box-shadow:0 4px 18px #00000026}
+[data-theme="dark"] .chat-v2 .to-bottom{background:#ffffff;color:#171717;border-color:#00000014}
+.chat-v2 .new-chat-float-label{display:none}
+/* Floating controls: light = black pill, dark = white pill (explicit, wins over older rules) */
+.chat-v2 #new-chat.new-chat-float{background:#202020!important;color:#fff!important;border-color:#00000026!important}
+[data-theme="dark"] .chat-v2 #new-chat.new-chat-float{background:#ffffff!important;color:#171717!important;border-color:#00000014!important}
+.chat-v2 .header{z-index:30}
+.chat-v2 .header-actions{pointer-events:none;z-index:31}
+.chat-v2 #history-open{pointer-events:auto;position:relative;z-index:32}
+/* History drawer (header hamburger): slide-over list of this visitor's chats */
+.chat-v2 #history-open{width:40px;height:40px;min-width:40px;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;border:1px solid var(--border);background:var(--key);color:var(--ink)}
+.chat-v2 .history-backdrop{position:fixed;inset:0;z-index:40;background:#0008}
+.chat-v2 .history-drawer{position:fixed;top:0;bottom:0;inset-inline-start:0;width:min(86vw,340px);z-index:41;background:var(--paper);color:var(--text);border-inline-end:1px solid var(--border);box-shadow:0 0 40px #0006;display:flex;flex-direction:column}
+.chat-v2 .history-drawer[hidden],.chat-v2 .history-backdrop[hidden]{display:none!important}
+.chat-v2 .history-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--border)}
+.chat-v2 .history-head h2{margin:0;font-size:16px}
+.chat-v2 .history-head button{width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:var(--key);color:var(--ink);font-size:20px;line-height:1}
+.chat-v2 .history-list{overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.chat-v2 .history-item{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid var(--border);border-radius:14px;background:var(--secondary)}
+.chat-v2 .history-item.is-current{outline:2px solid var(--key)}
+.chat-v2 .history-item-main{flex:1;min-width:0;text-align:right;background:none;border:0;color:inherit;padding:0}
+.chat-v2 .history-item-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:14px}
+.chat-v2 .history-item-date{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.chat-v2 .history-item .history-edit,.chat-v2 .history-item .history-delete{width:34px;height:34px;flex:none;border-radius:10px;border:1px solid var(--border);background:var(--key);color:var(--ink);font-size:15px}
+.chat-v2 .history-item .history-title-input{flex:1;min-width:0;border:1px solid var(--border);border-radius:10px;background:var(--paper);color:var(--text);padding:8px;font-size:14px}
+.chat-v2 .history-empty{padding:16px;color:var(--muted);text-align:center;font-size:13px}
+/* Details actions: stacked, full-width rows (never a cramped row) */
+#property-lightbox .pd-actions{display:grid!important;grid-template-columns:1fr!important;gap:8px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:none;border:0}
+#property-lightbox .pd-actions .pd-action{display:flex!important;width:100%!important;flex:none!important}
+
+/* Shared listing link: share buttons on card + details top bar (icon only) */
+.chat-v2 .share-card-btn{flex:none}
+.chat-v2 .share-card-btn svg{width:16px;height:16px}
+#property-lightbox .pd-topbar .share-btn{width:44px!important;min-width:44px;padding:0!important;display:grid!important;place-items:center}
+#property-lightbox .pd-topbar .share-btn svg{display:block;width:18px;height:18px}
+#property-lightbox .pd-actions .share-btn{display:none!important}
+
+/* Stop button: true floating control, no bar behind it */
+.chat-v2 .composer-area:has(>#stop:not([hidden])){background:none;padding:0;pointer-events:none}
+.chat-v2 .composer-area:has(>#stop:not([hidden]))>#stop{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:12;margin:0;min-height:36px;padding:7px 16px;pointer-events:auto;background:#202020;color:#fff;border-color:#00000014;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 4px 16px #00000026}
+[data-theme="dark"] .chat-v2 .composer-area:has(>#stop:not([hidden]))>#stop{background:#ffffff;color:#171717}
+.chat-v2 .composer-area:has(>#stop:not([hidden]))>#stop:active{transform:translateX(-50%) scale(.97)}
+
+/* Card actions: [photos | next] row, [like | visit] row; share icon on photo */
+.chat-v2 .property-card-actions-second{margin-top:2cqw}
+.chat-v2 .property-card-media .share-card-icon-btn{position:absolute;top:12px;right:12px;left:auto;z-index:3;width:38px;height:38px;min-width:38px;min-height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:#fff;background:color-mix(in srgb,var(--paper) 72%,transparent);border:1px solid #ffffff55;border-radius:999px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 16px #0003}
+.chat-v2 .property-card-media .share-card-icon-btn svg{width:17px;height:17px}
+.chat-v2 .property-card-media .share-card-icon-btn:active{transform:scale(.95)}
+
+/* Dark theme switch: on = dark, off = light */
+.chat-v2 .profile-theme-row{justify-content:space-between}
+.chat-v2 .theme-switch{display:inline-flex;align-items:center;gap:8px;padding:2px;background:none;border:0;color:var(--text)}
+.chat-v2 .theme-switch-track{position:relative;width:48px;height:27px;flex:none;border-radius:999px;background:var(--border-strong);transition:background-color .2s ease}
+.chat-v2 .theme-switch-thumb{position:absolute;top:3px;inset-inline-end:3px;inset-inline-start:auto;width:21px;height:21px;border-radius:999px;background:#fff;box-shadow:0 1px 5px #0004;transition:transform .2s ease}
+.chat-v2 .theme-switch[aria-checked="true"] .theme-switch-track{background:var(--key)}
+.chat-v2 .theme-switch[aria-checked="true"] .theme-switch-thumb{transform:translateX(-21px)}
+.chat-v2[dir="rtl"] .theme-switch[aria-checked="true"] .theme-switch-thumb{transform:translateX(21px)}
+.chat-v2 .theme-switch:focus-visible{outline:2px solid var(--mint-text);outline-offset:2px}
+.chat-v2 .theme-switch{width:auto;height:auto;min-width:0;min-height:0;display:inline-flex;align-items:center;padding:2px;background:none;border:0}
+.chat-v2 .theme-switch svg{display:none}
+.chat-v2 .theme-switch:hover{background:none;border:0;color:var(--text)}
+
+/* Four bottom tabs: chat, campaigns, activities, profile */
+.chat-v2 .tabbar::before{width:calc((100% - 12px) / 4)}
+.chat-v2 .tabbar[data-active="visits"]::before{transform:translateX(-100%)}
+.chat-v2 .tabbar[data-active="campaigns"]::before{transform:translateX(-100%)}
+.chat-v2 .tabbar[data-active="profile"]::before{transform:translateX(-300%)}
+.chat-v2[dir="ltr"] .tabbar[data-active="campaigns"]::before,.chat-v2 .tabbar[data-active="campaigns"]:dir(ltr)::before{transform:translateX(100%)}
+.chat-v2[dir="ltr"] .tabbar[data-active="profile"]::before,.chat-v2 .tabbar[data-active="profile"]:dir(ltr)::before{transform:translateX(300%)}
+/* Share icon stays clear of the card title */
+.chat-v2 .property-card-media .share-card-icon-btn{top:10px;right:10px;width:34px;height:34px;min-width:34px;min-height:34px;background:color-mix(in srgb, black 42%, transparent);border-color:#ffffff2e;box-shadow:0 3px 10px #0005}
+.chat-v2 .property-card-media .share-card-icon-btn svg{width:15px;height:15px}
+.chat-v2 .property-card-media .property-card-title{padding-inline-end:52px}
+.chat-v2 .property-card-media .property-card-title{padding-inline-end:0;text-align:center}
+.chat-v2 .tabbar[data-active="visits"]::before{transform:translateX(-200%)}
+.chat-v2[dir="ltr"] .tabbar[data-active="visits"]::before,.chat-v2 .tabbar[data-active="visits"]:dir(ltr)::before{transform:translateX(200%)}

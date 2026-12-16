@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """Sequential delivery + typed budget/area guides in real Chromium.
 
 Real scripted flow end-to-end (temp store, full migrations): contact ->
@@ -57,8 +57,8 @@ PROBLEMS = []
 PORT = 8097
 BASE = f"http://127.0.0.1:{PORT}"
 
-BUDGET_GUIDE = "✍️ روی همین عددها بزن و بودجه دلخواهت رو تایپ کن؛ مثلاً «۱۲ میلیارد تومان»"
-AREA_GUIDE = "✍️ روی همین عددها بزن و متراژ دلخواهت رو بنویس؛ مثلاً «۱۲۰ تا ۱۵۰ متر»"
+BUDGET_GUIDE = "برای عدد دقیق، روی عدد بزن و تایپ کن."
+AREA_GUIDE = "برای عدد دقیق، روی عدد بزن و تایپ کن."
 NEXT_LABEL = "مشاهده فایل بعدی ←"
 EXHAUSTED = "فعلاً فایل دیگری مطابق شرایط شما پیدا نکردم. می‌تونید بودجه یا متراژتون رو تغییر بدید تا گزینه‌های بیشتری بررسی کنیم."
 
@@ -216,17 +216,18 @@ def main():
             check("budget guide shown once", budget_box.locator(".br-type-guide").first.inner_text() == BUDGET_GUIDE,
                   budget_box.locator(".br-type-guide").all_inner_texts())
             check("area guide shown once", budget_box.locator(".br-type-guide").nth(1).inner_text() == AREA_GUIDE)
-            check("composer enabled at budget step", page.locator("#prompt").is_enabled()
-                  and not page.locator("#prompt").is_disabled())
+            check("budget max input enabled", budget_box.locator("#br-price-max-text").is_enabled())
             page.screenshot(path=str(OUT / "guides-light.png"))
 
-            page.locator("#prompt").fill("۱۲ میلیارد تومان")
-            page.locator("#send").click()
+            budget_box.locator("#br-price-max-text").fill("12")
+            budget_box.locator("#br-price-max-text").blur()
+            page.wait_for_timeout(800)
+            budget_box.locator(".br-submit").click()
             page.wait_for_timeout(1800)
             state = store.read_central_state(tok) or {}
             check("typed budget accepted", state.get("current_step") == "area"
                   and (state.get("collected_answers") or {}).get("budget_max") == 12_000_000_000,
-                  str(state.get("current_step")))
+                  str(state))
 
             # ---- preset selector still works on a fresh pass (region) ----
             # The live region selector attaches to the LAST assistant
@@ -238,7 +239,7 @@ def main():
             page.wait_for_timeout(300)
             selector.locator(".region-btn", has_text="ولیعصر").first.click()
             page.wait_for_timeout(300)
-            selector.get_by_role("button", name="تأیید مناطق و مشاهده آگهی‌ها", exact=True).click()
+            selector.get_by_role("button", name="تأیید محله‌ها و ادامه", exact=True).click()
             page.wait_for_timeout(1800)
 
             # timing -> results prompt -> search (click by exact label;
@@ -291,7 +292,7 @@ def main():
             check("exact exhausted message", EXHAUSTED in page_text)
             check("no next-property button after exhaustion",
                   page.locator(".next-property-btn").count() == 0)
-            check("all six cards still in history", cards.count() == 6)
+            check("all seen cards still in history", cards.count() == 6)
 
             # Visit on second card: summary dialog + confirm (no visit list).
             second_code = cards.nth(1).get_attribute("data-card-code")
@@ -325,7 +326,8 @@ def main():
                   page.locator(".visit-selection-panel").count() == 0)
 
             # ---- dark theme + mobile ----
-            page.locator("#theme-toggle").click()
+            page.locator("[data-tab=\"profile\"]").click(); page.wait_for_timeout(300)
+            page.locator("#theme-toggle").click(); page.locator("[data-tab=\"chat\"]").click(); page.wait_for_timeout(300)
             page.wait_for_timeout(400)
             check("dark theme active", page.locator("html").get_attribute("data-theme") == "dark")
             page.set_viewport_size({"width": 375, "height": 760})

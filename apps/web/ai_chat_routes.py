@@ -240,7 +240,7 @@ async def page(request: Request):
         headers={
             **HEADERS,
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self' 'sha256-SA+BA0G9J3NjOKduA5laXOOjlav627dFwjjWDh2hmdQ='; style-src 'self'; font-src 'self'; media-src 'self'; "
+                "default-src 'none'; script-src 'self' 'sha256-gsdAgJvXZVnu/YKSlXKjLQJME6nntIl1LShLlSU0j2s='; style-src 'self'; font-src 'self'; media-src 'self'; "
                 "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),
@@ -316,6 +316,152 @@ async def get_session(request: Request):
             path=path,
         )
     return response
+
+async def _history_token(request):
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    return await session(request, workspace, cookie), workspace
+
+
+@router.get("/ai-chat/organization/history")
+@router.get("/ai-chat/history")
+async def chat_history_list(request: Request):
+    check_origin(request)
+    token, _ws = await _history_token(request)
+    await limit(request, "history-read", 120, 60)
+    return JSONResponse({"chats": await db_call("list_chat_history", token)}, headers=HEADERS)
+
+
+@router.patch("/ai-chat/organization/history/{conversation_id}")
+@router.patch("/ai-chat/history/{conversation_id}")
+async def chat_history_rename(request: Request, conversation_id: str):
+    check_origin(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", conversation_id or ""):
+        raise HTTPException(404, "AI Chat unavailable")
+    token, _ws = await _history_token(request)
+    await limit(request, "history-write", 60, 60)
+    try:
+        data = await request.json()
+        title = str(data.get("title") or "")
+    except (ValueError, TypeError):
+        raise HTTPException(422, "عنوان معتبر نیست.") from None
+    try:
+        result = await db_call("rename_chat_history", token, conversation_id, title)
+    except ChatConflict:
+        raise HTTPException(404, "این گفت‌وگو یافت نشد.") from None
+    return JSONResponse(result, headers=HEADERS)
+
+
+@router.delete("/ai-chat/organization/history/{conversation_id}")
+@router.delete("/ai-chat/history/{conversation_id}")
+async def chat_history_delete(request: Request, conversation_id: str):
+    check_origin(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", conversation_id or ""):
+        raise HTTPException(404, "AI Chat unavailable")
+    token, _ws = await _history_token(request)
+    await limit(request, "history-write", 60, 60)
+    try:
+        result = await db_call("delete_chat_history", token, conversation_id)
+    except ChatConflict:
+        raise HTTPException(404, "این گفت‌وگو یافت نشد.") from None
+    return JSONResponse(result, headers=HEADERS)
+
+
+@router.get("/ai-chat/organization/history/{conversation_id}")
+@router.get("/ai-chat/history/{conversation_id}")
+async def chat_history_open(request: Request, conversation_id: str):
+    check_origin(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", conversation_id or ""):
+        raise HTTPException(404, "AI Chat unavailable")
+    token, _ws = await _history_token(request)
+    await limit(request, "history-read", 120, 60)
+    try:
+        result = await db_call("open_chat_history", token, conversation_id)
+    except ChatConflict:
+        raise HTTPException(404, "این گفت‌وگو در دسترس نیست.") from None
+    return JSONResponse(result, headers=HEADERS)
+
+
+@router.get("/ai-chat/shared-similar/{property_code}")
+async def shared_similar(request: Request, property_code: str):
+    """Similar listings for a shared ad: same area/price band, one card at a time.
+
+    Read-only and public like the shared payload itself. Requires a
+    registered contact session (the box is asked client-side first) so the
+    anonymous crawl surface stays the single shared card.
+    """
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    if not re.fullmatch(r"[0-9]{1,32}", property_code):
+        raise HTTPException(422, "کد فایل معتبر نیست.")
+    await limit(request, "shared-similar", 60, 60)
+    token = await session(request, workspace, cookie)
+    contact = await db_call("contact_status", token, workspace)
+    if contact["contact_required"]:
+        raise HTTPException(409, "contact_required")
+    cached = _property_details_cache.get(property_code)
+    if cached and cached[0] > time.time():
+        payload = cached[1]
+    else:
+        payload = await run_in_threadpool(_load_property_details_sync, property_code)
+        if payload and payload.get("publication_state") == "published":
+            _property_details_cache[property_code] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
+    if not payload or payload.get("publication_state") == "unpublished":
+        raise HTTPException(404, "این فایل یافت نشد.")
+    transaction = payload.get("transaction") or "buy"
+    price = payload.get("price")
+    needs_similar = {"transaction": transaction}
+    if transaction == "buy" and price:
+        try:
+            needs_similar["budget_min"] = int(price * 0.7)
+            needs_similar["budget_max"] = int(price * 1.3) + 1
+        except (TypeError, ValueError):
+            pass
+    area_name = str(payload.get("area_name") or "").strip()
+    if area_name and transaction == "buy":
+        from core.area_source import resolve_source_area_names
+        resolution = await run_in_threadpool(resolve_source_area_names, "tenant_001", [area_name])
+        if resolution.get("area_ids") and not resolution.get("unknown") and not resolution.get("ambiguous"):
+            needs_similar["area_ids"] = resolution["area_ids"]
+        else:
+            needs_similar["whole_city"] = True
+    elif transaction == "buy":
+        needs_similar["whole_city"] = True
+    if transaction == "buy" and not needs_similar.get("budget_max"):
+        raise HTTPException(409, "برای این فایل، قیمت کافی برای یافتن فایل مشابه ثبت نشده است.")
+    space = payload.get("space")
+    try:
+        space_val = float(space) if space else 0
+    except (TypeError, ValueError):
+        space_val = 0
+    if space_val > 0:
+        needs_similar["area_min"] = int(space_val * 0.75)
+        needs_similar["area_max"] = int(space_val * 1.25) + 1
+    from apps.web.central_customer_routes import candidate_properties
+    try:
+        candidates = await run_in_threadpool(candidate_properties, needs_similar, page=1, shortlist_size=24)
+    except Exception:
+        logger.warning("shared similar search failed code=%s", property_code, exc_info=True)
+        raise HTTPException(503, "فایل‌های مشابه موقتاً در دسترس نیستند؛ دوباره تلاش کن.") from None
+    from apps.web.central_conversation import _build_card_assets
+    cards = []
+    for candidate in (candidates or [])[:12]:
+        code = str(candidate.get("code") or "")
+        if not code or code == str(property_code):
+            continue
+        try:
+            card = await _build_card_assets(code, candidate)
+        except Exception:
+            continue
+        if card and card.get("code"):
+            cards.append(card)
+        if len(cards) >= 6:
+            break
+    return JSONResponse({"cards": public_cards(cards)}, headers=HEADERS)
+
 
 @router.post("/ai-chat/organization/contact")
 @router.post("/ai-chat/contact")
@@ -590,7 +736,124 @@ def _load_property_details_sync(code):
     result = lookup_filing_property(code, include_images=True)
     if not isinstance(result, dict) or result.get("status") != "found":
         return None
-    return _public_property_details(code, result.get("specifications") or {})
+    specs = result.get("specifications") or {}
+    payload = _public_property_details(code, specs)
+    if payload is None:
+        return None
+    trade = str(specs.get("trade_type_code") or specs.get("trade_type") or "").strip().lower()
+    if trade in {"rent", "rent_and_mortgage", "mortgage", "رهن و اجاره", "رهن", "اجاره"} or specs.get("rent") is not None:
+        payload["transaction"] = "rent"
+    elif trade in {"sale", "buy", "فروش", "خرید"} or specs.get("price") is not None:
+        payload["transaction"] = "buy"
+    return payload
+
+
+@router.get("/ai-chat/a/{property_code}", include_in_schema=False)
+async def shared_ad_page(request: Request, property_code: str):
+    # A shared link opens the normal chat page. The client reads `?ad=`
+    # (and this clean path) and shows that one card + details itself.
+    await service_context(request)
+    return FileResponse(
+        ROOT / "templates" / "ai_chat.html",
+        headers={
+            **HEADERS,
+            "Content-Security-Policy": (
+                "default-src 'none'; script-src 'self' 'sha256-gsdAgJvXZVnu/YKSlXKjLQJME6nntIl1LShLlSU0j2s='; style-src 'self'; font-src 'self'; media-src 'self'; "
+                "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
+                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+            ),
+        },
+    )
+
+
+@router.get("/ai-chat/shared/{property_code}")
+async def shared_property(request: Request, property_code: str):
+    """Public, read-only one-card payload for a shared listing link.
+
+    Anyone who opens the link gets the same public card a search would
+    show. No session, conversation or ownership is required, and the
+    payload carries only the public DTO. Explicitly unpublished or
+    expired listings are never served; an unknown publication state is
+    served only for this request and is not cached.
+    """
+    check_origin(request)
+    await limit(request, "shared-read", 60, 60)
+    await limit(request, "shared-read-day", 600, 86400)
+    workspace, _, _cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    if not re.fullmatch(r"[0-9]{1,32}", property_code):
+        raise HTTPException(422, "کد فایل معتبر نیست.")
+    cached = _property_details_cache.get(property_code)
+    if cached and cached[0] > time.time():
+        return JSONResponse(cached[1], headers=HEADERS)
+    task = _property_details_inflight.get(property_code)
+    if task is None:
+        task = asyncio.ensure_future(run_in_threadpool(_load_property_details_sync, property_code))
+        _property_details_inflight[property_code] = task
+        task.add_done_callback(
+            lambda _task, c=property_code: _property_details_inflight.pop(c, None))
+    try:
+        payload = await task
+    except Exception:
+        logger.warning("shared property load failed code=%s", property_code)
+        raise HTTPException(503, "جزئیات ملک موقتاً در دسترس نیست؛ دوباره تلاش کن.") from None
+    if not payload:
+        raise HTTPException(404, "این فایل یافت نشد.")
+    if payload.get("publication_state") == "unpublished":
+        raise HTTPException(404, "این فایل دیگر منتشر نیست.")
+    if payload.get("publication_state") == "published":
+        _property_details_cache[property_code] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
+    return JSONResponse(payload, headers=HEADERS)
+
+
+@router.post("/ai-chat/cards/{property_code}/adoption")
+async def adopt_shared_property(request: Request, property_code: str):
+    """Make a shared-link card usable in the current conversation."""
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    if not re.fullmatch(r"[0-9]{1,32}", property_code):
+        raise HTTPException(422, "کد فایل معتبر نیست.")
+    await limit(request, "shared-adopt", 30, 60)
+    token = await session(request, workspace, cookie)
+    contact = await db_call("contact_status", token, workspace)
+    if contact["contact_required"]:
+        raise HTTPException(409, "contact_required")
+    cached = _property_details_cache.get(property_code)
+    if cached and cached[0] > time.time():
+        payload = cached[1]
+    else:
+        task = _property_details_inflight.get(property_code)
+        if task is None:
+            task = asyncio.ensure_future(run_in_threadpool(_load_property_details_sync, property_code))
+            _property_details_inflight[property_code] = task
+            task.add_done_callback(lambda _task, c=property_code: _property_details_inflight.pop(c, None))
+        try:
+            payload = await task
+        except Exception:
+            logger.warning("shared adoption load failed code=%s", property_code)
+            raise HTTPException(503, "جزئیات ملک موقتاً در دسترس نیست؛ دوباره تلاش کن.") from None
+    if not payload:
+        raise HTTPException(404, "این فایل یافت نشد.")
+    if payload.get("publication_state") == "unpublished":
+        raise HTTPException(404, "این فایل دیگر منتشر نیست.")
+    if payload.get("publication_state") == "published":
+        _property_details_cache[property_code] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
+    card = public_cards([payload])[0]
+    transaction = payload.get("transaction")
+    if transaction not in {"buy", "rent"}:
+        raise HTTPException(409, "نوع معاملهٔ این آگهی مشخص نیست.")
+    await db_call("record_property_cards", token, workspace, [card])
+    try:
+        from core.ai_chat_crm import CRMError
+        from core.central_customer import CentralCRM
+        crm = CentralCRM(store())
+        await run_in_threadpool(lambda: crm.adopt_shared_property(token, property_code, transaction))
+    except Exception:
+        logger.warning("shared visit adoption failed code=%s", property_code, exc_info=True)
+    return JSONResponse({"adopted": True, "code": str(property_code)}, headers=HEADERS)
 
 
 @router.get("/ai-chat/organization/cards/{property_code}/details")
@@ -642,6 +905,8 @@ async def property_card_details(request: Request, property_code: str):
 # ---------------------------------------------------------------------------
 _MEDIA_TTL = 7 * 24 * 3600.0
 _MEDIA_CACHE_LIMIT = 96 * 1024 * 1024
+_MEDIA_DISK_DIR = None
+_MEDIA_DISK_LOCK = None
 _MEDIA_DEADLINE = 20.0
 _MEDIA_MAX_CONCURRENT = 10
 # Card thumbnails ask for a fixed width so the proxy can send a few KB instead
@@ -708,7 +973,14 @@ def _shrink_media(content: bytes, width: int) -> bytes:
                 image = image.convert("RGB")
             image.thumbnail((width, width * 2), Image.Resampling.LANCZOS)
             output = _io.BytesIO()
-            image.save(output, "JPEG", quality=80, optimize=True, progressive=True)
+            # WebP is ~30% smaller than JPEG at the same visual quality:
+            # on a VPN/high-latency link that is directly faster to first
+            # paint. Only fall back to JPEG if the encoder is unavailable.
+            try:
+                image.save(output, "WEBP", quality=72, method=1)
+            except Exception:
+                output = _io.BytesIO()
+                image.save(output, "JPEG", quality=80, optimize=True, progressive=True)
             return output.getvalue()
 
 
@@ -733,6 +1005,65 @@ def _fetch_media_sync(url, width=0):
     if not width:
         return prepare_image_bytes(raw)
     return _shrink_media(raw, width)
+
+
+def _media_disk_dir():
+    global _MEDIA_DISK_DIR, _MEDIA_DISK_LOCK
+    if _MEDIA_DISK_DIR is not None:
+        return _MEDIA_DISK_DIR
+    import threading as _threading
+    _MEDIA_DISK_LOCK = _threading.Lock()
+    base = os.getenv("ADVISOR24_RUNTIME_IMAGE_DIR", "") or os.getenv("IMAGES_DIR", "")
+    if not base:
+        base = "/tmp/advisor24-media-proxy"
+    try:
+        os.makedirs(base, exist_ok=True)
+        probe = os.path.join(base, ".probe")
+        with open(probe, "w") as fh:
+            fh.write("ok")
+        os.unlink(probe)
+    except OSError:
+        _MEDIA_DISK_DIR = ""
+        return ""
+    _MEDIA_DISK_DIR = base
+    return base
+
+
+def _disk_media_read(key):
+    base = _media_disk_dir()
+    if not base:
+        return None
+    meta_path = os.path.join(base, key + ".meta")
+    data_path = os.path.join(base, key + ".bin")
+    try:
+        with open(meta_path, encoding="utf-8") as fh:
+            parts = fh.read().split("|", 1)
+        expires = float(parts[0])
+        if expires <= time.time():
+            return None
+        with open(data_path, "rb") as fh:
+            data = fh.read()
+        return (parts[1].strip(), data)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _disk_media_write(key, media_type, content):
+    base = _media_disk_dir()
+    if not base:
+        return
+    try:
+        with _MEDIA_DISK_LOCK:
+            meta_path = os.path.join(base, key + ".meta")
+            data_path = os.path.join(base, key + ".bin")
+            tmp = data_path + ".tmp"
+            with open(tmp, "wb") as fh:
+                fh.write(content)
+            os.replace(tmp, data_path)
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                fh.write(f"{time.time() + _MEDIA_TTL}|{media_type}")
+    except OSError:
+        return
 
 
 def _cache_media(key, media_type, content):
@@ -765,6 +1096,11 @@ async def ai_chat_media(src: str, w: str = "", retry: str = ""):
         return Response(cached[2], media_type=cached[1], headers=_MEDIA_HEADERS)
     if cached and (cached[0] <= time.time() or force):
         _media_cache.pop(key, None)
+    if not force:
+        disk = _disk_media_read(key)
+        if disk:
+            _media_type, _data = disk
+            return Response(_data, media_type=_media_type, headers=_MEDIA_HEADERS)
     if _media_slots is None:
         _media_slots = asyncio.Semaphore(_MEDIA_MAX_CONCURRENT)
 
@@ -786,6 +1122,7 @@ async def ai_chat_media(src: str, w: str = "", retry: str = ""):
     if not media_type:
         raise HTTPException(415, "این نوع تصویر پشتیبانی نمی‌شود.")
     _cache_media(key, media_type, content)
+    _disk_media_write(key, media_type, content)
     headers = dict(_MEDIA_HEADERS)
     if force:
         headers["Cache-Control"] = "no-store"

@@ -315,7 +315,7 @@ class FlowTests(unittest.TestCase):
             path = Path(tmp) / "chat.sqlite3"
             store = ChatStore(path)
             migrations = __import__('core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS
-            migrate(path, target=len(migrations) - 2)
+            migrate(path, target=int(next(name.split("_", 1)[0] for name in migrations if name.startswith("012_"))) - 1)
             self.assertFalse(store.central_flow_ready())
             legacy_token = store.create("org:melketabriz", "pre-flow-visitor")
             store.delete(legacy_token, "org:melketabriz")

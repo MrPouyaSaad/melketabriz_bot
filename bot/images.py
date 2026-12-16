@@ -49,8 +49,11 @@ NO_PROXY = {"http": None, "https": None}
 _executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix="img-io")
 # Separate from gallery/API work: no nested submissions or unbounded decoders.
 _prepare_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="property-media")
-_dns_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="media-dns")
-_dns_slots = threading.BoundedSemaphore(2)
+_dns_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="media-dns")
+_dns_slots = threading.BoundedSemaphore(4)
+_dns_cache: dict = {}
+_dns_cache_lock = threading.Lock()
+_DNS_TTL = 120.0
 _decode_slots = threading.BoundedSemaphore(2)
 MAX_DOWNLOAD_BYTES = max(1024, min(16 * 1024 * 1024, int(os.getenv("PROPERTY_MEDIA_MAX_BYTES", "8388608"))))
 MAX_PROPERTY_BYTES = 24 * 1024 * 1024
@@ -166,6 +169,9 @@ def public_media_target(url: str) -> tuple[object, str]:
 
 
 def _resolve_public_address(hostname: str) -> str:
+    cached = _dns_cache.get(hostname)
+    if cached and cached[1] > time.monotonic():
+        return cached[0]
     # Bounded wait instead of a hard fail: when the DNS worker is busy the
     # caller gets a real lookup a moment later, not an instant error that
     # breaks an otherwise healthy photo. The single executor serializes
@@ -183,7 +189,26 @@ def _resolve_public_address(hostname: str) -> str:
         _dns_slots.release()
     if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
         raise ValueError("non-public media address")
-    return addresses[0][4][0]
+    chosen = addresses[0][4][0]
+    with _dns_cache_lock:
+        _dns_cache[hostname] = (chosen, time.monotonic() + _DNS_TTL)
+    return chosen
+
+
+_pool_by_host: dict = {}
+_pool_lock = threading.Lock()
+
+
+def _https_pool(address, hostname):
+    key = (hostname, address)
+    with _pool_lock:
+        pool = _pool_by_host.get(key)
+        if pool is None:
+            pool = urllib3.HTTPSConnectionPool(address, port=443, server_hostname=hostname,
+                assert_hostname=hostname, cert_reqs="CERT_REQUIRED",
+                maxsize=8, retries=False, timeout=urllib3.Timeout(connect=4, read=6))
+            _pool_by_host[key] = pool
+    return pool
 
 
 def fetch_image_bytes(url: str, deadline: float) -> bytes:
@@ -200,9 +225,8 @@ def fetch_image_bytes(url: str, deadline: float) -> bytes:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("media preparation deadline")
-        with urllib3.HTTPSConnectionPool(address, port=443, server_hostname=parsed.hostname,
-                assert_hostname=parsed.hostname, cert_reqs="CERT_REQUIRED",
-                maxsize=1, retries=False, timeout=urllib3.Timeout(connect=min(4, remaining), read=min(6, remaining))) as pool:
+        pool = _https_pool(address, parsed.hostname)
+        if True:
             response = pool.urlopen("GET", urlunsplit(("", "", parsed.path or "/", parsed.query, "")),
                                     headers={**HEADERS, "Host": parsed.hostname}, redirect=False, preload_content=False)
             try:

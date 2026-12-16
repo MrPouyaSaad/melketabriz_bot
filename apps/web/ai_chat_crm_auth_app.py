@@ -1816,3 +1816,169 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                 audit_by_event[str(ev)] = int(total)
         return {"ok": True, "report": report, "sessions_by_panel": by_panel, "audit_by_event": audit_by_event, "generated_at": now}
 
+    # ---- Superadmin command-center data endpoints (whole company, no subject scope) ----
+    @app.get("/api/superadmin/overview")
+    def superadmin_overview(context: SessionContext = _perm("superadmin.dashboard.read")):
+        eng = _eng()
+        try:
+            from core.ai_chat_crm_data import CRMData as _CD
+            d = _CD(eng, env=environment)
+            base = d.overview(subject=None)
+            rep = d.report(subject=None)
+        except Exception:
+            base = {"source": "unavailable", "customers": 0, "demands": 0,
+                    "open_conversations": 0, "visits_today": 0, "visits_total": 0,
+                    "without_files": 0}
+            rep = {"source": "unavailable"}
+        return {"ok": True, "source": base.get("source", "unavailable"),
+                "customers": base.get("customers", 0), "demands": base.get("demands", 0),
+                "open_conversations": base.get("open_conversations", 0),
+                "visits_today": base.get("visits_today", 0),
+                "visits_total": base.get("visits_total", 0),
+                "without_files": base.get("without_files", 0),
+                "visit_status_counts": rep.get("visit_status_counts", {}),
+                "generated_at": int(clock())}
+
+    _SA_SECTIONS = {"customers", "demands", "visits", "conversations", "campaigns"}
+
+    @app.get("/api/superadmin/sections/{name}")
+    def superadmin_section(name: str, q: str = "", context: SessionContext = _perm("superadmin.dashboard.read")):
+        if name not in _SA_SECTIONS:
+            raise AuthError(404, "section not found")
+        data = None
+        try:
+            from core.ai_chat_crm_data import CRMData as _CD
+            data = _CD(_eng(), env=environment)
+        except Exception:
+            data = None
+        if data is None:
+            return {"ok": True, "source": "unavailable", "items": []}
+        if name == "customers":
+            return data.customers(subject=None, q=q)
+        if name == "demands":
+            return data.demands(subject=None)
+        if name == "visits":
+            return data.visits(subject=None)
+        if name == "conversations":
+            return data.conversations(subject=None, q=q)
+        if name == "campaigns":
+            return data.list_campaigns()
+        raise AuthError(404, "section not found")
+
+    @app.get("/api/superadmin/customers/{customer_id}")
+    def superadmin_customer_detail(customer_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
+        from core.ai_chat_crm_data import CRMData as _CD, CRMDataError as _DE
+        try:
+            return _CD(_eng(), env=environment).customer_profile(customer_id, subject=None)
+        except _DE as exc:
+            raise AuthError(404, str(exc)) from None
+
+    @app.get("/api/superadmin/conversations/{conversation_id}")
+    def superadmin_conversation_detail(conversation_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
+        from core.ai_chat_crm_data import CRMData as _CD, CRMDataError as _DE
+        try:
+            return _CD(_eng(), env=environment).conversation_detail(conversation_id, subject=None)
+        except _DE as exc:
+            raise AuthError(404, str(exc)) from None
+
+    @app.get("/api/superadmin/market-intelligence")
+    def superadmin_market_intelligence(context: SessionContext = _perm("superadmin.dashboard.read")):
+        try:
+            from core.ai_chat_crm_data import CRMData as _CD
+            data = _CD(_eng(), env=environment)
+            demands_res = data.demands(subject=None)
+            items = demands_res.get("items", []) or []
+        except Exception:
+            items = []
+            demands_res = {"source": "unavailable"}
+        # Aggregate by property type, transaction, area ids, budget, rooms, area range.
+        by_type: dict = {}
+        by_tx: dict = {}
+        by_area: dict = {}
+        by_budget: dict = {}
+        by_rooms: dict = {}
+        by_area_range: dict = {}
+        total = 0
+        without_files = 0
+        for it in items:
+            total += 1
+            req = it.get("requirements") or {}
+            prefs = it.get("preferences") or {}
+            if not it.get("has_matching_files"):
+                without_files += 1
+            pt = str(req.get("property_type") or "نامشخص")
+            by_type[pt] = by_type.get(pt, 0) + 1
+            tx = str(req.get("transaction") or "نامشخص")
+            by_tx[tx] = by_tx.get(tx, 0) + 1
+            for aid in (req.get("area_ids") or []):
+                by_area[str(aid)] = by_area.get(str(aid), 0) + 1
+            # budget bucket
+            bmax = req.get("budget_max")
+            if bmax:
+                try:
+                    val = int(bmax)
+                    bucket = (val // 1000000000) * 1000000000
+                    label = f"{bucket//1000000000} تا {(bucket//1000000000)+1} میلیارد" if bucket < 10000000000 else "بالای ۱۰ میلیارد"
+                    by_budget[label] = by_budget.get(label, 0) + 1
+                except (TypeError, ValueError):
+                    pass
+            else:
+                by_budget["ثبت نشده"] = by_budget.get("ثبت نشده", 0) + 1
+            # rooms
+            rmin = req.get("rooms_min")
+            rmax = req.get("rooms_max")
+            if rmin is not None or rmax is not None:
+                key = f"{rmin or '?'} تا {rmax or '?'}"
+                by_rooms[key] = by_rooms.get(key, 0) + 1
+            else:
+                by_rooms["ثبت نشده"] = by_rooms.get("ثبت نشده", 0) + 1
+            # area range
+            amin = req.get("area_min")
+            amax = req.get("area_max")
+            if amin is not None or amax is not None:
+                key = f"{amin or '?'} تا {amax or '?'} متر"
+                by_area_range[key] = by_area_range.get(key, 0) + 1
+            else:
+                by_area_range["ثبت نشده"] = by_area_range.get("ثبت نشده", 0) + 1
+        # sort dicts by count desc
+        def _sorted(d):
+            return sorted(d.items(), key=lambda x: x[1], reverse=True)
+        return {"ok": True, "source": demands_res.get("source", "unavailable"),
+                "total_demands": total, "without_files": without_files,
+                "by_property_type": _sorted(by_type),
+                "by_transaction": _sorted(by_tx),
+                "by_area_id": _sorted(by_area),
+                "by_budget": _sorted(by_budget),
+                "by_rooms": _sorted(by_rooms),
+                "by_area_range": _sorted(by_area_range)}
+
+    @app.get("/api/superadmin/funnel")
+    def superadmin_funnel(context: SessionContext = _perm("superadmin.dashboard.read")):
+        try:
+            from core.ai_chat_crm_data import CRMData as _CD
+            data = _CD(_eng(), env=environment)
+            base = data.overview(subject=None)
+            demands_res = data.demands(subject=None)
+            visits_res = data.visits(subject=None)
+            convs_res = data.conversations(subject=None)
+        except Exception:
+            base = {"customers": 0, "demands": 0, "open_conversations": 0, "visits_total": 0}
+            demands_res = {"items": []}
+            visits_res = {"items": []}
+            convs_res = {"items": []}
+        items = demands_res.get("items", []) or []
+        with_files = sum(1 for i in items if i.get("has_matching_files"))
+        visits = visits_res.get("items", []) or []
+        visits_done = sum(1 for v in visits if str(v.get("request_status") or v.get("status") or "").lower() in ("done", "completed", "انجام‌شده"))
+        visits_requested = len(visits)
+        return {"ok": True, "source": base.get("source", "unavailable"),
+                "stages": [
+                    {"label": "ورود مشتری", "count": base.get("customers", 0)},
+                    {"label": "شروع مکالمه", "count": base.get("open_conversations", 0)},
+                    {"label": "شناسایی نیاز", "count": base.get("demands", 0)},
+                    {"label": "دریافت پیشنهاد ملک", "count": with_files},
+                    {"label": "درخواست بازدید", "count": visits_requested},
+                    {"label": "بازدید انجام‌شده", "count": visits_done},
+                ]}
+
+

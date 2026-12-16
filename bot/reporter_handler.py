@@ -451,6 +451,27 @@ async def handle_update(update, client, *, expected_reporter_id: str | None = No
                         except Exception:
                             pass
                     return True
+                if match.group(1).lower() == "start" and start_arg.startswith("story_"):
+                    import time as _t7s
+                    try:
+                        from core.ai_chat_story_access import confirm_bale_link as _csl
+                        _phone = _csl(_engine7(), raw_token=start_arg[6:],
+                                      bale_user_id=sender_id,
+                                      bale_chat_id=str(getattr(chat, "id", "")),
+                                      now=int(_t7s.time()))
+                        _msg = f"✅ حساب بلهٔ شما به شماره {_phone} متصل شد. اکنون می‌توانید کد تأیید را در AI Chat دریافت کنید."
+                    except ValueError as _e:
+                        _code = str(_e)
+                        _msg = {"invalid_link": "لینک اتصال نامعتبر است.",
+                                "link_expired": "لینک اتصال منقضی شده است.",
+                                "link_already_used": "این لینک قبلاً مصرف شده است.",
+                                "bale_already_linked": "این حساب بله به شماره دیگری متصل است."}.get(_code, "لینک اتصال نامعتبر یا منقضی است.")
+                    if client is not None and chat is not None:
+                        try:
+                            await client.send_message(getattr(chat, "id"), _msg)
+                        except Exception:
+                            pass
+                    return True
                 if match.group(1).lower() == "start" and start_arg.startswith("aiadv_"):
                     try:
                         advisor = advisor_invite_preview(db, raw_token=start_arg[6:])

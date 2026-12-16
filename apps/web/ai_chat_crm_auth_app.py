@@ -2539,3 +2539,99 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     def superadmin_campaign_history(campaign_id: int, context: SessionContext = _perm("campaigns.manage")):
         svc = _sa_campaign_service()
         return {"ok": True, "items": _sa_campaign_call(svc.history, campaign_id)}
+
+    # -- Story capability access management (superadmin) --------------------
+    @app.get("/api/superadmin/story-access")
+    def superadmin_story_access_list(request: Request, q: str = "",
+                                    context: SessionContext = _perm("story.access.manage")):
+        from core.ai_chat_story_access import ensure_schema, allowlist_list
+        eng = _eng()
+        ensure_schema(eng)
+        return {"items": allowlist_list(eng, q)}
+
+    @app.post("/api/superadmin/story-access")
+    async def superadmin_story_access_add(request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "story.access.manage"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        from core.ai_chat_story_access import ensure_schema, allowlist_add, normalize_phone
+        eng = _eng()
+        ensure_schema(eng)
+        phone = normalize_phone(data.get("phone"))
+        if not phone:
+            raise AuthError(400, "invalid phone")
+        try:
+            row = allowlist_add(eng, phone, context.subject, int(clock()))
+        except ValueError as exc:
+            code = str(exc)
+            if code == "duplicate_phone":
+                raise AuthError(409, "phone already exists") from None
+            raise AuthError(400, "invalid phone") from None
+        _event(request, context, "security_settings_changed",
+               {"action": "story_access_added", "phone": phone})
+        return {"ok": True, "item": row}
+
+    @app.put("/api/superadmin/story-access/{phone}")
+    async def superadmin_story_access_update(phone: str, request: Request,
+                                             context: SessionContext = _D(csrf_session)):
+        if not _can(context, "story.access.manage"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        from core.ai_chat_story_access import ensure_schema, allowlist_update, normalize_phone
+        eng = _eng()
+        ensure_schema(eng)
+        p = normalize_phone(phone)
+        if not p:
+            raise AuthError(400, "invalid phone")
+        enabled = data.get("enabled")
+        if enabled is not None:
+            enabled = bool(enabled)
+        new_phone = data.get("phone")
+        if new_phone is not None:
+            new_phone = normalize_phone(new_phone) or None
+        try:
+            row = allowlist_update(eng, p, enabled=enabled, new_phone=new_phone, now=int(clock()))
+        except ValueError as exc:
+            code = str(exc)
+            if code == "not_found":
+                raise AuthError(404, "not found") from None
+            if code == "duplicate_phone":
+                raise AuthError(409, "phone already exists") from None
+            raise AuthError(400, "invalid request") from None
+        _event(request, context, "security_settings_changed",
+               {"action": "story_access_updated", "phone": p})
+        return {"ok": True, "item": row}
+
+    @app.delete("/api/superadmin/story-access/{phone}")
+    async def superadmin_story_access_delete(phone: str, request: Request,
+                                            context: SessionContext = _D(csrf_session)):
+        if not _can(context, "story.access.manage"):
+            raise AuthError(403, "insufficient permission")
+        from core.ai_chat_story_access import ensure_schema, allowlist_delete, normalize_phone
+        eng = _eng()
+        ensure_schema(eng)
+        p = normalize_phone(phone)
+        if not p:
+            raise AuthError(400, "invalid phone")
+        ok = allowlist_delete(eng, p)
+        if not ok:
+            raise AuthError(404, "not found")
+        _event(request, context, "security_settings_changed",
+               {"action": "story_access_deleted", "phone": p})
+        return {"ok": True}
+
+    @app.post("/api/superadmin/story-access/{phone}/revoke-sessions")
+    async def superadmin_story_access_revoke(phone: str, request: Request,
+                                            context: SessionContext = _D(csrf_session)):
+        if not _can(context, "story.access.manage"):
+            raise AuthError(403, "insufficient permission")
+        from core.ai_chat_story_access import ensure_schema, normalize_phone, revoke_sessions_for_phone
+        eng = _eng()
+        ensure_schema(eng)
+        p = normalize_phone(phone)
+        if not p:
+            raise AuthError(400, "invalid phone")
+        revoke_sessions_for_phone(eng, p, int(clock()))
+        _event(request, context, "security_settings_changed",
+               {"action": "story_sessions_revoked", "phone": p})
+        return {"ok": True}

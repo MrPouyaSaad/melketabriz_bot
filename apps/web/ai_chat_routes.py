@@ -1580,3 +1580,184 @@ async def message(request: Request):
         media_type="text/event-stream",
         headers={**HEADERS, "X-Accel-Buffering": "no"},
     )
+
+
+# ---------------------------------------------------------------------------
+# Story capability access endpoints (shared with CRM superadmin allowlist)
+# ---------------------------------------------------------------------------
+STORY_SESSION_COOKIE = "advisor24_story_session"
+
+
+def _story_engine():
+    from core.db import engine as _e
+    return _e
+
+
+def _story_sa_bot_username():
+    try:
+        from core.db import session_scope as _sc
+        from core.ai_chat_crm_bale_link import reporter_bot_username as _rbu
+        with _sc() as _db:
+            return _rbu(_db)
+    except Exception:
+        return ""
+
+
+@router.get("/api/ai-chat/story/access")
+async def story_access(request: Request):
+    check_origin(request)
+    await limit(request, "story-access", 120, 60)
+    from core.ai_chat_story_access import ensure_schema, session_validate
+    eng = _story_engine()
+    await run_in_threadpool(ensure_schema, eng)
+    phone_q = str(request.query_params.get("phone") or "").strip()
+    token = request.cookies.get(STORY_SESSION_COOKIE, "")
+    now = int(time.time())
+    if len(token) >= 20:
+        sess = await run_in_threadpool(session_validate, eng, token, now)
+        if sess is not None:
+            return JSONResponse({"status": "authenticated", "scope": "story",
+                                 "phone": sess["phone"], "bale_user_id": sess["bale_user_id"],
+                                 "expires_at": sess["expires_at"]}, headers=HEADERS)
+    # optional phone status
+    if phone_q:
+        from core.ai_chat_story_access import normalize_phone, allowlist_get
+        phone = normalize_phone(phone_q)
+        if not phone:
+            return JSONResponse({"status": "invalid_phone"}, headers=HEADERS)
+        row = await run_in_threadpool(allowlist_get, eng, phone)
+        if row is None:
+            return JSONResponse({"status": "not_allowed", "phone": phone}, headers=HEADERS)
+        if not bool(row.get("enabled")):
+            return JSONResponse({"status": "disabled", "phone": phone}, headers=HEADERS)
+        if str(row.get("connection_status") or "") != "connected" or not row.get("bale_user_id"):
+            return JSONResponse({"status": "needs_bale_connect", "phone": phone}, headers=HEADERS)
+        return JSONResponse({"status": "allowed", "phone": phone}, headers=HEADERS)
+    return JSONResponse({"status": "unauthenticated"}, headers=HEADERS)
+
+
+@router.post("/api/ai-chat/story/otp/request")
+async def story_otp_request(request: Request):
+    check_origin(request)
+    await limit(request, "story-otp-request", 30, 60)
+    ip = request.client.host if request.client else "unknown"
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    phone_raw = str((data or {}).get("phone") or "")
+    from core.ai_chat_story_access import normalize_phone, allowlist_get, otp_request_allowed, otp_create
+    phone = normalize_phone(phone_raw)
+    if not phone:
+        raise HTTPException(422, "شمارهٔ موبایل معتبر نیست.")
+    eng = _story_engine()
+    from core.ai_chat_story_access import ensure_schema
+    await run_in_threadpool(ensure_schema, eng)
+    row = await run_in_threadpool(allowlist_get, eng, phone)
+    if row is None or not bool(row.get("enabled")):
+        raise HTTPException(403, "این شماره مجاز نیست.")
+    if str(row.get("connection_status") or "") != "connected" or not row.get("bale_user_id"):
+        # create bale connect link
+        from core.ai_chat_story_access import create_bale_link
+        bot = _story_sa_bot_username()
+        raw, url = await run_in_threadpool(create_bale_link, eng, phone, int(time.time()), 24*60*60, bot)
+        return JSONResponse({"status": "needs_bale_connect", "phone": phone,
+                             "connect_url": url}, headers=HEADERS)
+    bale_user_id = str(row.get("bale_user_id") or "")
+    ok, reason = await run_in_threadpool(otp_request_allowed, eng, phone, ip, int(time.time()))
+    if not ok:
+        raise HTTPException(429, "درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید.")
+    code = await run_in_threadpool(otp_create, eng, phone, bale_user_id, ip, int(time.time()))
+    # send via bale
+    try:
+        from core.ai_chat_crm_bale import send_invite_via_bale
+        # reuse sender by direct bale client
+        from core.bale import default_client_factory
+        token = None
+        try:
+            from core.db import session_scope as _sc
+            from core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
+            with _sc() as _db:
+                token = _rrt(None, _db)
+        except Exception:
+            token = None
+        import os as _os
+        if not token:
+            token = _os.getenv("AI_CHAT_CRM_REPORTER_BALE_BOT_TOKEN") or _os.getenv("BALE_TOKEN")
+        if token and bale_user_id:
+            client = default_client_factory(token)
+            try:
+                await client.send_message(bale_user_id, f"کد تأیید شما برای ساخت استوری: {code}\nاعتبار: ۳ دقیقه")
+            finally:
+                await client.aclose()
+    except Exception:
+        pass
+    return JSONResponse({"status": "otp_sent", "phone": phone, "expires_in": 180,
+                         "resend_in": 60}, headers=HEADERS)
+
+
+@router.post("/api/ai-chat/story/otp/verify")
+async def story_otp_verify(request: Request):
+    check_origin(request)
+    await limit(request, "story-otp-verify", 20, 60)
+    ip = request.client.host if request.client else "unknown"
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    phone = str((data or {}).get("phone") or "")
+    code = str((data or {}).get("code") or "")
+    from core.ai_chat_story_access import normalize_phone, otp_verify
+    phone_n = normalize_phone(phone)
+    if not phone_n:
+        raise HTTPException(422, "شمارهٔ موبایل معتبر نیست.")
+    eng = _story_engine()
+    from core.ai_chat_story_access import ensure_schema
+    await run_in_threadpool(ensure_schema, eng)
+    raw = await run_in_threadpool(otp_verify, eng, phone_n, code, ip, int(time.time()))
+    if not raw:
+        raise HTTPException(401, "کد اشتباه یا منقضی است.")
+    response = JSONResponse({"status": "authenticated", "scope": "story",
+                             "session_token": raw, "expires_in": 24*60*60}, headers=HEADERS)
+    response.set_cookie(STORY_SESSION_COOKIE, raw, max_age=24*60*60,
+                        httponly=True, secure=request.url.scheme == "https",
+                        samesite="strict", path="/ai-chat")
+    return response
+
+
+@router.post("/api/ai-chat/story/session/logout")
+async def story_session_logout(request: Request):
+    check_origin(request)
+    token = request.cookies.get(STORY_SESSION_COOKIE, "")
+    eng = _story_engine()
+    from core.ai_chat_story_access import ensure_schema, session_logout
+    await run_in_threadpool(ensure_schema, eng)
+    await run_in_threadpool(session_logout, eng, token)
+    response = JSONResponse({"ok": True}, headers=HEADERS)
+    response.delete_cookie(STORY_SESSION_COOKIE, path="/ai-chat")
+    return response
+
+
+@router.post("/api/ai-chat/story/events")
+async def story_event(request: Request):
+    check_origin(request)
+    await limit(request, "story-event", 60, 60)
+    ip = request.client.host if request.client else "unknown"
+    token = request.cookies.get(STORY_SESSION_COOKIE, "")
+    eng = _story_engine()
+    from core.ai_chat_story_access import ensure_schema, session_validate, record_event
+    await run_in_threadpool(ensure_schema, eng)
+    now = int(time.time())
+    sess = await run_in_threadpool(session_validate, eng, token, now)
+    if sess is None:
+        raise HTTPException(401, "نشست منقضی شده؛ دوباره وارد شوید.")
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    property_code = str((data or {}).get("property_code") or "")
+    action = str((data or {}).get("action") or "story_create")
+    result = str((data or {}).get("result") or "success")
+    await run_in_threadpool(record_event, eng, sess["phone"], sess["bale_user_id"],
+                            property_code, action, result, ip, now)
+    return JSONResponse({"ok": True}, headers=HEADERS)

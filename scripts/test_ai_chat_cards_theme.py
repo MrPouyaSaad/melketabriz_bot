@@ -357,15 +357,15 @@ def main():
                 thumbs = page.locator('#property-lightbox-thumbs > *')
                 check(f'{theme_name}: gallery dots/thumbs >=2', dots.count() >= 2 and thumbs.count() >= 2,
                       f'dots={dots.count()} thumbs={thumbs.count()}')
-                # next arrow moves active dot
-                before = page.locator('#property-lightbox-dots .pd-dot.is-active').count()
-                page.locator('#property-lightbox-next').click()
+                # dots move the active slide (main detail page has no arrows/thumbs)
+                page.locator('#property-lightbox-dots .pd-dot').nth(1).click()
                 page.wait_for_timeout(500)
                 active_idx = page.evaluate(
                     "() => [...document.querySelectorAll('#property-lightbox-dots .pd-dot')].findIndex(d => d.classList.contains('is-active'))")
-                check(f'{theme_name}: next arrow moves slide', active_idx >= 1, f'active={active_idx}')
-                page.locator('#property-lightbox-prev').click()
+                check(f'{theme_name}: dot click moves slide', active_idx == 1, f'active={active_idx}')
+                page.locator('#property-lightbox-dots .pd-dot').nth(0).click()
                 page.wait_for_timeout(400)
+                check(f'{theme_name}: main gallery arrows hidden', page.locator('#property-lightbox-next').evaluate("e => getComputedStyle(e).display") == 'none')
                 page.screenshot(path=str(OUT / f'dialog-{theme_name}.png'))
 
                 # gallery like/visit mirror
@@ -377,17 +377,11 @@ def main():
                 check(f'{theme_name}: gallery visit button label',
                       'بازدید می‌خوام' in g_visit.inner_text(), g_visit.inner_text()[:60])
 
-                # fullscreen
+                # image tap does nothing (no fullscreen viewer)
                 page.locator('#property-lightbox-stage').click(position={'x':120,'y':140})
                 page.wait_for_timeout(500)
                 fs_open = page.evaluate("document.querySelector('#property-lightbox').classList.contains('show-full')")
-                if fs_open:
-                    page.screenshot(path=str(OUT / f'fullscreen-{theme_name}.png'))
-                    page.locator('#sheet-grip').click()
-                    page.wait_for_timeout(300)
-                    check(f'{theme_name}: fullscreen opens+closes', True)
-                else:
-                    check(f'{theme_name}: fullscreen opens', False, 'stage click did not open dialog')
+                check(f'{theme_name}: image tap does not open fullscreen', not fs_open, f'show-full={fs_open}')
 
                 page.locator('#property-lightbox-close').click()
                 page.wait_for_timeout(300)

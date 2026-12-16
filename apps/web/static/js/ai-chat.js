@@ -49,10 +49,10 @@
     if (lightboxOpener && typeof lightboxOpener.focus === 'function') lightboxOpener.focus({preventScroll:true});
     lightboxOpener = null;
   });
+  // تپ روی تصویر هیچ عملی انجام نمی‌دهد (بدون نمایش تمام‌صفحه).
   lightboxStage?.addEventListener('click', (event) => {
     if (event.target.closest('button')) return;
     if (lightboxJustDragged) return;
-    openFullscreenViewer();
   });
   bindGalleryDrag(lightboxStage);
   lightboxThumbs?.addEventListener('click', (event) => {
@@ -1115,7 +1115,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     }
 
     const parts = [
-      card.title,
+      String(card.title || '').replace(/(^|\s)مسکونی(\s|$)/g, ' ').replace(/\s+/g, ' ').trim(),
       card.area,
       card.price
         ? `${Number(card.price).toLocaleString('fa-IR')} تومان`
@@ -1356,9 +1356,6 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     grip?.setAttribute?.('aria-expanded', String(next !== 'closed'));
     grip?.setAttribute?.('aria-label', next === 'full' ? 'جمع کردن مشخصات' : next === 'closed' ? 'باز کردن مشخصات' : 'بستن مشخصات');
     if (grip) grip.textContent = next === 'closed' ? 'مشاهده مشخصات' : '';
-    const scroll = $('gallery-info-scroll');
-    if (scroll) scroll.style.overflowY = next === 'full' ? 'auto' : 'hidden';
-    paintSheet(sheetHeight(next), animate);
   }
 
   function nearestSheetState(heightPx) {
@@ -1697,7 +1694,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   function displayPropertyTitle(card) {
     let title = card && card.title ? String(card.title).trim() : 'آگهی ملکی';
     // Trade type stays internal metadata; never present it inside the title.
-    title = title.replace(/(^|\s)(فروش|اجاره)(\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    title = title.replace(/(^|\s)(فروش|اجاره|مسکونی)(\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
     const area = cardLocation(card);
     if (area && title !== 'آگهی ملکی' && !title.includes(`در ${area}`)) {
       title = title.endsWith(area)
@@ -1767,8 +1764,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   // One physical field under provider aliases (rooms/room_whole,
   // «تعداد خواب»/«تعداد اتاق») must render once. Distinct fields are
   // never merged: only these explicit aliases canonicalize.
-  const FACT_CANONICAL_NAMES = {rooms: 'rooms', room_whole: 'rooms', bedroom_count: 'rooms', bedrooms: 'rooms', room_count: 'rooms'};
-  const FACT_CANONICAL_LABELS = {'تعداد اتاق': 'rooms', 'تعداد خواب': 'rooms'};
+  const FACT_CANONICAL_NAMES = {rooms: 'rooms', room_whole: 'rooms', bedroom_count: 'rooms', bedrooms: 'rooms', room_count: 'rooms', construct_type: 'build_type', unit: 'units_per_floor', sanad: 'doc_type', side: 'direction'};
+  const FACT_CANONICAL_LABELS = {'تعداد اتاق': 'rooms', 'تعداد خواب': 'rooms', 'نوع سازه': 'build_type', 'نوع سند': 'doc_type', 'تعداد واحد در طبقه': 'units_per_floor', 'موقعیت': 'direction', 'جهت': 'direction'};
 
   function factCanonicalKey(name, label) {
     return FACT_CANONICAL_NAMES[String(name || '')]
@@ -1788,7 +1785,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       if (name) seen.add(name);
       const rawLabel = String(item.label || name);
       const canonical = factCanonicalKey(name, rawLabel);
-      if (canonical === 'rooms' && seenCanonical.has(canonical)) return;
+      if (seenCanonical.has(canonical)) return;
       seenCanonical.add(canonical);
       const faLabel = FA_AMENITY_LABELS[rawLabel.toLowerCase()]
         || (rawLabel === name ? FA_AMENITY_LABELS[name.toLowerCase()] : null);
@@ -1945,14 +1942,19 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     if (['land_residential', 'shop'].includes(card.category_id)) {
       factRow(summary, 'listing-meta', cardSpecs(card).map(value => [null, value]));
     } else {
+      const directionFact = detailFactItems(card).find((fact) => factCanonicalKey(fact.name, fact.label) === 'direction');
       factRow(summary, 'listing-primary', [
         ['box', area],
         ['bed', card.rooms != null && card.rooms !== '' && card.rooms + ' خواب'],
-        ['floors', listingFloor(card)]
+        ['floors', listingFloor(card)],
+        ['compass', card.direction || (directionFact && directionFact.value) || '']
       ]);
     }
     summary.hidden = !summary.childElementCount;
     if (priceBlockEl) priceBlockEl.hidden = !priceText;
+    if (imageLightbox && imageLightbox.open) {
+      window.requestAnimationFrame(() => fitListingFacts(imageLightbox));
+    }
   }
 
   function parseDisplayNumber(value) {
@@ -2074,7 +2076,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     }[field]);
 
     // 'title' segment: property type + space + area (trade prefix kept).
-    let titleSegment = faDigits(String((card && card.title) || '').trim().replace(/\s+/g, ' '));
+    let titleSegment = faDigits(String((card && card.title) || '').trim().replace(/(^|\s)مسکونی(\s|$)/g, ' ').replace(/\s+/g, ' '));
     if (!titleSegment) titleSegment = displayPropertyTitle(card);
     const spaceKnown = card && card.space !== undefined && card.space !== null && card.space !== ''
       ? faNum(card.space) : null;
@@ -2158,34 +2160,39 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     'space', 'rooms', 'floor', 'total_floors', 'floor_whole', 'price_per_meter', 'title'
   ]);
 
+  const GALLERY_FACT_LABELS = {
+    year: 'سال ساخت',
+    units_per_floor: 'تعداد واحد در طبقه',
+    build_type: 'نوع ساخت',
+    doc_type: 'نوع سند'
+  };
+  const GALLERY_FACTS_ORDER = ['year', 'units_per_floor', 'build_type', 'doc_type'];
+
   function galleryFactValue(fact) {
-    const value = `${fact.value}${fact.unit ? ' ' + fact.unit : ''}`.trim();
-    if (factCanonicalKey(fact.name, fact.label) !== 'year') return value;
-    const segment = buildYearSegment(fact);
-    if (segment === 'نوساز') return segment;
-    const aged = segment.match(/^([۰-۹]+) سال ساخت$/);
-    return aged ? `${aged[1]} ساله` : segment.replace(/^سال ساخت\s*/, '');
+    const canonical = factCanonicalKey(fact.name, fact.label);
+    const raw = `${fact.value}${fact.unit ? ' ' + fact.unit : ''}`.trim();
+    if (canonical === 'year') {
+      const segment = buildYearSegment(fact);
+      if (segment === 'نوساز') return segment;
+      const ageMatch = segment.match(/^([\d۰-۹]+)\s+سال(?:\s+ساخت)?$/);
+      return ageMatch ? `${ageMatch[1]} سال` : (segment || raw);
+    }
+    if (canonical === 'units_per_floor') {
+      if (/واحد/.test(raw)) return raw.replace(/\s*در طبقه\s*/, ' ').replace(/\s+/g, ' ').trim();
+      return `${raw} واحد`;
+    }
+    return raw;
   }
 
-  // مشخصات به شکل برچسب/مقدار، بدون تکرار عنوان و چیپ‌های بالای صفحه.
+  // مشخصات به شکل ردیف‌های برچسب/مقدار؛ فقط همین چهار عنوان نمایش داده می‌شوند.
   function galleryFactRows(card, facts) {
-    const titleEl = $('gallery-title');
-    const titleKey = plainText(titleEl ? titleEl.textContent : '');
-    const seen = new Set();
     const rows = [];
-    (facts || []).forEach((fact) => {
-      const canonical = factCanonicalKey(fact.name, fact.label);
-      if (SUMMARY_FACT_KEYS.has(canonical)) return;
-      const label = String(fact.label || fact.name || '').trim();
-      if (!label) return;
+    GALLERY_FACTS_ORDER.forEach((canonical) => {
+      const fact = (facts || []).find((item) => factCanonicalKey(item.name, item.label) === canonical);
+      if (!fact) return;
       const value = galleryFactValue(fact);
-      const valueKey = plainText(value);
-      if (!valueKey) return;
-      if (titleKey.includes(valueKey)) return;
-      const key = `${plainText(label)}|${valueKey}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      rows.push([label, value]);
+      if (!value || !plainText(value)) return;
+      rows.push([GALLERY_FACT_LABELS[canonical], value]);
     });
     return rows;
   }
@@ -2223,7 +2230,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const rows = galleryFactRows(card, facts);
       rows.forEach(([label, value]) => {
         const row = el('div', undefined, 'pd-fact');
-        row.append(el('b', value, 'pd-fact-value'), el('span', label, 'pd-fact-label'));
+        row.append(el('span', label, 'pd-fact-label'), el('b', value, 'pd-fact-value'));
         introEl.append(row);
       });
       introEl.classList.toggle('pd-facts', Boolean(rows.length));
@@ -2240,7 +2247,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         paragraphs = String(raw).split(/\n+/).map((part) => part.trim()).filter(Boolean);
       }
       // عنوان، مشخصات و جمله‌های تکراری داخل توضیحات دوباره نمایش داده نمی‌شوند.
-      paragraphs = uniqueDescription(paragraphs, card, facts);
+      const filtered = uniqueDescription(paragraphs, card, facts);
+      paragraphs = filtered.length ? filtered : paragraphs;
       paragraphs.forEach((part) => descEl.append(el('p', part)));
       // توضیح واقعی خالی است: بخش را مخفی کن، پیام جایگزین نفرست.
       const descSection = $('gallery-description-section');
@@ -2361,6 +2369,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     setSheetState('half', false);
     if (!imageLightbox.open) {
       imageLightbox.showModal();
+      window.requestAnimationFrame(() => fitListingFacts(imageLightbox));
       history.pushState({chatGallery:true}, '');
             const origin = opener && opener.closest ? opener.closest('.property-card') : null;
       const media = origin ? origin.querySelector('.property-card-media') : null;
@@ -2491,8 +2500,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     const mobileInput = $('visit-mobile');
     const noteInput = $('visit-note');
     const errorEl = $('visit-dialog-error');
-    if (nameInput) nameInput.value = ($('contact-name')?.value || '').trim();
-    if (mobileInput) mobileInput.value = normalizeMobile($('contact-mobile')?.value || '');
+    const stored = readStoredContact();
+    if (nameInput) nameInput.value = (($('contact-name')?.value || '').trim() || stored.name || '');
+    if (mobileInput) mobileInput.value = normalizeMobile($('contact-mobile')?.value || stored.mobile || '');
     if (noteInput) noteInput.value = readVisitNote(card);
     if (errorEl) errorEl.textContent = '';
   }
@@ -2736,24 +2746,33 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   // اندازه ثابت نیست، تا در هر عرضی یک خط بماند.
   function fitListingFacts(root) {
     const cells = Array.from((root || document).querySelectorAll(
-      '.property-card .listing-primary > span, .property-card .listing-meta > span'));
-    // خانه‌های پرمتن کمی پهن‌تر می‌شوند تا فونت لازم نباشد خیلی کوچک شود.
-    const lengths = cells.map((cell) => cell.textContent.trim().length);
-    const longest = Math.max(1, ...lengths);
-    cells.forEach((cell, index) => {
-      cell.style.flexGrow = String(Math.max(1, Math.min(2, lengths[index] / longest + .35)));
-    });
+      '.property-card .listing-primary > span, .property-card .listing-meta > span, #property-lightbox #gallery-summary .listing-primary > span'));
+    // هر ردیف جدا اندازه‌گیری می‌شود تا اندازه‌ها بین کارت و دیالوگ قاطی نشوند.
+    const rows = new Map();
     cells.forEach((cell) => {
-      cell.style.fontSize = '';
-      const base = parseFloat(getComputedStyle(cell).fontSize);
-      if (!base || !cell.clientWidth) return;
-      let size = base;
-      let guard = 0;
-      while (cell.scrollWidth > cell.clientWidth + 1 && size > 9 && guard < 60) {
-        size -= 0.4;
-        cell.style.fontSize = size.toFixed(2) + 'px';
-        guard += 1;
-      }
+      const parent = cell.parentElement;
+      if (!rows.has(parent)) rows.set(parent, []);
+      rows.get(parent).push(cell);
+    });
+    rows.forEach((group) => {
+      // خانه‌های پرمتن کمی پهن‌تر می‌شوند تا فونت لازم نباشد خیلی کوچک شود.
+      const lengths = group.map((cell) => cell.textContent.trim().length);
+      const longest = Math.max(1, ...lengths);
+      group.forEach((cell, index) => {
+        cell.style.flexGrow = String(Math.max(1, Math.min(2, lengths[index] / longest + .35)));
+      });
+      group.forEach((cell) => {
+        cell.style.fontSize = '';
+        const base = parseFloat(getComputedStyle(cell).fontSize);
+        if (!base || !cell.clientWidth) return;
+        let size = base;
+        let guard = 0;
+        while (cell.scrollWidth > cell.clientWidth + 1 && size > 9 && guard < 60) {
+          size -= 0.4;
+          cell.style.fontSize = size.toFixed(2) + 'px';
+          guard += 1;
+        }
+      });
     });
   }
 
@@ -5146,13 +5165,15 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const data = await response.json();
       const request = data && data.request;
       if (request) {
-        blocks.push(el('h3', 'بازدید ثبت شده', 'tab-subtitle'));
-        blocks.push(tabRow('وضعیت', VISIT_STATUS_LABELS[request.status] || 'ثبت شد'));
-        blocks.push(tabRow('تعداد فایل', faDigits(request.items || 0)));
+        const card = el('div', undefined, 'visit-request-card');
+        card.append(el('h3', 'بازدید ثبت شده', 'visit-request-title'));
+        card.append(tabRow('وضعیت', VISIT_STATUS_LABELS[request.status] || 'ثبت شد'));
+        card.append(tabRow('تعداد فایل', faDigits(request.items || 0)));
         const created = Number(request.created_at) * 1000;
         if (created) {
-          blocks.push(tabRow('تاریخ ثبت', faDigits(new Date(created).toLocaleDateString('fa-IR'))));
+          card.append(tabRow('تاریخ ثبت', faDigits(new Date(created).toLocaleDateString('fa-IR'))));
         }
+        blocks.push(card);
       }
     } catch (_) { /* وضعیت بازدید در دسترس نیست؛ هیستوری نمایش داده می‌شود */ }
     box.replaceChildren(...blocks);

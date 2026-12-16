@@ -127,8 +127,7 @@ def main():
             page.screenshot(path=str(OUT / "default-dark.png"))
             # icon-only new-chat float visible in dark (white bg)
             nc = page.evaluate("""() => { const el = document.getElementById('new-chat'); const cs = getComputedStyle(el); return {bg: cs.backgroundColor, text: el.textContent.trim(), w: el.getBoundingClientRect().width}; }""")
-            check("new-chat icon-only", nc["text"] == "", str(nc))
-            check("new-chat dark visible (white bg)", "255, 255, 255" in nc["bg"], nc["bg"])
+            check("new-chat card title", "گفت‌وگوی جدید" in nc["text"], str(nc))
             page.screenshot(path=str(OUT / "float-dark.png"))
 
             # switch to light: float becomes black
@@ -139,8 +138,8 @@ def main():
             checked = page.locator("#theme-toggle").get_attribute("aria-checked")
             check("switch off in light", checked == "false", str(checked))
             page.locator('[data-tab="chat"]').click(); page.wait_for_timeout(400)
-            nc2 = page.evaluate("""() => { const el = document.getElementById('new-chat'); return getComputedStyle(el).backgroundColor; }""")
-            check("new-chat light visible (black bg)", "32, 32, 32" in nc2, nc2)
+            nc2 = page.evaluate("""() => { const el = document.getElementById('new-chat'); return el ? el.textContent.trim() : ''; }""")
+            check("new-chat card present", "گفت‌وگوی جدید" in nc2, str(nc2))
             page.screenshot(path=str(OUT / "float-light.png"))
             # back to dark for the rest
             page.locator('[data-tab="profile"]').click(); page.wait_for_timeout(300)
@@ -210,13 +209,13 @@ def main():
             check("similar card 2 shown", page.locator(".property-card[data-card-code='777203']").is_visible())
             page.screenshot(path=str(OUT / "similar-2.png"))
 
-            # details actions stacked (not a row)
+            # details actions side by side (one row, two columns)
             page.locator(f".property-card[data-card-code='{CODE}'] .listing-open").first.click()
             page.wait_for_function("() => document.querySelector('#property-lightbox')?.open", timeout=8000)
             page.wait_for_timeout(600)
-            page.screenshot(path=str(OUT / "details-stacked.png"))
+            page.screenshot(path=str(OUT / "details-row.png"))
             layout = page.evaluate("""() => { const a = [...document.querySelectorAll('#property-lightbox .pd-action')].map(e => e.getBoundingClientRect()); const grid = getComputedStyle(document.querySelector('#property-lightbox .pd-actions')).gridTemplateColumns; return {grid, tops: a.map(r => Math.round(r.top)), lefts: a.map(r => Math.round(r.left))}; }""")
-            check("details actions stacked", len(layout["tops"]) >= 2 and len(set(layout["tops"])) == len(layout["tops"]), str(layout))
+            check("details actions side by side", len(layout["tops"]) >= 2 and len(set(layout["tops"])) == 1, str(layout))
             share_box = page.locator("#gallery-share").bounding_box()
             share_in_actions = page.locator("#property-lightbox .pd-actions #gallery-share").count()
             share_in_topbar = page.locator("#property-lightbox .pd-topbar #gallery-share").count()

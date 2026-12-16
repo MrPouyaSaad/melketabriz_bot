@@ -287,7 +287,7 @@ class BrowserTests(unittest.TestCase):
 
     def test_new_chat(self):
         self.send(); self.complete()
-        self.page.locator('#new-chat').click(); self.page.locator('#confirm-reset').click()
+        self.page.locator('#history-open').click(); self.page.locator('#new-chat').click(); self.page.locator('#confirm-reset').click()
         self.page.wait_for_timeout(800)
         # Session was deleted: the old user step must be gone. The server
         # greets again with the scripted welcome (photo + route choices).

@@ -475,8 +475,9 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
             ["gallery-facts-section", "gallery-amenities-section", "gallery-description-section"])
         expect(page.locator("#gallery-intro")).to_contain_text("سال ساخت")
         self.assertEqual(page.locator(".thumb-btn").count(), 2)
+        self.assertEqual(page.locator("#property-lightbox-thumbs").evaluate("e => getComputedStyle(e).display"), "none")
         page.screenshot(path=str(shot_dir / "04-gallery-dialog.png"))
-        page.locator(".thumb-btn").nth(1).click()
+        page.locator("#property-lightbox-dots .pd-dot").nth(1).click()
         expect(page.locator("#property-lightbox-dots .pd-dot").nth(1)).to_have_class("pd-dot is-active")
         expect(page.locator("#property-lightbox-next")).to_be_disabled()
         # Bounds are clamped (no wrap-around): ArrowLeft at the last image stays.

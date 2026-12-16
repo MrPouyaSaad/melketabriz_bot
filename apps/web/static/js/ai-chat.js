@@ -26,6 +26,7 @@
   const lightboxStage = $('property-lightbox-stage');
   const lightboxThumbs = $('property-lightbox-thumbs');
   $('property-lightbox-close')?.addEventListener('click', () => imageLightbox?.close());
+  document.addEventListener('click', () => { document.querySelectorAll('.card-action-menu').forEach((menu) => { menu.hidden = true; }); });
   $('property-lightbox-prev')?.addEventListener('click', () => shiftLightbox(-1));
   $('property-lightbox-next')?.addEventListener('click', () => shiftLightbox(1));
   imageLightbox?.addEventListener('click', (event) => { if (event.target === imageLightbox) imageLightbox.close(); });
@@ -2894,6 +2895,115 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     }
   }
 
+  async function ensureStoryAuth() {
+    try {
+      const response = await fetch('/api/ai-chat/story/access', {credentials: 'same-origin'});
+      const data = await response.json();
+      if (data && data.status === 'authenticated') return true;
+    } catch (error) { /* fall through */ }
+    return openStoryAuthDialog();
+  }
+
+  function openStoryAuthDialog() {
+    return new Promise((resolve) => {
+      const dialog = $('story-auth-dialog');
+      const phoneInput = $('story-phone');
+      const codeRow = $('story-otp-row');
+      const codeInput = $('story-code');
+      const status = $('story-auth-status');
+      const requestBtn = $('story-request-otp');
+      const verifyBtn = $('story-verify-otp');
+      const closeBtn = $('story-auth-close');
+      if (!dialog) { resolve(false); return; }
+      let phone = '';
+      if (phoneInput) phoneInput.value = '';
+      if (codeInput) codeInput.value = '';
+      if (codeRow) codeRow.hidden = true;
+      if (status) status.textContent = '';
+      const cleanup = () => {
+        if (requestBtn) requestBtn.onclick = null;
+        if (verifyBtn) verifyBtn.onclick = null;
+        if (closeBtn) closeBtn.onclick = null;
+        try { dialog.close(); } catch (e) { /* ignore */ }
+      };
+      if (closeBtn) closeBtn.onclick = () => { cleanup(); resolve(false); };
+      if (requestBtn) requestBtn.onclick = async () => {
+        phone = String(phoneInput ? phoneInput.value : '').trim();
+        if (status) status.textContent = '';
+        try {
+          const response = await fetch('/api/ai-chat/story/otp/request', {
+            method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({phone})
+          });
+          const data = await response.json();
+          if (data && data.status === 'needs_bale_connect') {
+            if (status) status.innerHTML = 'برای اتصال بله: <a href="' + String(data.connect_url || '') + '" target="_blank">کلیک کنید</a>';
+            return;
+          }
+          if (!response.ok) { if (status) status.textContent = (data && data.detail) || 'خطا'; return; }
+          if (codeRow) codeRow.hidden = false;
+          if (status) status.textContent = 'کد ارسال شد.';
+        } catch (error) { if (status) status.textContent = 'خطا در ارتباط'; }
+      };
+      if (verifyBtn) verifyBtn.onclick = async () => {
+        const code = String(codeInput ? codeInput.value : '').trim();
+        try {
+          const response = await fetch('/api/ai-chat/story/otp/verify', {
+            method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({phone, code})
+          });
+          if (!response.ok) { if (status) status.textContent = 'کد اشتباه یا منقضی است.'; return; }
+          cleanup();
+          resolve(true);
+        } catch (error) { if (status) status.textContent = 'خطا در ارتباط'; }
+      };
+      try { dialog.showModal(); } catch (e) { dialog.setAttribute('open', ''); }
+    });
+  }
+
+  async function createStory(card, cardEl) {
+    const authorized = await ensureStoryAuth();
+    if (!authorized) return;
+    const element = cardEl || (card && card.code ? document.querySelector('.property-card[data-card-code="' + String(card.code) + '"]') : null);
+    if (!element) { notice('کارت آگهی در دسترس نیست.'); return; }
+    element.classList.add('story-capturing');
+    let captured = null;
+    try {
+      if (typeof html2canvas !== 'function') { throw new Error('html2canvas missing'); }
+      captured = await html2canvas(element, {scale: 2, useCORS: true, allowTaint: true, backgroundColor: null});
+    } catch (error) {
+      element.classList.remove('story-capturing');
+      notice('ساخت استوری ناموفق بود.');
+      try { await fetch('/api/ai-chat/story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'failure'})}); } catch (e) { /* ignore */ }
+      return;
+    }
+    element.classList.remove('story-capturing');
+    try {
+      const out = document.createElement('canvas');
+      out.width = 1080; out.height = 1920;
+      const ctx = out.getContext('2d');
+      ctx.fillStyle = (window.getComputedStyle(document.body).backgroundColor) || '#000000';
+      ctx.fillRect(0, 0, 1080, 1920);
+      const scale = Math.min(1080 / captured.width, 1920 / captured.height);
+      const w = captured.width * scale;
+      const h = captured.height * scale;
+      ctx.drawImage(captured, (1080 - w) / 2, (1920 - h) / 2, w, h);
+      const dataUrl = out.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = 'story-' + String(card && card.code || 'card') + '.png';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      try { await fetch('/api/ai-chat/story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'success'})}); } catch (e) { /* ignore */ }
+      notice('استوری ساخته شد.');
+    } catch (error) {
+      notice('ساخت استوری ناموفق بود.');
+    }
+  }
+
   function sharedCodeFromLocation() {
     const fromPath = location.pathname.match(/\/a\/([0-9]{1,32})\/?$/);
     if (fromPath) return fromPath[1];
@@ -3160,13 +3270,33 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const details = el('button', hasPhotos ? 'دیدن تصاویر' : 'جزئیات آگهی', 'listing-open');
       if (hasPhotos) details.prepend(icon('photo'));
       details.type = 'button';
-      const shareBtn = el('button', undefined, 'share-card-btn share-card-icon-btn');
-      shareBtn.type = 'button';
-      shareBtn.setAttribute('aria-label', 'اشتراک‌گذاری آگهی');
-      shareBtn.title = 'اشتراک‌گذاری آگهی';
-      shareBtn.append(icon('share'));
-      shareBtn.addEventListener('click', (event) => { event.stopPropagation(); shareProperty(card, shareBtn); });
-      media.append(shareBtn);
+      const menuBtn = el('button', undefined, 'share-card-btn share-card-icon-btn card-menu-btn');
+      menuBtn.type = 'button';
+      menuBtn.setAttribute('aria-label', 'منوی آگهی');
+      menuBtn.title = 'منو';
+      menuBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+      const cardMenu = el('div', undefined, 'card-action-menu');
+      cardMenu.hidden = true;
+      const storyItem = el('button', 'ساخت استوری', 'card-action-menu-item');
+      const shareItem = el('button', 'اشتراک‌گذاری', 'card-action-menu-item');
+      cardMenu.append(storyItem, shareItem);
+      menuBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const willOpen = cardMenu.hidden;
+        document.querySelectorAll('.card-action-menu').forEach((m) => { m.hidden = true; });
+        cardMenu.hidden = !willOpen;
+      });
+      storyItem.addEventListener('click', (event) => {
+        event.stopPropagation();
+        cardMenu.hidden = true;
+        createStory(card, item);
+      });
+      shareItem.addEventListener('click', (event) => {
+        event.stopPropagation();
+        cardMenu.hidden = true;
+        shareProperty(card, shareItem);
+      });
+      media.append(menuBtn, cardMenu);
       actions.append(details);
       const hasNextProperty = Array.isArray(message._buttons)
         && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)

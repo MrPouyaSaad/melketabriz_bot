@@ -7,8 +7,9 @@
   <script>(function(){try{var t=localStorage.getItem("advisor24-ai-chat-theme-v1");if(t!=="dark"&&t!=="light")t="dark";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#131314":"#f2f5f9");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-61">
-  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-61"></script>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-62">
+  <script defer src="/static/js/html2canvas.min.js"></script>
+  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-62"></script>
 </head>
 <body class="chat-v2">
   <div class="app">
@@ -221,6 +222,23 @@
         <button id="visit-dialog-cancel" type="button" class="visit-dialog-cancel">بستن</button>
         <button id="visit-dialog-confirm" type="button" class="visit-dialog-confirm">تأیید و ثبت درخواست</button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="story-auth-dialog" class="story-auth-dialog" aria-labelledby="story-auth-title">
+    <div class="story-auth-card">
+      <h2 id="story-auth-title">ساخت استوری</h2>
+      <p class="story-auth-lead">برای ساخت استوری، شمارهٔ مجاز خود را وارد کنید.</p>
+      <label for="story-phone">شمارهٔ موبایل</label>
+      <input id="story-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="09xxxxxxxxx">
+      <button id="story-request-otp" type="button" class="story-auth-btn">ارسال کد</button>
+      <div id="story-otp-row" class="story-otp-row" hidden>
+        <label for="story-code">کد تأیید</label>
+        <input id="story-code" type="text" inputmode="numeric" maxlength="6" placeholder="کد ۴ رقمی">
+        <button id="story-verify-otp" type="button" class="story-auth-btn">تأیید</button>
+      </div>
+      <p id="story-auth-status" class="story-auth-status" role="alert"></p>
+      <button id="story-auth-close" type="button" class="story-auth-cancel">بستن</button>
     </div>
   </dialog>
 

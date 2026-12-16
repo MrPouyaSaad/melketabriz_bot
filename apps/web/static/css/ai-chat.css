@@ -6163,3 +6163,53 @@ main::-webkit-scrollbar-track { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   #property-lightbox .pd-dots .pd-dot.is-active { animation: none !important; }
 }
+
+/* Story card menu */
+.chat-v2 .card-menu-btn { position: relative; }
+.chat-v2 .card-action-menu {
+  position: absolute;
+  top: 42px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 132px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--card, #1f1f23);
+  border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  z-index: 8;
+}
+.chat-v2 .card-action-menu[hidden] { display: none; }
+.chat-v2 .card-action-menu-item {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: right;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.chat-v2 .card-action-menu-item:hover { background: rgba(255,255,255,.08); }
+
+/* Hide interactive controls while capturing a story screenshot */
+.property-card.story-capturing .card-action-menu,
+.property-card.story-capturing .card-menu-btn,
+.property-card.story-capturing .listing-open,
+.property-card.story-capturing .listing-jump,
+.property-card.story-capturing .next-property-btn,
+.property-card.story-capturing .visit-card-btn,
+.property-card.story-capturing .like-card-btn,
+.property-card.story-capturing .share-card-btn {
+  display: none !important;
+}
+
+/* Story auth dialog */
+.story-auth-dialog { border: 0; border-radius: 16px; padding: 0; }
+.story-auth-card { padding: 20px; display: flex; flex-direction: column; gap: 10px; min-width: 280px; }
+.story-auth-card h2 { margin: 0; }
+.story-auth-lead { margin: 0 0 4px; opacity: .8; }
+.story-auth-btn, .story-auth-cancel { padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(0,0,0,.15); cursor: pointer; }
+.story-auth-status { min-height: 18px; }

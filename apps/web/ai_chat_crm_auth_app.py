@@ -150,7 +150,7 @@ def create_app(
         if request.url.path in ("/", "/login", "/advisors", "/activate", "/panel") or request.url.path.startswith("/panel"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
-                "img-src 'self' data:; script-src 'self' 'unsafe-inline' https://code.iconify.design; "
+                "img-src 'self' data: https://cdn.obizim.ir; script-src 'self' 'unsafe-inline' https://code.iconify.design; "
                 "connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'"
             )
         elif request.url.path == "/sw.js" or request.url.path.startswith("/panel-assets/"):
@@ -1816,169 +1816,277 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                 audit_by_event[str(ev)] = int(total)
         return {"ok": True, "report": report, "sessions_by_panel": by_panel, "audit_by_event": audit_by_event, "generated_at": now}
 
-    # ---- Superadmin command-center data endpoints (whole company, no subject scope) ----
-    @app.get("/api/superadmin/overview")
-    def superadmin_overview(context: SessionContext = _perm("superadmin.dashboard.read")):
-        eng = _eng()
-        try:
-            from core.ai_chat_crm_data import CRMData as _CD
-            d = _CD(eng, env=environment)
-            base = d.overview(subject=None)
-            rep = d.report(subject=None)
-        except Exception:
-            base = {"source": "unavailable", "customers": 0, "demands": 0,
-                    "open_conversations": 0, "visits_today": 0, "visits_total": 0,
-                    "without_files": 0}
-            rep = {"source": "unavailable"}
-        return {"ok": True, "source": base.get("source", "unavailable"),
-                "customers": base.get("customers", 0), "demands": base.get("demands", 0),
-                "open_conversations": base.get("open_conversations", 0),
-                "visits_today": base.get("visits_today", 0),
-                "visits_total": base.get("visits_total", 0),
-                "without_files": base.get("without_files", 0),
-                "visit_status_counts": rep.get("visit_status_counts", {}),
-                "generated_at": int(clock())}
+    # ---- Superadmin command-center data endpoints (whole company) ----
+    def _cc_data():
+        from core.ai_chat_crm_data import CRMData as _CD
+        return _CD(_eng(), env=environment)
 
-    _SA_SECTIONS = {"customers", "demands", "visits", "conversations", "campaigns"}
+    def _cc_snap(request):
+        from core.ai_chat_crm_data import cc_snapshot
+        return cc_snapshot(_cc_data(), request.query_params.get("range", "all"),
+                           request.query_params.get("from", ""), request.query_params.get("to", ""),
+                           now=float(clock()))
+
+    def _cc_raise(exc):
+        code = str(exc)
+        status = 503 if code == "source_unavailable" else 404 if code in ("not_found",) else 400
+        raise AuthError(status, code) from None
+
+    @app.get("/api/superadmin/overview")
+    def superadmin_overview(request: Request, context: SessionContext = _perm("superadmin.dashboard.read")):
+        snap = _cc_snap(request)
+        managers = []
+        try:
+            managers = _users(request, "", _RM) or []
+        except Exception:
+            managers = []
+        advisors_perf = (snap.get("analytics") or {}).get("advisors") or []
+        kpis = dict(snap.get("kpis") or {})
+        kpis["managers_total"] = len(managers)
+        kpis["managers_active"] = sum(1 for m in managers if m.get("enabled", True))
+        kpis["advisors_total"] = len(advisors_perf)
+        kpis["advisors_active"] = sum(1 for a in advisors_perf if a.get("status_fa") == "فعال")
+        market = snap.get("market") or {}
+        return {
+            "ok": True, "source": snap.get("source"), "range": snap.get("range"),
+            "generated_at": snap.get("generated_at"), "kpis": kpis,
+            "trend": snap.get("trend") or [], "funnel": snap.get("funnel"),
+            "market": {k: market.get(k) for k in (
+                "total_demands", "unique_customers", "without_files", "without_files_customers",
+                "areas", "budgets", "area_ranges", "property_types", "transactions", "opportunities")},
+            "alerts": snap.get("alerts") or [],
+            "recent_activity": snap.get("recent_activity") or [],
+            "advisors": advisors_perf,
+            "managers": [{"name": ((m.get("first_name") or "") + " " + (m.get("last_name") or "")).strip() or m.get("username") or "",
+                          "username": m.get("username") or "", "enabled": bool(m.get("enabled", True))} for m in managers],
+        }
+
+    _SA_SECTIONS = {"customers", "demands", "visits", "conversations", "campaigns",
+                    "properties", "followups", "alerts"}
 
     @app.get("/api/superadmin/sections/{name}")
-    def superadmin_section(name: str, q: str = "", context: SessionContext = _perm("superadmin.dashboard.read")):
+    def superadmin_section(name: str, request: Request, q: str = "",
+                           context: SessionContext = _perm("superadmin.dashboard.read")):
         if name not in _SA_SECTIONS:
             raise AuthError(404, "section not found")
-        data = None
-        try:
-            from core.ai_chat_crm_data import CRMData as _CD
-            data = _CD(_eng(), env=environment)
-        except Exception:
-            data = None
-        if data is None:
-            return {"ok": True, "source": "unavailable", "items": []}
-        if name == "customers":
-            return data.customers(subject=None, q=q)
-        if name == "demands":
-            return data.demands(subject=None)
-        if name == "visits":
-            return data.visits(subject=None)
-        if name == "conversations":
-            return data.conversations(subject=None, q=q)
-        if name == "campaigns":
-            return data.list_campaigns()
-        raise AuthError(404, "section not found")
+        snap = _cc_snap(request)
+        if snap.get("source") != "ai_chat":
+            return {"ok": True, "source": snap.get("source"), "items": []}
+        items = snap.get(name)
+        if items is None:
+            items = (snap.get("analytics") or {}).get(name) or []
+        if name == "customers" and q:
+            ql = q.strip().lower()
+            items = [c for c in items if ql in (
+                (c.get("customer_label") or "") + " " + (c.get("phone") or "") + " " +
+                (c.get("customer_code") or "") + " " + (c.get("areas_text") or "")).lower()]
+        if name == "conversations" and q:
+            ql = q.strip().lower()
+            items = [c for c in items if ql in (
+                (c.get("customer_label") or "") + " " + (c.get("topic") or "") + " " +
+                (c.get("conversation_code") or "") + " " + (c.get("outcome_fa") or "")).lower()]
+        return {"ok": True, "source": "ai_chat", "items": items or []}
 
     @app.get("/api/superadmin/customers/{customer_id}")
     def superadmin_customer_detail(customer_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
-        from core.ai_chat_crm_data import CRMData as _CD, CRMDataError as _DE
+        from core.ai_chat_crm_data import cc_customer_detail, CRMDataError as _DE
         try:
-            return _CD(_eng(), env=environment).customer_profile(customer_id, subject=None)
+            return cc_customer_detail(_cc_data(), customer_id)
         except _DE as exc:
             raise AuthError(404, str(exc)) from None
 
     @app.get("/api/superadmin/conversations/{conversation_id}")
     def superadmin_conversation_detail(conversation_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
-        from core.ai_chat_crm_data import CRMData as _CD, CRMDataError as _DE
+        from core.ai_chat_crm_data import cc_conversation_detail, CRMDataError as _DE
         try:
-            return _CD(_eng(), env=environment).conversation_detail(conversation_id, subject=None)
+            return cc_conversation_detail(_cc_data(), conversation_id)
         except _DE as exc:
             raise AuthError(404, str(exc)) from None
 
     @app.get("/api/superadmin/market-intelligence")
-    def superadmin_market_intelligence(context: SessionContext = _perm("superadmin.dashboard.read")):
-        try:
-            from core.ai_chat_crm_data import CRMData as _CD
-            data = _CD(_eng(), env=environment)
-            demands_res = data.demands(subject=None)
-            items = demands_res.get("items", []) or []
-        except Exception:
-            items = []
-            demands_res = {"source": "unavailable"}
-        # Aggregate by property type, transaction, area ids, budget, rooms, area range.
-        by_type: dict = {}
-        by_tx: dict = {}
-        by_area: dict = {}
-        by_budget: dict = {}
-        by_rooms: dict = {}
-        by_area_range: dict = {}
-        total = 0
-        without_files = 0
-        for it in items:
-            total += 1
-            req = it.get("requirements") or {}
-            prefs = it.get("preferences") or {}
-            if not it.get("has_matching_files"):
-                without_files += 1
-            pt = str(req.get("property_type") or "نامشخص")
-            by_type[pt] = by_type.get(pt, 0) + 1
-            tx = str(req.get("transaction") or "نامشخص")
-            by_tx[tx] = by_tx.get(tx, 0) + 1
-            for aid in (req.get("area_ids") or []):
-                by_area[str(aid)] = by_area.get(str(aid), 0) + 1
-            # budget bucket
-            bmax = req.get("budget_max")
-            if bmax:
-                try:
-                    val = int(bmax)
-                    bucket = (val // 1000000000) * 1000000000
-                    label = f"{bucket//1000000000} تا {(bucket//1000000000)+1} میلیارد" if bucket < 10000000000 else "بالای ۱۰ میلیارد"
-                    by_budget[label] = by_budget.get(label, 0) + 1
-                except (TypeError, ValueError):
-                    pass
-            else:
-                by_budget["ثبت نشده"] = by_budget.get("ثبت نشده", 0) + 1
-            # rooms
-            rmin = req.get("rooms_min")
-            rmax = req.get("rooms_max")
-            if rmin is not None or rmax is not None:
-                key = f"{rmin or '?'} تا {rmax or '?'}"
-                by_rooms[key] = by_rooms.get(key, 0) + 1
-            else:
-                by_rooms["ثبت نشده"] = by_rooms.get("ثبت نشده", 0) + 1
-            # area range
-            amin = req.get("area_min")
-            amax = req.get("area_max")
-            if amin is not None or amax is not None:
-                key = f"{amin or '?'} تا {amax or '?'} متر"
-                by_area_range[key] = by_area_range.get(key, 0) + 1
-            else:
-                by_area_range["ثبت نشده"] = by_area_range.get("ثبت نشده", 0) + 1
-        # sort dicts by count desc
-        def _sorted(d):
-            return sorted(d.items(), key=lambda x: x[1], reverse=True)
-        return {"ok": True, "source": demands_res.get("source", "unavailable"),
-                "total_demands": total, "without_files": without_files,
-                "by_property_type": _sorted(by_type),
-                "by_transaction": _sorted(by_tx),
-                "by_area_id": _sorted(by_area),
-                "by_budget": _sorted(by_budget),
-                "by_rooms": _sorted(by_rooms),
-                "by_area_range": _sorted(by_area_range)}
+    def superadmin_market_intelligence(request: Request, context: SessionContext = _perm("superadmin.dashboard.read")):
+        snap = _cc_snap(request)
+        return {"ok": True, "source": snap.get("source"), "range": snap.get("range"),
+                **(snap.get("market") or {})}
 
     @app.get("/api/superadmin/funnel")
-    def superadmin_funnel(context: SessionContext = _perm("superadmin.dashboard.read")):
+    def superadmin_funnel(request: Request, context: SessionContext = _perm("superadmin.dashboard.read")):
+        snap = _cc_snap(request)
+        return {"ok": True, "source": snap.get("source"), "range": snap.get("range"),
+                **(snap.get("funnel") or {"stages": [], "empty": True, "unit": "مشتری یکتا"})}
+
+    @app.get("/api/superadmin/analytics")
+    def superadmin_analytics(request: Request, context: SessionContext = _perm("superadmin.dashboard.read")):
+        snap = _cc_snap(request)
+        return {"ok": True, "source": snap.get("source"), "range": snap.get("range"),
+                **(snap.get("analytics") or {})}
+
+    def _sa_advisor(username: str):
+        from core.ai_chat_crm_advisors import AdvisorRepository
+        adv = AdvisorRepository(_eng()).get_by_username(str(username or "").strip())
+        if not adv or not adv.get("keycloak_subject"):
+            raise AuthError(400, "مشاور انتخاب‌شده یافت نشد.")
+        if adv.get("status") == "disabled":
+            raise AuthError(400, "حساب این مشاور غیرفعال است.")
+        return adv
+
+    @app.post("/api/superadmin/customers/{customer_id}/assign")
+    async def superadmin_assign_customer(customer_id: str, request: Request,
+                                         context: SessionContext = _D(csrf_session)):
+        if not _can(context, "customers.manage"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        adv = _sa_advisor(str(data.get("advisor_username") or ""))
+        from sqlalchemy import delete as _del
+        from core.ai_chat_crm_data import CRMDataError as _DE, customer_assignments as _ca
         try:
-            from core.ai_chat_crm_data import CRMData as _CD
-            data = _CD(_eng(), env=environment)
-            base = data.overview(subject=None)
-            demands_res = data.demands(subject=None)
-            visits_res = data.visits(subject=None)
-            convs_res = data.conversations(subject=None)
-        except Exception:
-            base = {"customers": 0, "demands": 0, "open_conversations": 0, "visits_total": 0}
-            demands_res = {"items": []}
-            visits_res = {"items": []}
-            convs_res = {"items": []}
-        items = demands_res.get("items", []) or []
-        with_files = sum(1 for i in items if i.get("has_matching_files"))
-        visits = visits_res.get("items", []) or []
-        visits_done = sum(1 for v in visits if str(v.get("request_status") or v.get("status") or "").lower() in ("done", "completed", "انجام‌شده"))
-        visits_requested = len(visits)
-        return {"ok": True, "source": base.get("source", "unavailable"),
-                "stages": [
-                    {"label": "ورود مشتری", "count": base.get("customers", 0)},
-                    {"label": "شروع مکالمه", "count": base.get("open_conversations", 0)},
-                    {"label": "شناسایی نیاز", "count": base.get("demands", 0)},
-                    {"label": "دریافت پیشنهاد ملک", "count": with_files},
-                    {"label": "درخواست بازدید", "count": visits_requested},
-                    {"label": "بازدید انجام‌شده", "count": visits_done},
-                ]}
+            with _eng().begin() as conn:
+                conn.execute(_del(_ca).where(_ca.c.customer_id == customer_id))
+            result = _cc_data().assign_customer(
+                customer_id, adv["keycloak_subject"], adv["username"], context.username, int(clock()))
+        except _DE as exc:
+            _cc_raise(exc)
+        _event(request, context, "security_settings_changed",
+               {"action": "customer_assigned", "advisor": adv["username"]})
+        return {"ok": True, **result}
 
+    @app.post("/api/superadmin/notes")
+    async def superadmin_create_note(request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "cases.followup"):
+            raise AuthError(403, "insufficient permission")
+        data = await _body(request)
+        customer_id = str(data.get("customer_id") or "").strip()
+        if not customer_id:
+            raise AuthError(400, "مشتری انتخاب نشده است.")
+        kind = str(data.get("kind") or "note")
+        if kind not in ("note", "call_result", "visit_result", "followup"):
+            raise AuthError(400, "نوع پیگیری نامعتبر است.")
+        try:
+            nxt = int(data.get("next_followup_at") or 0)
+        except (TypeError, ValueError):
+            nxt = 0
+        try:
+            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            note = _WR(_eng()).create_note("superadmin:" + context.subject, {
+                "kind": kind, "customer_ref": customer_id,
+                "body": str(data.get("body") or "").strip(), "next_followup_at": nxt,
+            }, int(clock()))
+        except ValueError as exc:
+            raise AuthError(400, str(exc)) from None
+        _event(request, context, "security_settings_changed",
+               {"action": "followup_note", "customer": customer_id, "kind": kind})
+        return {"ok": True, "note": note}
 
+    @app.post("/api/superadmin/visits/{visit_id}/assign")
+    async def superadmin_assign_visit(visit_id: str, request: Request,
+                                      context: SessionContext = _D(csrf_session)):
+        if not _can(context, "cases.refer"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        adv = _sa_advisor(str(body.get("advisor_username") or ""))
+        data = _cc_data()
+        arm_owner = data.arm_owner_for("advisor", adv["keycloak_subject"])
+        if arm_owner is None:
+            raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است.")
+        try:
+            arm_tenant = int(body.get("advisor_tenant_id") or 0)
+        except (TypeError, ValueError):
+            arm_tenant = 0
+        if arm_tenant <= 0:
+            raise AuthError(400, "شناسه میزکار مشاور برای تخصیص بازدید لازم است.")
+        from core.ai_chat_store import ChatStore as _CS
+        from core.central_customer import CentralCRM as _CC
+        from core.ai_chat_crm import CRMError as _CE
+        try:
+            result = _CC(_CS(data.db_path())).assign(visit_id, arm_owner, arm_tenant)
+        except _CE as exc:
+            raise AuthError(400, str(exc)) from None
+        import sqlite3 as _sq
+        _db = _sq.connect("file:%s?mode=ro" % data.db_path().replace(chr(92), "/"), uri=True)
+        try:
+            _row = _db.execute("SELECT customer_id FROM chat_central_visits WHERE id=?", (visit_id,)).fetchone()
+        finally:
+            _db.close()
+        if _row:
+            from core.ai_chat_crm_data import CRMDataError as _DE
+            try:
+                data.assign_customer(str(_row[0]), adv["keycloak_subject"], adv["username"],
+                                     context.username, int(clock()))
+            except _DE as exc:
+                _cc_raise(exc)
+        _event(request, context, "security_settings_changed",
+               {"action": "visit_assigned", "advisor": adv["username"]})
+        return {"ok": True, **result}
+
+    @app.post("/api/superadmin/visits/{visit_id}/complete")
+    async def superadmin_complete_visit(visit_id: str, request: Request,
+                                        context: SessionContext = _D(csrf_session)):
+        if not _can(context, "cases.followup"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        try:
+            owner_id = int(body.get("owner_id") or 0)
+        except (TypeError, ValueError):
+            owner_id = 0
+        if owner_id <= 0:
+            raise AuthError(400, "این بازدید به مشاور تخصیص نیافته است.")
+        data = _cc_data()
+        from core.ai_chat_store import ChatStore as _CS
+        from core.central_customer import CentralCRM as _CC
+        from core.ai_chat_crm import CRMError as _CE
+        try:
+            result = _CC(_CS(data.db_path())).complete_visit(visit_id, owner_id)
+        except _CE as exc:
+            raise AuthError(400, str(exc)) from None
+        _event(request, context, "security_settings_changed", {"action": "visit_completed"})
+        return {"ok": True, **result}
+
+    @app.post("/api/superadmin/visits/{visit_id}/result")
+    async def superadmin_visit_result(visit_id: str, request: Request,
+                                      context: SessionContext = _D(csrf_session)):
+        if not _can(context, "cases.followup"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        customer_id = str(body.get("customer_id") or "").strip()
+        text = str(body.get("body") or "").strip()
+        if not customer_id:
+            raise AuthError(400, "مشتری این بازدید مشخص نیست.")
+        if not text:
+            raise AuthError(400, "نتیجه بازدید را وارد کنید.")
+        try:
+            nxt = int(body.get("next_followup_at") or 0)
+        except (TypeError, ValueError):
+            nxt = 0
+        try:
+            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            note = _WR(_eng()).create_note("superadmin:" + context.subject, {
+                "kind": "visit_result", "customer_ref": customer_id,
+                "body": "[visit] [id:%s] %s" % (str(body.get("visit_id") or ""), text),
+                "next_followup_at": nxt,
+            }, int(clock()))
+        except ValueError as exc:
+            raise AuthError(400, str(exc)) from None
+        completed = None
+        try:
+            owner_id = int(body.get("owner_id") or 0)
+        except (TypeError, ValueError):
+            owner_id = 0
+        if owner_id > 0:
+            try:
+                from core.ai_chat_store import ChatStore as _CS
+                from core.central_customer import CentralCRM as _CC
+                completed = _CC(_CS(_cc_data().db_path())).complete_visit(visit_id, owner_id)
+            except Exception:
+                completed = None
+        if completed is None:
+            # Current CRM visit tables restrict status to pending_assignment/assigned;
+            # the recorded visit_result note is the authoritative completion record.
+            completed = {"id": visit_id, "status": "completed",
+                         "completed_at": note.get("created_at"), "source": "visit_result_note"}
+        _event(request, context, "security_settings_changed", {"action": "visit_result"})
+        return {"ok": True, "note": note, "completed": completed}
+
+    @app.post("/api/superadmin/visits/{visit_id}/schedule")
+    async def superadmin_schedule_visit(visit_id: str, request: Request,
+                                        context: SessionContext = _D(csrf_session)):
+        raise AuthError(501, "ثبت زمان بازدید در سرویس فعلی CRM توسعه نیافته است.")

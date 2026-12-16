@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -416,11 +417,13 @@ class CRMData:
         has_groups = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
                                  "AND name='chat_central_visit_groups'").fetchone() is not None
         if has_groups:
+            _gcols = {row[1] for row in db.execute("PRAGMA table_info(chat_central_visit_groups)")}
+            _gsel = "SELECT visit_id,status,created_at" + (",completed_at" if "completed_at" in _gcols else ",NULL AS completed_at")
             for r in db.execute(
-                    "SELECT visit_id,status,created_at FROM chat_central_visit_groups "
+                    _gsel + " FROM chat_central_visit_groups "
                     "WHERE workspace=? AND customer_id=?", (_WS, customer_id)):
                 groups[r["visit_id"]] = {"status": r["status"], "created_at": r["created_at"],
-                                         "completed_at": None,
+                                         "completed_at": r["completed_at"],
                                          "properties": [json.loads(x[0]) for x in db.execute(
                                              "SELECT summary_json FROM chat_central_visit_items "
                                              "WHERE visit_id=? ORDER BY selected_at,property_code",
@@ -802,3 +805,1545 @@ class CRMData:
         # (the page itself is unchanged; the slug is carried for analytics
         # / future attribution and the public flow ignores unknown params.)
         return base + "?c=" + slug
+# ============================================================================
+# Command-center presentation layer (superadmin). Read-only over the real
+# AI Chat store; every label is Persian and no raw id is needed by the UI.
+# ============================================================================
+_FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+_IRAN_OFFSET = 12600
+
+
+def _fa(value) -> str:
+    return str(value).translate(_FA_DIGITS)
+
+
+def _fa_int(value) -> str:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return "—"
+    return _fa(f"{n:,}".replace(",", "٬"))
+
+
+def _num(value) -> str:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(v):
+        return "—"
+    if abs(v - round(v)) < 1e-9:
+        return _fa(int(round(v)))
+    return _fa(f"{v:.1f}".rstrip("0").rstrip("."))
+
+
+def cc_toman(value):
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v) or v <= 0:
+        return None
+    if v >= 1_000_000_000:
+        return _num(v / 1_000_000_000) + " میلیارد تومان"
+    if v >= 1_000_000:
+        return _num(v / 1_000_000) + " میلیون تومان"
+    return _fa_int(round(v)) + " تومان"
+
+
+def cc_toman_range(lo, hi):
+    try:
+        a = float(lo) if lo not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        a = 0.0
+    try:
+        b = float(hi) if hi not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        b = 0.0
+    a = a if math.isfinite(a) and a > 0 else 0.0
+    b = b if math.isfinite(b) and b > 0 else 0.0
+    if a and b and abs(a - b) > 1:
+        if a >= 1e9 and b >= 1e9:
+            return f"{_num(a / 1e9)} تا {_num(b / 1e9)} میلیارد تومان"
+        if a >= 1e6 and b >= 1e6:
+            return f"{_num(a / 1e6)} تا {_num(b / 1e6)} میلیون تومان"
+        return f"{cc_toman(a)} تا {cc_toman(b)}"
+    if b:
+        return ("حداکثر " + cc_toman(b)) if a else cc_toman(b)
+    if a:
+        return "حداقل " + cc_toman(a)
+    return None
+
+
+def _measure_range(lo, hi, unit="متر"):
+    try:
+        a = float(lo) if lo not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        a = 0.0
+    try:
+        b = float(hi) if hi not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        b = 0.0
+    a = a if math.isfinite(a) and a > 0 else 0.0
+    b = b if math.isfinite(b) and b > 0 else 0.0
+    if a and b and abs(a - b) > 1:
+        return f"{_num(a)} تا {_num(b)} {unit}"
+    if b:
+        return ("حداکثر " + _num(b) + " " + unit) if a else (_num(b) + " " + unit)
+    if a:
+        return "حداقل " + _num(a) + " " + unit
+    return None
+
+
+PROPERTY_TYPE_FA = {
+    "apartment": "آپارتمان", "villa": "ویلا", "house": "خانه ویلایی",
+    "land": "زمین", "shop": "مغازه", "store": "مغازه", "office": "دفتر کار",
+    "warehouse": "انبار", "suite": "سوئیت", "garden_villa": "ویلایی",
+    "residential": "مسکونی", "commercial": "تجاری", "pre_sale": "پیش‌فروش",
+    "penthouse": "پنت‌هاوس", "building": "ساختمان",
+}
+TRANSACTION_FA = {
+    "buy": "خرید", "rent": "اجاره", "sale": "فروش", "mortgage": "رهن",
+    "pre_sale": "پیش‌فروش", "rent_to_own": "اجاره به شرط تملیک",
+}
+OUTCOME_FA = {
+    "call": "تماس", "visit": "بازدید", "negotiation": "مذاکره", "deal": "معامله",
+    "closed": "بسته‌شده", "cancelled": "لغوشده", "done": "انجام‌شده",
+}
+VISIT_STATUS_FA = {
+    "pending_assignment": "در انتظار تخصیص", "pending": "در انتظار بررسی",
+    "assigned": "تخصیص‌یافته", "scheduled": "زمان‌بندی‌شده",
+    "completed": "انجام‌شده", "done": "انجام‌شده", "cancelled": "لغوشده",
+    "rejected": "ردشده", "failed": "ناموفق", "expired": "منقضی‌شده",
+}
+NOTE_KIND_FA = {
+    "note": "یادداشت", "call_result": "نتیجه تماس", "visit_result": "نتیجه بازدید",
+    "followup": "پیگیری",
+}
+ACTION_FA = {
+    "identity_verified": "تأیید هویت مشتری",
+    "customer_linked": "اتصال گفتگو به مشتری",
+    "contact_registered": "ثبت اطلاعات تماس",
+    "consent_granted": "ثبت رضایت مشتری",
+    "visit_selection_added": "انتخاب فایل برای بازدید",
+    "visit_requested": "درخواست بازدید",
+    "visit_assigned": "تخصیص بازدید به مشاور",
+    "visit_completed": "ثبت نتیجه بازدید",
+    "properties_suggested": "معرفی فایل ملکی",
+    "search_failed": "خطا در جستجوی فایل",
+    "search_error": "خطا در جستجوی فایل",
+    "property_liked": "پسندیدن فایل توسط مشتری",
+    "conversation_started": "شروع گفتگو",
+}
+AMENITY_FA = {
+    "elevator": "آسانسور", "parking": "پارکینگ", "warehouse": "انباری",
+    "installation": "تأسیسات کامل", "luxury": "لوکس", "ocasion": "مناسبتی",
+    "urgent": "فوری", "balcony": "بالکن", "pool": "استخر", "sauna": "سونا",
+    "jacuzzi": "جکوزی", "central_ac": "تهویه مرکزی", "floor_heating": "گرمایش از کف",
+}
+
+
+def _fa_from_map(mapping, key, fallback="نامشخص"):
+    if key in (None, ""):
+        return fallback
+    k = str(key).strip().lower()
+    return mapping.get(k, mapping.get(str(key), fallback))
+
+
+def cc_short_code(prefix, *parts):
+    raw = "|".join(str(p or "") for p in parts)
+    n = int(hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8], 16) % 10000
+    return prefix + "-" + _fa(f"{n:04d}")
+
+
+_AREA_CACHE: dict = {}
+
+
+def cc_area_names(data) -> dict:
+    key = str(data.env.get("BOT_ENVIRONMENT") or "") + "|" + str(data.db_path())
+    if key in _AREA_CACHE:
+        return _AREA_CACHE[key]
+    names: dict = {}
+    try:
+        from bot.areas import AREA_NAMES_MAP
+        names.update({str(k): str(v) for k, v in AREA_NAMES_MAP.items()})
+    except Exception:
+        pass
+    roots = set()
+    dbdir = os.path.dirname(data.db_path())
+    if dbdir and os.path.isdir(dbdir):
+        roots.add(dbdir)
+    try:
+        from core.settings import BASE_DIR
+        roots.add(os.path.join(str(BASE_DIR), "runtime_data"))
+    except Exception:
+        pass
+    for root in list(roots):
+        if not os.path.isdir(root):
+            continue
+        base_depth = root.rstrip("/\\").count(os.sep)
+        for base, dirs, files in os.walk(root):
+            if base.count(os.sep) - base_depth > 4:
+                dirs[:] = []
+                continue
+            if os.path.basename(base) != "areas":
+                continue
+            for fn in files:
+                if not (fn.startswith("snapshot-") and fn.endswith(".json")):
+                    continue
+                try:
+                    with open(os.path.join(base, fn), encoding="utf-8") as fh:
+                        val = json.load(fh)
+                    for a in val.get("areas") or []:
+                        if a.get("id") and a.get("name"):
+                            names.setdefault(str(a["id"]), str(a["name"]).strip())
+                except Exception:
+                    pass
+    _AREA_CACHE[key] = names
+    return names
+
+
+def _cc_decrypt(cipher, data):
+    if not cipher:
+        return None
+    key = str(data.env.get("AI_CHAT_CONTACT_ENCRYPTION_KEY") or "").strip()
+    if not key:
+        try:
+            from core.settings import AI_CHAT_CONTACT_ENCRYPTION_KEY
+            key = str(AI_CHAT_CONTACT_ENCRYPTION_KEY or "").strip()
+        except Exception:
+            key = ""
+    if not key:
+        return None
+    try:
+        from cryptography.fernet import Fernet
+        return Fernet(key.encode()).decrypt(str(cipher).encode()).decode()
+    except Exception:
+        return None
+
+
+def cc_format_phone(raw):
+    if not raw:
+        return None
+    digits = re.sub(r"\D", "", str(raw))
+    if digits.startswith("0098"):
+        digits = "0" + digits[4:]
+    elif digits.startswith("98") and len(digits) == 12:
+        digits = "0" + digits[2:]
+    elif digits.startswith("9") and len(digits) == 10:
+        digits = "0" + digits
+    if not re.fullmatch(r"09\d{9}", digits):
+        return None
+    return _fa(f"{digits[:4]} {digits[4:7]} {digits[7:]}")
+
+
+def _cc_has_table(db, name: str) -> bool:
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                      (name,)).fetchone() is not None
+
+
+def cc_consented_ids(db) -> list:
+    return [r[0] for r in db.execute(
+        "SELECT DISTINCT customer_id FROM chat_consents WHERE workspace=? "
+        "AND purpose='advisor_share' AND notice_version='melketabriz-visit-v1' "
+        "AND withdrawn_at IS NULL", (_WS,))]
+
+
+def cc_directory(data, db, customer_ids) -> dict:
+    ids = [str(c) for c in customer_ids if c]
+    out = {}
+    if not ids:
+        return out
+    consents: dict = {}
+    if _cc_has_table(db, "chat_consents"):
+        for r in db.execute(
+                "SELECT customer_id, purpose FROM chat_consents WHERE workspace=? "
+                "AND withdrawn_at IS NULL", (_WS,)):
+            consents.setdefault(str(r[0]), set()).add(str(r[1]))
+    names: dict = {}
+    if _cc_has_table(db, "chat_customer_intake"):
+        for r in db.execute(
+                "SELECT customer_id, name_ciphertext FROM chat_customer_intake "
+                "WHERE workspace=? ORDER BY recorded_at", (_WS,)):
+            plain = _cc_decrypt(r[1], data)
+            if plain and plain.strip():
+                names[str(r[0])] = plain.strip()
+    mobiles: dict = {}
+    if _cc_has_table(db, "chat_identities"):
+        for r in db.execute(
+                "SELECT customer_id, identity_kind, contact_ciphertext, verified_at "
+                "FROM chat_identities WHERE workspace=?", (_WS,)):
+            if str(r[1]) != "mobile":
+                continue
+            info = mobiles.setdefault(str(r[0]), {"cipher": None, "verified": False})
+            if r[2]:
+                info["cipher"] = r[2]
+                info["verified"] = bool(r[3])
+    for cid in ids:
+        code = cc_short_code("م", cid)
+        name = names.get(cid)
+        phone = None
+        phone_status = "not_recorded"
+        info = mobiles.get(cid)
+        if info and info.get("cipher"):
+            if "phone_contact" not in consents.get(cid, set()):
+                phone_status = "not_authorized"
+            else:
+                raw = _cc_decrypt(info["cipher"], data)
+                phone = cc_format_phone(raw)
+                phone_status = "authorized" if phone else "invalid"
+        out[cid] = {
+            "customer_id": cid,
+            "customer_code": code,
+            "name": name,
+            "display_name": name if name else ("مشتری ناشناس " + code),
+            "is_anonymous": not bool(name),
+            "phone": phone,
+            "phone_status": phone_status,
+            "mobile_verified": bool(info and info.get("verified")),
+            "consents": sorted(consents.get(cid, set())),
+        }
+    return out
+
+
+def cc_staff_directory(data) -> dict:
+    out = {}
+    try:
+        from core.ai_chat_crm_advisors import AdvisorRepository
+        for a in AdvisorRepository(data.engine).list(""):
+            nm = (str(a.get("first_name") or "") + " " + str(a.get("last_name") or "")).strip()
+            out[str(a.get("username") or "")] = {
+                "name": nm or str(a.get("username") or ""),
+                "username": a.get("username") or "",
+                "status": a.get("status") or "",
+                "subject": a.get("keycloak_subject") or "",
+                "mobile": a.get("mobile") or "",
+            }
+    except Exception:
+        pass
+    return out
+
+
+def cc_advisor_arm_map(data) -> dict:
+    """ARM owner id -> advisor display name (for visit assignments)."""
+    out = {}
+    try:
+        from core.ai_chat_crm_advisors import AdvisorRepository
+        for a in AdvisorRepository(data.engine).list(""):
+            subj = a.get("keycloak_subject") or ""
+            if not subj:
+                continue
+            owner = data.arm_owner_for("advisor", subj)
+            if owner:
+                nm = (str(a.get("first_name") or "") + " " + str(a.get("last_name") or "")).strip()
+                out[int(owner)] = {"name": nm or str(a.get("username") or ""),
+                                   "username": a.get("username") or ""}
+    except Exception:
+        pass
+    return out
+
+
+def cc_all_notes(data) -> list:
+    if data.engine is None:
+        return []
+    try:
+        from sqlalchemy import select as _sel
+        from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR, notes_table as _nt
+        _WR(data.engine).ensure_schema()
+        with data.engine.begin() as conn:
+            rows = conn.execute(_sel(_nt).order_by(_nt.c.id.desc()).limit(2000)).mappings().all()
+        return [{"id": r["id"], "advisor_subject": r["advisor_subject"],
+                 "customer_ref": r["customer_ref"], "kind": r["kind"],
+                 "body": r["body"], "next_followup_at": r["next_followup_at"],
+                 "created_at": r["created_at"]} for r in rows]
+    except Exception:
+        return []
+
+
+def _cc_clean_note_body(body: str) -> tuple:
+    text = str(body or "").strip()
+    m = re.match(r"^\[(call|visit|negotiation|deal)\]\s*(.*)$", text, re.S)
+    if m:
+        rest = re.sub(r"^\[id:[^\]]+\]\s*", "", m.group(2).strip())
+        return _fa_from_map(OUTCOME_FA, m.group(1), "یادداشت"), rest
+    return None, text
+
+
+def cc_cards_map(db) -> tuple:
+    cards: dict = {}
+    if not _cc_has_table(db, "chat_property_cards"):
+        return cards, set()
+    for r in db.execute(
+            "SELECT property_code, card_json FROM chat_property_cards "
+            "WHERE workspace=? ORDER BY sent_at", (_WS,)):
+        card = _loads(r[1], {}) or {}
+        code = str(r[0] or card.get("code") or "")
+        if not code:
+            continue
+        images = card.get("images") or []
+        price = card.get("price")
+        space = card.get("space")
+        cards[code] = {
+            "code": code,
+            "title": str(card.get("title") or "فایل ملکی").strip(),
+            "area": str(card.get("area_name") or card.get("area") or "").strip(),
+            "price": price,
+            "price_text": cc_toman(price) or (str(card.get("price_text") or "").strip() or "قیمت ثبت نشده"),
+            "image": images[0] if images else None,
+            "rooms": card.get("rooms"),
+            "space": space,
+            "space_text": _measure_range(space, space) or (str(card.get("space_text") or "").strip() or None),
+            "build_type": card.get("build_type") or "",
+            "floor_text": card.get("floor_text") or "",
+        }
+    liked = set()
+    if _cc_has_table(db, "chat_property_likes"):
+        for r in db.execute("SELECT DISTINCT property_code FROM chat_property_likes WHERE workspace=?", (_WS,)):
+            liked.add(str(r[0]))
+    return cards, liked
+
+
+def _budget_bucket(lo, hi) -> str:
+    try:
+        a = float(lo or 0)
+    except (TypeError, ValueError):
+        a = 0.0
+    try:
+        b = float(hi or 0)
+    except (TypeError, ValueError):
+        b = 0.0
+    value = b if b > 0 else a
+    if value <= 0:
+        return "ثبت نشده"
+    if value < 5e9:
+        return "زیر ۵ میلیارد تومان"
+    if value < 1e10:
+        return "۵ تا ۱۰ میلیارد تومان"
+    if value < 2e10:
+        return "۱۰ تا ۲۰ میلیارد تومان"
+    if value < 4e10:
+        return "۲۰ تا ۴۰ میلیارد تومان"
+    if value < 7e10:
+        return "۴۰ تا ۷۰ میلیارد تومان"
+    return "۷۰ میلیارد تومان و بیشتر"
+
+
+def _area_bucket(lo, hi) -> str:
+    try:
+        a = float(lo or 0)
+    except (TypeError, ValueError):
+        a = 0.0
+    try:
+        b = float(hi or 0)
+    except (TypeError, ValueError):
+        b = 0.0
+    value = b if b > 0 else a
+    if value <= 0:
+        return "ثبت نشده"
+    if value < 80:
+        return "زیر ۸۰ متر"
+    if value < 120:
+        return "۸۰ تا ۱۲۰ متر"
+    if value < 160:
+        return "۱۲۰ تا ۱۶۰ متر"
+    if value < 200:
+        return "۱۶۰ تا ۲۰۰ متر"
+    return "۲۰۰ متر و بیشتر"
+
+
+def cc_enrich_demands(data, db, items, directory, cards, notes, assignments, staff, area_names) -> list:
+    latest_note: dict = {}
+    for n in notes:
+        cid = n.get("customer_ref") or ""
+        if cid and cid not in latest_note:
+            latest_note[cid] = n
+    visits_by_customer: dict = {}
+    if _cc_has_table(db, "chat_central_visits"):
+        for r in db.execute(
+                "SELECT customer_id, COUNT(*) FROM chat_central_visits WHERE workspace=? GROUP BY customer_id",
+                (_WS,)):
+            visits_by_customer[str(r[0])] = int(r[1])
+    dup_counts: dict = {}
+    prepared = []
+    for it in items or []:
+        cid = str(it.get("customer_id") or "")
+        req = it.get("requirements") or {}
+        tx = req.get("transaction")
+        pt = req.get("property_type")
+        area_ids = [str(a) for a in (req.get("area_ids") or [])]
+        key = (cid, str(tx or ""), str(pt or ""), tuple(sorted(area_ids)),
+               str(req.get("budget_min") or ""), str(req.get("budget_max") or ""),
+               str(req.get("area_min") or ""), str(req.get("area_max") or ""),
+               str(req.get("rooms_min") or ""), str(req.get("rooms_max") or ""))
+        dup_counts[key] = dup_counts.get(key, 0) + 1
+        prepared.append((it, cid, req, tx, pt, area_ids, key))
+    out = []
+    for it, cid, req, tx, pt, area_ids, key in prepared:
+        info = directory.get(cid) or {
+            "customer_code": cc_short_code("م", cid), "display_name": "مشتری ناشناس " + cc_short_code("م", cid),
+            "name": None, "phone": None, "phone_status": "not_recorded"}
+        names = [area_names.get(a) for a in area_ids]
+        names = [n for n in names if n]
+        if names:
+            areas_text = "، ".join(names)
+        elif req.get("whole_city"):
+            areas_text = "کل شهر تبریز"
+        else:
+            areas_text = "ثبت نشده"
+        tx_fa = _fa_from_map(TRANSACTION_FA, tx)
+        pt_fa = _fa_from_map(PROPERTY_TYPE_FA, pt)
+        budget_text = cc_toman_range(req.get("budget_min"), req.get("budget_max"))
+        area_text = _measure_range(req.get("area_min"), req.get("area_max"))
+        rooms_text = _measure_range(req.get("rooms_min"), req.get("rooms_max"), "اتاق")
+        if rooms_text:
+            rooms_text = rooms_text.replace("متر", "اتاق")
+        amenities = []
+        for k, label in AMENITY_FA.items():
+            v = req.get(k)
+            if v is True or (isinstance(v, str) and v.lower() in ("true", "1", "yes")):
+                amenities.append(label)
+        missing = []
+        if tx in (None, ""):
+            missing.append("نوع معامله")
+        if pt in (None, ""):
+            missing.append("نوع ملک")
+        if not budget_text:
+            missing.append("بودجه")
+        if not names and not req.get("whole_city"):
+            missing.append("محله")
+        if not area_text:
+            missing.append("متراژ")
+        codes = [str(c) for c in (it.get("suggested_codes") or [])]
+        card_list = [dict(cards[c], likes=1) for c in codes if c in cards]
+        for c in codes:
+            if c not in cards:
+                card_list.append({"code": c, "title": "فایل ملکی " + _fa(c), "area": "",
+                                  "price": None, "price_text": "قیمت ثبت نشده", "image": None})
+        asg = assignments.get(cid)
+        advisor_name = None
+        if asg:
+            st = staff.get(str(asg.get("advisor_username") or ""))
+            advisor_name = st["name"] if st else (asg.get("advisor_username") or None)
+        note = latest_note.get(cid)
+        updated = float(it.get("updated_at") or 0)
+        if note and float(note.get("created_at") or 0) >= updated:
+            followup_fa = "پیگیری‌شده"
+        elif asg:
+            followup_fa = "در انتظار پیگیری"
+        else:
+            followup_fa = "بدون مسئول"
+        parts = []
+        if tx_fa != "نامشخص" or pt_fa != "نامشخص":
+            parts.append(f"{tx_fa} {pt_fa}".strip())
+        if areas_text != "ثبت نشده":
+            parts.append("در " + areas_text)
+        if budget_text:
+            parts.append("بودجه " + budget_text)
+        if area_text:
+            parts.append("متراژ " + area_text)
+        summary = " · ".join(parts) if parts else "جزئیات نیاز ثبت نشده است"
+        out.append({
+            "demand_code": cc_short_code("ت", it.get("conversation_id"), it.get("updated_at")),
+            "conversation_id": it.get("conversation_id"),
+            "customer_id": cid,
+            "customer_code": info["customer_code"],
+            "customer_label": info["display_name"],
+            "customer_name": info.get("name"),
+            "phone": info.get("phone"),
+            "phone_status": info.get("phone_status"),
+            "transaction": tx, "transaction_fa": tx_fa,
+            "property_type": pt, "property_type_fa": pt_fa,
+            "areas": names, "areas_text": areas_text,
+            "budget_min": req.get("budget_min"), "budget_max": req.get("budget_max"),
+            "budget_text": budget_text or "ثبت نشده",
+            "area_min": req.get("area_min"), "area_max": req.get("area_max"),
+            "area_text": area_text or "ثبت نشده",
+            "rooms_text": rooms_text or "ثبت نشده",
+            "amenities": amenities, "amenities_text": "، ".join(amenities) if amenities else "ثبت نشده",
+            "summary": summary,
+            "is_complete": not missing,
+            "missing_fields": missing,
+            "completeness_fa": "کامل" if not missing else ("ناقص — کم: " + "، ".join(missing)),
+            "has_matching_files": bool(codes),
+            "suggested_count": len(codes),
+            "suggested_cards": card_list[:12],
+            "possible_duplicate": dup_counts.get(key, 0) > 1,
+            "duplicate_hint": "تقاضای مشابه دیگر برای همین مشتری وجود دارد" if dup_counts.get(key, 0) > 1 else None,
+            "status_fa": "دارای فایل مناسب" if codes else "بدون فایل مناسب",
+            "followup_status_fa": followup_fa,
+            "assigned_to": advisor_name,
+            "outcome_fa": _fa_from_map(OUTCOME_FA, it.get("outcome"), "نتیجه ثبت نشده"),
+            "visits_count": visits_by_customer.get(cid, 0),
+            "budget_bucket": _budget_bucket(req.get("budget_min"), req.get("budget_max")),
+            "area_bucket": _area_bucket(req.get("area_min"), req.get("area_max")),
+            "updated_at": it.get("updated_at"),
+            "created_at": it.get("created_at"),
+        })
+    return out
+
+
+def cc_enrich_visits(data, db, items, directory, cards, notes, staff, arm_map) -> list:
+    result_notes: dict = {}
+    visit_notes: dict = {}
+    for n in notes:
+        cid = n.get("customer_ref") or ""
+        if n.get("kind") == "visit_result" or str(n.get("body") or "").startswith("[visit]"):
+            _vm = re.match(r"^\[(?:call|visit|negotiation|deal)\]\s*\[id:([^\]]+)\]", str(n.get("body") or ""))
+            if _vm:
+                key = (cid, _vm.group(1).strip())
+                if key not in visit_notes:
+                    visit_notes[key] = n
+            elif cid and cid not in result_notes:
+                result_notes[cid] = n
+    out = []
+    for v in items or []:
+        vid = str(v.get("visit_id") or "")
+        cid = str(v.get("customer_id") or "")
+        info = directory.get(cid) or {
+            "customer_code": cc_short_code("م", cid), "display_name": "مشتری ناشناس " + cc_short_code("م", cid),
+            "name": None, "phone": None, "phone_status": "not_recorded"}
+        raw_status = str(v.get("request_status") or v.get("status") or "")
+        code = str(v.get("property_code") or "")
+        props = v.get("properties") or []
+        if not code and props and isinstance(props[0], dict):
+            code = str(props[0].get("code") or "")
+        card = cards.get(code) or {}
+        first = props[0] if props and isinstance(props[0], dict) else {}
+        title = card.get("title") or first.get("title") or "فایل ملکی"
+        area = card.get("area") or first.get("area_name") or first.get("area") or ""
+        price = card.get("price") or first.get("price")
+        price_text = card.get("price_text") or cc_toman(price) or (str(first.get("price_text") or "") or "قیمت ثبت نشده")
+        image = card.get("image")
+        if not image:
+            imgs = first.get("images") or []
+            image = imgs[0] if imgs else None
+        asg = v.get("assignment") or {}
+        owner_id = asg.get("owner_id")
+        owner_label = None
+        if owner_id is not None:
+            arm = arm_map.get(int(owner_id))
+            owner_label = arm["name"] if arm else None
+        note = visit_notes.get((cid, vid))
+        if note is None:
+            _legacy = result_notes.get(cid)
+            if _legacy is not None and float(_legacy.get("created_at") or 0) >= float(v.get("created_at") or 0) - 5:
+                note = _legacy
+        outcome_label, outcome_body = (None, None)
+        completed_at = v.get("completed_at")
+        if note:
+            outcome_label, outcome_body = _cc_clean_note_body(note.get("body"))
+            outcome_label = outcome_label or "نتیجه بازدید"
+            if raw_status not in ("cancelled", "rejected", "failed", "expired"):
+                raw_status = "completed"
+                if not completed_at:
+                    completed_at = note.get("created_at")
+        out.append({
+            "visit_code": cc_short_code("ب", vid),
+            "visit_id": vid,
+            "customer_id": cid,
+            "customer_label": info["display_name"],
+            "customer_code": info["customer_code"],
+            "phone": info.get("phone"),
+            "phone_status": info.get("phone_status"),
+            "property_code": code,
+            "property_title": title,
+            "property_area": area or "منطقه نامشخص",
+            "property_price_text": price_text,
+            "property_image": image,
+            "status": raw_status,
+            "status_fa": _fa_from_map(VISIT_STATUS_FA, raw_status, "نامشخص"),
+            "requested_at": v.get("created_at"),
+            "scheduled_at": None,
+            "completed_at": completed_at,
+            "owner_label": owner_label or "تخصیص نیافته",
+            "owner_id": owner_id,
+            "assigned_tenant_id": v.get("advisor_tenant_id"),
+            "result_fa": outcome_label if outcome_label else "نتیجه ثبت نشده",
+            "result_body": outcome_body or "",
+            "next_followup_at": (note.get("next_followup_at") if note else 0) or 0,
+            "assignable": raw_status in ("pending_assignment", "pending", ""),
+            "completable": raw_status == "assigned",
+        })
+    return out
+
+
+def _percent(part, whole):
+    if not whole:
+        return None
+    return round(100.0 * part / whole, 1)
+
+
+def cc_market_from_demands(demands: list) -> dict:
+    def _agg(field_getter, skip_missing=True):
+        buckets: dict = {}
+        for d in demands:
+            labels = field_getter(d)
+            if isinstance(labels, str):
+                labels = [labels]
+            for label in labels or []:
+                if skip_missing and label in (None, "", "ثبت نشده", "نامشخص"):
+                    continue
+                b = buckets.setdefault(label, {"label": label, "demands": 0, "customers": set()})
+                b["demands"] += 1
+                b["customers"].add(d["customer_id"])
+        rows = []
+        for b in buckets.values():
+            rows.append({"label": b["label"], "demands": b["demands"],
+                         "customers": len(b["customers"])})
+        rows.sort(key=lambda x: (-x["demands"], -x["customers"]))
+        total = max(sum(r["demands"] for r in rows), 1)
+        for r in rows:
+            r["percent"] = round(100.0 * r["demands"] / total, 1)
+        return rows
+
+    unique_customers = len({d["customer_id"] for d in demands})
+    without = [d for d in demands if not d["has_matching_files"]]
+    without_customers = len({d["customer_id"] for d in without})
+    clusters: dict = {}
+    for d in without:
+        key = (d["areas_text"], d["budget_bucket"], d["area_bucket"],
+               d["property_type_fa"], d["transaction_fa"])
+        c = clusters.setdefault(key, {
+            "areas_text": d["areas_text"], "budget_bucket": d["budget_bucket"],
+            "area_bucket": d["area_bucket"], "property_type_fa": d["property_type_fa"],
+            "transaction_fa": d["transaction_fa"], "demands": 0, "customers": set(),
+            "demand_codes": [], "sample_customers": [],
+        })
+        c["demands"] += 1
+        c["customers"].add(d["customer_id"])
+        c["demand_codes"].append(d["demand_code"])
+        if d["customer_label"] not in c["sample_customers"] and len(c["sample_customers"]) < 4:
+            c["sample_customers"].append(d["customer_label"])
+    opportunities = []
+    for c in clusters.values():
+        c["customer_count"] = len(c["customers"])
+        c.pop("customers", None)
+        need = f"{c['transaction_fa']} {c['property_type_fa']} در {c['areas_text']}".replace("نامشخص ", "")
+        c["need_text"] = (need + f" · بودجه {c['budget_bucket']} · متراژ {c['area_bucket']}")
+        opportunities.append(c)
+    opportunities.sort(key=lambda x: (-x["customer_count"], -x["demands"]))
+    intersections: dict = {}
+    for d in demands:
+        key = (d["areas_text"], d["budget_bucket"], d["area_bucket"])
+        b = intersections.setdefault(key, {"areas_text": key[0], "budget_bucket": key[1],
+                                           "area_bucket": key[2], "demands": 0, "customers": set(),
+                                           "without_files": 0})
+        b["demands"] += 1
+        b["customers"].add(d["customer_id"])
+        if not d["has_matching_files"]:
+            b["without_files"] += 1
+    inter_rows = []
+    for b in intersections.values():
+        b["customer_count"] = len(b.pop("customers"))
+        b["label"] = f"{b['areas_text']} · {b['budget_bucket']} · {b['area_bucket']}"
+        inter_rows.append(b)
+    inter_rows.sort(key=lambda x: (-x["customer_count"], -x["demands"]))
+    return {
+        "total_demands": len(demands),
+        "unique_customers": unique_customers,
+        "without_files": len(without),
+        "without_files_customers": without_customers,
+        "complete_demands": sum(1 for d in demands if d["is_complete"]),
+        "incomplete_demands": sum(1 for d in demands if not d["is_complete"]),
+        "areas": _agg(lambda d: d["areas"]),
+        "property_types": _agg(lambda d: d["property_type_fa"]),
+        "transactions": _agg(lambda d: d["transaction_fa"]),
+        "budgets": _agg(lambda d: d["budget_bucket"]),
+        "area_ranges": _agg(lambda d: d["area_bucket"]),
+        "rooms": _agg(lambda d: d["rooms_text"]),
+        "amenities": _agg(lambda d: d["amenities"], skip_missing=True),
+        "amenities_available": any(d["amenities"] for d in demands),
+        "intersections": inter_rows[:12],
+        "opportunities": opportunities[:12],
+        "supply": {"available": False,
+                   "note": "داده عرضه مستقل (کل فایل‌های موجود بازار) در این سامانه ثبت نمی‌شود؛ مقایسه عرضه و تقاضا با داده معتبر در دسترس نیست."},
+    }
+
+
+def cc_parse_range(range_key, date_from="", date_to="", now=None) -> dict:
+    now = time.time() if now is None else float(now)
+    key = str(range_key or "all").strip().lower()
+    if key not in ("today", "yesterday", "7d", "30d", "all", "custom"):
+        key = "all"
+    today_start = (int((now + _IRAN_OFFSET) // 86400) * 86400) - _IRAN_OFFSET
+    start = end = None
+    label = "کل دوره"
+    if key == "today":
+        start, end, label = float(today_start), None, "امروز"
+    elif key == "yesterday":
+        start, end, label = float(today_start - 86400), float(today_start), "دیروز"
+    elif key == "7d":
+        start, label = float(today_start - 6 * 86400), "۷ روز اخیر"
+    elif key == "30d":
+        start, label = float(today_start - 29 * 86400), "۳۰ روز اخیر"
+    elif key == "custom":
+        def _parse(s, end_day=False):
+            try:
+                from datetime import datetime, timezone
+                d = datetime.strptime(str(s), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                ts = d.timestamp() - _IRAN_OFFSET
+                return ts + (86400 if end_day else 0)
+            except Exception:
+                return None
+        start = _parse(date_from)
+        end = _parse(date_to, True)
+        label = "بازه دلخواه"
+        if start is None and end is None:
+            key, label = "all", "کل دوره"
+    return {"key": key, "start": start, "end": end, "label": label, "now": now}
+
+
+def _in_range(ts, start, end) -> bool:
+    try:
+        v = float(ts or 0)
+    except (TypeError, ValueError):
+        return False
+    if start is not None and v < start:
+        return False
+    if end is not None and v >= end:
+        return False
+    return True
+
+
+def _trend_buckets(rng) -> list:
+    now = rng["now"]
+    today_start = (int((now + _IRAN_OFFSET) // 86400) * 86400) - _IRAN_OFFSET
+    start, end = rng["start"], rng["end"]
+    if rng["key"] in ("today", "yesterday") and start is not None:
+        base = start
+        return [(base + i * 3 * 3600, base + (i + 1) * 3 * 3600) for i in range(8)]
+    if start is None:
+        start = today_start - 29 * 86400
+    if end is None:
+        end = today_start + 86400
+    days = max(int((end - start) // 86400), 1)
+    if days > 60:
+        step = 7 if days <= 240 else 30
+        buckets = []
+        cur = start
+        while cur < end:
+            buckets.append((cur, cur + step * 86400))
+            cur += step * 86400
+        return buckets
+    return [(start + i * 86400, start + (i + 1) * 86400) for i in range(days)]
+
+
+def _bucket_label(ts, hourly=False) -> str:
+    from datetime import datetime, timezone, timedelta
+    dt = datetime.fromtimestamp(float(ts) + _IRAN_OFFSET, tz=timezone.utc)
+    if hourly:
+        return _fa(f"{dt.hour:02d}:{dt.minute:02d}")
+    return _fa(f"{dt.month}/{dt.day}")
+
+
+def cc_build_properties(db, conv_customer: dict, consented: set, cards: dict) -> list:
+    stats: dict = {}
+    def _bump(code, key):
+        code = str(code or "")
+        if not code:
+            return
+        s = stats.setdefault(code, {"code": code, "suggested": 0, "seen": 0, "liked": 0, "customers": set()})
+        s[key] += 1
+    if _cc_has_table(db, "chat_central_suggestions"):
+        for r in db.execute("SELECT conversation_id, property_code FROM chat_central_suggestions"):
+            cid = conv_customer.get(str(r[0]))
+            if cid in consented:
+                _bump(r[1], "suggested")
+                stats[str(r[1])]["customers"].add(cid)
+    if _cc_has_table(db, "chat_property_cards"):
+        for r in db.execute("SELECT conversation_id, property_code FROM chat_property_cards WHERE workspace=?", (_WS,)):
+            cid = conv_customer.get(str(r[0]))
+            if cid in consented:
+                _bump(r[1], "seen")
+    if _cc_has_table(db, "chat_property_likes"):
+        for r in db.execute("SELECT conversation_id, property_code FROM chat_property_likes WHERE workspace=?", (_WS,)):
+            cid = conv_customer.get(str(r[0]))
+            if cid in consented:
+                _bump(r[1], "liked")
+    out = []
+    for s in stats.values():
+        card = cards.get(s["code"]) or {}
+        out.append({
+            "property_code": s["code"],
+            "title": card.get("title") or "فایل ملکی",
+            "area": card.get("area") or "منطقه نامشخص",
+            "price_text": card.get("price_text") or "قیمت ثبت نشده",
+            "image": card.get("image"),
+            "rooms": card.get("rooms"),
+            "space_text": card.get("space_text"),
+            "suggested": s["suggested"],
+            "seen": s["seen"],
+            "liked": s["liked"],
+            "customers": len(s["customers"]),
+        })
+    out.sort(key=lambda x: (-x["suggested"], -x["seen"], -x["liked"], x["property_code"]))
+    return out
+
+
+def cc_build_followups(notes: list, directory: dict, staff: dict) -> list:
+    out = []
+    for n in notes:
+        cid = str(n.get("customer_ref") or "")
+        info = directory.get(cid) or {}
+        subject = str(n.get("advisor_subject") or "")
+        author = "سوپرادمین" if subject.startswith("superadmin:") else "مشاور"
+        for st in staff.values():
+            if st.get("subject") == subject:
+                author = st["name"]
+                break
+        kind_fa = _fa_from_map(NOTE_KIND_FA, n.get("kind"), "یادداشت")
+        outcome, body = _cc_clean_note_body(n.get("body"))
+        if outcome:
+            kind_fa = outcome
+        nxt = int(n.get("next_followup_at") or 0)
+        out.append({
+            "id": n.get("id"), "customer_id": cid,
+            "customer_label": info.get("display_name") or "مشتری ناشناس",
+            "customer_code": info.get("customer_code") or "",
+            "phone": info.get("phone"),
+            "kind_fa": kind_fa, "body": body or "—",
+            "author": author, "next_followup_at": nxt,
+            "created_at": n.get("created_at"),
+        })
+    return out
+
+
+def cc_build_alerts(active_customers, customers_without_followup, dem_range, visit_range, now) -> list:
+    alerts = []
+    without = [d for d in dem_range if not d["has_matching_files"]]
+    if without:
+        cust = len({d["customer_id"] for d in without})
+        alerts.append({
+            "id": "demands_without_files", "severity": "high", "severity_fa": "بالا",
+            "title": "تقاضای بدون فایل مناسب",
+            "cause": f"{_fa(len(without))} تقاضا برای {_fa(cust)} مشتری فایل منطبق ندارد",
+            "related_page": "opportunities", "related_label": "فرصت‌های بازار",
+            "related_ref": "", "customer_label": "", "owner_label": "تیم تأمین فایل",
+            "time": max((float(d.get("updated_at") or 0) for d in without), default=0),
+            "action_label": "بررسی فرصت‌ها",
+        })
+    if customers_without_followup:
+        alerts.append({
+            "id": "customers_without_followup", "severity": "high", "severity_fa": "بالا",
+            "title": "مشتریان بدون پیگیری",
+            "cause": f"{_fa(len(customers_without_followup))} مشتری بعد از ثبت تقاضا هنوز پیگیری نشده‌اند",
+            "related_page": "customers", "related_label": "مشتریان",
+            "related_ref": customers_without_followup[0].get("customer_id") or "",
+            "customer_label": "، ".join(x["customer_label"] for x in customers_without_followup[:3]),
+            "owner_label": "مدیر فروش",
+            "time": max((float(x.get("last_demand_at") or 0) for x in customers_without_followup), default=now),
+            "action_label": "بررسی مشتریان",
+        })
+    pending = [v for v in visit_range if v["assignable"]]
+    if pending:
+        alerts.append({
+            "id": "visits_pending_assignment", "severity": "medium", "severity_fa": "متوسط",
+            "title": "بازدید در انتظار تخصیص",
+            "cause": f"{_fa(len(pending))} درخواست بازدید هنوز به مشاور تخصیص نیافته است",
+            "related_page": "visits", "related_label": "بازدیدها",
+            "related_ref": pending[0].get("visit_id") or "",
+            "customer_label": pending[0].get("customer_label") or "",
+            "owner_label": "مدیر بازدید",
+            "time": max((float(v.get("requested_at") or 0) for v in pending), default=now),
+            "action_label": "بررسی بازدیدها",
+        })
+    stale = [v for v in visit_range if v["status"] == "assigned" and
+             (now - float(v.get("requested_at") or now)) > 3 * 86400 and v["result_fa"] == "نتیجه ثبت نشده"]
+    if stale:
+        alerts.append({
+            "id": "visits_without_result", "severity": "medium", "severity_fa": "متوسط",
+            "title": "بازدید تخصیص‌یافته بدون نتیجه",
+            "cause": f"{_fa(len(stale))} بازدید بیش از ۳ روز در وضعیت تخصیص‌یافته مانده و نتیجه ثبت نشده است",
+            "related_page": "visits", "related_label": "بازدیدها",
+            "related_ref": stale[0].get("visit_id") or "",
+            "customer_label": stale[0].get("customer_label") or "",
+            "owner_label": stale[0].get("owner_label") or "مشاور مسئول",
+            "time": max((float(v.get("requested_at") or 0) for v in stale), default=now),
+            "action_label": "بررسی بازدیدها",
+        })
+    incomplete = [d for d in dem_range if not d["is_complete"]]
+    if incomplete:
+        alerts.append({
+            "id": "incomplete_demands", "severity": "low", "severity_fa": "پایین",
+            "title": "تقاضاهای ناقص",
+            "cause": f"{_fa(len(incomplete))} تقاضا اطلاعات ضروری (محله، بودجه یا متراژ) را کامل ندارد",
+            "related_page": "demands", "related_label": "تقاضاها",
+            "related_ref": incomplete[0].get("conversation_id") or "",
+            "customer_label": incomplete[0].get("customer_label") or "",
+            "owner_label": "تیم فروش",
+            "time": max((float(d.get("updated_at") or 0) for d in incomplete), default=now),
+            "action_label": "بررسی تقاضاها",
+        })
+    alerts.sort(key=lambda a: ({"high": 0, "medium": 1, "low": 2}.get(a["severity"], 3), -float(a.get("time") or 0)))
+    return alerts
+
+
+def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> dict:
+    rng = cc_parse_range(range_key, date_from, date_to, now)
+    start, end, now = rng["start"], rng["end"], rng["now"]
+    base = {"ok": True, "generated_at": int(now),
+            "range": {"key": rng["key"], "label": rng["label"],
+                      "from": start, "to": end}}
+    try:
+        db = data._connect()
+    except CRMDataUnavailable as exc:
+        return {**base, "source": "unavailable", "reason": str(exc),
+                "customers": [], "demands": [], "visits": [], "conversations": [],
+                "campaigns": [], "properties": [], "followups": [],
+                "funnel": {"stages": [], "cohort": 0, "empty": True, "unit": "مشتری یکتا"},
+                "market": {"total_demands": 0, "unique_customers": 0, "without_files": 0,
+                           "areas": [], "budgets": [], "area_ranges": [], "property_types": [],
+                           "transactions": [], "rooms": [], "amenities": [], "amenities_available": False,
+                           "intersections": [], "opportunities": [], "supply": {"available": False, "note": "داده در دسترس نیست."}},
+                "trend": [], "alerts": [], "recent_activity": [],
+                "kpis": {"customers": 0, "new_customers": 0, "conversations": 0, "demands": 0,
+                         "demand_customers": 0, "visit_requests": 0, "visits_done": 0,
+                         "demands_without_files": 0, "customers_without_followup": 0,
+                         "conversion_rate": None, "visit_completion_rate": None},
+                "analytics": {"acquisition": [], "behavior": {}, "ai": {"response_time_available": False},
+                              "advisors": [], "followups": {}, "messages_available": False,
+                              "attribution": {"available": False, "note": "منبع جذب مشتری در CRM ثبت نمی‌شود."}}}
+    try:
+        consented = set(cc_consented_ids(db))
+        directory = cc_directory(data, db, sorted(consented))
+        staff = cc_staff_directory(data)
+        arm_map = cc_advisor_arm_map(data)
+        notes = cc_all_notes(data)
+        assignments = data._customer_assignment_map(sorted(consented))
+        cards, liked_codes = cc_cards_map(db)
+        area_names = cc_area_names(data)
+        raw_demands = data.demands(subject=None).get("items") or []
+        demands = cc_enrich_demands(data, db, raw_demands, directory, cards, notes,
+                                    assignments, staff, area_names)
+        raw_visits = data.visits(subject=None).get("items") or []
+        visits = cc_enrich_visits(data, db, raw_visits, directory, cards, notes, staff, arm_map)
+        all_convs = [dict(r) for r in db.execute(
+            "SELECT c.id,c.customer_id,c.created_at,c.session_id,a.outcome FROM chat_conversations c "
+            "LEFT JOIN chat_central_cases a ON a.conversation_id=c.id "
+            "WHERE c.workspace=? AND c.customer_id IS NOT NULL ORDER BY c.created_at DESC", (_WS,))]
+        all_convs = [c for c in all_convs if str(c["customer_id"]) in consented]
+        conv_customer = {str(c["id"]): str(c["customer_id"]) for c in all_convs}
+        msg_stats: dict = {}
+        messages_available = _cc_has_table(db, "sessions")
+        if messages_available:
+            for r in db.execute("SELECT id, messages FROM sessions"):
+                raw = _loads(r[1], []) or []
+                if not isinstance(raw, list):
+                    raw = []
+                roles = [m.get("role") for m in raw if isinstance(m, dict)]
+                last = raw[-1] if raw and isinstance(raw[-1], dict) else None
+                msg_stats[str(r[0])] = {
+                    "count": len(raw),
+                    "user": sum(1 for x in roles if x == "user"),
+                    "assistant": sum(1 for x in roles if x in ("assistant", "ai", "bot")),
+                    "last_role": last.get("role") if last else None,
+                }
+        conv_range = [c for c in all_convs if _in_range(c["created_at"], start, end)]
+        dem_range = [d for d in demands if _in_range(d.get("updated_at") or d.get("created_at"), start, end)]
+        visit_range = [v for v in visits if _in_range(v.get("requested_at"), start, end)]
+        active_customers = sorted({str(c["customer_id"]) for c in conv_range})
+        active_set = set(active_customers)
+        first_conv: dict = {}
+        convs_by_customer: dict = {}
+        for c in all_convs:
+            cid = str(c["customer_id"])
+            convs_by_customer.setdefault(cid, []).append(c)
+            ts = float(c["created_at"] or 0)
+            if cid not in first_conv or ts < first_conv[cid]:
+                first_conv[cid] = ts
+        demands_by_customer: dict = {}
+        for d in demands:
+            demands_by_customer.setdefault(str(d["customer_id"]), []).append(d)
+        visits_by_customer: dict = {}
+        for v in visits:
+            visits_by_customer.setdefault(str(v["customer_id"]), []).append(v)
+        latest_note: dict = {}
+        notes_by_customer: dict = {}
+        for n in notes:
+            cid = str(n.get("customer_ref") or "")
+            if cid in consented:
+                notes_by_customer.setdefault(cid, []).append(n)
+                if cid not in latest_note:
+                    latest_note[cid] = n
+        customers_out = []
+        for cid in sorted(consented):
+            info = directory.get(cid) or {}
+            cl = convs_by_customer.get(cid, [])
+            dl = sorted(demands_by_customer.get(cid, []), key=lambda x: float(x.get("updated_at") or 0), reverse=True)
+            vl = visits_by_customer.get(cid, [])
+            nl = notes_by_customer.get(cid, [])
+            asg = assignments.get(cid)
+            advisor_name = None
+            if asg:
+                st = staff.get(str(asg.get("advisor_username") or ""))
+                advisor_name = st["name"] if st else (asg.get("advisor_username") or None)
+            last_activity = max([float(c.get("created_at") or 0) for c in cl] +
+                                [float(d.get("updated_at") or 0) for d in dl] +
+                                [float(v.get("requested_at") or 0) for v in vl] +
+                                [float(n.get("created_at") or 0) for n in nl] + [0])
+            if vl:
+                status_fa = "دارای بازدید"
+            elif nl:
+                status_fa = "پیگیری‌شده"
+            elif asg:
+                status_fa = "در حال پیگیری"
+            else:
+                status_fa = "بدون پیگیری"
+            primary = dl[0] if dl else None
+            customers_out.append({
+                "customer_id": cid,
+                "customer_code": info.get("customer_code") or cc_short_code("م", cid),
+                "customer_label": info.get("display_name") or ("مشتری ناشناس " + cc_short_code("م", cid)),
+                "customer_name": info.get("name"),
+                "phone": info.get("phone"),
+                "phone_status": info.get("phone_status") or "not_recorded",
+                "primary_need": primary["summary"] if primary else "تقاضایی ثبت نشده است",
+                "budget_text": primary["budget_text"] if primary else "ثبت نشده",
+                "areas_text": primary["areas_text"] if primary else "ثبت نشده",
+                "conversations": len(cl),
+                "demands": len(dl),
+                "visits": len(vl),
+                "status_fa": status_fa,
+                "assigned_to": advisor_name or "تخصیص نیافته",
+                "advisor_username": (asg or {}).get("advisor_username") or "",
+                "last_conversation_at": max([float(c.get("created_at") or 0) for c in cl], default=None),
+                "last_activity_at": last_activity or None,
+                "is_active_in_range": cid in active_set,
+            })
+        customers_out.sort(key=lambda x: -(float(x.get("last_activity_at") or 0)))
+        # conversations list (latest 300) enriched
+        demand_by_conv = {str(d.get("conversation_id")): d for d in demands}
+        conversations_out = []
+        for c in all_convs[:300]:
+            cid = str(c["customer_id"])
+            info = directory.get(cid) or {}
+            ms = msg_stats.get(str(c.get("session_id") or ""), {})
+            d = demand_by_conv.get(str(c["id"]))
+            outcome = c.get("outcome")
+            conversations_out.append({
+                "conversation_id": c["id"],
+                "conversation_code": cc_short_code("گ", c["id"]),
+                "customer_id": cid,
+                "customer_label": info.get("display_name") or ("مشتری ناشناس " + cc_short_code("م", cid)),
+                "customer_code": info.get("customer_code") or "",
+                "phone": info.get("phone"),
+                "created_at": c.get("created_at"),
+                "in_range": _in_range(c.get("created_at"), start, end),
+                "message_count": ms.get("count") if messages_available else None,
+                "messages_available": messages_available,
+                "unanswered": ms.get("last_role") == "user",
+                "topic": d["summary"] if d else "نیاز استخراج نشده است",
+                "requirements_summary": d["summary"] if d else None,
+                "has_requirements": bool(d),
+                "suggested_count": d["suggested_count"] if d else 0,
+                "has_matching_files": bool(d and d["has_matching_files"]),
+                "suggested_cards": d["suggested_cards"] if d else [],
+                "outcome_fa": _fa_from_map(OUTCOME_FA, outcome, "نتیجه ثبت نشده"),
+                "visit_count": len(visits_by_customer.get(cid, [])),
+            })
+        properties = cc_build_properties(db, conv_customer, consented, cards)
+        followups = cc_build_followups(notes, directory, staff)
+        campaigns = []
+        try:
+            for c in data.list_campaigns().get("items") or []:
+                campaigns.append({"slug": c.get("slug"), "title": c.get("title") or c.get("slug"),
+                                  "code": c.get("code") or "", "created_by": c.get("created_by") or "",
+                                  "created_at": c.get("created_at"),
+                                  "link": data.campaign_link(str(c.get("slug") or ""))})
+        except Exception:
+            campaigns = []
+        # ---- funnel: one unit (unique customers), cohort by first conversation ----
+        cohort = set(consented) if rng["key"] == "all" else {
+            cid for cid in consented if cid in first_conv and _in_range(first_conv[cid], start, end)}
+        started = {cid for cid in cohort if any(
+            (msg_stats.get(str(c.get("session_id") or ""), {}).get("count") or 0) > 0
+            for c in convs_by_customer.get(cid, []))}
+        need = {cid for cid in cohort if demands_by_customer.get(cid)}
+        intro = {cid for cid in cohort if any(d["has_matching_files"] for d in demands_by_customer.get(cid, []))}
+        visit_req = {cid for cid in cohort if visits_by_customer.get(cid)}
+        visit_done = {cid for cid in cohort if any(
+            v["status"] in ("completed", "done") for v in visits_by_customer.get(cid, []))}
+        neg_customers, deal_customers = set(), set()
+        for n in notes:
+            cid = str(n.get("customer_ref") or "")
+            body = str(n.get("body") or "")
+            if cid in cohort:
+                if body.startswith("[negotiation]"):
+                    neg_customers.add(cid)
+                if body.startswith("[deal]"):
+                    deal_customers.add(cid)
+        for d in demands:
+            cid = str(d["customer_id"])
+            if cid in cohort:
+                if str(d.get("outcome") or "").lower() == "negotiation":
+                    neg_customers.add(cid)
+                if str(d.get("outcome") or "").lower() == "deal":
+                    deal_customers.add(cid)
+        stage_defs = [
+            ("entry", "ورود مشتری", cohort),
+            ("conversation", "شروع گفتگو", started),
+            ("need", "شناسایی نیاز", need),
+            ("property_intro", "معرفی ملک", intro),
+            ("visit_request", "درخواست بازدید", visit_req),
+            ("visit_done", "بازدید انجام‌شده", visit_done),
+            ("negotiation", "مذاکره", neg_customers),
+            ("deal", "معامله", deal_customers),
+        ]
+        entry_n = len(cohort)
+        stages = []
+        prev_n = None
+        for key, label, group in stage_defs:
+            n = len(group)
+            drop = (prev_n - n) if prev_n is not None else 0
+            if prev_n is None:
+                drop_rate = None
+            elif prev_n == 0:
+                drop_rate = None
+            else:
+                drop_rate = round(100.0 * max(drop, 0) / prev_n, 1)
+            stages.append({
+                "key": key, "label": label, "count": n, "available": True,
+                "conversion_from_start": _percent(n, entry_n),
+                "conversion_from_prev": (None if prev_n is None else _percent(n, prev_n)),
+                "drop_from_prev": drop if prev_n is not None else None,
+                "drop_rate": drop_rate,
+                "hint": ("ثبت نتیجه توسط مشاور یا مدیر" if key in ("negotiation", "deal") else None),
+            })
+            prev_n = n
+        funnel = {"stages": stages, "cohort": entry_n, "unit": "مشتری یکتا",
+                  "empty": entry_n == 0,
+                  "cohort_note": "گروه ورودی: مشتریانی که اولین گفتگوی آن‌ها در بازه انتخابی شکل گرفته است."
+                                 if rng["key"] != "all" else "گروه ورودی: همه مشتریان دارای مجوز اشتراک با مشاور."}
+        market = cc_market_from_demands(dem_range)
+        # ---- trend ----
+        buckets = _trend_buckets(rng)
+        hourly = rng["key"] in ("today", "yesterday")
+        trend = []
+        for b_start, b_end in buckets:
+            bc = [c for c in all_convs if _in_range(c.get("created_at"), b_start, b_end)]
+            bd = [d for d in demands if _in_range(d.get("updated_at") or d.get("created_at"), b_start, b_end)]
+            bv = [v for v in visits if _in_range(v.get("requested_at"), b_start, b_end)]
+            new_c = sum(1 for cid in consented if cid in first_conv and _in_range(first_conv[cid], b_start, b_end))
+            trend.append({
+                "label": _bucket_label(b_start, hourly),
+                "customers": len({str(c["customer_id"]) for c in bc}),
+                "new_customers": new_c,
+                "conversations": len(bc),
+                "demands": len(bd),
+                "visits": len(bv),
+            })
+        # ---- customers without follow-up (in range) ----
+        no_follow = []
+        for cid in active_customers:
+            dl = demands_by_customer.get(cid, [])
+            if not dl:
+                continue
+            last_dem = max(float(d.get("updated_at") or 0) for d in dl)
+            last_note = max([float(n.get("created_at") or 0) for n in notes_by_customer.get(cid, [])] + [0])
+            if last_note < last_dem:
+                info = directory.get(cid) or {}
+                no_follow.append({"customer_id": cid,
+                                  "customer_label": info.get("display_name") or ("مشتری ناشناس " + cc_short_code("م", cid)),
+                                  "last_demand_at": last_dem})
+        dem_customers = len({d["customer_id"] for d in dem_range})
+        visit_customers = len({v["customer_id"] for v in visit_range})
+        visit_done_n = sum(1 for v in visit_range if v["status"] in ("completed", "done"))
+        without_n = sum(1 for d in dem_range if not d["has_matching_files"])
+        kpis = {
+            "customers": len(active_customers),
+            "total_customers": len(consented),
+            "new_customers": sum(1 for cid in consented if cid in first_conv and _in_range(first_conv[cid], start, end)) if rng["key"] != "all" else len(consented),
+            "conversations": len(conv_range),
+            "demands": len(dem_range),
+            "demand_customers": dem_customers,
+            "visit_requests": len(visit_range),
+            "visits_done": visit_done_n,
+            "demands_without_files": without_n,
+            "customers_without_followup": len(no_follow),
+            "conversion_rate": _percent(visit_customers, len(active_customers)),
+            "visit_completion_rate": _percent(visit_done_n, len(visit_range)),
+        }
+        alerts = cc_build_alerts(active_customers, no_follow, dem_range, visit_range, now)
+        # ---- recent activity ----
+        recent = []
+        acts_ok = _cc_has_table(db, "chat_activities")
+        if acts_ok:
+            for r in db.execute(
+                    "SELECT action, details, customer_id, created_at FROM chat_activities "
+                    "WHERE workspace=? ORDER BY id DESC LIMIT 300", (_WS,)):
+                cid = str(r[2] or "")
+                if cid not in consented:
+                    continue
+                if not _in_range(r[3], start, end):
+                    continue
+                info = directory.get(cid) or {}
+                action = str(r[0] or "")
+                det = _loads(r[1], {}) or {}
+                detail = ""
+                if action == "visit_selection_added" and det.get("property_code"):
+                    detail = "فایل " + _fa(det.get("property_code"))
+                elif action == "customer_linked":
+                    detail = "گفتگو به مشتری متصل شد"
+                recent.append({
+                    "kind": "activity", "icon": "lucide:activity",
+                    "title": _fa_from_map(ACTION_FA, action, "فعالیت مشتری"),
+                    "detail": detail, "customer_id": cid,
+                    "customer_label": info.get("display_name") or ("مشتری ناشناس " + cc_short_code("م", cid)),
+                    "time": r[3],
+                })
+        for n in notes[:120]:
+            cid = str(n.get("customer_ref") or "")
+            if cid not in consented or not _in_range(n.get("created_at"), start, end):
+                continue
+            info = directory.get(cid) or {}
+            outcome, body = _cc_clean_note_body(n.get("body"))
+            recent.append({
+                "kind": "note", "icon": "lucide:sticky-note",
+                "title": (outcome or _fa_from_map(NOTE_KIND_FA, n.get("kind"), "یادداشت")) + " ثبت شد",
+                "detail": (body or "")[:140], "customer_id": cid,
+                "customer_label": info.get("display_name") or ("مشتری ناشناس " + cc_short_code("م", cid)),
+                "time": n.get("created_at"),
+            })
+        for cid in consented:
+            dl = demands_by_customer.get(cid, [])
+            if dl:
+                info = directory.get(cid) or {}
+                latest = max(dl, key=lambda x: float(x.get("updated_at") or 0))
+                if _in_range(latest.get("updated_at"), start, end):
+                    recent.append({
+                        "kind": "demand", "icon": "lucide:clipboard-list",
+                        "title": "تقاضای جدید ثبت شد", "detail": latest["summary"],
+                        "customer_id": cid,
+                        "customer_label": info.get("display_name") or ("مشتری ناشناس " + cc_short_code("م", cid)),
+                        "time": latest.get("updated_at"),
+                    })
+        for v in visit_range[:40]:
+            recent.append({
+                "kind": "visit", "icon": "lucide:calendar-range",
+                "title": "درخواست بازدید — " + v["status_fa"],
+                "detail": (v.get("property_title") or "فایل ملکی") + ((" · " + v["property_area"]) if v.get("property_area") else ""),
+                "customer_id": v["customer_id"], "customer_label": v["customer_label"],
+                "time": v.get("requested_at"),
+            })
+        recent.sort(key=lambda x: -float(x.get("time") or 0))
+        recent = recent[:20]
+        # ---- analytics ----
+        active_convs = [c for c in all_convs if str(c["customer_id"]) in active_set]
+        conv_msgs = 0
+        with_msgs = 0
+        unanswered = 0
+        user_msgs = 0
+        assistant_msgs = 0
+        for c in conv_range:
+            ms = msg_stats.get(str(c.get("session_id") or ""))
+            if not ms:
+                continue
+            if ms["count"] > 0:
+                with_msgs += 1
+            conv_msgs += ms["count"]
+            user_msgs += ms["user"]
+            assistant_msgs += ms["assistant"]
+            if ms["last_role"] == "user":
+                unanswered += 1
+        suggested_total = sum(d["suggested_count"] for d in dem_range)
+        search_errors = 0
+        if acts_ok:
+            for r in db.execute("SELECT action, created_at FROM chat_activities WHERE workspace=?", (_WS,)):
+                if str(r[0]) in ("search_failed", "search_error") and _in_range(r[1], start, end):
+                    search_errors += 1
+        note_due = sum(1 for n in notes if n.get("next_followup_at") and int(n["next_followup_at"]) <= now)
+        note_upcoming = sum(1 for n in notes if n.get("next_followup_at") and int(n["next_followup_at"]) > now)
+        note_no_next = sum(1 for n in notes if not n.get("next_followup_at"))
+        asg_counts: dict = {}
+        for cid, a in assignments.items():
+            u = str(a.get("advisor_username") or "")
+            asg_counts[u] = asg_counts.get(u, 0) + 1
+        note_counts: dict = {}
+        subj_to_username = {v.get("subject"): k for k, v in staff.items() if v.get("subject")}
+        for n in notes:
+            u = subj_to_username.get(str(n.get("advisor_subject") or ""), "")
+            if u:
+                note_counts[u] = note_counts.get(u, 0) + 1
+        visit_counts: dict = {}
+        for v in visits:
+            owner = str(v.get("owner_label") or "")
+            if owner and owner != "تخصیص نیافته":
+                visit_counts[owner] = visit_counts.get(owner, 0) + 1
+        advisors_perf = []
+        for uname, st in staff.items():
+            advisors_perf.append({
+                "name": st["name"], "username": uname,
+                "status_fa": ("فعال" if st.get("status") == "active" else
+                              "در انتظار فعال‌سازی" if st.get("status") == "pending_activation" else
+                              "غیرفعال" if st.get("status") == "disabled" else (st.get("status") or "نامشخص")),
+                "assigned_customers": asg_counts.get(uname, 0),
+                "notes": note_counts.get(uname, 0),
+                "visits": visit_counts.get(st["name"], 0),
+            })
+        advisors_perf.sort(key=lambda x: (-x["assigned_customers"], -x["notes"], x["name"]))
+        analytics = {
+            "acquisition": trend,
+            "behavior": {
+                "customers": len(active_customers),
+                "avg_conversations": round(len(active_convs) / len(active_customers), 1) if active_customers else None,
+                "avg_demands": round(len([d for d in demands if str(d["customer_id"]) in active_set]) / len(active_customers), 1) if active_customers else None,
+                "demands_with_files_rate": _percent(sum(1 for d in dem_range if d["has_matching_files"]), len(dem_range)),
+                "liked_files": len(liked_codes),
+                "seen_cards": sum(p["seen"] for p in properties),
+            },
+            "ai": {
+                "conversations": len(conv_range),
+                "with_messages": with_msgs,
+                "messages": conv_msgs if messages_available else None,
+                "user_messages": user_msgs if messages_available else None,
+                "assistant_messages": assistant_msgs if messages_available else None,
+                "unanswered": unanswered if messages_available else None,
+                "demands": len(dem_range),
+                "suggestions": suggested_total,
+                "visit_requests": len(visit_range),
+                "search_errors": search_errors,
+                "messages_available": messages_available,
+                "response_time_available": False,
+                "response_time_note": "زمان پاسخ‌گویی دستیار در CRM ثبت نمی‌شود.",
+            },
+            "advisors": advisors_perf,
+            "followups": {"total": len(notes), "due": note_due, "upcoming": note_upcoming,
+                          "without_next": note_no_next, "items": followups},
+            "attribution": {"available": False,
+                            "note": "منبع جذب مشتری و انتساب به کمپین در دیتابیس AI Chat ثبت نمی‌شود؛ فقط فهرست کمپین‌ها و لینک‌های ساخته‌شده موجود است."},
+        }
+        return {**base, "source": "ai_chat",
+                "customers": customers_out, "demands": demands,
+                "visits": visits, "conversations": conversations_out,
+                "campaigns": campaigns, "properties": properties, "followups": followups,
+                "funnel": funnel, "market": market, "trend": trend,
+                "alerts": alerts, "recent_activity": recent,
+                "kpis": kpis, "analytics": analytics,
+                "staff": list(staff.values())}
+    finally:
+        db.close()
+
+
+_CC_PHONE_RE = re.compile(r"(?<!\d)(?:\+98|0098|98|0)[\s-]*9(?:[\s-]*\d){9}(?!\d)")
+_CC_EMAIL_RE = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
+
+
+def _cc_redact(text) -> str:
+    s = "" if text is None else str(text)
+    s = _CC_PHONE_RE.sub("[شماره تماس حذف شد]", s)
+    return _CC_EMAIL_RE.sub("[شناسه حذف شد]", s)
+
+
+def cc_customer_detail(data, customer_id: str) -> dict:
+    snap = cc_snapshot(data, "all")
+    if snap.get("source") != "ai_chat":
+        return {"ok": True, "source": snap.get("source"), "profile": None,
+                "advisors": snap.get("staff") or []}
+    cust = next((c for c in snap.get("customers") or [] if c["customer_id"] == customer_id), None)
+    if cust is None:
+        raise CRMDataError("not_found")
+    try:
+        db = data._connect()
+        try:
+            cards, liked = cc_cards_map(db)
+            profile_raw = data.customer_profile(customer_id, subject=None).get("profile") or {}
+            directory = cc_directory(data, db, [customer_id])
+            info = directory.get(customer_id) or {}
+            acts = [{"action_fa": _fa_from_map(ACTION_FA, a.get("action"), "فعالیت مشتری"),
+                     "time": a.get("created_at"),
+                     "details": a.get("details") or {}} for a in (profile_raw.get("activities") or [])]
+        finally:
+            db.close()
+    except CRMDataUnavailable:
+        profile_raw, info, acts = {}, {}, []
+        cards, liked = {}, set()
+    demands = [d for d in snap.get("demands") or [] if d["customer_id"] == customer_id]
+    visits = [v for v in snap.get("visits") or [] if v["customer_id"] == customer_id]
+    convs = [c for c in snap.get("conversations") or [] if c["customer_id"] == customer_id]
+    followups = [f for f in snap.get("followups") or [] if f["customer_id"] == customer_id]
+    ads = profile_raw.get("suggested_ads") or {}
+    def _card_entry(item):
+        c = cards.get(str(item.get("code") or "")) or {}
+        return {**item, "title": c.get("title") or "فایل ملکی",
+                "area": c.get("area") or "منطقه نامشخص",
+                "price_text": c.get("price_text") or "قیمت ثبت نشده",
+                "image": c.get("image"),
+                "liked_flag": str(item.get("code")) in liked}
+    suggested_ads = {
+        "suggested": [_card_entry(x) for x in ads.get("suggested") or []],
+        "seen": [_card_entry(x) for x in ads.get("seen") or []],
+        "liked": [_card_entry(x) for x in ads.get("liked") or []],
+    }
+    timeline = []
+    for a in acts:
+        timeline.append({"time": a.get("time"), "icon": "lucide:activity",
+                         "title": a.get("action_fa"), "detail": ""})
+    for n in followups:
+        timeline.append({"time": n.get("created_at"), "icon": "lucide:sticky-note",
+                         "title": n.get("kind_fa") + " توسط " + str(n.get("author") or ""),
+                         "detail": n.get("body") if n.get("body") != "—" else ""})
+    for c in convs:
+        timeline.append({"time": c.get("created_at"), "icon": "lucide:messages-square",
+                         "title": "گفتگوی " + str(c.get("conversation_code") or ""),
+                         "detail": c.get("topic") or ""})
+    for d in demands:
+        timeline.append({"time": d.get("updated_at"), "icon": "lucide:clipboard-list",
+                         "title": "تقاضای " + str(d.get("demand_code") or ""),
+                         "detail": d.get("summary") or ""})
+    for v in visits:
+        timeline.append({"time": v.get("requested_at"), "icon": "lucide:calendar-range",
+                         "title": "بازدید " + str(v.get("visit_code") or "") + " — " + str(v.get("status_fa") or ""),
+                         "detail": (v.get("property_title") or "")})
+    timeline.sort(key=lambda x: -float(x.get("time") or 0))
+    profile = {
+        **cust,
+        "phone": info.get("phone"),
+        "phone_status": info.get("phone_status") or cust.get("phone_status"),
+        "consents": info.get("consents") or [],
+        "demands_list": demands,
+        "visits_list": visits,
+        "conversations_list": convs,
+        "followups": followups,
+        "suggested_ads": suggested_ads,
+        "timeline": timeline[:120],
+        "activities": acts,
+    }
+    return {"ok": True, "source": "ai_chat", "profile": profile,
+            "advisors": snap.get("staff") or []}
+
+
+def cc_conversation_detail(data, conversation_id: str) -> dict:
+    snap = cc_snapshot(data, "all")
+    if snap.get("source") != "ai_chat":
+        return {"ok": True, "source": snap.get("source"), "detail": None}
+    conv = next((c for c in snap.get("conversations") or []
+                 if str(c.get("conversation_id")) == str(conversation_id)), None)
+    try:
+        raw_res = data.conversation_detail(conversation_id, subject=None)
+        raw = raw_res.get("detail") or {}
+    except CRMDataError:
+        raise
+    if conv is None and not raw:
+        raise CRMDataError("not_found")
+    messages = []
+    for m in raw.get("messages") or []:
+        role = str(m.get("role") or "")
+        role_fa = "مشتری" if role == "user" else ("دستیار هوشمند" if role in ("assistant", "ai", "bot") else "سامانه")
+        messages.append({"role": role, "role_fa": role_fa,
+                         "content": _cc_redact(m.get("content") or ""),
+                         "status": m.get("status") or ""})
+    demand = next((d for d in snap.get("demands") or []
+                   if str(d.get("conversation_id")) == str(conversation_id)), None)
+    detail = {
+        **(conv or {}),
+        "messages": messages,
+        "expired_session": bool(raw.get("expired_session")) or (not messages and raw.get("source") == "ai_chat"),
+        "messages_available": bool(messages),
+        "has_requirements": bool(demand),
+        "requirements_summary": demand["summary"] if demand else None,
+        "topic": demand["summary"] if demand else "نیاز استخراج نشده است",
+        "suggested_cards": demand["suggested_cards"] if demand else (conv or {}).get("suggested_cards") or [],
+        "suggested_count": demand["suggested_count"] if demand else 0,
+        "outcome_actual_fa": _fa_from_map(OUTCOME_FA, raw.get("outcome"), "نتیجه ثبت نشده"),
+    }
+    return {"ok": True, "source": "ai_chat", "detail": detail}

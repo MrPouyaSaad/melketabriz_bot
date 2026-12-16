@@ -1,12 +1,11 @@
 <!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#09090B">
-<title>مشاور24 | مرکز فرماندهی سوپرادمین</title>
+<title>ملک تبریز | مرکز فرماندهی AI Chat CRM</title>
 <link rel="icon" href="/panel-assets/manager/icons/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/panel-assets/manager/panel.css">
 <link rel="stylesheet" href="/superadmin-assets/panel.css">
-<script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
 </head><body>
 <div class="layout">
 <aside class="sidebar" id="sidebar">
@@ -17,7 +16,7 @@
  <nav class="nav" id="nav" aria-label="منوی اصلی"></nav>
  <div class="side-foot"><div class="user-card">
    <img src="/panel-assets/manager/logo.png" alt="سوپرادمین">
-   <div style="flex:1;min-width:0"><div class="user-name">سوپرادمین سامانه</div><div class="user-role">سوپرادمین</div></div>
+   <div style="flex:1;min-width:0"><div class="user-name">سوپرادمین سامانه</div><div class="user-role">دسترسی کامل مدیریت</div></div>
    <button class="icon-btn" id="logoutBtn" title="خروج از حساب" aria-label="خروج از حساب"><iconify-icon icon="lucide:log-out"></iconify-icon></button>
  </div></div>
 </aside>
@@ -28,228 +27,77 @@
    <div class="crumb">خانه <iconify-icon icon="lucide:chevron-left"></iconify-icon> <span class="cur" id="crumbCur">داشبورد</span></div>
   </div>
   <div class="top-actions">
-   <div class="gsearch"><iconify-icon icon="lucide:search"></iconify-icon><input id="globalSearch" type="text" placeholder="جستجوی سراسری..." aria-label="جستجوی سراسری"></div>
+   <div class="gsearch"><iconify-icon icon="lucide:search"></iconify-icon><input id="globalSearch" type="text" placeholder="جستجوی مشتری، مکالمه یا تقاضا..." aria-label="جستجوی سراسری"></div>
   </div>
  </header>
  <div class="content" id="content">
 
-  <!-- مرکز فرماندهی -->
-  <section class="page" id="page-dashboard">
-   <div class="page-head"><div><h1>مرکز فرماندهی ملک تبریز</h1><p class="sub">وضعیت کلی اکوسیستم AI Chat CRM</p></div>
-    <span class="date-pill"><iconify-icon icon="lucide:calendar"></iconify-icon><span id="dashUpdated">—</span></span></div>
-   <div class="stats" id="dashStats"></div>
-   <div class="ov-grid">
-    <div class="card ov-wide" style="margin-bottom:0"><h2><iconify-icon icon="lucide:trending-up"></iconify-icon> روند فعالیت</h2><div id="dashTrend"></div></div>
-    <div class="ov-side">
-     <div class="card" style="margin-bottom:0"><h2><iconify-icon icon="lucide:filter"></iconify-icon> قیف تبدیل</h2><div id="dashFunnel"></div></div>
-    </div>
-   </div>
-   <div style="height:24px"></div>
-   <div class="ov-grid">
-    <div class="card ov-wide" style="margin-bottom:0"><h2><iconify-icon icon="lucide:map-pin"></iconify-icon> نبض بازار — مناطق پرتقاضا</h2><div id="dashRegions"></div></div>
-    <div class="ov-side">
-     <div class="card" style="margin-bottom:0"><h2><iconify-icon icon="lucide:wallet"></iconify-icon> بودجه‌های پرتقاضا</h2><div id="dashBudgets"></div></div>
-     <div class="card" style="margin-bottom:0"><h2><iconify-icon icon="lucide:ruler"></iconify-icon> متراژهای پرتقاضا</h2><div id="dashAreas"></div></div>
-    </div>
-   </div>
-   <div style="height:24px"></div>
-   <div class="ov-grid">
-    <div class="card ov-wide" style="margin-bottom:0"><h2><iconify-icon icon="lucide:target"></iconify-icon> مهم‌ترین تقاضاهای بدون فایل مناسب</h2><div id="dashOpportunities"></div></div>
-    <div class="ov-side">
-     <div class="card" style="margin-bottom:0"><h2><iconify-icon icon="lucide:alert-triangle"></iconify-icon> هشدارها</h2><div id="dashAlerts"></div></div>
-    </div>
-   </div>
-   <div style="height:24px"></div>
-   <div class="card"><h2><iconify-icon icon="lucide:activity"></iconify-icon> سلامت سیستم</h2><div id="dashHealth"></div></div>
-  </section>
+  <section class="page" id="page-dashboard"><div class="page-head"><div><h1>مرکز فرماندهی ملک تبریز</h1><p class="sub">تصویر واقعی کسب‌وکار از مشتری، تقاضا، بازدید و بازار</p></div><span class="date-pill"><iconify-icon icon="lucide:calendar"></iconify-icon><span id="dashUpdated">—</span></span></div><div id="rangeDash"></div><div id="dashBody"></div></section>
 
-  <section class="page" id="page-alerts">
-   <div class="page-head"><div><h1>مرکز هشدارها</h1><p class="sub">هشدارهای مدیریتی و عملیاتی</p></div></div>
-   <div class="card"><div id="alertsList"></div></div>
-  </section>
+  <section class="page" id="page-alerts"><div class="page-head"><div><h1>مرکز هشدارها</h1><p class="sub">موارد نیازمند اقدام با علت، مسئول و رکورد مرتبط</p></div></div><div id="rangeAlerts"></div><div class="card"><div id="alertsBody"></div></div></section>
 
-  <!-- هوش تجاری -->
-  <section class="page" id="page-market">
-   <div class="page-head"><div><h1>هوش بازار</h1><p class="sub">تحلیل تقاضاهای ثبت‌شده مشتریان</p></div></div>
-   <div class="stats" id="marketStats"></div>
-   <div class="card"><h2>تحلیل‌ها</h2><div id="marketBody"></div></div>
-  </section>
+  <section class="page" id="page-market"><div class="page-head"><div><h1>هوش بازار</h1><p class="sub">تحلیل تقاضای واقعی مشتریان و شکاف عرضه</p></div></div><div id="rangeMarket"></div><div id="marketBody"></div></section>
 
-  <section class="page" id="page-opportunities">
-   <div class="page-head"><div><h1>فرصت‌های بازار</h1><p class="sub">تقاضاهایی که مشتری داریم اما فایل مناسب کافی نداریم</p></div></div>
-   <div class="card"><div id="oppBody"></div></div>
-  </section>
+  <section class="page" id="page-opportunities"><div class="page-head"><div><h1>فرصت‌های بازار</h1><p class="sub">تقاضاهایی که مشتری دارند اما فایل مناسب ندارند</p></div></div><div id="rangeOpp"></div><div class="card"><div id="oppBody"></div></div></section>
 
-  <section class="page" id="page-funnel">
-   <div class="page-head"><div><h1>قیف فروش</h1><p class="sub">از ورود مشتری تا معامله موفق</p></div></div>
-   <div class="card"><div id="funnelBody"></div></div>
-  </section>
+  <section class="page" id="page-funnel"><div class="page-head"><div><h1>قیف فروش</h1><p class="sub">واحد شمارش: مشتری یکتا</p></div></div><div id="rangeFunnel"></div><div class="card"><div id="funnelBody"></div></div></section>
 
-  <section class="page" id="page-analytics">
-   <div class="page-head"><div><h1>آمار و تحلیل</h1><p class="sub">شاخص‌های کلی سیستم</p></div></div>
-   <div class="card"><div id="analyticsBody"></div></div>
-  </section>
+  <section class="page" id="page-analytics"><div class="page-head"><div><h1>آمار و تحلیل کسب‌وکار</h1><p class="sub">روند جذب، رفتار مشتری، عملکرد مشاوران و دستیار هوشمند</p></div></div><div id="rangeAnalytics"></div><div id="analyticsBody"></div></section>
 
-  <!-- عملیات -->
-  <section class="page" id="page-customers">
-   <div class="page-head"><div><h1>مشتریان</h1><p class="sub">فهرست مشتریان اکوسیستم</p></div>
-    <input id="custQ" placeholder="جستجوی مشتری..." style="width:260px"></div>
-   <div class="card"><div id="custBody"></div></div>
-  </section>
+  <section class="page" id="page-customers"><div class="page-head"><div><h1>مشتریان</h1><p class="sub">فهرست مشتریان با نیاز، بودجه، منطقه و آخرین فعالیت</p></div><button class="btn small ghost" id="custReset"><iconify-icon icon="lucide:rotate-ccw"></iconify-icon> پاک‌کردن فیلتر</button></div><div class="card"><div class="list-toolbar"><input id="custQ" placeholder="جستجوی نام، کد یا شماره تماس..."><select id="custFilter"><option value="all">همه مشتریان</option><option value="nofollow">بدون پیگیری</option><option value="visit">دارای بازدید</option><option value="active">فعال در بازه</option><option value="assigned">دارای مشاور</option><option value="unassigned">بدون مشاور</option></select></div><div id="custBody"></div></div></section>
 
-  <section class="page" id="page-customer-detail">
-   <div class="page-head"><div><h1>پروفایل مشتری (Customer 360)</h1><p class="sub" id="cdSub"></p></div>
-    <button class="btn small ghost" onclick="go('customers')">بازگشت</button></div>
-   <div class="card"><div id="cdBody"></div></div>
-  </section>
+  <section class="page" id="page-customer-detail"><div class="page-head"><div><h1>پروفایل مشتری</h1><p class="sub">نمای کامل ۳۶۰ درجه از مشتری، تقاضاها، مکالمات، فایل‌ها و بازدیدها</p></div><button class="btn small ghost" id="cdBack"><iconify-icon icon="lucide:arrow-right"></iconify-icon> بازگشت به مشتریان</button></div><div id="cdBody"></div></section>
 
-  <section class="page" id="page-conversations">
-   <div class="page-head"><div><h1>مکالمات</h1><p class="sub">مرکز مکالمات</p></div>
-    <input id="convQ" placeholder="جستجوی مکالمه..." style="width:260px"></div>
-   <div class="card"><div id="convBody"></div></div>
-  </section>
+  <section class="page" id="page-conversations"><div class="page-head"><div><h1>مرکز مکالمات</h1><p class="sub">فهرست گفتگوها و پنل مطالعه متن گفتگو</p></div></div><div class="conv-layout"><div class="card" style="margin-bottom:0"><div class="list-toolbar"><input id="convQ" placeholder="جستجوی مشتری، موضوع یا نتیجه..."></div><div class="conv-list" id="convList"></div></div><div class="card chat-panel" id="convDetail" style="margin-bottom:0"></div></div></section>
 
-  <section class="page" id="page-conversation-detail">
-   <div class="page-head"><div><h1>جزئیات مکالمه</h1><p class="sub" id="cvdSub"></p></div>
-    <button class="btn small ghost" onclick="go('conversations')">بازگشت</button></div>
-   <div class="card"><div id="cvdBody"></div></div>
-  </section>
+  <section class="page" id="page-demands"><div class="page-head"><div><h1>تقاضاها</h1><p class="sub">نیازهای مستقل مشتریان، کامل و ناقص</p></div></div><div class="card"><div class="list-toolbar"><input id="demQ" placeholder="جستجوی مشتری، محله، نوع ملک..."><select id="demFilter"><option value="all">همه تقاضاها</option><option value="complete">کامل</option><option value="incomplete">ناقص</option><option value="without_files">بدون فایل مناسب</option><option value="with_files">دارای فایل مناسب</option><option value="duplicate">تقاضای مشابه احتمالی</option></select></div><div id="demBody"></div></div></section>
 
-  <section class="page" id="page-demands">
-   <div class="page-head"><div><h1>تقاضاها</h1><p class="sub">فهرست تقاضاهای ثبت‌شده</p></div></div>
-   <div class="card"><div id="demBody"></div></div>
-  </section>
+  <section class="page" id="page-visits"><div class="page-head"><div><h1>بازدیدها</h1><p class="sub">درخواست‌ها، تخصیص، نتیجه بازدید و پیگیری بعدی</p></div></div><div class="card"><div class="list-toolbar"><input id="visQ" placeholder="جستجوی مشتری، کد فایل یا منطقه..."><select id="visFilter"><option value="all">همه بازدیدها</option><option value="pending">در انتظار تخصیص</option><option value="assigned">تخصیص‌یافته</option><option value="done">انجام‌شده</option><option value="noresult">بدون ثبت نتیجه</option></select></div><div id="visBody"></div></div></section>
 
-  <section class="page" id="page-visits">
-   <div class="page-head"><div><h1>بازدیدها</h1><p class="sub">درخواست‌ها و بازدیدهای انجام‌شده</p></div></div>
-   <div class="card"><div id="visBody"></div></div>
-  </section>
+  <section class="page" id="page-properties"><div class="page-head"><div><h1>فایل‌های ملکی</h1><p class="sub">فایل‌های معرفی‌شده، مشاهده‌شده و پسندیده‌شده توسط مشتریان</p></div></div><div class="card"><div class="list-toolbar"><input id="propQ" placeholder="جستجوی کد فایل یا منطقه..."></div><div id="propBody"></div></div></section>
 
-  <section class="page" id="page-properties">
-   <div class="page-head"><div><h1>فایل‌های ملکی</h1><p class="sub">تحلیل فایل‌های پیشنهادشده</p></div></div>
-   <div class="card"><div id="propBody"></div></div>
-  </section>
+  <section class="page" id="page-tasks"><div class="page-head"><div><h1>پیگیری‌ها و وظایف</h1><p class="sub">پیگیری‌های ثبت‌شده مشاوران و مدیران</p></div></div><div class="card"><div id="tasksBody"></div></div></section>
 
-  <section class="page" id="page-tasks">
-   <div class="page-head"><div><h1>پیگیری‌ها و معاملات</h1><p class="sub">پیگیری‌های ثبت‌شده</p></div></div>
-   <div class="card"><div id="tasksBody"></div></div>
-  </section>
+  <section class="page" id="page-managers"><div class="page-head"><div><h1>مدیران</h1><p class="sub">ایجاد و مدیریت حساب مدیران</p></div></div><div class="card"><h2><iconify-icon icon="lucide:user-plus"></iconify-icon> مدیر جدید</h2><div class="row"><input id="mgrUsername" placeholder="نام کاربری (انگلیسی)" dir="ltr"><input id="mgrFirst" placeholder="نام"><input id="mgrLast" placeholder="نام خانوادگی"><button class="btn" id="mgrCreateBtn">ایجاد حساب مدیر</button></div><p class="note" id="mgrMsg"></p></div><div class="card"><h2><iconify-icon icon="lucide:users"></iconify-icon> حساب‌های مدیر</h2><div id="listManagers"></div></div></section>
 
-  <!-- مدیریت سازمان -->
-  <section class="page" id="page-managers">
-   <div class="page-head"><div><h1>مدیران</h1><p class="sub">ایجاد و مدیریت حساب مدیران</p></div></div>
-   <div class="card"><h2>مدیر جدید</h2>
-    <div class="row"><input id="mgrUsername" placeholder="نام کاربری (انگلیسی)"><input id="mgrFirst" placeholder="نام"><input id="mgrLast" placeholder="نام خانوادگی">
-    <button class="btn" onclick="createManager()">ایجاد حساب مدیر</button></div>
-    <p class="note" id="mgrMsg"></p></div>
-   <div class="card"><h2>حساب‌های مدیر</h2><div id="listManagers"></div></div>
-  </section>
+  <section class="page" id="page-advisors"><div class="page-head"><div><h1>مشاوران</h1><p class="sub">حساب‌های مشاور و وضعیت سامانه</p></div></div><div class="card"><h2><iconify-icon icon="lucide:user-check"></iconify-icon> حساب‌های مشاور CRM</h2><div id="listAdvisors"></div></div><div class="card"><h2><iconify-icon icon="lucide:shield-check"></iconify-icon> حساب‌های مشاور سامانه</h2><div id="listAdvisorsKc"></div></div></section>
 
-  <section class="page" id="page-advisors">
-   <div class="page-head"><div><h1>مشاوران</h1><p class="sub">مشاهده و مدیریت حساب مشاوران</p></div></div>
-   <div class="card"><h2>حساب‌های مشاور (CRM)</h2><div id="listAdvisors"></div></div>
-   <div class="card"><h2>حساب‌های مشاور در سامانه</h2><div id="listAdvisorsKc"></div></div>
-  </section>
+  <section class="page" id="page-roles"><div class="page-head"><div><h1>نقش‌ها و دسترسی‌ها</h1><p class="sub">نقش سوپرادمین از پنل قابل واگذاری نیست</p></div></div><div class="card"><h2><iconify-icon icon="lucide:key-round"></iconify-icon> نقش‌های سامانه</h2><div id="listRoles"></div></div><div class="card"><h2><iconify-icon icon="lucide:user-cog"></iconify-icon> تغییر نقش کاربر</h2><div class="row"><input id="roleUserId" placeholder="شناسه کاربر (crm:…)" dir="ltr"><select id="roleSelect"><option value="AI_CHAT_CRM_MANAGER">مدیر</option><option value="AI_CHAT_CRM_ADVISOR">مشاور</option></select><button class="btn" id="roleAssignBtn">ثبت نقش</button></div><p class="note" id="roleMsg"></p></div></section>
 
-  <section class="page" id="page-roles">
-   <div class="page-head"><div><h1>نقش‌ها و دسترسی‌ها</h1><p class="sub">نقش سوپرادمین از پنل قابل واگذاری نیست.</p></div></div>
-   <div class="card"><h2>نقش‌های سامانه و مجوزها</h2><div id="listRoles"></div></div>
-   <div class="card"><h2>تغییر نقش کاربر</h2>
-    <div class="row"><input id="roleUserId" placeholder="شناسهٔ کاربر (crm:…)">
-    <select id="roleSelect"><option value="AI_CHAT_CRM_MANAGER">مدیر</option><option value="AI_CHAT_CRM_ADVISOR">مشاور</option></select>
-    <button class="btn" onclick="assignRole()">ثبت نقش</button></div><p class="note" id="roleMsg"></p></div>
-  </section>
+  <section class="page" id="page-campaigns"><div class="page-head"><div><h1>کمپین‌ها و لینک‌ساز</h1><p class="sub">کمپین‌های ساخته‌شده و لینک ورود به AI Chat</p></div></div><div class="card"><div id="campBody"></div></div></section>
 
-  <!-- رشد و بازاریابی -->
-  <section class="page" id="page-campaigns">
-   <div class="page-head"><div><h1>کمپین‌ها</h1><p class="sub">مدیریت کمپین و لینک‌ساز</p></div></div>
-   <div class="card"><div id="campBody"></div></div>
-  </section>
+  <section class="page" id="page-sources"><div class="page-head"><div><h1>منابع جذب مشتری</h1><p class="sub">تفکیک منابع ورودی مشتری</p></div></div><div class="card"><div id="sourcesBody"></div></div></section>
 
-  <section class="page" id="page-sources">
-   <div class="page-head"><div><h1>منابع جذب مشتری</h1><p class="sub">تفکیک منابع ورودی</p></div></div>
-   <div class="card"><div id="sourcesBody"></div></div>
-  </section>
+  <section class="page" id="page-channels"><div class="page-head"><div><h1>عملکرد کانال‌ها</h1><p class="sub">مقایسه کانال‌های جذب</p></div></div><div class="card"><div id="channelsBody"></div></div></section>
 
-  <section class="page" id="page-channels">
-   <div class="page-head"><div><h1>عملکرد کانال‌ها</h1><p class="sub">مقایسه کانال‌های جذب</p></div></div>
-   <div class="card"><div id="channelsBody"></div></div>
-  </section>
+  <section class="page" id="page-ai-performance"><div class="page-head"><div><h1>عملکرد دستیار هوشمند</h1><p class="sub">شاخص‌های واقعی گفتگو و معرفی فایل</p></div></div><div id="rangeAi"></div><div class="card"><div id="aiPerfBody"></div></div></section>
 
-  <!-- هوش مصنوعی -->
-  <section class="page" id="page-ai-performance">
-   <div class="page-head"><div><h1>عملکرد دستیار</h1><p class="sub">شاخص‌های عملکرد AI</p></div></div>
-   <div class="card"><div id="aiPerfBody"></div></div>
-  </section>
+  <section class="page" id="page-ai-quality"><div class="page-head"><div><h1>کیفیت مکالمات</h1><p class="sub">بررسی عملیاتی وضعیت گفتگوها</p></div></div><div class="card"><div id="aiQualBody"></div></div></section>
 
-  <section class="page" id="page-ai-quality">
-   <div class="page-head"><div><h1>کیفیت مکالمات</h1><p class="sub">بررسی کیفیت پاسخ AI</p></div></div>
-   <div class="card"><div id="aiQualBody"></div></div>
-  </section>
+  <section class="page" id="page-ai-settings"><div class="page-head"><div><h1>تنظیمات هوش مصنوعی</h1><p class="sub">پیکربندی دستیار</p></div></div><div class="card"><div id="aiSetBody"></div></div></section>
 
-  <section class="page" id="page-ai-settings">
-   <div class="page-head"><div><h1>تنظیمات هوش مصنوعی</h1><p class="sub">تنظیمات دستیار</p></div></div>
-   <div class="card"><div id="aiSetBody"></div></div>
-  </section>
+  <section class="page" id="page-reporter"><div class="page-head"><div><h1>بات گزارشگر اختصاصی</h1><p class="sub">وضعیت اتصال و تنظیمات گزارش‌های AI Chat</p></div></div><div class="card"><h2><iconify-icon icon="lucide:bell-ring"></iconify-icon> وضعیت گزارشگر</h2><div id="reporterState"></div><label>ساعت گزارش روزانه <input id="repDailyTime" style="width:120px" placeholder="08:00" dir="ltr"></label><div id="repKinds" style="margin-top:10px"></div><div class="row" style="margin-top:12px"><button class="btn" id="repSaveBtn">ذخیره تنظیمات</button><button class="btn ghost" id="repFlushBtn">ارسال صف معوق</button></div><p class="note" id="repMsg"></p></div></section>
 
-  <!-- ارتباطات -->
-  <section class="page" id="page-reporter">
-   <div class="page-head"><div><h1>بات گزارشگر اختصاصی AI Chat</h1><p class="sub">وضعیت و تنظیمات گزارشگر</p></div></div>
-   <div class="card"><h2>وضعیت گزارشگر</h2><div id="reporterState"></div>
-    <label>ساعت گزارش روزانه <input id="repDailyTime" style="width:110px" placeholder="08:00"></label>
-    <div id="repKinds" style="margin-top:12px"></div>
-    <div class="row" style="margin-top:12px"><button class="btn" onclick="saveReporter()">ذخیره تنظیمات گزارشگر</button>
-    <button class="btn ghost" onclick="flushReporter()">تلاش ارسال صف معوق</button></div><p class="note" id="repMsg"></p></div>
-  </section>
+  <section class="page" id="page-notifications"><div class="page-head"><div><h1>اعلان‌ها و گزارش‌ها</h1><p class="sub">اعلان‌های مدیریتی سوپرادمین</p></div></div><div class="card"><div id="notifBody"></div></div></section>
 
-  <section class="page" id="page-notifications">
-   <div class="page-head"><div><h1>اعلان‌ها و گزارش‌ها</h1><p class="sub">اعلان‌های مدیریتی</p></div></div>
-   <div class="card"><div id="notifBody"></div></div>
-  </section>
+  <section class="page" id="page-modules"><div class="page-head"><div><h1>مدیریت امکانات</h1><p class="sub">فعال و غیرفعال کردن ماژول‌ها</p></div></div><div class="card"><div id="listModules"></div></div></section>
 
-  <!-- کنترل سیستم -->
-  <section class="page" id="page-modules">
-   <div class="page-head"><div><h1>مدیریت امکانات</h1><p class="sub">فعال و غیرفعال کردن ماژول‌ها</p></div></div>
-   <div class="card"><div id="listModules"></div></div>
-  </section>
+  <section class="page" id="page-settings"><div class="page-head"><div><h1>تنظیمات سامانه</h1><p class="sub">تنظیمات نمایشی و سلامت پیکربندی</p></div></div><div class="card"><h2><iconify-icon icon="lucide:settings-2"></iconify-icon> تنظیمات نمایشی</h2><div class="row"><input id="setSystemName" placeholder="نام سامانه"><input id="setSupportNote" placeholder="یادداشت پشتیبانی"><input id="setMaintenance" placeholder="پیام تعمیر و نگهداری"><button class="btn" id="setSaveBtn">ذخیره</button></div><p class="note" id="setMsg"></p></div><div class="card"><h2><iconify-icon icon="lucide:shield-check"></iconify-icon> سلامت پیکربندی</h2><div id="setHealth"></div></div></section>
 
-  <section class="page" id="page-settings">
-   <div class="page-head"><div><h1>تنظیمات</h1><p class="sub">تنظیمات اختصاصی AI Chat CRM</p></div></div>
-   <div class="card"><h2>تنظیمات نمایشی</h2>
-    <div class="row"><input id="setSystemName" placeholder="نام سامانه"><input id="setSupportNote" placeholder="یادداشت پشتیبانی"><input id="setMaintenance" placeholder="پیام تعمیر و نگهداری">
-    <button class="btn" onclick="saveCrmSettings()">ذخیره</button></div><p class="note" id="setMsg"></p></div>
-   <div class="card"><h2>سلامت پیکربندی</h2><div id="setHealth"></div></div>
-  </section>
+  <section class="page" id="page-sessions"><div class="page-head"><div><h1>امنیت و نشست‌ها</h1><p class="sub">نشست‌های فعال و لغو دسترسی</p></div></div><div class="card"><div id="listSessions"></div></div></section>
 
-  <section class="page" id="page-sessions">
-   <div class="page-head"><div><h1>امنیت و نشست‌ها</h1><p class="sub">نشست‌های فعال و امنیت حساب‌ها</p></div></div>
-   <div class="card"><div id="listSessions"></div></div>
-  </section>
+  <section class="page" id="page-services"><div class="page-head"><div><h1>سلامت سرویس‌ها</h1><p class="sub">بررسی زنده اتصال‌ها و وابستگی‌ها</p></div></div><div class="card"><div id="listServices"></div></div></section>
 
-  <section class="page" id="page-services">
-   <div class="page-head"><div><h1>سلامت سرویس‌ها</h1><p class="sub">بررسی زندهٔ اتصال‌ها</p></div></div>
-   <div class="card"><div id="listServices"></div></div>
-  </section>
+  <section class="page" id="page-audit"><div class="page-head"><div><h1>تاریخچه فعالیت‌ها</h1><p class="sub">حسابرسی امنیتی سامانه</p></div></div><div class="card"><div id="listAudit"></div></div></section>
 
-  <section class="page" id="page-audit">
-   <div class="page-head"><div><h1>تاریخچه فعالیت‌ها</h1><p class="sub">حسابرسی امنیتی کل سامانه</p></div></div>
-   <div class="card"><div id="listAudit"></div></div>
-  </section>
+  <section class="page" id="page-errors"><div class="page-head"><div><h1>لاگ‌های فنی</h1><p class="sub">خطاهای فنی، صف ناموفق و خطاهای ورود</p></div></div><div class="card"><h2><iconify-icon icon="lucide:send"></iconify-icon> صف ارسال ناموفق و معوق</h2><div id="listQueue"></div></div><div class="card"><h2><iconify-icon icon="lucide:log-in"></iconify-icon> خطاهای ورود اخیر</h2><div id="listErrors"></div></div></section>
 
-  <section class="page" id="page-errors">
-   <div class="page-head"><div><h1>لاگ‌های فنی</h1><p class="sub">خطاها و صف ارسال ناموفق</p></div></div>
-   <div class="card"><h2>صف ارسال ناموفق و معوق</h2><div id="listQueue"></div></div>
-   <div class="card"><h2>خطاهای ورود اخیر</h2><div id="listErrors"></div></div>
-  </section>
-
-  <section class="page" id="page-stats">
-   <div class="page-head"><div><h1>آمار کلی سیستم</h1><p class="sub">شمارش واقعی از دیتابیس</p></div></div>
-   <div class="card"><div id="listStats"></div></div>
-  </section>
+  <section class="page" id="page-stats"><div class="page-head"><div><h1>آمار فنی سامانه</h1><p class="sub">شمارش واقعی دیتابیس و نشست‌ها</p></div></div><div class="card"><div id="listStats"></div></div></section>
 
  </div>
 </main>
 </div>
+<div class="modal-backdrop" id="modal" role="dialog" aria-modal="true"><div class="modal"><div class="modal-head"><h3 id="modalTitle"></h3><button class="modal-close" id="modalClose" aria-label="بستن">×</button></div><div id="modalBody"></div></div></div>
 <div class="toast" id="toast"></div>
 <script src="/superadmin-assets/panel.js"></script>
 </body></html>

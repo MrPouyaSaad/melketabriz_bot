@@ -28,6 +28,9 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         {
             "panel.superadmin.access",
             "superadmin.dashboard.read",
+            "customers.manage",
+            "cases.refer",
+            "cases.followup",
             "accounts.manager.create",
             "accounts.manager.manage",
             "accounts.advisor.read",

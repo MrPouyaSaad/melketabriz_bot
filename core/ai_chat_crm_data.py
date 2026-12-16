@@ -211,7 +211,11 @@ def ensure_campaign_schema(engine) -> None:
             raw = getattr(column.server_default, "arg", "")
             raw_text = str(raw)
             if column.type.python_type is bool:
-                default = " DEFAULT 1" if raw_text in ("1", "true", "True") else " DEFAULT 0"
+                truthy = raw_text in ("1", "true", "True")
+                if engine.dialect.name == "postgresql":
+                    default = " DEFAULT TRUE" if truthy else " DEFAULT FALSE"
+                else:
+                    default = " DEFAULT 1" if truthy else " DEFAULT 0"
             elif column.type.python_type is int:
                 default = " DEFAULT 0"
         stmt = "ALTER TABLE ai_chat_crm_owner_links ADD COLUMN " + column.name + " " + ddl_type + default
@@ -237,7 +241,11 @@ def ensure_campaign_schema(engine) -> None:
             raw = getattr(column.server_default, "arg", "")
             raw_text = str(raw)
             if column.type.python_type is bool:
-                default = " DEFAULT 1" if raw_text in ("1", "true", "True") else " DEFAULT 0"
+                truthy = raw_text in ("1", "true", "True")
+                if engine.dialect.name == "postgresql":
+                    default = " DEFAULT TRUE" if truthy else " DEFAULT FALSE"
+                else:
+                    default = " DEFAULT 1" if truthy else " DEFAULT 0"
             elif column.type.python_type is int:
                 default = " DEFAULT 0"
             else:

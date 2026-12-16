@@ -235,7 +235,7 @@ async def session(request, workspace, cookie):
 @router.get("/ai-chat", include_in_schema=False)
 async def page(request: Request):
     await service_context(request)
-    return FileResponse(
+    response = FileResponse(
         ROOT / "templates" / "ai_chat.html",
         headers={
             **HEADERS,
@@ -246,6 +246,12 @@ async def page(request: Request):
             ),
         },
     )
+    campaign_id = _campaign_short_id(request.query_params.get("c", "")) or _campaign_short_id(
+        request.query_params.get("campaign", ""))
+    if campaign_id:
+        response.set_cookie(CAMPAIGN_COOKIE, campaign_id, max_age=30 * TTL, httponly=True,
+                            secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    return response
 
 
 CAMPAIGN_COOKIE = "advisor24_campaign"
@@ -303,7 +309,38 @@ async def campaign_public_data(request: Request, short_id: str):
     response = JSONResponse(payload, headers=HEADERS)
     response.set_cookie(VISITOR_COOKIE, visitor, max_age=30 * TTL, httponly=True,
                         secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    response.set_cookie(CAMPAIGN_COOKIE, clean_id, max_age=30 * TTL, httponly=True,
+                        secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
     return response
+
+
+@router.post("/ai-chat/c/{short_id}/event")
+async def campaign_event(request: Request, short_id: str):
+    await service_context(request)
+    check_origin(request)
+    await limit(request, "campaign-event", 240, 60)
+    clean_id = _campaign_short_id(short_id)
+    if not clean_id:
+        raise HTTPException(404, "کمپین پیدا نشد.")
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    event_type = str((data or {}).get("event_type") or "").strip()
+    visitor = request.cookies.get(VISITOR_COOKIE, "")
+    if len(visitor) != 43:
+        visitor = secrets.token_urlsafe(32)
+    token = request.cookies.get(COOKIE, "") or request.cookies.get("advisor24_org_chat_session", "")
+    try:
+        from core.ai_chat_crm_campaigns import CampaignService
+        from core.db import engine as panel_engine
+        service = CampaignService(panel_engine, env=os.environ)
+        await run_in_threadpool(service.record_event, clean_id, event_type,
+                                visitor_token=visitor,
+                                session_token=token if len(token) == 43 else "")
+    except Exception:
+        logger.warning("campaign event failed", exc_info=True)
+    return JSONResponse({"ok": True}, headers=HEADERS)
 
 
 @router.get("/ai-chat/c/{short_id}/start", include_in_schema=False)
@@ -356,7 +393,7 @@ async def get_session(request: Request):
         state = {"messages": [], "active": False}
     # Campaign attribution is best effort and must never break public chat.
     campaign_id = _campaign_short_id(request.cookies.get(CAMPAIGN_COOKIE, "")) or _campaign_short_id(
-        request.query_params.get("campaign", ""))
+        request.query_params.get("campaign", "")) or _campaign_short_id(request.query_params.get("c", ""))
     if campaign_id and len(token) == 43:
         try:
             from core.ai_chat_crm_campaigns import CampaignService
@@ -392,6 +429,9 @@ async def get_session(request: Request):
                 state["visit_consents"] = {}
             state["visit_consent_text"] = NOTICE_TEXT
     response = JSONResponse(state, headers=HEADERS)
+    if campaign_id and (request.query_params.get("c") or request.query_params.get("campaign")):
+        response.set_cookie(CAMPAIGN_COOKIE, campaign_id, max_age=30 * TTL, httponly=True,
+                            secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
     if workspace and new_visitor:
         response.set_cookie(
             VISITOR_COOKIE,
@@ -736,6 +776,19 @@ async def like_organization_card(request: Request, property_code: str):
     except ChatConflict:
         raise HTTPException(409, "فایل در این گفت‌وگو ثبت نشده است") from None
     await _record_taste_event(token, property_code, bool(result.get("liked")))
+    campaign_id = _campaign_short_id(request.cookies.get(CAMPAIGN_COOKIE, "")) or _campaign_short_id(
+        request.query_params.get("c", "")) or _campaign_short_id(request.query_params.get("campaign", ""))
+    if campaign_id and result.get("liked"):
+        try:
+            from core.ai_chat_crm_campaigns import CampaignService
+            from core.db import engine as panel_engine
+            await run_in_threadpool(
+                CampaignService(panel_engine, env=os.environ).record_event,
+                campaign_id, "like", visitor_token=request.cookies.get(VISITOR_COOKIE, ""),
+                session_token=token if len(token) == 43 else "",
+            )
+        except Exception:
+            logger.warning("campaign like attribution failed", exc_info=True)
     return JSONResponse(result, headers=HEADERS)
 
 

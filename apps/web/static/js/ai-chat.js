@@ -119,6 +119,8 @@
   let messages = [];
   const sharedAdMessages = new Map();
   let sharedOnlyMode = false;
+  const campaignMessages = new Map();
+  let campaignOnlyMode = false;
   let sharedSimilarCards = [];
   let sharedSimilarIndex = 0;
   let sharedSimilarCode = '';
@@ -2434,6 +2436,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         window.setTimeout(() => button.classList.remove('pop'), 400);
       }
       if (lightboxCard === card) updateGalleryLikeButton();
+      const campaignCodeForLike = campaignCodeFromLocation();
+      if (campaignCodeForLike && card.liked) {
+        try { await api(`c/${encodeURIComponent(campaignCodeForLike)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'like', property_code: card.code})}); } catch (e) { /* ignore */ }
+      }
       announce(card.liked ? 'به موارد پسندیده‌شده اضافه شد.' : 'پسندیدن لغو شد.');
     } catch (error) {
       notice('پسندیدن ثبت نشد؛ دوباره تلاش کن.');
@@ -2622,6 +2628,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       });
       const payload = await response.json();
       showConfirmedVisit(payload.id);
+      const campaignCodeForVisit = campaignCodeFromLocation();
+      if (campaignCodeForVisit) {
+        try { await api(`c/${encodeURIComponent(campaignCodeForVisit)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'visit_request', property_code: card.code})}); } catch (e) { /* ignore */ }
+      }
       return true;
     } catch (error) {
       if (confirmationStarted) {
@@ -3013,6 +3023,13 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     } catch (e) { return ''; }
   }
 
+  function campaignCodeFromLocation() {
+    try {
+      const q = new URLSearchParams(location.search).get('c') || new URLSearchParams(location.search).get('campaign');
+      return q && /^[A-Za-z0-9_-]{6,40}$/.test(q) ? q : '';
+    } catch (e) { return ''; }
+  }
+
   async function adoptSharedCard(cardOrMessage) {
     const card = cardOrMessage && cardOrMessage.cards && cardOrMessage.cards[0] ? cardOrMessage.cards[0] : cardOrMessage;
     if (contactRequired || !card || !card.code) return;
@@ -3119,6 +3136,55 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       });
     } catch (error) {
       notice(error.message || 'این آگهی در دسترس نیست.');
+    }
+  }
+
+  async function openCampaign(id) {
+    const clean = String(id || '').trim();
+    if (!/^[A-Za-z0-9_-]{6,40}$/.test(clean)) return;
+    try {
+      const response = await api(`c/${encodeURIComponent(clean)}/data`);
+      const data = await response.json();
+      let message;
+      if (!data || !data.ok) {
+        let text = 'در حال حاضر امکان نمایش فایل‌ها نیست؛ لطفاً بعداً دوباره تلاش کنید.';
+        if (data && data.state === 'disabled') text = 'این کمپین در حال حاضر غیرفعال است.';
+        else if (data && data.state === 'not_found') text = 'لینک کمپین معتبر نیست.';
+        else if (data && data.state === 'unavailable') text = 'در حال حاضر امکان نمایش فایل‌ها نیست؛ لطفاً بعداً دوباره تلاش کنید.';
+        message = {id: 'campaign-' + clean, role: 'assistant', content: text, _campaign: true, _campaignId: clean};
+      } else {
+        const title = data.title || 'فایل‌های پیشنهادی';
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        const count = (typeof data.count === 'number') ? data.count : rows.length;
+        if (!rows.length) {
+          let text = 'فایلی برای نمایش آماده نیست.';
+          if (data.cache_state === 'preparing') text = 'دریافت فایل‌های این کمپین در حال انجام است؛ چند دقیقه دیگر دوباره سر بزنید.';
+          message = {id: 'campaign-' + clean, role: 'assistant', content: title + '\n' + text, _campaign: true, _campaignId: clean};
+        } else {
+          message = {id: 'campaign-' + clean, role: 'assistant', content: title + '\n' + count + ' فایل', cards: rows, _campaign: true, _campaignId: clean, _campaignTitle: title};
+          campaignMessages.set(clean, message);
+          campaignOnlyMode = true;
+          try { await api(`c/${encodeURIComponent(clean)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'view'})}); } catch (e) { /* ignore */ }
+        }
+      }
+      messages = [message];
+      list.replaceChildren();
+      nodes.clear();
+      const node = el('article', undefined, 'message assistant');
+      node.dataset.id = message.id;
+      const author = el('div', undefined, 'author');
+      author.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+      node.append(author, el('div', undefined, 'content'));
+      list.append(node);
+      nodes.set(message.id, node);
+      render(message);
+      hidePageLoader();
+      window.requestAnimationFrame(() => {
+        const item = node.querySelector('.property-card');
+        if (item) item.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
+      });
+    } catch (error) {
+      notice(error.message || 'فایل‌های کمپین در دسترس نیست.');
     }
   }
 
@@ -4349,7 +4415,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       // Shared-ad link: the visitor sees the one card and its details
       // first. The contact dialog must not cover them; it still appears
       // for normal chat use (choice buttons stay disabled until then).
-      if (!sharedCodeFromLocation()) {
+      if (!sharedCodeFromLocation() && !campaignCodeFromLocation()) {
         const savedContact = readStoredContact();
         if (savedContact.name && savedContact.mobile) autoRegisterContact();
         else openContactDialog();
@@ -4369,6 +4435,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         ? messages.filter((m) => String(m.id).startsWith('shared-similar-') || m.id === kept.id)
         : [...messages.filter((m) => m.id !== kept.id), kept];
       if (sharedOnlyMode && kept && !messages.some((m) => m.id === kept.id)) messages = [kept];
+    }
+    const campaignCode = campaignCodeFromLocation();
+    if (campaignCode) {
+      const kept = campaignMessages.get(campaignCode);
+      if (kept) messages = campaignOnlyMode
+        ? messages.filter((m) => m.id === kept.id)
+        : [...messages.filter((m) => m.id !== kept.id), kept];
+      if (campaignOnlyMode && kept && !messages.some((m) => m.id === kept.id)) messages = [kept];
     }
     const activeIds = new Set(
       messages.map((message) => message.id)
@@ -5514,6 +5588,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   resizeInput();
   load().finally(() => {
     const sharedCode = sharedCodeFromLocation();
+    const campaignCode = campaignCodeFromLocation();
     if (sharedCode) void openSharedAd(sharedCode);
+    else if (campaignCode) void openCampaign(campaignCode);
   });
 })();

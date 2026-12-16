@@ -1019,7 +1019,11 @@ class CampaignService:
     def record_event(self, short_id: str, event_type: str, *, visitor_token: str = "",
                      session_token: str = "") -> bool:
         """Record anonymous campaign entry/chat attribution with daily dedupe."""
-        if self.engine is None or event_type not in {"entry", "chat_entry"}:
+        if self.engine is None or event_type not in {
+            "entry", "unique_visit", "view", "view_listing", "property_view",
+            "like", "visit_request", "conversation_start", "chat_entry",
+            "demand_create", "conversion", "chat_started",
+        }:
             return False
         try:
             self.ensure()

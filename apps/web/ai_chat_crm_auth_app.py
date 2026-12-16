@@ -625,6 +625,10 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             from core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 result = _data().assign_customer(customer_id, target["keycloak_subject"], target["username"], context.username, int(clock()))
+                try:
+                    _data().record_assignment("customer", customer_id, target["keycloak_subject"], target["username"], context.username, "assign", int(clock()))
+                except Exception:
+                    pass
                 _reporter_notify("customer_assigned", advisor_subject=target["keycloak_subject"], advisor_bale_id=target.get("bale_user_id") or "", customer_id=customer_id)
                 await _reporter_flush()
                 return {"ok": True, **result}
@@ -640,15 +644,20 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             if target is None or not target.get("keycloak_subject") or target.get("created_by_subject") != context.subject:
                 raise AuthError(400, "advisor not found")
             data = _data()
-            arm_owner = data.arm_owner_for("advisor", target["keycloak_subject"])
+            _link = data.arm_link_for("advisor", target["keycloak_subject"])
+            arm_owner = _link["arm_owner_id"] if _link else None
             if arm_owner is None:
-                raise AuthError(400, "advisor ARM link required")
-            try:
-                arm_tenant = int(body.get("advisor_tenant_id") or 0)
-            except (TypeError, ValueError):
-                raise AuthError(400, "invalid advisor_tenant_id") from None
-            if arm_tenant <= 0:
-                raise AuthError(400, "advisor_tenant_id is required")
+                raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است. ابتدا در مدیریت مشاور، پیوند ARM را تکمیل کنید.")
+            arm_tenant = None
+            if body.get("advisor_tenant_id"):
+                try:
+                    arm_tenant = int(body.get("advisor_tenant_id"))
+                except (TypeError, ValueError):
+                    raise AuthError(400, "شناسه میزکار مشاور نامعتبر است") from None
+            if not arm_tenant:
+                arm_tenant = _link.get("arm_tenant_id")
+            if not arm_tenant or arm_tenant <= 0:
+                raise AuthError(400, "برای این مشاور شناسه میزکار (tenant) ثبت نشده است. در مدیریت مشاور، پیوند ARM را با شناسه میزکار تکمیل کنید.")
             from core.ai_chat_store import ChatStore as _CS
             from core.central_customer import CentralCRM as _CC
             from core.ai_chat_crm import CRMError as _CE
@@ -670,6 +679,10 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                     data.assign_customer(_row[0], target["keycloak_subject"], target["username"], context.username, int(clock()))
                 except _DE as exc:
                     _raise_data(exc)
+            try:
+                data.record_assignment("visit", visit_id, target["keycloak_subject"], target["username"], context.username, "assign", int(clock()))
+            except Exception:
+                pass
             _reporter_notify("visit_assigned", advisor_subject=target["keycloak_subject"], advisor_bale_id=target.get("bale_user_id") or "", visit_id=visit_id)
             await _reporter_flush()
             return {"ok": True, **result}
@@ -704,7 +717,8 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             body = await _manager_json(request)
             from core.ai_chat_crm_data import CRMDataError as _DE
             try:
-                result = _data().link_owner("advisor", current["keycloak_subject"], body.get("arm_owner_id"), int(clock()))
+                result = _data().link_owner("advisor", current["keycloak_subject"], body.get("arm_owner_id"),
+                                            int(clock()), arm_tenant_id=body.get("arm_tenant_id"))
                 return {"ok": True, **result}
             except _DE as exc:
                 _raise_data(exc)
@@ -1655,6 +1669,264 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                {"target_role": _RM, "user_id": user_id})
         return {"ok": True, "user_id": user_id, "bale_link_revoked": True}
 
+    # -- Super-admin advisor management (global scope) -------------------
+    def _sa_arepo():
+        from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+        if _engine() is None:
+            raise AuthError(503, "Service unavailable")
+        r = getattr(app.state, "crm_advisor_repo", None)
+        if r is None:
+            r = _AR(_engine())
+            app.state.crm_advisor_repo = r
+        return r
+
+    async def _sa_send_invite(request, advisor):
+        from core.db import session_scope as _scope
+        from core.ai_chat_crm_bale_link import (create_link as _create_bale_link,
+            reporter_bot_username as _bot_user, resolve_reporter_token as _resolve_tok)
+        from core.ai_chat_crm_advisors import make_invite as _make_invite, check_invite_contract as _check_ic
+        now = int(clock())
+        subject = advisor.get("keycloak_subject") or ""
+        arepo = _sa_arepo()
+        if not subject:
+            arepo.set_delivery(advisor["id"], "failed", now)
+            return False
+        with _scope() as _sdb:
+            _token = _resolve_tok(environment, _sdb)
+            _bot = _bot_user(_sdb)
+        if not _token or not _bot:
+            arepo.set_delivery(advisor["id"], "failed", now)
+            return False
+        _raw, _link = _create_bale_link(arepo.engine, panel="advisor",
+                                        subject=subject, username=advisor["username"],
+                                        created_by=subject, now=now, bot_username=_bot)
+        _stash = getattr(request.app.state, "crm_bale_link_stash", None)
+        if _stash is None:
+            _stash = {}
+            request.app.state.crm_bale_link_stash = _stash
+        _stash[int(advisor["id"])] = _link
+        raw, thash, exp = _make_invite(now)
+        try:
+            _check_ic(advisor["username"], "0000", thash, exp, now)
+        except ValueError:
+            pass
+        arepo.set_invite(advisor["id"], thash, exp, now)
+        arepo.set_delivery(advisor["id"], "pending", now)
+        return True
+
+    @app.get("/api/superadmin/advisors")
+    def superadmin_list_advisors(request: Request, q: str = "",
+                                 context: SessionContext = _perm("advisors.manage")):
+        from core.ai_chat_crm_bale_link import public_link as _plink
+        arepo = _sa_arepo()
+        items = arepo.list(q)
+        now = int(clock())
+        for _it in items:
+            _subj = _it.get("keycloak_subject") or ""
+            _it["bale_link"] = _plink(arepo.engine, panel="advisor", subject=_subj, now=now) if _subj else {"status": "pending", "bale_user_id": ""}
+        return {"items": items}
+
+    @app.post("/api/superadmin/advisors")
+    async def superadmin_create_advisor(request: Request, context: SessionContext = _D(csrf_session)):
+        if not _can(context, "advisors.manage"):
+            raise AuthError(403, "insufficient permission")
+        from core.ai_chat_crm_advisors import (validate_advisor_input as _vai,
+            generate_username as _gu)
+        data = await _body(request)
+        # Optional manager selection.
+        manager_subject = str(data.get("manager_subject") or "").strip()
+        if not manager_subject:
+            manager_subject = context.subject
+        try:
+            v = _vai(str(data.get("first_name", "")), str(data.get("last_name", "")),
+                     str(data.get("mobile", "")), "", str(data.get("username", "") or ""))
+        except (ValueError, Exception) as exc:
+            raise AuthError(400, str(exc) if isinstance(exc, ValueError) else "invalid advisor data") from None
+        arepo = _sa_arepo()
+        accounts = _accounts_sa(request)
+        username = v["username"] or _gu(
+            v["first_name"], v["last_name"],
+            lambda u: arepo.username_exists(u) or accounts.username_exists(u))
+        if arepo.username_exists(username) or accounts.username_exists(username):
+            raise AuthError(409, "username already exists")
+        now = int(clock())
+        password = _gen_pwd_sa()
+        account, _plain = accounts.create_with_password(
+            username=username, password=password, role=_RA,
+            first_name=v["first_name"], last_name=v["last_name"], mobile=v["mobile"],
+            manager_subject=manager_subject, created_by_subject=context.subject,
+            must_change_password=True, now=now)
+        subject = account["subject"]
+        advisor = arepo.create({**v, "username": username, "keycloak_subject": subject,
+            "status": "pending_activation", "created_by_subject": manager_subject,
+            "created_at": now, "updated_at": now})
+        accounts.set_advisor_link(int(account["id"]), int(advisor["id"]), now)
+        _event(request, context, "account_created",
+               {"target_role": _RA, "username": username, "manager": manager_subject})
+        sent = await _sa_send_invite(request, advisor)
+        _out = arepo.get(advisor["id"])
+        _link_text = str(getattr(request.app.state, "crm_bale_link_stash", {}).get(int(advisor["id"]), "") or "")
+        return JSONResponse({**_out, "invite_sent": sent, "bale_invite_link": _link_text,
+            "initial_username": username, "initial_password": _plain,
+            "must_change_password_on_first_login": True}, status_code=201)
+
+    @app.put("/api/superadmin/advisors/{advisor_id}")
+    async def superadmin_update_advisor(advisor_id: int, request: Request,
+                                       context: SessionContext = _D(csrf_session)):
+        if not _can(context, "advisors.manage"):
+            raise AuthError(403, "insufficient permission")
+        from core.ai_chat_crm_advisors import validate_advisor_input as _vai
+        arepo = _sa_arepo()
+        current = arepo.get(advisor_id)
+        if not current:
+            raise AuthError(404, "advisor not found")
+        data = await _body(request)
+        try:
+            v = _vai(str(data.get("first_name", current["first_name"])),
+                     str(data.get("last_name", current["last_name"])),
+                     str(data.get("mobile", current["mobile"])), "",
+                     str(data.get("username", "") or ""))
+        except ValueError as exc:
+            raise AuthError(400, str(exc)) from None
+        accounts = _accounts_sa(request)
+        values = {k: v[k] for k in ("first_name", "last_name", "mobile")}
+        if v["username"] and v["username"] != current["username"]:
+            if arepo.username_exists(v["username"]) or accounts.username_exists(v["username"]):
+                raise AuthError(409, "username already exists")
+            values["username"] = v["username"]
+        if data.get("manager_subject"):
+            values["created_by_subject"] = str(data.get("manager_subject"))
+        updated = arepo.update(advisor_id, values, int(clock()))
+        acct = accounts.get_by_advisor_id(advisor_id)
+        if acct:
+            sync = {k: values[k] for k in ("first_name", "last_name", "mobile") if k in values}
+            if "username" in values:
+                sync["username"] = values["username"]
+            accounts.update_profile(int(acct["id"]), sync, int(clock()))
+        # update created_by in accounts? not stored separately; ok.
+        _event(request, context, "security_settings_changed",
+               {"action": "advisor_updated", "advisor_id": advisor_id})
+        return updated
+
+    @app.post("/api/superadmin/advisors/{advisor_id}/status")
+    async def superadmin_advisor_status(advisor_id: int, request: Request,
+                                       context: SessionContext = _D(csrf_session)):
+        if not _can(context, "advisors.manage"):
+            raise AuthError(403, "insufficient permission")
+        arepo = _sa_arepo()
+        current = arepo.get(advisor_id)
+        if not current:
+            raise AuthError(404, "advisor not found")
+        data = await _body(request)
+        enabled = bool(data.get("enabled"))
+        accounts = _accounts_sa(request)
+        acct = accounts.get_by_advisor_id(advisor_id)
+        if acct:
+            accounts.set_enabled(int(acct["id"]), enabled, int(clock()), reason="advisor_disabled")
+        status = "active" if enabled and current["status"] != "pending_activation" else ("pending_activation" if enabled else "disabled")
+        arepo.update(advisor_id, {"status": status}, int(clock()))
+        return arepo.get(advisor_id)
+
+    @app.post("/api/superadmin/advisors/{advisor_id}/resend-invite")
+    async def superadmin_advisor_resend(advisor_id: int, request: Request,
+                                       context: SessionContext = _D(csrf_session)):
+        if not _can(context, "advisors.manage"):
+            raise AuthError(403, "insufficient permission")
+        arepo = _sa_arepo()
+        current = arepo.get(advisor_id)
+        if not current or current["status"] == "disabled":
+            raise AuthError(409, "advisor account is disabled") if current else AuthError(404, "advisor not found")
+        sent = await _sa_send_invite(request, current)
+        _link_text = str(getattr(request.app.state, "crm_bale_link_stash", {}).get(int(advisor_id), "") or "")
+        return {**arepo.get(advisor_id), "invite_sent": sent, "bale_invite_link": _link_text}
+
+    @app.post("/api/superadmin/advisors/{advisor_id}/bale-link/regenerate")
+    async def superadmin_advisor_bale_regen(advisor_id: int, request: Request,
+                                           context: SessionContext = _D(csrf_session)):
+        if not _can(context, "advisors.manage"):
+            raise AuthError(403, "insufficient permission")
+        arepo = _sa_arepo()
+        current = arepo.get(advisor_id)
+        if not current or current["status"] == "disabled":
+            raise AuthError(409, "advisor account is disabled") if current else AuthError(404, "advisor not found")
+        sent = await _sa_send_invite(request, current)
+        _link_text = str(getattr(request.app.state, "crm_bale_link_stash", {}).get(int(advisor_id), "") or "")
+        return {**arepo.get(advisor_id), "invite_sent": sent, "bale_invite_link": _link_text}
+
+    @app.post("/api/superadmin/advisors/{advisor_id}/bale-link/revoke")
+    async def superadmin_advisor_bale_revoke(advisor_id: int, request: Request,
+                                            context: SessionContext = _D(csrf_session)):
+        if not _can(context, "advisors.manage"):
+            raise AuthError(403, "insufficient permission")
+        arepo = _sa_arepo()
+        current = arepo.get(advisor_id)
+        if not current:
+            raise AuthError(404, "advisor not found")
+        from core.ai_chat_crm_bale_link import revoke_link as _revoke
+        _revoke(arepo.engine, panel="advisor", subject=current.get("keycloak_subject") or "", now=int(clock()))
+        return {**arepo.get(advisor_id), "bale_link_revoked": True}
+
+    @app.post("/api/superadmin/advisors/{advisor_id}/password-reset")
+    async def superadmin_advisor_pwd_reset(advisor_id: int, request: Request,
+                                          context: SessionContext = _D(csrf_session)):
+        if not _can(context, "advisors.manage"):
+            raise AuthError(403, "insufficient permission")
+        arepo = _sa_arepo()
+        current = arepo.get(advisor_id)
+        if not current:
+            raise AuthError(404, "advisor not found")
+        accounts = _accounts_sa(request)
+        acct = accounts.get_by_advisor_id(advisor_id)
+        if acct is None:
+            raise AuthError(404, "advisor not found")
+        password = _gen_pwd_sa()
+        accounts.set_password(int(acct["id"]), password, int(clock()), must_change=True)
+        arepo.revoke_sessions(current["keycloak_subject"], "password_reset", int(clock()))
+        return {"ok": True, "must_set_password_on_next_login": True,
+                "initial_username": current["username"], "initial_password": password}
+
+    @app.post("/api/superadmin/advisors/{advisor_id}/revoke-sessions")
+    async def superadmin_advisor_revoke_sessions(advisor_id: int, request: Request,
+                                                context: SessionContext = _D(csrf_session)):
+        if not _can(context, "advisors.manage"):
+            raise AuthError(403, "insufficient permission")
+        arepo = _sa_arepo()
+        current = arepo.get(advisor_id)
+        if not current:
+            raise AuthError(404, "advisor not found")
+        count = arepo.revoke_sessions(current["keycloak_subject"], "admin_revoked", int(clock()))
+        return {"ok": True, "revoked": count}
+
+    @app.post("/api/superadmin/advisors/{advisor_id}/link-owner")
+    async def superadmin_advisor_link_owner(advisor_id: int, request: Request,
+                                           context: SessionContext = _D(csrf_session)):
+        if not _can(context, "advisors.manage"):
+            raise AuthError(403, "insufficient permission")
+        arepo = _sa_arepo()
+        current = arepo.get(advisor_id)
+        if not current or not current.get("keycloak_subject"):
+            raise AuthError(404, "advisor not found")
+        body = await _body(request)
+        from core.ai_chat_crm_data import CRMDataError as _DE
+        data = _cc_data()
+        try:
+            result = data.link_owner("advisor", current["keycloak_subject"],
+                                     body.get("arm_owner_id"), int(clock()),
+                                     arm_tenant_id=body.get("arm_tenant_id"))
+            return {"ok": True, **result}
+        except _DE as exc:
+            _cc_raise(exc)
+
+    @app.get("/api/superadmin/managers")
+    def superadmin_list_managers_for_advisor(request: Request,
+                                            context: SessionContext = _perm("advisors.manage")):
+        # Helper: list internal manager accounts so the create form can offer
+        # a responsible manager.
+        items = _users(request, "", _RM)
+        return {"items": [{"subject": u.get("subject"), "username": u.get("username"),
+                           "name": (((u.get("first_name") or "") + " " + (u.get("last_name") or "")).strip()
+                                    or u.get("username"))} for u in items]}
+
     @app.get("/api/superadmin/manager-accounts/{user_id}/roles")
     def superadmin_manager_roles(user_id: str, request: Request, context: SessionContext = _perm("roles.read")):
         acct = _accounts_sa(request).get_by_subject(user_id)
@@ -2025,6 +2297,10 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                 conn.execute(_del(_ca).where(_ca.c.customer_id == customer_id))
             result = _cc_data().assign_customer(
                 customer_id, adv["keycloak_subject"], adv["username"], context.username, int(clock()))
+            try:
+                _cc_data().record_assignment("customer", customer_id, adv["keycloak_subject"], adv["username"], context.username, "assign", int(clock()))
+            except Exception:
+                pass
         except _DE as exc:
             _cc_raise(exc)
         _event(request, context, "security_settings_changed",
@@ -2066,15 +2342,20 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         body = await _body(request)
         adv = _sa_advisor(str(body.get("advisor_username") or ""))
         data = _cc_data()
-        arm_owner = data.arm_owner_for("advisor", adv["keycloak_subject"])
+        _link = data.arm_link_for("advisor", adv["keycloak_subject"])
+        arm_owner = _link["arm_owner_id"] if _link else None
         if arm_owner is None:
-            raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است.")
-        try:
-            arm_tenant = int(body.get("advisor_tenant_id") or 0)
-        except (TypeError, ValueError):
-            arm_tenant = 0
-        if arm_tenant <= 0:
-            raise AuthError(400, "شناسه میزکار مشاور برای تخصیص بازدید لازم است.")
+            raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است. ابتدا در مدیریت مشاور، پیوند ARM را تکمیل کنید.")
+        arm_tenant = None
+        if body.get("advisor_tenant_id"):
+            try:
+                arm_tenant = int(body.get("advisor_tenant_id"))
+            except (TypeError, ValueError):
+                arm_tenant = None
+        if not arm_tenant:
+            arm_tenant = _link.get("arm_tenant_id")
+        if not arm_tenant or arm_tenant <= 0:
+            raise AuthError(400, "برای این مشاور شناسه میزکار (tenant) ثبت نشده است. در مدیریت مشاور، پیوند ARM را با شناسه میزکار تکمیل کنید.")
         from core.ai_chat_store import ChatStore as _CS
         from core.central_customer import CentralCRM as _CC
         from core.ai_chat_crm import CRMError as _CE
@@ -2095,6 +2376,10 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                                      context.username, int(clock()))
             except _DE as exc:
                 _cc_raise(exc)
+        try:
+            data.record_assignment("visit", visit_id, adv["keycloak_subject"], adv["username"], context.username, "assign", int(clock()))
+        except Exception:
+            pass
         _event(request, context, "security_settings_changed",
                {"action": "visit_assigned", "advisor": adv["username"]})
         return {"ok": True, **result}

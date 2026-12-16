@@ -45,6 +45,7 @@ owner_links = Table(
     Column("panel", String(16), nullable=False),
     Column("subject_hash", String(64), nullable=False, index=True),
     Column("arm_owner_id", Integer, nullable=False),
+    Column("arm_tenant_id", Integer, nullable=True),
     Column("created_at", Integer, nullable=False),
 )
 customer_assignments = Table(
@@ -119,7 +120,18 @@ campaign_entries = Table(
     Column("dedupe_key", String(128), nullable=False, unique=True),
     Column("created_at", Integer, nullable=False),
 )
-TABLES = (owner_links, customer_assignments, shares, campaigns, campaign_history, campaign_entries)
+assignment_history = Table(
+    "ai_chat_crm_assignment_history", _metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("entity_type", String(24), nullable=False, index=True),
+    Column("entity_id", String(255), nullable=False, index=True),
+    Column("advisor_subject", String(255), nullable=False, default=""),
+    Column("advisor_username", String(64), nullable=False, default=""),
+    Column("assigned_by", String(64), nullable=False, default=""),
+    Column("action", String(24), nullable=False, default="assign"),
+    Column("created_at", Integer, nullable=False),
+)
+TABLES = (owner_links, customer_assignments, shares, campaigns, campaign_history, campaign_entries, assignment_history)
 
 OUTCOME_KINDS = ("call", "visit", "negotiation", "deal")
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{2,63}$")
@@ -181,6 +193,33 @@ def _qmark(ids: list[str]) -> str:
 def ensure_campaign_schema(engine) -> None:
     """Create additive campaign tables/columns without touching old data."""
     _metadata.create_all(engine, tables=list(TABLES), checkfirst=True)
+    # Additive migration for owner_links (arm_tenant_id) on existing databases.
+    try:
+        inspector = inspect(engine)
+        present_ol = {col["name"] for col in inspector.get_columns("ai_chat_crm_owner_links")}
+    except Exception:
+        present_ol = set()
+    for column in owner_links.columns:
+        if column.name in present_ol:
+            continue
+        try:
+            ddl_type = column.type.compile(dialect=engine.dialect)
+        except Exception:
+            ddl_type = "INTEGER"
+        default = ""
+        if column.server_default is not None:
+            raw = getattr(column.server_default, "arg", "")
+            raw_text = str(raw)
+            if column.type.python_type is bool:
+                default = " DEFAULT 1" if raw_text in ("1", "true", "True") else " DEFAULT 0"
+            elif column.type.python_type is int:
+                default = " DEFAULT 0"
+        stmt = "ALTER TABLE ai_chat_crm_owner_links ADD COLUMN " + column.name + " " + ddl_type + default
+        try:
+            with engine.begin() as conn:
+                conn.execute(sql_text(stmt))
+        except Exception:
+            pass
     try:
         inspector = inspect(engine)
         present = {col["name"] for col in inspector.get_columns("ai_chat_crm_campaigns")}
@@ -817,13 +856,22 @@ class CRMData:
         return {"ok": True, "items": rows}
 
     # -- ARM owner links --------------------------------------------------
-    def link_owner(self, panel: str, subject: str, arm_owner_id: int, now: int) -> dict:
+    def link_owner(self, panel: str, subject: str, arm_owner_id: int, now: int,
+                   arm_tenant_id: int | None = None) -> dict:
         try:
             owner = int(arm_owner_id)
         except (TypeError, ValueError):
             raise CRMDataError("invalid_owner_id") from None
         if owner <= 0:
             raise CRMDataError("invalid_owner_id")
+        tenant = None
+        if arm_tenant_id is not None and str(arm_tenant_id).strip() != "":
+            try:
+                tenant = int(arm_tenant_id)
+            except (TypeError, ValueError):
+                raise CRMDataError("invalid_tenant_id") from None
+            if tenant <= 0:
+                raise CRMDataError("invalid_tenant_id")
         self.ensure_schema()
         h = subject_hash(subject)
         with self.engine.begin() as conn:
@@ -831,21 +879,44 @@ class CRMData:
                 owner_links.c.panel == panel,
                 owner_links.c.subject_hash == h))).mappings().first()
             if existing:
-                return {"panel": panel, "arm_owner_id": existing["arm_owner_id"]}
+                # Update tenant if provided.
+                if tenant is not None:
+                    conn.execute(owner_links.update().where(owner_links.c.id == existing["id"]).values(
+                        arm_tenant_id=tenant))
+                return {"panel": panel, "arm_owner_id": existing["arm_owner_id"],
+                        "arm_tenant_id": tenant if tenant is not None else existing.get("arm_tenant_id")}
             conn.execute(owner_links.insert().values(
-                panel=panel, subject_hash=h, arm_owner_id=owner, created_at=now))
-        return {"panel": panel, "arm_owner_id": owner}
+                panel=panel, subject_hash=h, arm_owner_id=owner,
+                arm_tenant_id=tenant, created_at=now))
+        return {"panel": panel, "arm_owner_id": owner, "arm_tenant_id": tenant}
 
     def arm_owner_for(self, panel: str, subject: str) -> int | None:
+        link = self.arm_link_for(panel, subject)
+        return link["arm_owner_id"] if link else None
+
+    def record_assignment(self, entity_type: str, entity_id: str, advisor_subject: str,
+                         advisor_username: str, assigned_by: str, action: str, now: int) -> None:
+        self.ensure_schema()
+        with self.engine.begin() as conn:
+            conn.execute(assignment_history.insert().values(
+                entity_type=str(entity_type), entity_id=str(entity_id),
+                advisor_subject=str(advisor_subject or ""),
+                advisor_username=str(advisor_username or ""),
+                assigned_by=str(assigned_by or ""), action=str(action or "assign"),
+                created_at=int(now)))
+
+    def arm_link_for(self, panel: str, subject: str) -> dict | None:
         if self.engine is None:
             return None
         self.ensure_schema()
-        stmt = select(owner_links.c.arm_owner_id).where(and_(
+        stmt = select(owner_links.c.arm_owner_id, owner_links.c.arm_tenant_id).where(and_(
             owner_links.c.panel == panel,
             owner_links.c.subject_hash == subject_hash(subject)))
         with self.engine.begin() as conn:
             row = conn.execute(stmt).fetchone()
-        return int(row[0]) if row else None
+        if not row:
+            return None
+        return {"arm_owner_id": int(row[0]), "arm_tenant_id": (int(row[1]) if row[1] is not None else None)}
 
     # -- campaigns / link builder ----------------------------------------
     def create_campaign(self, slug: str, title: str, code: str, created_by: str, now: int) -> dict:

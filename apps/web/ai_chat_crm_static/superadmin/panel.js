@@ -524,12 +524,12 @@ async function advisorOptionsHtml(){
 }
 window.openVisitAssign=async vid=>{
   const opts=await advisorOptionsHtml();
-  openModal('تخصیص بازدید به مشاور',`<label>مشاور مسئول</label>${opts}<label>شناسه میزکار CRM مشاور (عددی — از پیوند ARM مشاور)</label><input id="visTenant" type="number" min="1" placeholder="شناسه میزکار"><div class="row"><button class="btn small" onclick="submitVisitAssign('${esc(vid)}')">ثبت تخصیص</button><button class="btn small ghost" onclick="closeModal()">انصراف</button></div><p class="note">تخصیص از سرویس مرکزی CRM انجام می‌شود و به مشاور اطلاع داده می‌شود.</p>`);
+  openModal('تخصیص بازدید به مشاور',`<label>مشاور مسئول</label>${opts}<div class="row"><button class="btn small" onclick="submitVisitAssign('${esc(vid)}')">ثبت تخصیص</button><button class="btn small ghost" onclick="closeModal()">انصراف</button></div><p class="note">شناسه میزکار (tenant) و پیوند ARM از تنظیمات مشاور خوانده می‌شود؛ نیازی به ورود دستی نیست. تخصیص از سرویس مرکزی CRM انجام می‌شود و به مشاور اطلاع داده می‌شود.</p>`);
 };
 window.submitVisitAssign=async vid=>{
-  const u=($('visAdvisor')||{}).value||''; const t=Number((($('visTenant')||{}).value)||0);
-  if(!u){ toast('مشاور را انتخاب کنید.'); return; } if(!t){ toast('شناسه میزکار مشاور را وارد کنید.'); return; }
-  const {r,d}=await api('/api/superadmin/visits/'+encodeURIComponent(vid)+'/assign',{method:'POST',body:JSON.stringify({advisor_username:u,advisor_tenant_id:t})});
+  const u=($('visAdvisor')||{}).value||'';
+  if(!u){ toast('مشاور را انتخاب کنید.'); return; }
+  const {r,d}=await api('/api/superadmin/visits/'+encodeURIComponent(vid)+'/assign',{method:'POST',body:JSON.stringify({advisor_username:u})});
   if(r.ok){ toast('بازدید تخصیص یافت.'); closeModal(); loadVisits(); } else toast(errText(d,r));
 };
 async function openFollowupModalInternal(cid,title){
@@ -641,10 +641,16 @@ async function loadAdvisors(){
   const {r,d}=await api('/api/superadmin/advisor-accounts');
   if(!r.ok){ $('listAdvisors').innerHTML=errorBlock('فهرست مشاوران ناموفق بود',errText(d,r)); $('listAdvisorsKc').innerHTML=''; return; }
   const items=d.items||[], kc=d.accounts||[];
-  $('listAdvisors').innerHTML=items.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>مشاور</th><th>نام کاربری</th><th>موبایل</th><th>وضعیت</th><th>دعوت</th></tr></thead><tbody>${items.map(a=>`<tr><td><div class="cell-main">${esc(((a.first_name||'')+' '+(a.last_name||'')).trim()||a.username)}</div></td><td dir="ltr">${esc(a.username||'')}</td><td dir="ltr">${esc(a.mobile||'—')}</td><td>${badge(statusFa(a.status),a.status==='active'?'b-s':a.status==='disabled'?'b-f':'b-p')}</td><td>${badge(statusFa(a.invite_delivery_status||'not_sent'),'b-muted')}</td></tr>`).join('')}</tbody></table></div>`:emptyBlock('مشاور ثبت‌شده‌ای در CRM نیست');
+  // populate manager dropdown
+  try{ const {d:md}=await api('/api/superadmin/managers'); const sel=$('advManager'); if(sel){ sel.innerHTML='<option value="">مدیر مسئول (پیش‌فرض: خودم)</option>'+(md.items||[]).map(m=>`<option value="${esc(m.subject)}">${esc(m.name)}</option>`).join(''); } }catch(e){}
+  $('listAdvisors').innerHTML=items.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>مشاور</th><th>نام کاربری</th><th>موبایل</th><th>وضعیت</th><th>اتصال بله</th><th>عملیات</th></tr></thead><tbody>${items.map(a=>`<tr><td><div class="cell-main">${esc(((a.first_name||'')+' '+(a.last_name||'')).trim()||a.username)}</div></td><td dir="ltr">${esc(a.username||'')}</td><td dir="ltr">${esc(a.mobile||'—')}</td><td>${badge(statusFa(a.status),a.status==='active'?'b-s':a.status==='disabled'?'b-f':'b-p')}</td><td>${badge(statusFa((a.bale_link||{}).status||a.invite_delivery_status||'not_sent'),(a.bale_link||{}).status==='confirmed'?'b-s':'b-p')}</td><td><div class="row-actions"><button class="btn small ghost" onclick="saAdvAct(${a.id},'status',{enabled:${a.status==='disabled'?'true':'false'}})">${a.status==='disabled'?'فعال‌سازی':'غیرفعال‌سازی'}</button><button class="btn small ghost" onclick="saAdvAct(${a.id},'resend-invite',{})">ارسال مجدد دعوت</button><button class="btn small ghost" onclick="saAdvAct(${a.id},'password-reset',{})">بازیابی رمز</button><button class="btn small ghost" onclick="saCopyBale(${a.id})">لینک اتصال بله</button></div></td></tr>`).join('')}</tbody></table></div>`:emptyBlock('مشاور ثبت‌شده‌ای در CRM نیست');
   $('listAdvisorsKc').innerHTML=kc.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>حساب سامانه</th><th>وضعیت</th><th>نقش‌ها</th></tr></thead><tbody>${kc.map(u=>`<tr><td class="cell-main" dir="ltr">${esc(u.username||'')}</td><td>${boolBadge(u.enabled)}</td><td>${(u.roles||[]).map(x=>badge(ROLE_FA[x]||x,'b-muted')).join(' ')}</td></tr>`).join('')}</tbody></table></div>`:emptyBlock('کاربر مشاوری در سامانه نیست');
 }
 LOADERS.advisors=loadAdvisors;
+window.saAdvAct=async(id,path,body)=>{const{r,d}=await api('/api/superadmin/advisors/'+id+'/'+path,{method:'POST',body:JSON.stringify(body)});if(r.ok&&d.initial_password){try{await navigator.clipboard.writeText(d.initial_username+' / '+d.initial_password);}catch(e){} prompt('نام کاربری و رمز جدید مشاور (کپی کنید):',d.initial_username+' / '+d.initial_password);} if(r.ok&&d.bale_invite_link){try{await navigator.clipboard.writeText(d.bale_invite_link);}catch(e){} toast('لینک اتصال بله کپی شد.');} toast(r.ok?'انجام شد.':errText(d,r)); loadAdvisors();};
+window.saCopyBale=async id=>{const{r,d}=await api('/api/superadmin/advisors/'+id+'/bale-link/regenerate',{method:'POST',body:JSON.stringify({})});if(r.ok&&d.bale_invite_link){try{await navigator.clipboard.writeText(d.bale_invite_link);}catch(e){} prompt('لینک اتصال به بله (کپی کنید):',d.bale_invite_link);}else toast('خطا در تولید لینک اتصال.'); loadAdvisors();};
+window.createAdvisor=async()=>{const body={first_name:($('advFirst')||{}).value.trim(),last_name:($('advLast')||{}).value.trim(),mobile:($('advMobile')||{}).value.trim(),username:($('advUsername')||{}).value.trim(),manager_subject:($('advManager')||{}).value||''};const{r,d}=await api('/api/superadmin/advisors',{method:'POST',body:JSON.stringify(body)});if(r.ok&&d.initial_password){try{await navigator.clipboard.writeText(d.initial_username+' / '+d.initial_password);}catch(e){} prompt('نام کاربری و رمز اولیه مشاور (کپی کنید):',d.initial_username+' / '+d.initial_password);} if(r.ok&&d.bale_invite_link){try{await navigator.clipboard.writeText(d.bale_invite_link);}catch(e){} toast('لینک اتصال بله کپی شد.');} $('advMsg').textContent=r.ok?'حساب مشاور ساخته شد.':errText(d,r); if(r.ok){ $('advFirst').value=$('advLast').value=$('advMobile').value=$('advUsername').value=''; loadAdvisors(); } };
+if($('advCreateBtn')) $('advCreateBtn').addEventListener('click',()=>window.createAdvisor());
 
 async function loadRoles(){
   const {r,d}=await api('/api/superadmin/roles');

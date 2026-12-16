@@ -51,7 +51,19 @@ def owner_cases(db, *, workspace: str, limit: int = 50) -> list[dict]:
     result = []
     for row in rows:
         item = dict(row)
-        item["messages"] = json.loads(item["messages"] or "[]") if item.get("messages") else []
+        # load messages from persistent chat_messages if available
+        loaded = None
+        try:
+            exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_messages'").fetchone()
+            if exists:
+                rows = db.execute("SELECT message_json FROM chat_messages WHERE conversation_id=? ORDER BY seq, created_at", (item["conversation_id"],)).fetchall()
+                loaded = [json.loads(r[0]) for r in rows if r[0]]
+        except Exception:
+            loaded = None
+        if loaded:
+            item["messages"] = loaded
+        else:
+            item["messages"] = json.loads(item["messages"] or "[]") if item.get("messages") else []
         for message in item["messages"]:
             if isinstance(message, dict) and isinstance(message.get("content"), str):
                 message["content"] = re.sub(r"(?<!\d)(?:\+98|0098|98|0)[\s-]*9(?:[\s-]*\d){9}(?!\d)", "[شماره حذف شد]", message["content"])
@@ -101,10 +113,19 @@ def archive_messages(db, *, workspace: str, since: float = 0, until: float | Non
     """, params).fetchall()
     result = []
     for row in rows:
+        messages = []
         try:
-            messages = json.loads(row[2] or "[]")
-        except (TypeError, json.JSONDecodeError):
+            exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_messages'").fetchone()
+            if exists:
+                mrows = db.execute("SELECT message_json FROM chat_messages WHERE conversation_id=? ORDER BY seq, created_at", (row[0],)).fetchall()
+                messages = [json.loads(r[0]) for r in mrows if r[0]]
+        except Exception:
             messages = []
+        if not messages:
+            try:
+                messages = json.loads(row[2] or "[]")
+            except (TypeError, json.JSONDecodeError):
+                messages = []
         anonymous_id = hashlib.sha256(str(row[0]).encode()).hexdigest()[:16]
         for index, message in enumerate(messages):
             content = message.get("content", "") if isinstance(message, dict) else ""

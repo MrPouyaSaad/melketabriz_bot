@@ -251,6 +251,9 @@ async def page(request: Request):
     if campaign_id:
         response.set_cookie(CAMPAIGN_COOKIE, campaign_id, max_age=30 * TTL, httponly=True,
                             secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    elif request.cookies.get(CAMPAIGN_COOKIE):
+        # Avoid stale campaign attribution when entering chat without a campaign link.
+        response.delete_cookie(CAMPAIGN_COOKIE, path="/ai-chat")
     return response
 
 

@@ -355,6 +355,21 @@ def request_visit(payload: Visit, token: str = Depends(customer_session)):
         raise HTTPException(409, "Property not currently available for suggestion")
 
     result = invoke(crm.request_visit, token, payload.property_code)
+    # Transfer source campaign id to CRM (best effort).
+    try:
+        campaign_id = chat._campaign_short_id(request.cookies.get(chat.CAMPAIGN_COOKIE, "")) or \
+            chat._campaign_short_id(request.query_params.get("c", "")) or \
+            chat._campaign_short_id(request.query_params.get("campaign", ""))
+        if campaign_id:
+            from core.ai_chat_crm_campaigns import CampaignService
+            from core.db import engine as panel_engine
+            visitor_token = request.cookies.get(chat.VISITOR_COOKIE, "")
+            CampaignService(panel_engine, env=os.environ).record_event(
+                campaign_id, "visit_request", visitor_token=visitor_token,
+                session_token=token if len(token) == 43 else "",
+            )
+    except Exception:
+        pass
     return {**result, "registered": True}
 
 
@@ -412,6 +427,21 @@ def confirm_visit_selections(token: str = Depends(customer_session)):
         if detail.get("status") != "found" or not specs.get("is_published"):
             raise HTTPException(409, "property_not_available")
     result = invoke(crm.confirm_visit_selections, token)
+    # Transfer source campaign id to CRM (best effort, never breaks visit request).
+    try:
+        campaign_id = chat._campaign_short_id(request.cookies.get(chat.CAMPAIGN_COOKIE, "")) or \
+            chat._campaign_short_id(request.query_params.get("c", "")) or \
+            chat._campaign_short_id(request.query_params.get("campaign", ""))
+        if campaign_id:
+            from core.ai_chat_crm_campaigns import CampaignService
+            from core.db import engine as panel_engine
+            visitor_token = request.cookies.get(chat.VISITOR_COOKIE, "")
+            CampaignService(panel_engine, env=os.environ).record_event(
+                campaign_id, "visit_request", visitor_token=visitor_token,
+                session_token=token if len(token) == 43 else "",
+            )
+    except Exception:
+        pass
     return {**result, "selections": []}
 
 

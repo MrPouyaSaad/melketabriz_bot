@@ -10,7 +10,8 @@ MIGRATIONS = ("001_crm.sql", "002_service_ownership.sql", "003_report_outbox.sql
               "007_dot_staging_visits.sql", "008_reporter_access.sql",
               "009_reporter_delivery_status.sql", "010_visit_report_routes.sql",
               "011_central_chat_contact.sql", "012_central_chat_state.sql",
-              "013_central_visit_selection_groups.sql", "014_chat_history_title.sql")
+              "013_central_visit_selection_groups.sql", "014_chat_history_title.sql",
+              "015_chat_messages.sql")
 
 
 def migrate(path, *, target=3):
@@ -40,10 +41,59 @@ def migrate(path, *, target=3):
                     statement = ""
             if statement.strip() or db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("invalid AI Chat migration")
+            if version == 15:
+                _migrate_sessions_messages_to_chat_messages(db)
             db.execute("INSERT INTO chat_schema_versions VALUES (?)", (version,))
         db.commit()
     finally:
         db.close()
+
+
+import json
+import time
+
+
+def _migrate_sessions_messages_to_chat_messages(db):
+    """Copy sessions.messages into chat_messages (idempotent, additive)."""
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "chat_messages" not in tables or "sessions" not in tables or "chat_conversations" not in tables:
+        return
+    # map session_id -> conversation
+    rows = db.execute("SELECT c.id, c.session_id, c.workspace, c.created_at FROM chat_conversations c WHERE c.session_id IS NOT NULL").fetchall()
+    for conversation_id, session_id, workspace, created_at in rows:
+        srow = db.execute("SELECT messages FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not srow or not srow[0]:
+            continue
+        try:
+            messages = json.loads(srow[0])
+        except (TypeError, ValueError):
+            messages = []
+        if not isinstance(messages, list):
+            continue
+        base = created_at or time.time()
+        for index, message in enumerate(messages):
+            if not isinstance(message, dict):
+                continue
+            mid = str(message.get("id") or "").strip()
+            if not mid:
+                mid = f"migrated-{conversation_id}-{index}"
+            # skip if already present
+            exists = db.execute("SELECT 1 FROM chat_messages WHERE id=?", (mid,)).fetchone()
+            if exists:
+                continue
+            # also avoid duplicate seq
+            seq_exists = db.execute("SELECT 1 FROM chat_messages WHERE conversation_id=? AND seq=?", (conversation_id, index)).fetchone()
+            seq = index
+            if seq_exists:
+                # find next free seq
+                seq = db.execute("SELECT COALESCE(MAX(seq),-1)+1 FROM chat_messages WHERE conversation_id=?", (conversation_id,)).fetchone()[0]
+            db.execute(
+                "INSERT OR IGNORE INTO chat_messages(id,conversation_id,workspace,role,content,status,seq,message_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (mid, conversation_id, workspace, str(message.get("role") or "assistant"),
+                 str(message.get("content") or ""), message.get("status"), seq,
+                 json.dumps(message, ensure_ascii=False), base + (index * 0.001), time.time()),
+            )
+    # also migrate detached/expired sessions? sessions rows still present only. Done.
 
 
 def legacy_inventory(db):

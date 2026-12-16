@@ -94,6 +94,7 @@ const PAGES=[
  ['funnel','قیف فروش','lucide:filter','هوش تجاری'],
  ['analytics','آمار و تحلیل','lucide:bar-chart-3','هوش تجاری'],
  ['customers','مشتریان','lucide:users','عملیات'],
+ ['users','کاربران AI Chat','lucide:user-plus','عملیات'],
  ['conversations','مرکز مکالمات','lucide:messages-square','عملیات'],
  ['demands','تقاضاها','lucide:clipboard-list','عملیات'],
  ['visits','بازدیدها','lucide:calendar-range','عملیات'],
@@ -754,3 +755,57 @@ if($('modal')) $('modal').addEventListener('click',e=>{ if(e.target.id==='modal'
 if($('globalSearch')) $('globalSearch').addEventListener('input',()=>{ clearTimeout(window._gs); window._gs=setTimeout(()=>{ const v=($('globalSearch')||{}).value||''; if(state.page==='customers'){ if($('custQ')) $('custQ').value=v; loadCustomers(); } else if(state.page==='conversations'){ if($('convQ')) $('convQ').value=v; loadConversations(); } else if(state.page==='demands'){ if($('demQ')) $('demQ').value=v; loadDemands(); } else if(state.page==='visits'){ if($('visQ')) $('visQ').value=v; loadVisits(); } else if(v.trim().length>=2){ if($('custQ')) $('custQ').value=v; go('customers'); } },260); });
 window.addEventListener('hashchange',()=>{ const h=location.hash.slice(1); if(h && h!==state.page) go(h); });
 go(location.hash.slice(1)||'dashboard');
+
+/* ---------- users (AI Chat registrants) ---------- */
+let _usersList=[];
+async function loadUsers(){
+  const {r,d}=await api('/api/superadmin/users');
+  if(!r.ok){ $('usersBody').innerHTML=errorBlock('دریافت فهرست کاربران ناموفق بود',errText(d,r)); return; }
+  if(d.source!=='ai_chat'){ $('usersBody').innerHTML=stateBlock('error','منبع داده AI Chat در دسترس نیست',''); return; }
+  _usersList=d.items||[];
+  const k=d.kpis||{};
+  $('usersKpis').innerHTML=`<div class="stats" style="margin-bottom:8px">
+    ${kpiCard({label:'کل کاربران یکتا',value:fa(k.total||0),icon:'lucide:users',cls:'ic-blue'})}
+    ${kpiCard({label:'کاربران جدید امروز',value:fa(k.today||0),icon:'lucide:user-plus',cls:'ic-emerald'})}
+    ${kpiCard({label:'کاربران جدید این ماه',value:fa(k.month||0),icon:'lucide:calendar',cls:'ic-blue'})}
+    ${kpiCard({label:'کاربران فعال (۳۰ روز)',value:fa(k.active||0),icon:'lucide:activity',cls:'ic-emerald'})}
+    ${kpiCard({label:'کاربران بازگشتی',value:fa(k.returning||0),icon:'lucide:refresh-cw',cls:'ic-blue'})}
+    ${kpiCard({label:'بدون مکالمه',value:fa(k.no_conversation||0),icon:'lucide:message-square-off',cls:'ic-orange'})}
+    ${kpiCard({label:'تبدیل‌شده به مشتری CRM',value:fa(k.converted||0),icon:'lucide:user-check',cls:'ic-emerald'})}
+  </div>`;
+  renderUsersTable();
+}
+function renderUsersTable(){
+  let filter=($('usersFilter')||{}).value||'all';
+  const q=(($('usersQ')||{}).value||'').trim().toLowerCase();
+  const items=_usersList.filter(u=>{
+    if(filter==='crm' && !u.is_crm_customer) return false;
+    if(filter==='notcrm' && u.is_crm_customer) return false;
+    if(filter==='active' && !(u.last_activity_at && u.last_activity_at >= (Date.now()/1000 - 30*86400))) return false;
+    if(filter==='new' && !(u.created_at && u.created_at >= (Date.now()/1000 - 7*86400))) return false;
+    if(q){ const hay=((u.customer_label||'')+' '+(u.phone||'')+' '+(u.customer_code||'')).toLowerCase(); if(!hay.includes(q)) return false; }
+    return true;
+  });
+  if(!items.length){ $('usersBody').innerHTML=emptyBlock('کاربری با این فیلتر یافت نشد'); return; }
+  $('usersBody').innerHTML=`<div class="note" style="margin-bottom:12px">${fa(items.length)} کاربر از ${fa(_usersList.length)} کاربر</div>
+  <div class="table-wrap"><table class="data-table"><thead><tr>
+    <th>نام و نام خانوادگی</th><th>شماره موبایل</th><th>اولین ورود</th><th>آخرین فعالیت</th>
+    <th>مکالمات</th><th>تقاضاها</th><th>فایل‌های مشاهده‌شده</th><th>درخواست بازدید</th><th>وضعیت CRM</th><th></th>
+  </tr></thead><tbody>${items.map(u=>`<tr>
+    <td><div class="cell-main">${esc(u.customer_label)}</div><div class="cell-sub">${esc(u.customer_code)}</div></td>
+    <td>${u.phone?`<span dir="ltr">${esc(u.phone)}</span>`:`<span style="color:#71717A">${esc(u.phone_status)}</span>`}</td>
+    <td>${dateFa(u.created_at||u.first_activity_at)}</td>
+    <td>${dtFa(u.last_activity_at)}</td>
+    <td>${fa(u.conversations)}</td>
+    <td>${fa(u.demands)}</td>
+    <td>—</td>
+    <td>${fa(u.visits)}</td>
+    <td>${u.is_crm_customer?badge('مشتری CRM','b-s'):badge('هنوز مشتری CRM نشده','b-p')}</td>
+    <td><button class="btn small ghost" onclick="openUser('${esc(u.customer_id)}')">${u.is_crm_customer?'پروفایل':'مشاهده'}</button></td>
+  </tr>`).join('')}</tbody></table></div>`;
+}
+function openUser(id){ state.customerId=id; go('customer-detail'); }
+window.openUser=openUser;
+LOADERS.users=loadUsers;
+if($('usersQ')) $('usersQ').addEventListener('input',()=>{ clearTimeout(window._ut); window._ut=setTimeout(renderUsersTable,250); });
+if($('usersFilter')) $('usersFilter').addEventListener('change',renderUsersTable);

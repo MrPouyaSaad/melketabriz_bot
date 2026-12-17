@@ -400,6 +400,20 @@ class ChatStore:
                          (self.digest(token), CENTRAL_WORKSPACE)).fetchone()
         return row[0] if row else None
 
+    def _verified_customer_id_for_token(self, db, token):
+        row = db.execute(
+            "SELECT customer_id FROM chat_conversations WHERE session_id=? AND workspace=?",
+            (self.digest(token), CENTRAL_WORKSPACE),
+        ).fetchone()
+        if not row or not row[0]:
+            return None
+        customer_id = row[0]
+        verified = db.execute(
+            "SELECT 1 FROM chat_identities WHERE workspace=? AND customer_id=? AND verified_at > 0",
+            (CENTRAL_WORKSPACE, customer_id),
+        ).fetchone()
+        return customer_id if verified else None
+
     @staticmethod
     def _history_title(messages, stored=""):
         if stored and str(stored).strip():
@@ -562,12 +576,22 @@ class ChatStore:
             if not visitor_id:
                 return []
             current_sid = self.digest(token)
-            rows = db.execute(
-                "SELECT c.id, c.session_id, c.created_at, c.title, s.messages "
-                "FROM chat_conversations c LEFT JOIN sessions s ON s.id=c.session_id "
-                "WHERE c.visitor_id=? AND c.workspace=? ORDER BY c.created_at DESC LIMIT 50",
-                (visitor_id, CENTRAL_WORKSPACE),
-            ).fetchall()
+            verified_customer = self._verified_customer_id_for_token(db, token)
+            if verified_customer:
+                rows = db.execute(
+                    "SELECT c.id, c.session_id, c.created_at, c.title, s.messages "
+                    "FROM chat_conversations c LEFT JOIN sessions s ON s.id=c.session_id "
+                    "WHERE c.workspace=? AND (c.visitor_id=? OR c.customer_id=?) "
+                    "ORDER BY c.created_at DESC LIMIT 50",
+                    (CENTRAL_WORKSPACE, visitor_id, verified_customer),
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    "SELECT c.id, c.session_id, c.created_at, c.title, s.messages "
+                    "FROM chat_conversations c LEFT JOIN sessions s ON s.id=c.session_id "
+                    "WHERE c.visitor_id=? AND c.workspace=? ORDER BY c.created_at DESC LIMIT 50",
+                    (visitor_id, CENTRAL_WORKSPACE),
+                ).fetchall()
             result = []
             for cid, sid, created, title, raw in rows:
                 msgs = []
@@ -601,6 +625,13 @@ class ChatStore:
         visitor_id = self._visitor_id_for_token(db, token)
         if not visitor_id:
             return None
+        verified_customer = self._verified_customer_id_for_token(db, token)
+        if verified_customer:
+            return db.execute(
+                "SELECT session_id FROM chat_conversations WHERE id=? AND workspace=? "
+                "AND (visitor_id=? OR customer_id=?)",
+                (conversation_id, CENTRAL_WORKSPACE, visitor_id, verified_customer),
+            ).fetchone()
         return db.execute("SELECT session_id FROM chat_conversations WHERE id=? AND visitor_id=? AND workspace=?",
                           (conversation_id, visitor_id, CENTRAL_WORKSPACE)).fetchone()
 

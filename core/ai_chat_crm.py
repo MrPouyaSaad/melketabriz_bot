@@ -508,6 +508,14 @@ class ChatCRM:
                     customer=customer,
                     kind=kind,
                 )
+            else:
+                # Trusted verification confirms a previously registered identity;
+                # mark it as verified so cross-device recovery can use it.
+                db.execute(
+                    "UPDATE chat_identities SET verified_at=?, contact_ciphertext=? "
+                    "WHERE workspace=? AND identity_kind=? AND identity_key=?",
+                    (time.time(), ciphertext, workspace, kind, identity_key),
+                )
 
             if not conversation["customer_id"]:
                 db.execute(

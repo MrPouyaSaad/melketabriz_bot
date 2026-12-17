@@ -693,7 +693,30 @@ class CRMData:
             if subject is not None and row["customer_id"] not in self._assigned_customer_ids(subject):
                 raise CRMDataError("not_assigned")
             messages: list = []
-            if row["session_id"]:
+            # Prefer persistent chat_messages (survives session expiry/cleanup).
+            try:
+                exists = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_messages'"
+                ).fetchone()
+                if exists:
+                    mrows = db.execute(
+                        "SELECT message_json FROM chat_messages WHERE conversation_id=? ORDER BY seq, created_at",
+                        (conversation_id,),
+                    ).fetchall()
+                    loaded = []
+                    for (raw,) in mrows:
+                        try:
+                            loaded.append(json.loads(raw))
+                        except (TypeError, ValueError):
+                            continue
+                    if loaded:
+                        messages = [{k: m[k] for k in ("id", "role", "content", "status")
+                                     if isinstance(m, dict) and k in m} for m in loaded
+                                    if isinstance(m, dict)]
+            except Exception:
+                messages = []
+            # Fallback to session messages for legacy rows.
+            if not messages and row["session_id"]:
                 s = db.execute("SELECT messages,expires FROM sessions WHERE id=?",
                                (row["session_id"],)).fetchone()
                 if s:

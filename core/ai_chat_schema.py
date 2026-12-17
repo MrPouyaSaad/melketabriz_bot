@@ -11,7 +11,7 @@ MIGRATIONS = ("001_crm.sql", "002_service_ownership.sql", "003_report_outbox.sql
               "009_reporter_delivery_status.sql", "010_visit_report_routes.sql",
               "011_central_chat_contact.sql", "012_central_chat_state.sql",
               "013_central_visit_selection_groups.sql",               "014_chat_history_title.sql", "015_chat_messages.sql",
-              "016_chat_message_recovery.sql")
+              "016_chat_message_recovery.sql", "017_chat_messages_identity_fix.sql")
 
 
 def migrate(path, *, target=3):
@@ -45,6 +45,8 @@ def migrate(path, *, target=3):
                 _migrate_sessions_messages_to_chat_messages(db)
             if version == 16:
                 _migrate_orphan_sessions_to_recovery(db)
+            if version == 17:
+                _fix_chat_messages_identity(db)
             db.execute("INSERT INTO chat_schema_versions VALUES (?)", (version,))
         db.commit()
     finally:
@@ -79,8 +81,8 @@ def _migrate_sessions_messages_to_chat_messages(db):
             mid = str(message.get("id") or "").strip()
             if not mid:
                 mid = f"migrated-{conversation_id}-{index}"
-            # skip if already present
-            exists = db.execute("SELECT 1 FROM chat_messages WHERE id=?", (mid,)).fetchone()
+            # skip if already present (scoped to this conversation)
+            exists = db.execute("SELECT 1 FROM chat_messages WHERE conversation_id=? AND id=?", (conversation_id, mid)).fetchone()
             if exists:
                 continue
             # also avoid duplicate seq
@@ -148,6 +150,47 @@ def _migrate_orphan_sessions_to_recovery(db):
                  json.dumps(message, ensure_ascii=False), now, now,
                  "no_valid_conversation"),
             )
+
+
+def _fix_chat_messages_identity(db):
+    """Rebuild chat_messages with a composite PK (conversation_id, id).
+
+    Idempotent: skips if already composite. Preserves all rows.
+    """
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "chat_messages" not in tables:
+        return
+    info = db.execute("PRAGMA table_info(chat_messages)").fetchall()
+    pk_cols = [r[1] for r in info if r[5] and r[5] > 0]
+    if len(pk_cols) >= 2:
+        # already composite
+        return
+    # build new table
+    db.execute("""
+        CREATE TABLE chat_messages_new (
+            id TEXT NOT NULL,
+            conversation_id TEXT NOT NULL,
+            workspace TEXT,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL DEFAULT '',
+            status TEXT,
+            seq INTEGER NOT NULL,
+            message_json TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY(conversation_id, id),
+            FOREIGN KEY(conversation_id) REFERENCES chat_conversations(id) ON DELETE CASCADE
+        )
+    """)
+    db.execute("""
+        INSERT INTO chat_messages_new(id,conversation_id,workspace,role,content,status,seq,message_json,created_at,updated_at)
+        SELECT id,conversation_id,workspace,role,content,status,seq,message_json,created_at,updated_at
+        FROM chat_messages
+    """)
+    db.execute("DROP TABLE chat_messages")
+    db.execute("ALTER TABLE chat_messages_new RENAME TO chat_messages")
+    db.execute("CREATE INDEX IF NOT EXISTS chat_messages_conversation_seq ON chat_messages(conversation_id, seq)")
+    db.execute("CREATE INDEX IF NOT EXISTS chat_messages_conversation_id ON chat_messages(conversation_id, id)")
 
 
 def legacy_inventory(db):

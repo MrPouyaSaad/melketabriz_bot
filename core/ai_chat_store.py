@@ -1,4 +1,4 @@
-﻿"""Dedicated SQLite store: no dependency on platform tables or migrations."""
+"""Dedicated SQLite store: no dependency on platform tables or migrations."""
 from __future__ import annotations
 
 import hashlib
@@ -45,8 +45,8 @@ class ChatStore:
                     workspace TEXT NOT NULL, conversation_id TEXT NOT NULL, property_code TEXT NOT NULL,
                     liked_at REAL NOT NULL,
                     PRIMARY KEY(workspace, conversation_id, property_code));
-                CREATE TABLE IF NOT EXISTS chat_messages (
-                    id TEXT PRIMARY KEY,
+                                CREATE TABLE IF NOT EXISTS chat_messages (
+                    id TEXT NOT NULL,
                     conversation_id TEXT NOT NULL,
                     workspace TEXT,
                     role TEXT NOT NULL,
@@ -56,8 +56,9 @@ class ChatStore:
                     message_json TEXT NOT NULL,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
+                    PRIMARY KEY(conversation_id, id),
                     FOREIGN KEY(conversation_id) REFERENCES chat_conversations(id) ON DELETE CASCADE
-                );
+                );
                 CREATE INDEX IF NOT EXISTS chat_messages_conversation_seq ON chat_messages(conversation_id, seq);
                 CREATE TABLE IF NOT EXISTS chat_message_recovery (
                     id TEXT PRIMARY KEY,
@@ -567,34 +568,34 @@ class ChatStore:
                 "WHERE c.visitor_id=? AND c.workspace=? ORDER BY c.created_at DESC LIMIT 50",
                 (visitor_id, CENTRAL_WORKSPACE),
             ).fetchall()
-        result = []
-        for cid, sid, created, title, raw in rows:
-            msgs = []
-            loaded = self._load_messages(db, cid) if self._messages_table_exists(db) else None
-            if loaded is not None:
-                msgs = loaded
-            elif raw:
-                try:
-                    msgs = json.loads(raw)
-                except (TypeError, ValueError):
-                    msgs = []
-            # backfill if needed
-            if (not loaded) and raw and self._messages_table_exists(db):
-                try:
-                    parsed = json.loads(raw)
-                    if isinstance(parsed, list) and parsed:
-                        self._persist_messages(db, cid, None, parsed)
-                except (TypeError, ValueError):
-                    pass
-            result.append({
-                "id": cid,
-                "title": self._history_title(msgs, title),
-                "created_at": created,
-                "current": bool(sid and sid == current_sid),
-                "message_count": len(msgs),
-                "last_message": (msgs[-1].get("content") if msgs and isinstance(msgs[-1], dict) else None),
-            })
-        return result
+            result = []
+            for cid, sid, created, title, raw in rows:
+                msgs = []
+                loaded = self._load_messages(db, cid) if self._messages_table_exists(db) else None
+                if loaded is not None:
+                    msgs = loaded
+                elif raw:
+                    try:
+                        msgs = json.loads(raw)
+                    except (TypeError, ValueError):
+                        msgs = []
+                # backfill if needed
+                if (not loaded) and raw and self._messages_table_exists(db):
+                    try:
+                        parsed = json.loads(raw)
+                        if isinstance(parsed, list) and parsed:
+                            self._persist_messages(db, cid, None, parsed)
+                    except (TypeError, ValueError):
+                        pass
+                result.append({
+                    "id": cid,
+                    "title": self._history_title(msgs, title),
+                    "created_at": created,
+                    "current": bool(sid and sid == current_sid),
+                    "message_count": len(msgs),
+                    "last_message": (msgs[-1].get("content") if msgs and isinstance(msgs[-1], dict) else None),
+                })
+            return result
 
     def _history_owned(self, db, token, conversation_id):
         visitor_id = self._visitor_id_for_token(db, token)

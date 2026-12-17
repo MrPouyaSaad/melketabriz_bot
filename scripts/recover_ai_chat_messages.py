@@ -95,7 +95,8 @@ def run(backup_path, target_path, apply):
             if valid_conv:
                 # dedup by id
                 exists = target_db.execute(
-                    "SELECT 1 FROM chat_messages WHERE id=?", (mid,)
+                    "SELECT 1 FROM chat_messages WHERE conversation_id=? AND id=?",
+                    (conv_id, mid),
                 ).fetchone()
                 if exists:
                     stats["skipped_duplicate"] += 1

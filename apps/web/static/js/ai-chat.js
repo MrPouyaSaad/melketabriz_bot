@@ -3671,34 +3671,46 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const details = el('button', hasPhotos ? 'دیدن تصاویر' : 'جزئیات آگهی', 'listing-open');
       if (hasPhotos) details.prepend(icon('photo'));
       details.type = 'button';
-      const menuBtn = el('button', undefined, 'share-card-btn share-card-icon-btn card-menu-btn');
-      menuBtn.type = 'button';
-      menuBtn.setAttribute('aria-label', 'منوی آگهی');
-      menuBtn.title = 'منو';
-      menuBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
-      const cardMenu = el('div', undefined, 'card-action-menu');
-      cardMenu.hidden = true;
-      const shareItem = el('button', 'اشتراک‌گذاری', 'card-action-menu-item');
-      const storyItem = storyAccessAllowed ? el('button', 'ساخت استوری', 'card-action-menu-item') : null;
-      if (storyItem) cardMenu.append(storyItem, shareItem);
-      else cardMenu.append(shareItem);
-      menuBtn.addEventListener('click', (event) => {
-        event.stopPropagation();
-        const willOpen = cardMenu.hidden;
-        document.querySelectorAll('.card-action-menu').forEach((m) => { m.hidden = true; });
-        cardMenu.hidden = !willOpen;
-      });
-      if (storyItem) storyItem.addEventListener('click', (event) => {
-        event.stopPropagation();
+      if (storyAccessAllowed) {
+        const menuBtn = el('button', undefined, 'share-card-btn share-card-icon-btn card-menu-btn');
+        menuBtn.type = 'button';
+        menuBtn.setAttribute('aria-label', 'منوی آگهی');
+        menuBtn.title = 'منو';
+        menuBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+        const cardMenu = el('div', undefined, 'card-action-menu');
         cardMenu.hidden = true;
-        createStory(card, item);
-      });
-      shareItem.addEventListener('click', (event) => {
-        event.stopPropagation();
-        cardMenu.hidden = true;
-        shareProperty(card, shareItem);
-      });
-      media.append(menuBtn, cardMenu);
+        const shareItem = el('button', 'اشتراک‌گذاری', 'card-action-menu-item');
+        const storyItem = el('button', 'ساخت استوری', 'card-action-menu-item');
+        cardMenu.append(storyItem, shareItem);
+        menuBtn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          const willOpen = cardMenu.hidden;
+          document.querySelectorAll('.card-action-menu').forEach((m) => { m.hidden = true; });
+          cardMenu.hidden = !willOpen;
+        });
+        storyItem.addEventListener('click', (event) => {
+          event.stopPropagation();
+          cardMenu.hidden = true;
+          createStory(card, item);
+        });
+        shareItem.addEventListener('click', (event) => {
+          event.stopPropagation();
+          cardMenu.hidden = true;
+          shareProperty(card, shareItem);
+        });
+        media.append(menuBtn, cardMenu);
+      } else {
+        const shareBtn = el('button', undefined, 'share-card-btn share-card-icon-btn');
+        shareBtn.type = 'button';
+        shareBtn.setAttribute('aria-label', 'اشتراک‌گذاری');
+        shareBtn.title = 'اشتراک‌گذاری';
+        shareBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>';
+        shareBtn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          shareProperty(card, shareBtn);
+        });
+        media.append(shareBtn);
+      }
       actions.append(details);
       const hasNextProperty = Array.isArray(message._buttons)
         && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)
@@ -5733,7 +5745,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const data = await response.json();
       const items = Array.isArray(data && data.items) ? data.items : [];
       if (!items.length) {
-        box.append(el('p', 'در حال حاضر کمپین فعالی وجود ندارد.', 'tab-empty'));
+        box.append(el('p', 'در حال حاضر کمپین فعالی برای نمایش وجود ندارد.', 'tab-empty'));
         return;
       }
       items.forEach((item) => {
@@ -5741,7 +5753,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         card.append(el('b', item.title || 'کمپین', 'tab-card-title'));
         if (item.description) card.append(el('p', item.description, 'tab-card-sub'));
         card.append(el('p', (item.count || 0) + ' آگهی', 'tab-card-sub'));
-        const btn = el('button', 'btn small', 'مشاهده آگهی‌ها');
+        const btn = el('button', 'btn', 'مشاهده آگهی‌ها');
         btn.type = 'button';
         btn.addEventListener('click', () => { void openCampaign(item.short_id); });
         card.append(btn);

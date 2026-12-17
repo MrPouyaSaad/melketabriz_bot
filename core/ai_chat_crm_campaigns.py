@@ -1010,6 +1010,7 @@ class CampaignService:
             self.ensure()
         except Exception:
             return []
+        current_env = str(self.env.get("BOT_ENVIRONMENT") or "production").strip() or "production"
         try:
             with self.engine.begin() as conn:
                 rows = [dict(r) for r in conn.execute(
@@ -1021,7 +1022,11 @@ class CampaignService:
             return []
         out = []
         for row in rows:
-            if str(row.get("status") or "") == "draft":
+            status = str(row.get("status") or "").strip().lower()
+            if status in ("draft", "inactive"):
+                continue
+            row_env = str(row.get("environment") or "production").strip() or "production"
+            if row_env != current_env:
                 continue
             short_id = str(row.get("short_id") or "").strip()
             if not short_id:
@@ -1030,12 +1035,14 @@ class CampaignService:
             try:
                 from core import search_link_cache
                 filters = _loads(row.get("filters_json"), {"mode": "filters"})
-                environment = str(row.get("environment") or "production")
+                environment = row_env
                 _status, cached, _ = search_link_cache.read_snapshot_rows(
                     CAMPAIGN_BOT_ID, short_id, filters, environment)
                 count = len(cached or [])
             except Exception:
                 count = 0
+            if count <= 0:
+                continue
             out.append({
                 "short_id": short_id,
                 "title": str(row.get("title") or "کمپین املاک"),

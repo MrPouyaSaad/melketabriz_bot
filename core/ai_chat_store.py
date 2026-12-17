@@ -58,7 +58,7 @@ class ChatStore:
                     updated_at REAL NOT NULL,
                     PRIMARY KEY(conversation_id, id),
                     FOREIGN KEY(conversation_id) REFERENCES chat_conversations(id) ON DELETE CASCADE
-                );
+                );
                 CREATE INDEX IF NOT EXISTS chat_messages_conversation_seq ON chat_messages(conversation_id, seq);
                 CREATE TABLE IF NOT EXISTS chat_message_recovery (
                     id TEXT PRIMARY KEY,
@@ -179,10 +179,19 @@ class ChatStore:
         except Exception:
             pass
         with self.connect() as db:
-            liked_rows = db.execute(
-                "SELECT property_code FROM chat_property_likes WHERE workspace=? AND conversation_id=(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?)",
-                (workspace, self.digest(token), workspace),
-            ).fetchall() if workspace else []
+            if workspace:
+                _cid, scope_ids = self._scoped_conversation_ids(db, token, workspace)
+                if scope_ids:
+                    placeholders = ",".join("?" * len(scope_ids))
+                    liked_rows = db.execute(
+                        f"SELECT DISTINCT property_code FROM chat_property_likes "
+                        f"WHERE workspace=? AND conversation_id IN ({placeholders})",
+                        (workspace, *scope_ids),
+                    ).fetchall()
+                else:
+                    liked_rows = []
+            else:
+                liked_rows = []
         liked = {item[0] for item in liked_rows}
         if liked:
             for message in messages:
@@ -401,6 +410,13 @@ class ChatStore:
         return row[0] if row else None
 
     def _verified_customer_id_for_token(self, db, token):
+        """Stable customer for cross-conversation access.
+
+        Includes asserted identities (name + mobile entered by the visitor, no
+        OTP). Product policy accepts exact asserted contact as the identity for
+        history recovery; verified_at > 0 marks the stronger Bale-verified
+        upgrade of the same row.
+        """
         row = db.execute(
             "SELECT customer_id FROM chat_conversations WHERE session_id=? AND workspace=?",
             (self.digest(token), CENTRAL_WORKSPACE),
@@ -408,11 +424,12 @@ class ChatStore:
         if not row or not row[0]:
             return None
         customer_id = row[0]
-        verified = db.execute(
-            "SELECT 1 FROM chat_identities WHERE workspace=? AND customer_id=? AND verified_at > 0",
+        registered = db.execute(
+            "SELECT 1 FROM chat_identities WHERE workspace=? AND customer_id=? "
+            "AND identity_kind='mobile' AND contact_ciphertext IS NOT NULL",
             (CENTRAL_WORKSPACE, customer_id),
         ).fetchone()
-        return customer_id if verified else None
+        return customer_id if registered else None
 
     @staticmethod
     def _history_title(messages, stored=""):
@@ -872,33 +889,86 @@ class ChatStore:
     def like_property(self, token, workspace, code):
         return self.set_property_like(token, workspace, code, True)
 
+    def _scoped_conversation_ids(self, db, token, workspace):
+        """Current conversation plus all conversations of the same visitor/customer."""
+        row = db.execute(
+            "SELECT id, visitor_id, customer_id FROM chat_conversations "
+            "WHERE session_id=? AND workspace=?",
+            (self.digest(token), workspace),
+        ).fetchone()
+        if not row:
+            return None, []
+        current_id, visitor_id, customer_id = row[0], row[1], row[2]
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_conversations'"
+        ).fetchone():
+            return current_id, [current_id]
+        ids = [current_id]
+        if visitor_id:
+            for r in db.execute(
+                "SELECT id FROM chat_conversations WHERE workspace=? AND visitor_id=?",
+                (workspace, visitor_id),
+            ):
+                if r[0] not in ids:
+                    ids.append(r[0])
+        if customer_id and db.execute(
+            "SELECT 1 FROM chat_identities WHERE workspace=? AND customer_id=? "
+            "AND identity_kind='mobile' AND contact_ciphertext IS NOT NULL",
+            (workspace, customer_id),
+        ).fetchone():
+            for r in db.execute(
+                "SELECT id FROM chat_conversations WHERE workspace=? AND customer_id=?",
+                (workspace, customer_id),
+            ):
+                if r[0] not in ids:
+                    ids.append(r[0])
+        return current_id, ids
+
     def set_property_like(self, token, workspace, code, liked):
         code = str(code).strip()
         if not code or len(code) > 32:
             raise ChatConflict()
         with self.connect() as db:
-            conversation_id = self._conversation_id(db, token, workspace)
-            exists = db.execute("SELECT 1 FROM chat_property_cards WHERE workspace=? AND conversation_id=? AND property_code=?",
-                               (workspace, conversation_id, code)).fetchone()
+            conversation_id, scope_ids = self._scoped_conversation_ids(db, token, workspace)
+            if not conversation_id:
+                raise ChatConflict()
+            placeholders = ",".join("?" * len(scope_ids))
+            exists = db.execute(
+                f"SELECT 1 FROM chat_property_cards WHERE workspace=? AND conversation_id IN ({placeholders}) "
+                f"AND property_code=?",
+                (workspace, *scope_ids, code),
+            ).fetchone()
             if not exists:
                 raise ChatConflict()
             if liked:
                 db.execute("INSERT OR IGNORE INTO chat_property_likes VALUES (?,?,?,?)",
                            (workspace, conversation_id, code, time.time()))
             else:
-                db.execute("DELETE FROM chat_property_likes WHERE workspace=? AND conversation_id=? AND property_code=?",
-                           (workspace, conversation_id, code))
-            count = db.execute("SELECT COUNT(*) FROM chat_property_likes WHERE workspace=? AND conversation_id=?",
-                               (workspace, conversation_id)).fetchone()[0]
+                db.execute(
+                    f"DELETE FROM chat_property_likes WHERE workspace=? AND conversation_id IN ({placeholders}) "
+                    f"AND property_code=?",
+                    (workspace, *scope_ids, code),
+                )
+            count = db.execute(
+                f"SELECT COUNT(DISTINCT property_code) FROM chat_property_likes "
+                f"WHERE workspace=? AND conversation_id IN ({placeholders})",
+                (workspace, *scope_ids),
+            ).fetchone()[0]
             return {"conversation_id": conversation_id, "property_code": code,
                     "liked": bool(liked), "liked_count": int(count)}
 
     def liked_property_codes(self, token, workspace):
         with self.connect() as db:
+            _current, scope_ids = self._scoped_conversation_ids(db, token, workspace)
+            if not scope_ids:
+                return []
+            placeholders = ",".join("?" * len(scope_ids))
             rows = db.execute(
-                "SELECT property_code FROM chat_property_likes WHERE workspace=? AND conversation_id="
-                "(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?) ORDER BY liked_at",
-                (workspace, self.digest(token), workspace)).fetchall()
+                f"SELECT property_code, MIN(liked_at) FROM chat_property_likes "
+                f"WHERE workspace=? AND conversation_id IN ({placeholders}) "
+                f"GROUP BY property_code ORDER BY MIN(liked_at)",
+                (workspace, *scope_ids),
+            ).fetchall()
         return [row[0] for row in rows]
 
     def property_cards_by_codes(self, token, workspace, codes):
@@ -913,34 +983,14 @@ class ChatStore:
             # rejected them and the dialog fell back to title/price only.
             # Cards are visible to every conversation of the same visitor
             # in this workspace; other visitors never see them.
-            visitor_id = None
-            current_id = None
-            if db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_conversations'"
-            ).fetchone():
-                row = db.execute(
-                    "SELECT id, visitor_id FROM chat_conversations "
-                    "WHERE session_id=? AND workspace=?",
-                    (self.digest(token), workspace),
-                ).fetchone()
-                if row:
-                    current_id, visitor_id = row[0], row[1]
-            if visitor_id:
+            current_id, scope_ids = self._scoped_conversation_ids(db, token, workspace)
+            if scope_ids:
+                placeholders_ids = ",".join("?" * len(scope_ids))
                 rows = db.execute(
                     f"SELECT property_code, card_json FROM chat_property_cards "
-                    f"WHERE workspace=? AND (conversation_id="
-                    f"(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?) "
-                    f"OR conversation_id IN "
-                    f"(SELECT id FROM chat_conversations WHERE visitor_id=? AND workspace=?)) "
+                    f"WHERE workspace=? AND conversation_id IN ({placeholders_ids}) "
                     f"AND property_code IN ({placeholders})",
-                    (workspace, self.digest(token), workspace, visitor_id, workspace, *wanted),
-                ).fetchall()
-            elif current_id:
-                rows = db.execute(
-                    f"SELECT property_code, card_json FROM chat_property_cards "
-                    f"WHERE workspace=? AND conversation_id=? "
-                    f"AND property_code IN ({placeholders})",
-                    (workspace, current_id, *wanted),
+                    (workspace, *scope_ids, *wanted),
                 ).fetchall()
             else:
                 rows = db.execute(

@@ -16,6 +16,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from core.ai_chat_crm_accounts import (
     AccountRepository,
@@ -537,8 +538,9 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 from core.ai_chat_crm_data import CRMData as _CD
                 _ov = _CD(_eng, environment).overview()
                 source = _ov.get("source", "unavailable")
-                for _k in ("customers", "demands", "open_conversations", "visits_today"):
-                    counts[_k] = _ov.get(_k, 0)
+                for _k, _v in _ov.items():
+                    if _k not in {"ok", "source"}:
+                        counts[_k] = _v
                 # Due follow-ups across every advisor (manager scope).
                 from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
                 _wr = _WR(_eng)
@@ -1135,6 +1137,12 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 counts["open_conversations"] = _ov.get("open_conversations", 0)
                 counts["active_demands"] = _ov.get("demands", 0)
                 counts["upcoming_visits"] = _ov.get("visits_total", 0)
+                for _k in ("visits_total", "visits_today", "visits_new", "visits_pending",
+                           "visits_scheduled", "visits_completed", "visits_cancelled",
+                           "visits_no_result", "visit_results_recorded", "visit_conversion_rate",
+                           "visit_status_counts", "visits_daily"):
+                    if _k in _ov:
+                        counts[_k] = _ov.get(_k)
             return {"ok": True, **counts, "recent_notes": recent, "upcoming": upcoming, "source": source}
 
         _ADV_SECTIONS = {"customers", "conversations", "demands", "visits", "ads", "report"}
@@ -2285,6 +2293,33 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                     created_map[r[0]] = r[1]
             except Exception:
                 created_map = {}
+            msg_counts = {}
+            try:
+                for r in db.execute(
+                        "SELECT c.customer_id, COUNT(*) c FROM chat_messages m "
+                        "JOIN chat_conversations c ON c.id=m.conversation_id "
+                        "WHERE c.workspace=? AND c.customer_id IS NOT NULL GROUP BY c.customer_id", (_WS,)):
+                    msg_counts[r[0]] = r[1]
+            except Exception:
+                msg_counts = {}
+            viewed_counts = {}
+            try:
+                for r in db.execute(
+                        "SELECT c.customer_id, COUNT(DISTINCT p.property_code) c FROM chat_property_cards p "
+                        "JOIN chat_conversations c ON c.id=p.conversation_id "
+                        "WHERE c.workspace=? AND c.customer_id IS NOT NULL GROUP BY c.customer_id", (_WS,)):
+                    viewed_counts[r[0]] = r[1]
+            except Exception:
+                viewed_counts = {}
+            likes_counts = {}
+            try:
+                for r in db.execute(
+                        "SELECT c.customer_id, COUNT(DISTINCT p.property_code) c FROM chat_property_likes p "
+                        "JOIN chat_conversations c ON c.id=p.conversation_id "
+                        "WHERE c.workspace=? AND c.customer_id IS NOT NULL GROUP BY c.customer_id", (_WS,)):
+                    likes_counts[r[0]] = r[1]
+            except Exception:
+                likes_counts = {}
             items = []
             now = float(clock())
             today_start = None
@@ -2332,15 +2367,23 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                     "phone": info.get("phone"),
                     "phone_status": info.get("phone_status") or "not_recorded",
                     "mobile_verified": bool(info.get("mobile_verified")),
+                    "contact_type": ("verified" if info.get("mobile_verified") else
+                                     ("asserted" if info.get("phone") else "none")),
+                    "channel": "AI Chat",
                     "consents": info.get("consents") or [],
                     "is_crm_customer": cid in consented,
                     "conversations": conv_n,
+                    "messages": msg_counts.get(cid, 0),
+                    "viewed_files": viewed_counts.get(cid, 0),
+                    "likes": likes_counts.get(cid, 0),
                     "demands": 0,
                     "visits": 0,
                     "last_activity_at": last_at,
                     "first_activity_at": first_at,
                     "created_at": created_at,
                     "assigned_to": (asg.get("advisor_username") if asg else "تخصیص نیافته"),
+                    "advisor_relation": (asg.get("advisor_username") if asg else "تخصیص نیافته"),
+                    "customer_status": ("مشتری CRM" if cid in consented else "ثبت‌شده"),
                 }
                 if q:
                     ql = q.strip().lower()
@@ -2734,17 +2777,17 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         data = await _body(request)
         from core.ai_chat_story_access import ensure_schema, allowlist_add, normalize_phone
         eng = _eng()
-        ensure_schema(eng)
+        await run_in_threadpool(ensure_schema, eng)
         phone = normalize_phone(data.get("phone"))
         if not phone:
-            raise AuthError(400, "invalid phone")
+            raise AuthError(400, "شماره موبایل معتبر نیست")
         name = str(data.get("name") or data.get("full_name") or "").strip()
         note = str(data.get("note") or data.get("notes") or "").strip()
         enabled = data.get("enabled", True)
         if isinstance(enabled, str):
             enabled = enabled.lower() in ("1", "true", "yes", "on")
         try:
-            row = allowlist_add(eng, phone, context.subject, int(clock()), full_name=name, notes=note, enabled=bool(enabled))
+            row = await run_in_threadpool(allowlist_add, eng, phone, context.subject, int(clock()), full_name=name, notes=note, enabled=bool(enabled))
         except ValueError as exc:
             code = str(exc)
             if code == "duplicate_phone":
@@ -2762,7 +2805,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         data = await _body(request)
         from core.ai_chat_story_access import ensure_schema, allowlist_update, normalize_phone
         eng = _eng()
-        ensure_schema(eng)
+        await run_in_threadpool(ensure_schema, eng)
         p = normalize_phone(phone)
         if not p:
             raise AuthError(400, "invalid phone")
@@ -2783,7 +2826,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         if notes is not None:
             notes = str(notes).strip()
         try:
-            row = allowlist_update(eng, p, enabled=enabled, new_phone=new_phone, full_name=full_name, notes=notes, now=int(clock()))
+            row = await run_in_threadpool(allowlist_update, eng, p, enabled=enabled, new_phone=new_phone, full_name=full_name, notes=notes, now=int(clock()))
         except ValueError as exc:
             code = str(exc)
             if code == "not_found":
@@ -2802,11 +2845,11 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             raise AuthError(403, "insufficient permission")
         from core.ai_chat_story_access import ensure_schema, allowlist_delete, normalize_phone
         eng = _eng()
-        ensure_schema(eng)
+        await run_in_threadpool(ensure_schema, eng)
         p = normalize_phone(phone)
         if not p:
-            raise AuthError(400, "invalid phone")
-        ok = allowlist_delete(eng, p)
+            raise AuthError(400, "شماره موبایل معتبر نیست")
+        ok = await run_in_threadpool(allowlist_delete, eng, p)
         if not ok:
             raise AuthError(404, "not found")
         _event(request, context, "security_settings_changed",
@@ -2820,11 +2863,11 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             raise AuthError(403, "insufficient permission")
         from core.ai_chat_story_access import ensure_schema, normalize_phone, revoke_sessions_for_phone
         eng = _eng()
-        ensure_schema(eng)
+        await run_in_threadpool(ensure_schema, eng)
         p = normalize_phone(phone)
         if not p:
-            raise AuthError(400, "invalid phone")
-        revoke_sessions_for_phone(eng, p, int(clock()))
+            raise AuthError(400, "شماره موبایل معتبر نیست")
+        await run_in_threadpool(revoke_sessions_for_phone, eng, p, int(clock()))
         _event(request, context, "security_settings_changed",
                {"action": "story_sessions_revoked", "phone": p})
         return {"ok": True}
@@ -2836,11 +2879,11 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             raise AuthError(403, "insufficient permission")
         from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, create_bale_link
         eng = _eng()
-        ensure_schema(eng)
+        await run_in_threadpool(ensure_schema, eng)
         p = normalize_phone(phone)
         if not p:
-            raise AuthError(400, "invalid phone")
-        row = allowlist_get(eng, p)
+            raise AuthError(400, "شماره موبایل معتبر نیست")
+        row = await run_in_threadpool(allowlist_get, eng, p)
         if not row:
             raise AuthError(404, "not found")
         bot = ""
@@ -2851,7 +2894,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                 bot = _rbu(_db)
         except Exception:
             bot = ""
-        raw, url = create_bale_link(eng, p, int(clock()), 24 * 60 * 60, bot)
+        raw, url = await run_in_threadpool(create_bale_link, eng, p, int(clock()), 24 * 60 * 60, bot)
         _event(request, context, "security_settings_changed",
                {"action": "story_bale_link_created", "phone": p})
         return {"ok": True, "connect_url": url}

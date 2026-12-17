@@ -286,6 +286,74 @@
     return Boolean(message && message.role === 'assistant' && (message.id === 'flow-welcome' || String(message.content || '').startsWith('به ملک تبریز خوش اومدی')));
   }
 
+  function isCodeLookupPrompt(message) {
+    if (!message || message.role !== 'assistant') return false;
+    const buttons = Array.isArray(message.buttons) ? message.buttons : [];
+    if (buttons.map((x) => String(x).replace(/^✓\s*/, '')).includes('مشاهده آگهی')) return true;
+    return /کد آگهی موردنظرت رو وارد کن/.test(String(message.content || ''));
+  }
+
+  function normalizeLookupCode(value) {
+    return String(value || '')
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[^0-9]/g, '');
+  }
+
+  function appendCodeLookupForm(choices) {
+    if (!choices) return;
+    choices.querySelectorAll('.code-lookup-box').forEach((n) => n.remove());
+    const box = el('div', undefined, 'code-lookup-box');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.dir = 'rtl';
+    input.className = 'code-lookup-input';
+    input.placeholder = 'کد آگهی موردنظرت رو وارد کن';
+    input.setAttribute('aria-label', 'کد آگهی موردنظر');
+    const btn = el('button', 'جست‌وجو', 'code-lookup-submit');
+    btn.type = 'button';
+    const err = el('p', '', 'code-lookup-error');
+    err.setAttribute('role', 'alert');
+    const submit = async () => {
+      if (busy || btn.disabled) return;
+      const code = normalizeLookupCode(input.value);
+      if (!/^[0-9]{3,32}$/.test(code)) {
+        err.textContent = 'کد آگهی را درست وارد کن؛ کد باید فقط عدد باشد.';
+        input.focus();
+        return;
+      }
+      err.textContent = '';
+      btn.disabled = true;
+      input.disabled = true;
+      btn.textContent = 'در حال جست‌وجو…';
+      btn.setAttribute('aria-busy', 'true');
+      try {
+        await send(code);
+      } catch (e) {
+        err.textContent = (e && e.message) || 'جست‌وجو انجام نشد؛ دوباره تلاش کن.';
+      } finally {
+        btn.disabled = false;
+        input.disabled = false;
+        btn.textContent = 'جست‌وجو';
+        btn.removeAttribute('aria-busy');
+      }
+    };
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void submit();
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void submit();
+      }
+    });
+    box.append(input, btn, err);
+    choices.append(box);
+  }
+
   function createWelcomeBubble() {
     if (central) {
       const frame = el('div', undefined, 'welcome-bubble portrait');
@@ -4682,7 +4750,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           .filter((item) => item.role === 'user' && !isNextPageLabel(item.content))
           .map((item) => String(item.content || '').replace(/^✓\s*/, ''))
       );
-      effectiveButtons.forEach((label, index) => {
+      const lookupActive = isCodeLookupPrompt(message) && isLastAssistantMessage(message);
+      const displayButtons = lookupActive
+        ? effectiveButtons.filter((label) => String(label).replace(/^✓\s*/, '') !== 'مشاهده آگهی')
+        : effectiveButtons;
+      displayButtons.forEach((label, index) => {
         const cleanLabel = String(label).replace(/^✓\s*/, '');
         const button = document.createElement('button');
         button.type = 'button';
@@ -4722,6 +4794,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         });
         choices.append(button);
       });
+      if (lookupActive) appendCodeLookupForm(choices);
       if (choicesPending(article)) {
         choices.querySelectorAll('.flow-choice').forEach((btn) => {
           btn.style.animation = 'none';
@@ -5569,9 +5642,32 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   let autoContactState = 'idle';
 
   const VISIT_STATUS_LABELS = {
+    pending: 'در انتظار بررسی',
     pending_assignment: 'در انتظار تخصیص کارشناس',
+    unassigned: 'در انتظار تخصیص مشاور',
+    new: 'درخواست جدید',
     assigned: 'در انتظار هماهنگی',
-    completed: 'هماهنگ شده'
+    scheduled: 'بازدید هماهنگ‌شده',
+    completed: 'بازدید انجام‌شده',
+    done: 'بازدید انجام‌شده',
+    cancelled: 'لغوشده',
+    canceled: 'لغوشده',
+    no_result: 'بدون نتیجه',
+    no_show: 'مشتری حاضر نشد'
+  };
+  const ACTIVITY_ACTION_LABELS = {
+    contact_registered: 'ثبت اطلاعات تماس',
+    contact_matched: 'بازیابی پرونده قبلی',
+    contact_conflict: 'بررسی تداخل اطلاعات',
+    identity_verified: 'تأیید هویت',
+    customer_linked: 'اتصال به پرونده مشتری',
+    visit_readiness_confirmed: 'ثبت درخواست بازدید',
+    visit_selection_added: 'انتخاب فایل برای بازدید',
+    visit_selection_removed: 'حذف فایل از بازدید',
+    consent_granted: 'ثبت اجازه پیگیری',
+    consent_withdrawn: 'لغو اجازه پیگیری',
+    story_visit_attribution: 'ثبت بازدید از استوری',
+    manager_reply: 'پاسخ مشاور'
   };
 
   // اگر نام و شماره قبلاً در همین مرورگر ذخیره شده باشد، در گفت‌وگوی
@@ -5707,24 +5803,102 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     return row;
   }
 
+  function activityCard(title, lines) {
+    const card = el('div', undefined, 'tab-card');
+    card.append(el('b', title, 'tab-card-title'));
+    lines.forEach((line) => card.append(el('p', line, 'tab-card-sub')));
+    return card;
+  }
+
+  function statusLabelFor(status) {
+    return VISIT_STATUS_LABELS[String(status || '').toLowerCase()] || 'در حال بررسی';
+  }
+
   async function renderHistoryPanel() {
     const box = $('visit-list');
     if (!box) return;
-    const viewed = readHistory();
-    const blocks = [
-      el('h3', 'آگهی‌های دیده شده', 'tab-subtitle'),
-      ...(viewed.length
-        ? viewed.slice(0, HISTORY_LIMIT).map(historyRow)
-        : [el('p', 'هنوز آگهی‌ای را باز نکردی.', 'tab-empty')])
-    ];
+    box.replaceChildren(el('p', 'در حال بازیابی فعالیت‌ها…', 'tab-empty'));
+    let activity = null;
+    try {
+      const response = await api('activity');
+      activity = await response.json();
+    } catch (e) { activity = null; }
+    const blocks = [];
+    if (!activity || activity.registered === false) {
+      blocks.push(el('p', 'برای بازیابی تاریخچه و فعالیت‌هایت، نام و شمارهٔ موبایل‌ت را ثبت کن.', 'tab-empty'));
+    } else if (activity) {
+      const liked = Array.isArray(activity.liked) ? activity.liked : [];
+      const viewedServer = Array.isArray(activity.viewed) ? activity.viewed : [];
+      const visits = Array.isArray(activity.visits) ? activity.visits : [];
+      const needs = Array.isArray(activity.needs) ? activity.needs : [];
+      const acts = Array.isArray(activity.activities) ? activity.activities : [];
+      blocks.push(el('h3', 'آگهی‌های پسندیده‌شده', 'tab-subtitle'));
+      if (liked.length) {
+        liked.slice(0, 30).forEach((item) => {
+          const title = item.title || ('کد فایل ' + faDigits(item.code));
+          const sub = [item.area_name, item.price_text].filter(Boolean).join(' · ') || ('کد ' + faDigits(item.code));
+          blocks.push(activityCard(title, [sub]));
+        });
+      } else {
+        blocks.push(el('p', 'هنوز آگهی‌ای را نپسندیدی.', 'tab-empty'));
+      }
+      const viewedLocal = readHistory();
+      blocks.push(el('h3', 'آگهی‌های دیده‌شده', 'tab-subtitle'));
+      if (viewedServer.length) {
+        viewedServer.slice(0, 30).forEach((item) => {
+          const title = item.title || ('کد فایل ' + faDigits(item.code));
+          const sub = [item.area_name, item.price_text].filter(Boolean).join(' · ') || ('کد ' + faDigits(item.code));
+          blocks.push(activityCard(title, [sub]));
+        });
+      } else if (viewedLocal.length) {
+        viewedLocal.slice(0, HISTORY_LIMIT).forEach((entry) => blocks.push(historyRow(entry)));
+      } else {
+        blocks.push(el('p', 'هنوز آگهی‌ای را باز نکردی.', 'tab-empty'));
+      }
+      blocks.push(el('h3', 'درخواست‌های بازدید', 'tab-subtitle'));
+      if (visits.length) {
+        visits.slice(0, 20).forEach((v) => {
+          const codes = (v.codes || []).map((c) => faDigits(c)).join('، ');
+          const created = Number(v.created_at) * 1000;
+          blocks.push(activityCard('وضعیت: ' + statusLabelFor(v.status), [
+            codes ? ('فایل‌ها: ' + codes) : 'بدون فایل',
+            created ? ('تاریخ ثبت: ' + faDigits(new Date(created).toLocaleDateString('fa-IR'))) : ''
+          ].filter(Boolean)));
+        });
+      } else {
+        blocks.push(el('p', 'هنوز درخواست بازدیدی ثبت نکردی.', 'tab-empty'));
+      }
+      blocks.push(el('h3', 'نیازهای ثبت‌شده', 'tab-subtitle'));
+      if (needs.length) {
+        needs.slice(0, 10).forEach((n) => {
+          const req = n.requirements || {};
+          const parts = [];
+          if (req.transaction) parts.push('نوع: ' + ({buy: 'خرید', rent: 'اجاره', sell: 'فروش', buy_sell: 'خرید و فروش'}[req.transaction] || req.transaction));
+          if (req.property_type) parts.push('ملک: ' + req.property_type);
+          if (req.area_min || req.area_max) parts.push('متراژ: ' + faDigits((req.area_min || '') + ' تا ' + (req.area_max || '')));
+          if (req.budget_max) parts.push('بودجه تا ' + faDigits(Number(req.budget_max).toLocaleString('fa-IR')));
+          blocks.push(activityCard(parts[0] || 'نیاز ملکی', parts.slice(1)));
+        });
+      } else {
+        blocks.push(el('p', 'نیازی ثبت نشده است.', 'tab-empty'));
+      }
+      if (acts.length) {
+        blocks.push(el('h3', 'آخرین فعالیت‌ها', 'tab-subtitle'));
+        acts.slice(0, 15).forEach((a) => {
+          const title = ACTIVITY_ACTION_LABELS[a.action] || 'فعالیت';
+          const created = Number(a.created_at) * 1000;
+          blocks.push(activityCard(title, [created ? faDigits(new Date(created).toLocaleString('fa-IR')) : '']));
+        });
+      }
+    }
     try {
       const response = await api('organization/visit-selections/request-status');
       const data = await response.json();
       const request = data && data.request;
       if (request) {
         const card = el('div', undefined, 'visit-request-card');
-        card.append(el('h3', 'بازدید ثبت شده', 'visit-request-title'));
-        card.append(tabRow('وضعیت', VISIT_STATUS_LABELS[request.status] || 'ثبت شد'));
+        card.append(el('h3', 'آخرین بازدید ثبت‌شده', 'visit-request-title'));
+        card.append(tabRow('وضعیت', statusLabelFor(request.status)));
         card.append(tabRow('تعداد فایل', faDigits(request.items || 0)));
         const created = Number(request.created_at) * 1000;
         if (created) {
@@ -5732,35 +5906,52 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         }
         blocks.push(card);
       }
-    } catch (_) { /* وضعیت بازدید در دسترس نیست؛ هیستوری نمایش داده می‌شود */ }
+    } catch (_) { /* وضعیت بازدید فعلی در دسترس نیست؛ تاریخچه نمایش داده می‌شود */ }
     box.replaceChildren(...blocks);
   }
 
   async function renderCampaignsPanel() {
     const box = $('campaign-list');
     if (!box) return;
-    box.replaceChildren();
+    box.replaceChildren(el('p', 'در حال دریافت کمپین‌ها…', 'tab-empty'));
     try {
       const response = await api('campaigns');
       const data = await response.json();
       const items = Array.isArray(data && data.items) ? data.items : [];
+      box.replaceChildren();
       if (!items.length) {
-        box.append(el('p', 'در حال حاضر کمپین فعالی برای نمایش وجود ندارد.', 'tab-empty'));
+        const emptyBox = el('div', undefined, 'tab-empty');
+        emptyBox.append(el('b', 'در حال حاضر کمپین فعالی وجود ندارد'));
+        emptyBox.append(el('span', 'به‌زودی کمپین‌ها و پیشنهادهای ویژه در این بخش نمایش داده می‌شوند.', 'tab-card-sub'));
+        box.append(emptyBox);
         return;
       }
       items.forEach((item) => {
         const card = el('div', undefined, 'tab-card');
-        card.append(el('b', item.title || 'کمپین', 'tab-card-title'));
+        card.append(el('b', item.title || 'کمپین ملکی', 'tab-card-title'));
         if (item.description) card.append(el('p', item.description, 'tab-card-sub'));
-        card.append(el('p', (item.count || 0) + ' آگهی', 'tab-card-sub'));
-        const btn = el('button', 'btn', 'مشاهده آگهی‌ها');
+        const meta = [
+          faDigits(item.count || 0) + ' آگهی',
+          item.status_label || 'فعال',
+          item.last_refresh_at ? ('به‌روزرسانی: ' + faDigits(new Date(Number(item.last_refresh_at) * 1000).toLocaleDateString('fa-IR'))) : ''
+        ].filter(Boolean);
+        card.append(el('p', meta.join(' · '), 'tab-card-sub'));
+        const btn = el('button', 'مشاهده آگهی‌ها', 'tab-card-action');
         btn.type = 'button';
         btn.addEventListener('click', () => { void openCampaign(item.short_id); });
         card.append(btn);
         box.append(card);
       });
     } catch (e) {
-      box.append(el('p', 'کمپین‌ها در دسترس نیستند.', 'tab-empty'));
+      box.replaceChildren();
+      const errBox = el('div', undefined, 'tab-empty');
+      errBox.append(el('b', 'دریافت کمپین‌ها ناموفق بود'));
+      errBox.append(el('span', (e && e.message) || 'اتصال را بررسی کن و دوباره تلاش کن.'));
+      const retry = el('button', 'تلاش دوباره', 'tab-card-action');
+      retry.type = 'button';
+      retry.addEventListener('click', () => { void renderCampaignsPanel(); });
+      errBox.append(retry);
+      box.append(errBox);
     }
   }
 

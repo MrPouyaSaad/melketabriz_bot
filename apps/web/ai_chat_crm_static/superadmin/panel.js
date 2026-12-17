@@ -881,18 +881,21 @@ function renderUsersTable(){
   if(!items.length){ $('usersBody').innerHTML=emptyBlock('کاربری با این فیلتر یافت نشد'); return; }
   $('usersBody').innerHTML=`<div class="note" style="margin-bottom:12px">${fa(items.length)} کاربر از ${fa(_usersList.length)} کاربر</div>
   <div class="table-wrap"><table class="data-table"><thead><tr>
-    <th>نام و نام خانوادگی</th><th>شماره موبایل</th><th>اولین ورود</th><th>آخرین فعالیت</th>
-    <th>مکالمات</th><th>تقاضاها</th><th>فایل‌های مشاهده‌شده</th><th>درخواست بازدید</th><th>وضعیت CRM</th><th></th>
+    <th>نام و نام خانوادگی</th><th>شماره موبایل و نوع تماس</th><th>اولین ورود</th><th>آخرین فعالیت</th>
+    <th>گفت‌وگو</th><th>پیام</th><th>دیده‌شده</th><th>پسندیده</th><th>درخواست بازدید</th><th>کانال</th><th>وضعیت پرونده</th><th>ارتباط با مشاور</th><th></th>
   </tr></thead><tbody>${items.map(u=>`<tr>
     <td><div class="cell-main">${esc(u.customer_label)}</div><div class="cell-sub">${esc(u.customer_code)}</div></td>
-    <td>${u.phone?`<span dir="ltr">${esc(u.phone)}</span>${u.mobile_verified?` <span style="color:#22C55E;font-size:11px">تأیید شده</span>`:` <span style="color:#F59E0B;font-size:11px">تأیید نشده</span>`}`:`<span style="color:#71717A">${esc({restricted:'دسترسی محدود',not_authorized:'دسترسی محدود',invalid:'شماره ثبت‌شده (نامعتبر)',not_recorded:'شماره ثبت نشده'}[u.phone_status]||'شماره ثبت نشده')}</span>`}</td>
+    <td>${u.phone?`<span dir="ltr">${esc(u.phone)}</span>${u.mobile_verified?` <span style="color:#22C55E;font-size:11px">تأییدشده</span>`:` <span style="color:#F59E0B;font-size:11px">اظهارشده</span>`}`:`<span style="color:#71717A">${esc({restricted:'دسترسی محدود',not_authorized:'دسترسی محدود',invalid:'شماره ثبت‌شده (نامعتبر)',not_recorded:'شماره ثبت نشده'}[u.phone_status]||'شماره ثبت نشده')}</span>`}</td>
     <td>${dateFa(u.created_at||u.first_activity_at)}</td>
     <td>${dtFa(u.last_activity_at)}</td>
     <td>${fa(u.conversations)}</td>
-    <td>${fa(u.demands)}</td>
-    <td>—</td>
+    <td>${fa(u.messages||0)}</td>
+    <td>${fa(u.viewed_files||0)}</td>
+    <td>${fa(u.likes||0)}</td>
     <td>${fa(u.visits)}</td>
-    <td>${u.is_crm_customer?badge('مشتری CRM','b-s'):badge('هنوز مشتری CRM نشده','b-p')}</td>
+    <td>${esc(u.channel||'AI Chat')}</td>
+    <td>${u.is_crm_customer?badge('مشتری CRM','b-s'):badge('ثبت‌شده','b-p')}</td>
+    <td>${esc(u.assigned_to||'تخصیص نیافته')}</td>
     <td><button class="btn small ghost" onclick="openUser('${esc(u.customer_id)}')">${u.is_crm_customer?'پروفایل':'مشاهده'}</button></td>
   </tr>`).join('')}</tbody></table></div>`;
 }

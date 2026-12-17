@@ -1274,6 +1274,7 @@ class CentralCRM(ChatCRM):
             return {"ok": True}
 
     def latest_visit_request(self, token):
+        """Latest visit request of this customer (across all their devices/conversations)."""
         with self.transaction(write=False) as db:
             conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visit_groups'").fetchone():
@@ -1281,10 +1282,104 @@ class CentralCRM(ChatCRM):
             row = db.execute(
                 "SELECT g.visit_id,g.status,g.created_at,count(i.property_code) "
                 "FROM chat_central_visit_groups g LEFT JOIN chat_central_visit_items i ON i.visit_id=g.visit_id "
-                "WHERE g.workspace=? AND g.conversation_id=? GROUP BY g.visit_id,g.status,g.created_at "
-                "ORDER BY g.created_at DESC LIMIT 1", (CENTRAL_WORKSPACE, conversation["id"]),
+                "WHERE g.workspace=? AND g.customer_id=? GROUP BY g.visit_id,g.status,g.created_at "
+                "ORDER BY g.created_at DESC LIMIT 1", (CENTRAL_WORKSPACE, conversation["customer_id"]),
             ).fetchone()
             return ({"id":row[0],"status":row[1],"created_at":row[2],"items":row[3]} if row else None)
+
+    def customer_activity(self, token):
+        """All restorable history for the customer behind this session.
+
+        Includes conversations, viewed/liked listings, visits (status and
+        result), needs/suggestions and advisor activities. Read-only and
+        scoped to the customer of the current conversation.
+        """
+        with self.transaction(write=False) as db:
+            conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
+            customer_id = conversation["customer_id"]
+            convs = [dict(r) for r in db.execute(
+                "SELECT id, created_at, title FROM chat_conversations "
+                "WHERE workspace=? AND customer_id=? ORDER BY created_at DESC LIMIT 100",
+                (CENTRAL_WORKSPACE, customer_id),
+            ).fetchall()]
+            conv_ids = [c["id"] for c in convs]
+            out_cards = []
+            liked_codes = []
+            if conv_ids:
+                ph = ",".join("?" * len(conv_ids))
+                for r in db.execute(
+                    f"SELECT property_code, MAX(sent_at) AS at FROM chat_property_cards "
+                    f"WHERE workspace=? AND conversation_id IN ({ph}) GROUP BY property_code "
+                    f"ORDER BY at DESC LIMIT 60",
+                    (CENTRAL_WORKSPACE, *conv_ids),
+                ).fetchall():
+                    out_cards.append({"code": r[0], "at": r[1]})
+                for r in db.execute(
+                    f"SELECT property_code, MAX(liked_at) AS at FROM chat_property_likes "
+                    f"WHERE workspace=? AND conversation_id IN ({ph}) GROUP BY property_code "
+                    f"ORDER BY at DESC LIMIT 60",
+                    (CENTRAL_WORKSPACE, *conv_ids),
+                ).fetchall():
+                    liked_codes.append({"code": r[0], "at": r[1]})
+            visits = []
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visit_groups'").fetchone():
+                for r in db.execute(
+                    "SELECT visit_id, status, created_at FROM chat_central_visit_groups "
+                    "WHERE workspace=? AND customer_id=? ORDER BY created_at DESC LIMIT 50",
+                    (CENTRAL_WORKSPACE, customer_id),
+                ).fetchall():
+                    items = [x[0] for x in db.execute(
+                        "SELECT property_code FROM chat_central_visit_items WHERE visit_id=? ORDER BY property_code",
+                        (r[0],),
+                    ).fetchall()]
+                    visits.append({"id": r[0], "status": r[1], "created_at": r[2], "codes": items})
+            else:
+                for r in db.execute(
+                    "SELECT id, status, created_at, property_code FROM chat_central_visits "
+                    "WHERE workspace=? AND customer_id=? ORDER BY created_at DESC LIMIT 50",
+                    (CENTRAL_WORKSPACE, customer_id),
+                ).fetchall():
+                    visits.append({"id": r[0], "status": r[1], "created_at": r[2], "codes": [r[3]]})
+            needs = []
+            if conv_ids:
+                ph = ",".join("?" * len(conv_ids))
+                for r in db.execute(
+                    f"SELECT a.conversation_id, a.requirements, a.outcome, a.updated_at, "
+                    f"c.created_at FROM chat_central_cases a JOIN chat_conversations c ON c.id=a.conversation_id "
+                    f"WHERE a.conversation_id IN ({ph}) ORDER BY a.updated_at DESC LIMIT 30",
+                    (*conv_ids,),
+                ).fetchall():
+                    try:
+                        req = json.loads(r[1] or "{}")
+                    except (TypeError, ValueError):
+                        req = {}
+                    codes = [x[0] for x in db.execute(
+                        "SELECT property_code FROM chat_central_suggestions "
+                        "WHERE conversation_id=? AND needs_updated_at=? ORDER BY created_at,property_code",
+                        (r[0], r[3]),
+                    ).fetchall()]
+                    needs.append({"conversation_id": r[0], "requirements": req, "outcome": r[2],
+                                  "updated_at": r[3], "created_at": r[4], "suggested_codes": codes})
+            activities = [dict(r) for r in db.execute(
+                "SELECT actor, action, details, created_at FROM chat_activities "
+                "WHERE workspace=? AND customer_id=? ORDER BY id DESC LIMIT 60",
+                (CENTRAL_WORKSPACE, customer_id),
+            ).fetchall()]
+            last_interaction = max(
+                [float(conversation["created_at"] or 0)]
+                + [float(v["created_at"] or 0) for v in visits]
+                + [float(a["created_at"] or 0) for a in activities]
+            )
+            return {
+                "customer_id": customer_id,
+                "conversations": convs,
+                "viewed": out_cards,
+                "liked": liked_codes,
+                "visits": visits,
+                "needs": needs,
+                "activities": activities,
+                "last_interaction_at": last_interaction,
+            }
 
     @staticmethod
     def _insert_pending_visit(

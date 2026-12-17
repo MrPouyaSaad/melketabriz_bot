@@ -553,48 +553,149 @@ class ChatCRM:
                 "conversation_id": conversation["id"],
             }
 
+    @staticmethod
+    def _normalize_contact_name(value) -> str:
+        text = " ".join(str(value or "").split())
+        return text.replace("ي", "ی").replace("ك", "ک").replace("\u200c", "").strip()
+
     def register_chat_contact(self, workspace, token, name, mobile, *, encryption_key, index_key):
+        """Register an asserted (unverified) name + mobile.
+
+        Product policy: public AI Chat identifies visitors by exact normalised
+        name + mobile, without OTP. A returning visitor (new device or new
+        conversation) must resolve to the same stable customer so all history,
+        likes and visits stay attached to one CRM file. Conflicting records are
+        never merged blindly; the conflict is recorded for audit.
+        """
         from core.user_directory import normalize_mobile
-        name = " ".join(str(name or "").split())
-        if not re.fullmatch(r"[^\x00-\x1f<>]{2,120}", name):
+        raw_name = " ".join(str(name or "").split())
+        if not re.fullmatch(r"[^\x00-\x1f<>]{2,120}", raw_name):
             raise CRMError("invalid_name")
+        normalized_name = self._normalize_contact_name(raw_name)
         mobile = normalize_mobile(mobile)
         if not mobile or not encryption_key or len(index_key or b"") < 32:
             raise CRMError("invalid_contact")
         if isinstance(index_key, str):
             index_key = index_key.encode()
-        # Contact registration is NOT proof of mobile ownership. Do not call
-        # link_verified_identity here; that is reserved for trusted verification.
-        ciphertext = Fernet(encryption_key).encrypt(name.encode()).decode()
+        # Contact registration is NOT proof of mobile ownership. verified_at
+        # stays 0 until trusted verification (Bale) upgrades the identity row.
+        ciphertext = Fernet(encryption_key).encrypt(raw_name.encode()).decode()
         mobile_ciphertext = Fernet(encryption_key).encrypt(mobile.encode()).decode()
         mobile_key = hmac.new(
             index_key,
             json.dumps([workspace, "mobile", mobile], ensure_ascii=False).encode(),
             hashlib.sha256,
         ).hexdigest()
+
+        def decrypt_name(value) -> str:
+            if not value:
+                return ""
+            try:
+                return self._normalize_contact_name(
+                    Fernet(encryption_key).decrypt(str(value).encode()).decode()
+                )
+            except Exception:
+                return ""
+
         with self.transaction() as db:
             conversation = self._conversation(db, token, workspace)
-            customer_id = conversation["customer_id"]
-            if not customer_id:
-                customer_id = uuid4().hex
-                db.execute("INSERT OR IGNORE INTO chat_customers VALUES (?,?,?)",
-                           (customer_id, workspace, time.time()))
-                db.execute("UPDATE chat_conversations SET customer_id=? WHERE id=?",
-                           (customer_id, conversation["id"]))
-            if not db.execute("SELECT 1 FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
-                              (workspace, customer_id)).fetchone():
-                db.execute("INSERT INTO chat_customer_intake VALUES (?,?,?,?,?,?)",
-                           (workspace, customer_id, conversation["id"], ciphertext, "AI Chat", time.time()))
-                self._activity(db, workspace, "public_chat", "contact_registered",
-                               customer=customer_id, conversation=conversation["id"], source="AI Chat")
-            # Store the registered (unverified) mobile for story-access checks.
-            # verified_at stays 0 until trusted ownership verification succeeds.
-            db.execute(
-                """INSERT OR IGNORE INTO chat_identities (workspace, customer_id, identity_kind, identity_key,
-                   contact_ciphertext, verified_at) VALUES (?,?,?,?,?,?)""",
-                (workspace, customer_id, "mobile", mobile_key, mobile_ciphertext, 0),
-            )
-            return {"ok": True, "contact_required": False}
+            current_customer = conversation["customer_id"]
+            prior = db.execute(
+                "SELECT customer_id FROM chat_identities WHERE workspace=? AND identity_kind='mobile' "
+                "AND identity_key=?",
+                (workspace, mobile_key),
+            ).fetchone()
+            matched_customer = None
+            conflict = False
+            if prior:
+                prior_cid = prior["customer_id"]
+                prior_name_row = db.execute(
+                    "SELECT name_ciphertext FROM chat_customer_intake WHERE workspace=? AND customer_id=? "
+                    "ORDER BY recorded_at LIMIT 1",
+                    (workspace, prior_cid),
+                ).fetchone()
+                prior_name = decrypt_name(prior_name_row[0]) if prior_name_row else ""
+                if prior_name and normalized_name and prior_name == normalized_name:
+                    matched_customer = prior_cid
+                elif not prior_name:
+                    matched_customer = prior_cid
+                else:
+                    # Same number with a different asserted name: never merge.
+                    conflict = True
+
+            customer_id = None
+            if current_customer:
+                cur_intake = db.execute(
+                    "SELECT 1 FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
+                    (workspace, current_customer),
+                ).fetchone()
+                if matched_customer and matched_customer != current_customer and not cur_intake:
+                    customer_id = matched_customer
+                    db.execute(
+                        "UPDATE chat_conversations SET customer_id=? WHERE id=?",
+                        (customer_id, conversation["id"]),
+                    )
+                else:
+                    customer_id = current_customer
+            else:
+                customer_id = matched_customer or uuid4().hex
+                if not matched_customer:
+                    db.execute(
+                        "INSERT OR IGNORE INTO chat_customers VALUES (?,?,?)",
+                        (customer_id, workspace, time.time()),
+                    )
+                db.execute(
+                    "UPDATE chat_conversations SET customer_id=? WHERE id=?",
+                    (customer_id, conversation["id"]),
+                )
+
+            if not db.execute(
+                "SELECT 1 FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
+                (workspace, customer_id),
+            ).fetchone():
+                db.execute(
+                    "INSERT INTO chat_customer_intake VALUES (?,?,?,?,?,?)",
+                    (workspace, customer_id, conversation["id"], ciphertext, "AI Chat", time.time()),
+                )
+                self._activity(
+                    db, workspace, "public_chat", "contact_registered",
+                    customer=customer_id, conversation=conversation["id"],
+                    source="AI Chat", identity="asserted",
+                    matched_existing=bool(matched_customer),
+                )
+            elif matched_customer and matched_customer == customer_id:
+                self._activity(
+                    db, workspace, "public_chat", "contact_matched",
+                    customer=customer_id, conversation=conversation["id"],
+                    identity="asserted" if not conflict else "conflict",
+                )
+            if conflict:
+                self._activity(
+                    db, workspace, "public_chat", "contact_conflict",
+                    customer=customer_id, conversation=conversation["id"],
+                    reason="same_mobile_different_name",
+                )
+            # Attach the asserted mobile identity (verified_at stays 0).
+            if not conflict:
+                own_identity = db.execute(
+                    "SELECT identity_key FROM chat_identities WHERE workspace=? AND customer_id=? "
+                    "AND identity_kind='mobile'",
+                    (workspace, customer_id),
+                ).fetchone()
+                if own_identity is None:
+                    db.execute(
+                        """INSERT OR IGNORE INTO chat_identities (workspace, customer_id, identity_kind, identity_key,
+                           contact_ciphertext, verified_at) VALUES (?,?,?,?,?,?)""",
+                        (workspace, customer_id, "mobile", mobile_key, mobile_ciphertext, 0),
+                    )
+                elif prior is None and own_identity[0] != mobile_key:
+                    db.execute(
+                        "UPDATE chat_identities SET identity_key=?, contact_ciphertext=? "
+                        "WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
+                        (mobile_key, mobile_ciphertext, workspace, customer_id),
+                    )
+            return {"ok": True, "contact_required": False,
+                    "identity_state": "asserted", "conflict": conflict}
 
     def consent(self, workspace, token, purpose, notice_version, *, grant):
         """Called for an explicit customer action, not inferred from transcript text."""

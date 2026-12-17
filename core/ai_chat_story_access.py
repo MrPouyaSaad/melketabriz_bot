@@ -95,8 +95,25 @@ story_events = Table(
 TABLES = (story_allowlist, story_bale_links, story_otp, story_sessions, story_events)
 
 
+_SCHEMA_READY: set = set()
+_SCHEMA_LOCK = __import__("threading").Lock()
+
+
 def ensure_schema(engine) -> None:
-    if engine is not None:
+    """Create story tables once per engine per process.
+
+    Previously this ran CREATE/ALTER TABLE on every story request. On
+    PostgreSQL those statements take table locks and can wait behind a long
+    transaction, which surfaced as 504 responses from the admin panel.
+    """
+    if engine is None:
+        return
+    key = id(engine)
+    if key in _SCHEMA_READY:
+        return
+    with _SCHEMA_LOCK:
+        if key in _SCHEMA_READY:
+            return
         _metadata.create_all(engine, tables=list(TABLES), checkfirst=True)
         for col_sql in ("full_name VARCHAR(255)", "notes VARCHAR(1000)"):
             col_name = col_sql.split()[0]
@@ -109,6 +126,7 @@ def ensure_schema(engine) -> None:
                         conn.execute(text("ALTER TABLE ai_chat_story_access ADD COLUMN " + col_name + " " + col_sql.split(" ", 1)[1]))
                 except Exception:
                     pass
+        _SCHEMA_READY.add(key)
 
 
 _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")

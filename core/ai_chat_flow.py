@@ -320,7 +320,7 @@ def prompt_for(step):
     if step == "route":
         return ("", list(MAIN_MENU_BUTTONS))
     if step == "code_lookup":
-        return ("کد آگهی موردنظرت رو وارد کن.", ["مشاهده آگهی"])
+        return ("کد آگهی موردنظرت رو وارد کن.", ["مشاهده آگهی", "بازگشت"])
     # The former "features" step is removed entirely; any legacy state
     # still pointing at it resumes on the timing prompt.
     if step == "features":

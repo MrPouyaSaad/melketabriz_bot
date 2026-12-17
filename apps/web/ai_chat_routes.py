@@ -538,6 +538,49 @@ async def chat_history_open(request: Request, conversation_id: str):
     return JSONResponse(result, headers=HEADERS)
 
 
+@router.get("/ai-chat/organization/activity")
+@router.get("/ai-chat/activity")
+async def chat_activity(request: Request):
+    """Restore the full customer history for the registered visitor (all devices)."""
+    check_origin(request)
+    token, _ws = await _history_token(request)
+    await limit(request, "activity-read", 120, 60)
+    contact = await db_call("contact_status", token, CENTRAL_WORKSPACE)
+    if contact.get("contact_required"):
+        return JSONResponse({"registered": False, "conversations": [], "viewed": [],
+                             "liked": [], "visits": [], "needs": [], "activities": []},
+                            headers=HEADERS)
+    from core.central_customer import CentralCRM, CRMError
+    crm = CentralCRM(store())
+    try:
+        data = await run_in_threadpool(crm.customer_activity, token)
+    except CRMError:
+        data = {"customer_id": None, "conversations": [], "viewed": [], "liked": [],
+                "visits": [], "needs": [], "activities": []}
+    cards = {}
+    try:
+        codes = [str(x.get("code")) for x in (data.get("viewed") or []) + (data.get("liked") or [])]
+        codes = list(dict.fromkeys([c for c in codes if c]))[:80]
+        if codes:
+            cards = await db_call("property_cards_by_codes", token, CENTRAL_WORKSPACE, codes)
+    except Exception:
+        cards = {}
+    def _brief(code):
+        card = cards.get(str(code)) or {}
+        return {
+            "code": str(code),
+            "title": card.get("title") or "",
+            "price_text": card.get("price_text") or "",
+            "image": (card.get("images") or [None])[0] if isinstance(card.get("images"), list) else card.get("image_url"),
+            "area_name": card.get("area_name") or "",
+        }
+    for entry in data.get("viewed") or []:
+        entry.update(_brief(entry.get("code")))
+    for entry in data.get("liked") or []:
+        entry.update(_brief(entry.get("code")))
+    return JSONResponse({"registered": True, "ok": True, **data}, headers=HEADERS)
+
+
 @router.get("/ai-chat/shared-similar/{property_code}")
 async def shared_similar(request: Request, property_code: str):
     """Similar listings for a shared ad: same area/price band, one card at a time.
@@ -1841,30 +1884,39 @@ async def story_otp_request(request: Request):
     if not ok:
         raise HTTPException(429, "درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید.")
     code = await run_in_threadpool(otp_create, eng, phone, bale_user_id, ip, int(time.time()))
-    # send via bale
+    # Send the OTP via Bale with a hard deadline. The OTP is already stored,
+    # so a slow Bale call must never block the HTTP response into a 504.
     try:
-        from core.ai_chat_crm_bale import send_invite_via_bale
-        # reuse sender by direct bale client
         from core.bale import default_client_factory
-        token = None
-        try:
-            from core.db import session_scope as _sc
-            from core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
-            with _sc() as _db:
-                token = _rrt(None, _db)
-        except Exception:
+
+        def _resolve_token():
             token = None
-        import os as _os
-        if not token:
-            token = _os.getenv("AI_CHAT_CRM_REPORTER_BALE_BOT_TOKEN") or _os.getenv("BALE_TOKEN")
+            try:
+                from core.db import session_scope as _sc
+                from core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
+                with _sc() as _db:
+                    token = _rrt(None, _db)
+            except Exception:
+                token = None
+            if not token:
+                token = os.getenv("AI_CHAT_CRM_REPORTER_BALE_BOT_TOKEN") or os.getenv("BALE_TOKEN")
+            return token
+
+        token = await asyncio.wait_for(run_in_threadpool(_resolve_token), timeout=4)
         if token and bale_user_id:
             client = default_client_factory(token)
             try:
-                await client.send_message(bale_user_id, f"کد تأیید شما برای ساخت استوری: {code}\nاعتبار: ۳ دقیقه")
+                await asyncio.wait_for(
+                    client.send_message(bale_user_id, f"کد تأیید شما برای ساخت استوری: {code}\nاعتبار: ۳ دقیقه"),
+                    timeout=8,
+                )
             finally:
-                await client.aclose()
+                try:
+                    await asyncio.wait_for(client.aclose(), timeout=3)
+                except Exception:
+                    pass
     except Exception:
-        pass
+        logger.warning("story otp bale delivery failed", exc_info=False)
     return JSONResponse({"status": "otp_sent", "phone": phone, "expires_in": 180,
                          "resend_in": 60}, headers=HEADERS)
 

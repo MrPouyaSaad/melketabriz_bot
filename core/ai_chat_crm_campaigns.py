@@ -1048,6 +1048,9 @@ class CampaignService:
                 "title": str(row.get("title") or "کمپین املاک"),
                 "description": str(row.get("description") or ""),
                 "count": count,
+                "status": status or "active",
+                "status_label": ("فعال" if status in ("", "active", "published", "running")
+                                 else "در حال برگزاری"),
                 "last_refresh_at": int(row["last_cache_refresh_at"]) if row.get("last_cache_refresh_at") else None,
             })
         return out

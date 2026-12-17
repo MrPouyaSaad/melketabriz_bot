@@ -797,12 +797,63 @@ class CRMData:
                     params).fetchone()[0]
             else:
                 demands = without = convs = visits_today = visits_total = 0
+            stats = self._visit_stats(db, ids, subject)
             return {"ok": True, "source": "ai_chat", "customers": len(ids),
                     "demands": demands, "open_conversations": convs,
                     "visits_today": visits_today, "visits_total": visits_total,
-                    "without_files": without}
+                    "without_files": without, **stats}
         finally:
             db.close()
+
+    def _visit_stats(self, db, ids, subject=None) -> dict:
+        """Visit-request statistics for dashboards (requests vs completed visits)."""
+        statuses: dict = {}
+        items = []
+        try:
+            for cid in ids or []:
+                for v in self._visits_for_customer(db, cid):
+                    items.append(v)
+                    st = str(v.get("request_status") or v.get("status") or "unknown").lower()
+                    statuses[st] = statuses.get(st, 0) + 1
+        except Exception:
+            items = []
+        def _count(*names):
+            return sum(statuses.get(n, 0) for n in names)
+        total = len(items)
+        new = _count("pending_assignment", "unassigned", "pending", "new")
+        pending = _count("pending_assignment", "unassigned", "pending", "assigned", "scheduled")
+        scheduled = _count("scheduled", "assigned")
+        completed = _count("completed", "done", "visited")
+        cancelled = _count("cancelled", "canceled", "no_show", "no_answer")
+        no_result = _count("no_result", "no_outcome", "unknown")
+        rate = round((completed / total) * 100) if total else 0
+        # last 7 days series from visit creation timestamps
+        import datetime as _dt
+        now = time.time()
+        day_keys = []
+        for offset in range(6, -1, -1):
+            d = _dt.date.fromtimestamp(now) - _dt.timedelta(days=offset)
+            day_keys.append(d.isoformat())
+        daily = {k: 0 for k in day_keys}
+        for v in items:
+            try:
+                day = _dt.date.fromtimestamp(float(v.get("created_at") or 0)).isoformat()
+            except Exception:
+                continue
+            if day in daily:
+                daily[day] += 1
+        return {
+            "visit_status_counts": statuses,
+            "visits_new": new,
+            "visits_pending": pending,
+            "visits_scheduled": scheduled,
+            "visits_completed": completed,
+            "visits_cancelled": cancelled,
+            "visits_no_result": no_result,
+            "visit_results_recorded": completed,
+            "visit_conversion_rate": rate,
+            "visits_daily": [{"day": k, "count": v} for k, v in daily.items()],
+        }
 
     def report(self, subject: str | None = None, arm_owner_id: int | None = None) -> dict:
         base = self.overview(subject=subject, arm_owner_id=arm_owner_id)

@@ -463,7 +463,20 @@ class ChatCRM:
             customer = prior["customer_id"] if prior else conversation["customer_id"] or uuid4().hex
 
             if conversation["customer_id"] not in (None, customer):
-                raise CRMError("identity_conflict")
+                # Allow upgrade when the current customer is unverified (no trusted
+                # identity). A trusted verification (Bale) may then reassign the
+                # conversation to the verified customer without data loss.
+                current_verified = db.execute(
+                    "SELECT 1 FROM chat_identities WHERE workspace=? AND customer_id=? AND verified_at > 0",
+                    (workspace, conversation["customer_id"]),
+                ).fetchone()
+                if current_verified:
+                    raise CRMError("identity_conflict")
+                # Reassign conversation from unverified customer to verified customer.
+                db.execute(
+                    "UPDATE chat_conversations SET customer_id=? WHERE id=?",
+                    (customer, conversation["id"]),
+                )
 
             if not prior:
                 if conversation["customer_id"]:

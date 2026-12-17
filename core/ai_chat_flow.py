@@ -9,12 +9,16 @@ import time
 ROUTES = {
     "buy": "می‌خوام خرید انجام بدم",
     "sell": "می‌خوام فروش انجام بدم",
-    "buy_sell": "خرید و فروش رو همزمان می‌خوام انجام بدم",
+    "buy_sell": "خرید و فروش همزمان",
     "rent": "می‌خوام اجاره کنم",
     "rent_out": "می‌خوام اجاره بدم",
 }
 CODE_LOOKUP_LABEL = "جست‌وجو با کد آگهی"
-MAIN_MENU_BUTTONS = list(ROUTES.values()) + [CODE_LOOKUP_LABEL]
+# Home screen shows only these four options. Rent/lease stay in ROUTES so the
+# backend infrastructure remains available, but they are not offered on the home screen.
+MAIN_MENU_BUTTONS = [ROUTES["buy"], ROUTES["sell"], ROUTES["buy_sell"], CODE_LOOKUP_LABEL]
+# Full set of route labels still accepted by the backend (keeps rent infra usable).
+ALL_ROUTE_LABELS = list(ROUTES.values()) + [CODE_LOOKUP_LABEL]
 WELCOME = "من دستیار هوشمند مهندس احمدی در ملک تبریز هستم."
 INTRO = "برای اینکه بهتر بتونم کنارت باشم و راهنماییت کنم، چند تا سؤال کوتاه ازت می‌پرسم."
 ROUTE_QUESTION = "خب، بریم ببینیم دنبال چه کاری هستی؟ 🌱"
@@ -316,7 +320,7 @@ def prompt_for(step):
     if step == "route":
         return ("", list(MAIN_MENU_BUTTONS))
     if step == "code_lookup":
-        return ("کد آگهی موردنظرت رو وارد کن تا مشخصات کامل ملک رو بهت نشون بدم.", ["مشاهده آگهی"])
+        return ("کد آگهی موردنظرت رو وارد کن.", ["مشاهده آگهی"])
     # The former "features" step is removed entirely; any legacy state
     # still pointing at it resumes on the timing prompt.
     if step == "features":
@@ -493,7 +497,7 @@ def transition(previous, answer, *, input_id=None, action=None):
             state["last_input_id"] = input_id
             state["last_activity"] = time.time()
             state["revision"] = int(state.get("revision") or 0) + 1
-            return state, {"text": "کد آگهی موردنظرت رو وارد کن تا مشخصات کامل ملک رو بهت نشون بدم.",
+            return state, {"text": "کد آگهی موردنظرت رو وارد کن.",
                            "buttons": ["مشاهده آگهی", "بازگشت"], "delay_ms": 1000}
         route = next((k for k, v in ROUTES.items() if answer == v), None)
         if not route: return state, {"text": INVALID, "buttons": list(MAIN_MENU_BUTTONS), "delay_ms": 1000}
@@ -545,7 +549,7 @@ def transition(previous, answer, *, input_id=None, action=None):
                 state["last_input_id"] = input_id
                 state["last_activity"] = time.time()
                 state["revision"] = int(state.get("revision") or 0) + 1
-                return state, {"text": "کد آگهی موردنظرت رو وارد کن تا مشخصات کامل ملک رو بهت نشون بدم.",
+                return state, {"text": "کد آگهی موردنظرت رو وارد کن.",
                                "buttons": ["مشاهده آگهی", "بازگشت"], "delay_ms": 1000}
             if answer == "تلاش مجدد" and state.get("code_lookup_last"):
                 code = state["code_lookup_last"]
@@ -703,7 +707,7 @@ def allowed_action_labels(state):
     step = state.get("current_step") or "route"
     labels = {"بازگشت"}
     if step == "route":
-        labels.update(MAIN_MENU_BUTTONS)
+        labels.update(ALL_ROUTE_LABELS)
     elif step in REGION_AREA_STEPS:
         labels.update(REGION_CATEGORIES)
         for regions in REGION_CATEGORIES.values():

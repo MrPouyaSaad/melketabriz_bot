@@ -21,6 +21,7 @@ $('nav').addEventListener('click',e=>{const b=e.target.closest('[data-page]');if
 $('menuBtn').onclick=()=>$('sidebar').classList.toggle('open');
 const LOADERS={};
 /* ---------- overview ---------- */
+const visitStatusFa=s=>({'PENDING':'در انتظار بررسی','UNASSIGNED':'در انتظار تخصیص مشاور','ASSIGNED':'ارجاع‌شده به مشاور','SCHEDULED':'بازدید هماهنگ‌شده','COMPLETED':'انجام‌شده','CANCELLED':'لغوشده','pending':'در انتظار بررسی','unassigned':'در انتظار تخصیص مشاور','assigned':'ارجاع‌شده به مشاور','scheduled':'بازدید هماهنگ‌شده','completed':'انجام‌شده','cancelled':'لغوشده'}[String(s||'').toUpperCase()]||String(s||'—'));
 async function loadOverview(){
  const {d}=await api('/api/manager/overview');
  if(!d.ok){$('ovStats').innerHTML=empty('دادهٔ نمای کلی در دسترس نیست.');return}
@@ -33,6 +34,9 @@ async function loadOverview(){
  $('ovAttention').innerHTML=attn.length?attn.map(([l,ic,cls,n])=>`<div class="attn-row"><span style="display:flex;gap:10px;align-items:center"><span class="act-ic ${cls}"><iconify-icon icon="${ic}"></iconify-icon></span>${l}</span><span class="badge b-p">${fa(n)} مورد</span></div>`).join(''):empty('موردی نیاز به توجه نیست.','با ثبت اولین فعالیت‌ها، موارد مهم اینجا دیده می‌شوند.');
  try{$('todayLabel').textContent=new Intl.DateTimeFormat('fa-IR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date());}catch(e){}
  $('ovRecent').innerHTML=(d.recent_advisors||[]).length?`<table><thead><tr><th>مشاور</th><th>نام کاربری</th><th>وضعیت</th></tr></thead><tbody>${d.recent_advisors.map(a=>`<tr><td>${esc(a.first_name)} ${esc(a.last_name)}</td><td dir="ltr">${esc(a.username)}</td><td>${badge(a.status)}</td></tr>`).join('')}</tbody></table>`:empty('هنوز مشاوری ثبت نشده است.','پس از ایجاد اولین مشاور، خلاصهٔ فعالیت او اینجا دیده می‌شود.');
+ const {d:vd}=await api('/api/manager/sections/visits');
+ const vitems=(vd&&vd.items)||[];
+ $('ovVisits').innerHTML=vitems.length?vitems.slice(0,8).map(v=>`<div class="note-row"><span class="badge b-p">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#A1A1AA">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div style="font-size:12px;color:#A1A1AA;margin-top:4px">مشتری: ${esc('مشتری ثبت‌شده')} · مشاور: ${esc(v.assigned_advisor_username||'—')}</div><div class="row" style="margin-top:6px"><button class="btn small" onclick="openAssignVisit('${esc(v.visit_id)}')">تخصیص مشاور</button></div></div>`).join(''):empty('درخواست بازدیدی ثبت نشده است.','درخواست‌های جدید بازدید اینجا دیده می‌شوند.');
 }
 LOADERS.overview=loadOverview;
 const dtFa=ts=>{if(!ts)return'—';try{return new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(ts*1000))}catch(e){return'—'}};
@@ -83,7 +87,7 @@ async function loadDemands(){const el=$('list-demands'); const {d}=await api('/a
  el.innerHTML=items.length?items.map(row).join('')+((d.without_files||[]).length?`<h3>تقاضاهای بدون فایل مناسب (${fa(d.without_files.length)})</h3>`+d.without_files.map(row).join(''):'') :empty(d.source==='unavailable'?'منبع تقاضاها در دسترس نیست.':'تقاضای ثبت‌شده‌ای نیست.');}
 LOADERS.demands=loadDemands;
 async function loadVisits(){const el=$('list-visits'); const {d}=await api('/api/manager/sections/visits'); const items=d.items||[];
- el.innerHTML=items.length?items.map(v=>`<div class="note-row"><span class="badge b-p">${esc(v.request_status||v.status)}</span> <span style="color:#A1A1AA">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div style="font-size:12px;color:#A1A1AA;margin-top:4px">مشتری: <span dir="ltr">${esc(shortId(v.customer_id||''))}</span></div><div class="row" style="margin-top:6px"><button class="btn small" onclick="openAssignVisit('${esc(v.visit_id)}')">تخصیص به مشاور</button></div></div>`).join(''):empty(d.source==='unavailable'?'منبع بازدیدها در دسترس نیست.':'درخواست بازدیدی ثبت نشده است.');}
+ el.innerHTML=items.length?items.map(v=>`<div class="note-row"><span class="badge b-p">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#A1A1AA">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div style="font-size:12px;color:#A1A1AA;margin-top:4px">مشاور: ${esc(v.assigned_advisor_username||'—')}</div><div class="row" style="margin-top:6px"><button class="btn small" onclick="openAssignVisit('${esc(v.visit_id)}')">تخصیص به مشاور</button></div></div>`).join(''):empty(d.source==='unavailable'?'منبع بازدیدها در دسترس نیست.':'درخواست بازدیدی ثبت نشده است.');}
 window.assignVisit=async vid=>{};
 LOADERS.visits=loadVisits;
 async function loadConversations(){const el=$('list-conversations'); const {d}=await api('/api/manager/sections/conversations'); const items=d.items||[];

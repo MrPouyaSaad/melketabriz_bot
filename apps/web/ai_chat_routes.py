@@ -1742,6 +1742,50 @@ async def story_access(request: Request):
     return JSONResponse({"status": "unauthenticated"}, headers=HEADERS)
 
 
+@router.get("/api/ai-chat/story/access/me")
+async def story_access_me(request: Request):
+    """Story-access eligibility for the mobile registered in the current AI Chat session."""
+    check_origin(request)
+    await limit(request, "story-access-me", 120, 60)
+    from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get
+    eng = _story_engine()
+    await run_in_threadpool(ensure_schema, eng)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        return JSONResponse({"status": "unauthenticated"}, headers=HEADERS)
+    token = await session(request, workspace, cookie)
+    try:
+        customer_id = await db_call("central_customer_id", token)
+    except Exception:
+        customer_id = None
+    if not customer_id:
+        return JSONResponse({"status": "unregistered"}, headers=HEADERS)
+    mobile = None
+    try:
+        with store().connect() as db:
+            row = db.execute(
+                "SELECT contact_ciphertext FROM chat_identities WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
+                (CENTRAL_WORKSPACE, customer_id),
+            ).fetchone()
+        if row and row[0]:
+            from cryptography.fernet import Fernet
+            mobile = Fernet(AI_CHAT_CONTACT_ENCRYPTION_KEY.encode()).decrypt(str(row[0]).encode()).decode()
+    except Exception:
+        mobile = None
+    phone = normalize_phone(mobile or "")
+    if not phone:
+        return JSONResponse({"status": "unregistered"}, headers=HEADERS)
+    srow = await run_in_threadpool(allowlist_get, eng, phone)
+    if srow is None:
+        return JSONResponse({"status": "not_allowed", "phone": phone}, headers=HEADERS)
+    if not bool(srow.get("enabled")):
+        return JSONResponse({"status": "disabled", "phone": phone}, headers=HEADERS)
+    if str(srow.get("connection_status") or "") != "connected" or not srow.get("bale_user_id"):
+        return JSONResponse({"status": "needs_bale_connect", "phone": phone}, headers=HEADERS)
+    # OTP session validity is checked via cookie on the standard endpoint.
+    return JSONResponse({"status": "allowed", "phone": phone}, headers=HEADERS)
+
+
 @router.post("/api/ai-chat/story/otp/request")
 async def story_otp_request(request: Request):
     check_origin(request)

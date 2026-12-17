@@ -33,6 +33,22 @@ function Invoke-Step {
     }
 }
 
+
+function Invoke-ScpUpload([string]$Source, [string]$Destination, [string]$Name) {
+    $maxAttempts = 3
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        Write-Host ("{0}: attempt {1}/{2}" -f $Name, $attempt, $maxAttempts)
+        & scp.exe -P $remotePort -C -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" -o "TCPKeepAlive=yes" -- $Source $Destination
+        $code = if ($null -eq $LASTEXITCODE) { 0 } else { [int]$LASTEXITCODE }
+        if ($code -eq 0) { return }
+        if ($attempt -ge $maxAttempts) {
+            $script:FailureCode = $code
+            throw "$Name failed with exit code $code"
+        }
+        Start-Sleep -Seconds 5
+    }
+}
+
 function BashQuote([string]$Value) {
     $single = [string][char]39
     $replacement = $single + [string][char]92 + $single + $single
@@ -454,12 +470,12 @@ try {
     $bootstrap = 'set -e; install -d -m 700 ' + (BashQuote $remoteArchiveDir) + ' && install -d -m 750 ' + (BashQuote $remoteToolDir)
     Invoke-Step -File 'ssh.exe' -Arguments @('-p', $remotePort, $remote, $bootstrap) -Name 'remote release directory'
 
-    Invoke-Step -File 'scp.exe' -Arguments @('-P', $remotePort, '--', $archive, "$remote`:$remoteArchiveDir/") -Name 'archive upload'
-    Invoke-Step -File 'scp.exe' -Arguments @('-P', $remotePort, '--', $checksum, "$remote`:$remoteArchiveDir/") -Name 'checksum upload'
+    Invoke-ScpUpload -Source $archive -Destination "$remote`:$remoteArchiveDir/" -Name 'archive upload'
+    Invoke-ScpUpload -Source $checksum -Destination "$remote`:$remoteArchiveDir/" -Name 'checksum upload'
     $localTool = Join-Path $PSScriptRoot '..\deploy\release.py'
     $toolHash = (Get-FileHash -LiteralPath $localTool -Algorithm SHA256).Hash.ToLowerInvariant()
     $temporaryTool = "$remoteTool.new-$version"
-    Invoke-Step -File 'scp.exe' -Arguments @('-P', $remotePort, '--', $localTool, "$remote`:$temporaryTool") -Name 'temporary release tool upload'
+    Invoke-ScpUpload -Source $localTool -Destination "$remote`:$temporaryTool" -Name 'temporary release tool upload'
     $activateTool = 'set -e; printf ' + (BashQuote ($toolHash + '  ' + $temporaryTool + "`n")) + ' | sha256sum -c - && python3 ' + (BashQuote $temporaryTool) + ' --help >/dev/null && chmod 750 ' + (BashQuote $temporaryTool) + '; if test -f ' + (BashQuote $remoteTool) + '; then cp -p ' + (BashQuote $remoteTool) + ' ' + (BashQuote ($remoteTool + '.before-' + $version)) + '; fi; mv -T ' + (BashQuote $temporaryTool) + ' ' + (BashQuote $remoteTool)
     Invoke-Step -File 'ssh.exe' -Arguments @('-p', $remotePort, $remote, $activateTool) -Name 'atomic release tool activation'
 

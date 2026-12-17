@@ -2263,7 +2263,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                 ids = [r[0] for r in db.execute(
                     "SELECT DISTINCT customer_id FROM chat_conversations "
                     "WHERE workspace=? AND customer_id IS NOT NULL", (_WS,))]
-            directory = cc_directory(data, db, ids)
+            directory = cc_directory(data, db, ids, allow_phone_view=True)
             consented = set()
             try:
                 consented = set(r[0] for r in db.execute(
@@ -2392,7 +2392,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             data = _cc_data()
             db = data._connect()
             try:
-                directory = cc_directory(data, db, [user_id])
+                directory = cc_directory(data, db, [user_id], allow_phone_view=True)
                 info = directory.get(user_id) or {}
                 conv_n = db.execute(
                     "SELECT COUNT(*) FROM chat_conversations WHERE workspace=? AND customer_id=?",
@@ -2738,8 +2738,13 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         phone = normalize_phone(data.get("phone"))
         if not phone:
             raise AuthError(400, "invalid phone")
+        name = str(data.get("name") or data.get("full_name") or "").strip()
+        note = str(data.get("note") or data.get("notes") or "").strip()
+        enabled = data.get("enabled", True)
+        if isinstance(enabled, str):
+            enabled = enabled.lower() in ("1", "true", "yes", "on")
         try:
-            row = allowlist_add(eng, phone, context.subject, int(clock()))
+            row = allowlist_add(eng, phone, context.subject, int(clock()), full_name=name, notes=note, enabled=bool(enabled))
         except ValueError as exc:
             code = str(exc)
             if code == "duplicate_phone":
@@ -2767,8 +2772,18 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         new_phone = data.get("phone")
         if new_phone is not None:
             new_phone = normalize_phone(new_phone) or None
+        full_name = data.get("name")
+        if full_name is None:
+            full_name = data.get("full_name")
+        if full_name is not None:
+            full_name = str(full_name).strip()
+        notes = data.get("note")
+        if notes is None:
+            notes = data.get("notes")
+        if notes is not None:
+            notes = str(notes).strip()
         try:
-            row = allowlist_update(eng, p, enabled=enabled, new_phone=new_phone, now=int(clock()))
+            row = allowlist_update(eng, p, enabled=enabled, new_phone=new_phone, full_name=full_name, notes=notes, now=int(clock()))
         except ValueError as exc:
             code = str(exc)
             if code == "not_found":
@@ -2813,3 +2828,30 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         _event(request, context, "security_settings_changed",
                {"action": "story_sessions_revoked", "phone": p})
         return {"ok": True}
+
+    @app.post("/api/superadmin/story-access/{phone}/bale-link")
+    async def superadmin_story_access_bale_link(phone: str, request: Request,
+                                                context: SessionContext = _D(csrf_session)):
+        if not _can(context, "story.access.manage"):
+            raise AuthError(403, "insufficient permission")
+        from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, create_bale_link
+        eng = _eng()
+        ensure_schema(eng)
+        p = normalize_phone(phone)
+        if not p:
+            raise AuthError(400, "invalid phone")
+        row = allowlist_get(eng, p)
+        if not row:
+            raise AuthError(404, "not found")
+        bot = ""
+        try:
+            from core.db import session_scope as _sc
+            from core.ai_chat_crm_bale_link import reporter_bot_username as _rbu
+            with _sc() as _db:
+                bot = _rbu(_db)
+        except Exception:
+            bot = ""
+        raw, url = create_bale_link(eng, p, int(clock()), 24 * 60 * 60, bot)
+        _event(request, context, "security_settings_changed",
+               {"action": "story_bale_link_created", "phone": p})
+        return {"ok": True, "connect_url": url}

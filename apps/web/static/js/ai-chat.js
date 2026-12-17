@@ -2975,6 +2975,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const closeBtn = $('story-auth-close');
       if (!dialog) { resolve(false); return; }
       const phone = String(prefilledPhone || '').trim();
+      const phoneDisplay = $('story-phone-display');
+      if (phoneDisplay) phoneDisplay.textContent = phone;
       if (codeInput) codeInput.value = '';
       if (codeRow) codeRow.hidden = true;
       if (status) status.textContent = '';
@@ -5731,14 +5733,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const data = await response.json();
       const items = Array.isArray(data && data.items) ? data.items : [];
       if (!items.length) {
-        box.append(el('p', 'کمپین فعالی وجود ندارد.', 'tab-empty'));
+        box.append(el('p', 'در حال حاضر کمپین فعالی وجود ندارد.', 'tab-empty'));
         return;
       }
       items.forEach((item) => {
         const card = el('div', undefined, 'tab-card');
         card.append(el('b', item.title || 'کمپین', 'tab-card-title'));
         if (item.description) card.append(el('p', item.description, 'tab-card-sub'));
-        card.append(el('p', (item.count || 0) + ' فایل', 'tab-card-sub'));
+        card.append(el('p', (item.count || 0) + ' آگهی', 'tab-card-sub'));
         const btn = el('button', 'btn small', 'مشاهده آگهی‌ها');
         btn.type = 'button';
         btn.addEventListener('click', () => { void openCampaign(item.short_id); });

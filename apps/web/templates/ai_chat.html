@@ -7,9 +7,9 @@
   <script>(function(){try{var t=localStorage.getItem("advisor24-ai-chat-theme-v1");if(t!=="dark"&&t!=="light")t="dark";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#131314":"#f2f5f9");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-62">
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-63">
   <script defer src="/static/js/html2canvas.min.js"></script>
-  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-62"></script>
+  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-63"></script>
 </head>
 <body class="chat-v2">
   <div class="app">
@@ -34,6 +34,7 @@
         <button id="history-close" type="button" aria-label="بستن تاریخچه">×</button>
       </div>
       <button id="new-chat" class="history-new-chat-card" type="button" aria-label="شروع گفت‌وگوی جدید">
+        <span class="history-new-chat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>
         <span class="history-new-chat-title">گفت‌وگوی جدید</span>
       </button>
       <div id="chat-history-list" class="history-list"></div>
@@ -229,10 +230,8 @@
   <dialog id="story-auth-dialog" class="story-auth-dialog" aria-labelledby="story-auth-title">
     <div class="story-auth-card">
       <h2 id="story-auth-title">ساخت استوری</h2>
-      <p class="story-auth-lead">برای ساخت استوری، شمارهٔ مجاز خود را وارد کنید.</p>
-      <label for="story-phone">شمارهٔ موبایل</label>
-      <input id="story-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="09xxxxxxxxx">
-      <button id="story-request-otp" type="button" class="story-auth-btn">ارسال کد</button>
+      <p class="story-auth-lead">برای ساخت استوری، مالکیت شمارهٔ ثبت‌شدهٔ شما تأیید می‌شود.</p>
+      <p id="story-phone-display" class="story-auth-phone" dir="ltr"></p>
       <div id="story-otp-row" class="story-otp-row" hidden>
         <label for="story-code">کد تأیید</label>
         <input id="story-code" type="text" inputmode="numeric" maxlength="6" placeholder="کد ۴ رقمی">

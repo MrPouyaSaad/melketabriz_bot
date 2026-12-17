@@ -19,7 +19,7 @@ import time
 from typing import Any
 
 from sqlalchemy import (
-    Column, Integer, MetaData, String, Table, Boolean, and_, select, update, delete, func,
+    Column, Integer, MetaData, String, Table, Boolean, and_, select, update, delete, func, text,
 )
 
 _metadata = MetaData()
@@ -33,6 +33,8 @@ story_allowlist = Table(
     Column("connection_status", String(16), nullable=False, default="pending"),
     Column("enabled", Boolean, nullable=False, default=True),
     Column("created_by", String(255), nullable=False, default=""),
+    Column("full_name", String(255), nullable=False, default=""),
+    Column("notes", String(1000), nullable=False, default=""),
     Column("created_at", Integer, nullable=False),
     Column("updated_at", Integer, nullable=False),
     Column("last_used_at", Integer),
@@ -96,6 +98,17 @@ TABLES = (story_allowlist, story_bale_links, story_otp, story_sessions, story_ev
 def ensure_schema(engine) -> None:
     if engine is not None:
         _metadata.create_all(engine, tables=list(TABLES), checkfirst=True)
+        for col_sql in ("full_name VARCHAR(255)", "notes VARCHAR(1000)"):
+            col_name = col_sql.split()[0]
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE ai_chat_story_access ADD COLUMN IF NOT EXISTS " + col_name + " " + col_sql.split(" ", 1)[1]))
+            except Exception:
+                try:
+                    with engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE ai_chat_story_access ADD COLUMN " + col_name + " " + col_sql.split(" ", 1)[1]))
+                except Exception:
+                    pass
 
 
 _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
@@ -127,14 +140,36 @@ def _hash_token(raw: str) -> str:
 def allowlist_list(engine, q: str = "") -> list[dict]:
     ensure_schema(engine)
     q = str(q or "").strip()
+    now = int(time.time())
     with engine.begin() as conn:
-        stmt = select(story_allowlist).order_by(story_allowlist.c.id.desc())
-        rows = conn.execute(stmt).mappings().all()
+        rows = [dict(r) for r in conn.execute(select(story_allowlist).order_by(story_allowlist.c.id.desc())).mappings().all()]
+        sessions = [dict(r) for r in conn.execute(select(story_sessions)).mappings().all()]
+        events = [dict(r) for r in conn.execute(select(story_events)).mappings().all()]
+    by_session: dict[str, list[dict]] = {}
+    for s in sessions:
+        by_session.setdefault(str(s.get("phone") or ""), []).append(s)
+    by_event: dict[str, list[dict]] = {}
+    for e in events:
+        by_event.setdefault(str(e.get("phone") or ""), []).append(e)
     out = []
     for r in rows:
-        if q and q not in (r["phone"] + " " + r.get("bale_user_id", "")):
+        phone = str(r.get("phone") or "")
+        if q and q not in (phone + " " + str(r.get("full_name") or "") + " " + str(r.get("bale_user_id") or "") + " " + str(r.get("notes") or "")):
             continue
-        out.append(dict(r))
+        active_sessions = 0
+        for s in by_session.get(phone, []):
+            if not int(s.get("revoked") or 0) and int(s.get("expires_at") or 0) > now:
+                active_sessions += 1
+        usage = sum(1 for e in by_event.get(phone, []) if str(e.get("result") or "") == "success")
+        last_activity = r.get("last_used_at")
+        ev_times = [int(e.get("created_at") or 0) for e in by_event.get(phone, [])]
+        if ev_times:
+            last_activity = max([int(last_activity or 0)] + ev_times)
+        item = dict(r)
+        item["active_sessions"] = active_sessions
+        item["usage_count"] = usage
+        item["last_activity"] = last_activity
+        out.append(item)
     return out
 
 
@@ -148,7 +183,7 @@ def allowlist_get(engine, phone: str) -> dict | None:
     return dict(row) if row else None
 
 
-def allowlist_add(engine, phone: str, created_by: str, now: int) -> dict:
+def allowlist_add(engine, phone: str, created_by: str, now: int, full_name: str = "", notes: str = "", enabled: bool = True) -> dict:
     ensure_schema(engine)
     phone = normalize_phone(phone)
     if not phone:
@@ -159,12 +194,14 @@ def allowlist_add(engine, phone: str, created_by: str, now: int) -> dict:
             raise ValueError("duplicate_phone")
         conn.execute(story_allowlist.insert().values(
             phone=phone, created_by=str(created_by or ""), created_at=int(now),
-            updated_at=int(now), enabled=True, connection_status="pending"))
+            updated_at=int(now), enabled=bool(enabled), connection_status="pending",
+            full_name=str(full_name or "")[:255], notes=str(notes or "")[:1000]))
     return allowlist_get(engine, phone)
 
 
 def allowlist_update(engine, phone: str, *, enabled: bool | None = None,
-                     new_phone: str | None = None, now: int) -> dict:
+                     new_phone: str | None = None, full_name: str | None = None,
+                     notes: str | None = None, now: int) -> dict:
     ensure_schema(engine)
     phone = normalize_phone(phone)
     if not phone:
@@ -177,6 +214,10 @@ def allowlist_update(engine, phone: str, *, enabled: bool | None = None,
         if not np:
             raise ValueError("invalid_phone")
         values["phone"] = np
+    if full_name is not None:
+        values["full_name"] = str(full_name or "")[:255]
+    if notes is not None:
+        values["notes"] = str(notes or "")[:1000]
     with engine.begin() as conn:
         row = conn.execute(select(story_allowlist.c.id).where(story_allowlist.c.phone == phone)).first()
         if not row:

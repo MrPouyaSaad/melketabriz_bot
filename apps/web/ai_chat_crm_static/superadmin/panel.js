@@ -113,6 +113,7 @@ const PAGES=[
  ['notifications','اعلان‌ها و گزارش‌ها','lucide:bell','ارتباطات'],
  ['modules','مدیریت امکانات','lucide:blocks','کنترل سیستم'],
  ['settings','تنظیمات','lucide:settings-2','کنترل سیستم'],
+ ['story-access','مدیریت دسترسی ساخت استوری','lucide:key-round','کنترل سیستم'],
  ['sessions','امنیت و نشست‌ها','lucide:monitor-smartphone','کنترل سیستم'],
  ['services','سلامت سرویس‌ها','lucide:activity','کنترل سیستم'],
  ['audit','تاریخچه فعالیت‌ها','lucide:scroll-text','کنترل سیستم'],
@@ -318,7 +319,7 @@ LOADERS.analytics=loadAnalytics;
 
 /* ---------- customers ---------- */
 let _customers=[];
-function phoneLine(c){ if(c.phone) return `<span dir="ltr">${esc(c.phone)}</span>`; const map={not_authorized:'شماره تماس: مجوز نمایش ثبت نشده',invalid:'شماره تماس: ثبت معتبر وجود ندارد',not_recorded:'شماره تماس ثبت نشده است'}; return `<span style="color:#71717A">${esc(map[c.phone_status]||'شماره تماس ثبت نشده است')}</span>`; }
+function phoneLine(c){ if(c.phone) return `<span dir="ltr">${esc(c.phone)}</span>${c.mobile_verified?` <span style="color:#22C55E;font-size:11px">(تأیید شده)</span>`:` <span style="color:#F59E0B;font-size:11px">(تأیید نشده)</span>`}`; const map={restricted:'دسترسی محدود',invalid:'شماره ثبت‌شده (نامعتبر)',not_recorded:'شماره ثبت نشده',not_authorized:'دسترسی محدود'}; return `<span style="color:#71717A">${esc(map[c.phone_status]||'شماره ثبت نشده')}</span>`; }
 async function loadCustomers(){
   const {r,d}=await api('/api/superadmin/sections/customers');
   if(!r.ok){ $('custBody').innerHTML=errorBlock('دریافت فهرست مشتریان ناموفق بود',errText(d,r)); return; }
@@ -696,6 +697,97 @@ async function loadSettings(){
   const labels={panel_database:'دیتابیس پنل',ai_chat_database:'دیتابیس AI Chat',reporter_token_configured:'توکن گزارشگر',reporter_recipients_configured:'گیرندگان گزارشگر',internal_accounts:'احراز هویت داخلی',allowed_origins:'مبدأهای مجاز پنل'};
   $('setHealth').innerHTML=Object.entries(d.health||{}).map(([k,v])=>`<div class="note-row"><span>${esc(labels[k]||k)}</span>${boolBadge(v,'تنظیم شده','تنظیم نشده')}</div>`).join('')||emptyBlock('اطلاعات پیکربندی در دسترس نیست');
 }
+async function loadStoryAccess(){
+  const q = ($('saQ')||{}).value || '';
+  const {r,d}=await api('/api/superadmin/story-access?q='+encodeURIComponent(q));
+  if(!r.ok){ $('saBody').innerHTML=errorBlock('بارگذاری دسترسی‌ها ناموفق بود',errText(d,r)); return; }
+  const items=d.items||[];
+  window._saItems=items;
+  if(!items.length){ $('saBody').innerHTML=emptyBlock('کاربری ثبت نشده است'); return; }
+  let h='<table class="data-table"><thead><tr><th>نام</th><th>موبایل</th><th>دسترسی</th><th>اتصال بله</th><th>تأیید</th><th>آخرین فعالیت</th><th>نشست‌های فعال</th><th>استفاده</th><th>عملیات</th></tr></thead><tbody>';
+  for(const it of items){
+    const phone=it.phone||'';
+    const status=it.enabled?'فعال':'غیرفعال';
+    const conn=it.connection_status||'pending';
+    const connLabel=conn==='connected'?'متصل':(conn==='pending'?'در انتظار':conn);
+    const verified=it.bale_user_id?'تأیید شده':'تأیید نشده';
+    const last=it.last_activity?dtFa(it.last_activity):'—';
+    h+=`<tr>
+      <td>${esc(it.full_name||'—')}</td>
+      <td dir="ltr">${esc(phone||'—')}</td>
+      <td>${esc(status)}</td>
+      <td>${esc(connLabel)}</td>
+      <td>${esc(verified)}</td>
+      <td>${esc(last)}</td>
+      <td>${fa(it.active_sessions||0)}</td>
+      <td>${fa(it.usage_count||0)}</td>
+      <td>
+        <button class="btn small ghost" onclick="saEdit('${esc(phone)}')">ویرایش</button>
+        <button class="btn small ghost" onclick="saToggle('${esc(phone)}',${!it.enabled})">${it.enabled?'غیرفعال':'فعال'}</button>
+        <button class="btn small ghost" onclick="saRevoke('${esc(phone)}')">لغو نشست‌ها</button>
+        <button class="btn small ghost" onclick="saBale('${esc(phone)}')">لینک بله</button>
+        <button class="btn small danger" onclick="saDelete('${esc(phone)}')">حذف</button>
+      </td>
+    </tr>`;
+  }
+  h+='</tbody></table>';
+  $('saBody').innerHTML=h;
+}
+LOADERS['story-access']=loadStoryAccess;
+window.saAdd=async function(){
+  openModal('افزودن کاربر', `
+    <label>نام و نام خانوادگی</label><input id="saName">
+    <label>شماره موبایل</label><input id="saPhone" dir="ltr">
+    <label>توضیحات</label><input id="saNote">
+    <label><input type="checkbox" id="saEnabled" checked> فعال</label>
+    <div class="row"><button class="btn small" onclick="saSaveAdd()">ثبت</button><button class="btn small ghost" onclick="closeModal()">انصراف</button></div>
+  `);
+};
+window.saSaveAdd=async function(){
+  const body={name:($('saName')||{}).value||'', phone:($('saPhone')||{}).value||'', note:($('saNote')||{}).value||'', enabled:(($('saEnabled')||{}).checked)};
+  const {r,d}=await api('/api/superadmin/story-access',{method:'POST',body:JSON.stringify(body)});
+  if(!r.ok){ toast(errText(d,r)); return; }
+  closeModal(); loadStoryAccess();
+};
+window.saEdit=function(phone){
+  const item=(window._saItems||[]).find(x=>x.phone===phone)||{};
+  openModal('ویرایش', `
+    <label>نام و نام خانوادگی</label><input id="saName" value="${esc(item.full_name||'')}">
+    <label>شماره موبایل</label><input id="saPhone" dir="ltr" value="${esc(phone)}">
+    <label>توضیحات</label><input id="saNote" value="${esc(item.notes||'')}">
+    <label><input type="checkbox" id="saEnabled" ${item.enabled?'checked':''}> فعال</label>
+    <div class="row"><button class="btn small" onclick="saSaveEdit('${esc(phone)}')">ذخیره</button><button class="btn small ghost" onclick="closeModal()">انصراف</button></div>
+  `);
+};
+window.saSaveEdit=async function(oldPhone){
+  const body={name:($('saName')||{}).value||'', phone:($('saPhone')||{}).value||'', note:($('saNote')||{}).value||'', enabled:(($('saEnabled')||{}).checked)};
+  const {r,d}=await api('/api/superadmin/story-access/'+encodeURIComponent(oldPhone),{method:'PUT',body:JSON.stringify(body)});
+  if(!r.ok){ toast(errText(d,r)); return; }
+  closeModal(); loadStoryAccess();
+};
+window.saToggle=async function(phone,enabled){
+  const {r,d}=await api('/api/superadmin/story-access/'+encodeURIComponent(phone),{method:'PUT',body:JSON.stringify({enabled})});
+  if(!r.ok){ toast(errText(d,r)); return; }
+  loadStoryAccess();
+};
+window.saDelete=async function(phone){
+  if(!confirm('حذف شود؟')) return;
+  const {r,d}=await api('/api/superadmin/story-access/'+encodeURIComponent(phone),{method:'DELETE'});
+  if(!r.ok){ toast(errText(d,r)); return; }
+  loadStoryAccess();
+};
+window.saRevoke=async function(phone){
+  const {r,d}=await api('/api/superadmin/story-access/'+encodeURIComponent(phone)+'/revoke-sessions',{method:'POST'});
+  if(!r.ok){ toast(errText(d,r)); return; }
+  toast('نشست‌ها لغو شد');
+};
+window.saBale=async function(phone){
+  const {r,d}=await api('/api/superadmin/story-access/'+encodeURIComponent(phone)+'/bale-link',{method:'POST'});
+  if(!r.ok){ toast(errText(d,r)); return; }
+  if(d.connect_url){ try{ await navigator.clipboard.writeText(d.connect_url); toast('لینک کپی شد'); }catch(e){ prompt('لینک',d.connect_url); } }
+};
+if($('saAddBtn')) $('saAddBtn').addEventListener('click',()=>window.saAdd());
+if($('saQ')) $('saQ').addEventListener('input',()=>{ clearTimeout(window._saT); window._saT=setTimeout(loadStoryAccess,300); });
 LOADERS.settings=loadSettings;
 if($('setSaveBtn')) $('setSaveBtn').addEventListener('click',async()=>{ const body={system_name:$('setSystemName').value,support_note:$('setSupportNote').value,maintenance_message:$('setMaintenance').value}; const {r,d}=await api('/api/superadmin/settings',{method:'POST',body:JSON.stringify(body)}); $('setMsg').textContent=r.ok?'ذخیره شد.':errText(d,r); });
 
@@ -793,7 +885,7 @@ function renderUsersTable(){
     <th>مکالمات</th><th>تقاضاها</th><th>فایل‌های مشاهده‌شده</th><th>درخواست بازدید</th><th>وضعیت CRM</th><th></th>
   </tr></thead><tbody>${items.map(u=>`<tr>
     <td><div class="cell-main">${esc(u.customer_label)}</div><div class="cell-sub">${esc(u.customer_code)}</div></td>
-    <td>${u.phone?`<span dir="ltr">${esc(u.phone)}</span>`:`<span style="color:#71717A">${esc(u.phone_status)}</span>`}</td>
+    <td>${u.phone?`<span dir="ltr">${esc(u.phone)}</span>${u.mobile_verified?` <span style="color:#22C55E;font-size:11px">تأیید شده</span>`:` <span style="color:#F59E0B;font-size:11px">تأیید نشده</span>`}`:`<span style="color:#71717A">${esc({restricted:'دسترسی محدود',not_authorized:'دسترسی محدود',invalid:'شماره ثبت‌شده (نامعتبر)',not_recorded:'شماره ثبت نشده'}[u.phone_status]||'شماره ثبت نشده')}</span>`}</td>
     <td>${dateFa(u.created_at||u.first_activity_at)}</td>
     <td>${dtFa(u.last_activity_at)}</td>
     <td>${fa(u.conversations)}</td>

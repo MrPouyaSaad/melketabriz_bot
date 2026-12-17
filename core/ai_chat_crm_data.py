@@ -1234,7 +1234,7 @@ def cc_consented_ids(db) -> list:
         "AND withdrawn_at IS NULL", (_WS,))]
 
 
-def cc_directory(data, db, customer_ids) -> dict:
+def cc_directory(data, db, customer_ids, allow_phone_view=False) -> dict:
     ids = [str(c) for c in customer_ids if c]
     out = {}
     if not ids:
@@ -1271,12 +1271,16 @@ def cc_directory(data, db, customer_ids) -> dict:
         phone_status = "not_recorded"
         info = mobiles.get(cid)
         if info and info.get("cipher"):
-            if "phone_contact" not in consents.get(cid, set()):
-                phone_status = "not_authorized"
+            if allow_phone_view:
+                raw = _cc_decrypt(info["cipher"], data)
+                phone = cc_format_phone(raw)
+                phone_status = "registered" if phone else "invalid"
+            elif "phone_contact" not in consents.get(cid, set()):
+                phone_status = "restricted"
             else:
                 raw = _cc_decrypt(info["cipher"], data)
                 phone = cc_format_phone(raw)
-                phone_status = "authorized" if phone else "invalid"
+                phone_status = "registered" if phone else "invalid"
         out[cid] = {
             "customer_id": cid,
             "customer_code": code,

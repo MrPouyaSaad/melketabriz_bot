@@ -542,18 +542,37 @@ class ChatCRM:
             raise CRMError("invalid_contact")
         if isinstance(index_key, str):
             index_key = index_key.encode()
-        self.link_verified_identity(workspace, token, "mobile", mobile,
-                                    encryption_key=encryption_key, index_key=index_key)
+        # Contact registration is NOT proof of mobile ownership. Do not call
+        # link_verified_identity here; that is reserved for trusted verification.
         ciphertext = Fernet(encryption_key).encrypt(name.encode()).decode()
+        mobile_ciphertext = Fernet(encryption_key).encrypt(mobile.encode()).decode()
+        mobile_key = hmac.new(
+            index_key,
+            json.dumps([workspace, "mobile", mobile], ensure_ascii=False).encode(),
+            hashlib.sha256,
+        ).hexdigest()
         with self.transaction() as db:
             conversation = self._conversation(db, token, workspace)
             customer_id = conversation["customer_id"]
+            if not customer_id:
+                customer_id = uuid4().hex
+                db.execute("INSERT OR IGNORE INTO chat_customers VALUES (?,?,?)",
+                           (customer_id, workspace, time.time()))
+                db.execute("UPDATE chat_conversations SET customer_id=? WHERE id=?",
+                           (customer_id, conversation["id"]))
             if not db.execute("SELECT 1 FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
                               (workspace, customer_id)).fetchone():
                 db.execute("INSERT INTO chat_customer_intake VALUES (?,?,?,?,?,?)",
                            (workspace, customer_id, conversation["id"], ciphertext, "AI Chat", time.time()))
                 self._activity(db, workspace, "public_chat", "contact_registered",
                                customer=customer_id, conversation=conversation["id"], source="AI Chat")
+            # Store the registered (unverified) mobile for story-access checks.
+            # verified_at stays 0 until trusted ownership verification succeeds.
+            db.execute(
+                """INSERT OR IGNORE INTO chat_identities (workspace, customer_id, identity_kind, identity_key,
+                   contact_ciphertext, verified_at) VALUES (?,?,?,?,?,?)""",
+                (workspace, customer_id, "mobile", mobile_key, mobile_ciphertext, 0),
+            )
             return {"ok": True, "contact_required": False}
 
     def consent(self, workspace, token, purpose, notice_version, *, grant):

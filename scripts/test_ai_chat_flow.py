@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from core.ai_chat_flow import (BUDGET_RANGE_CONFIRM, NEXT_PROPERTY_LABEL, PATH_STEPS, REGION_BACK, REGION_CATEGORIES, REGION_CONFIRM,
+from core.ai_chat_flow import (BUDGET_RANGE_CONFIRM, MAIN_MENU_BUTTONS, NEXT_PROPERTY_LABEL, PATH_STEPS, REGION_BACK, REGION_CATEGORIES, REGION_CONFIRM,
                                REGION_NO_LIMIT, ROUTES, apply_budget_draft, apply_region_draft,
                                budget_range_payload, canonical_region_names,
                                new_state, region_display_names, region_selector_payload,
@@ -371,7 +371,7 @@ class FlowTests(unittest.TestCase):
                     self.assertIn("خونه مناسب، از همین‌جا شروع می‌شه ✨", first["messages"][0]["content"])
                     self.assertIn("من دستیار هوشمند مهندس احمدی در ملک تبریز هستم.", first["messages"][0]["content"])
                     self.assertIn("خب، بریم ببینیم دنبال چه کاری هستی؟ 🌱", first["messages"][0]["content"])
-                    self.assertEqual(first["messages"][0]["buttons"], list(ROUTES.values()))
+                    self.assertEqual(first["messages"][0]["buttons"], list(MAIN_MENU_BUTTONS))
                     refreshed = client.get("/ai-chat/session").json()
                     self.assertEqual(len(refreshed["messages"]), 1)
                     self.assertFalse(refreshed["intro_pending"])

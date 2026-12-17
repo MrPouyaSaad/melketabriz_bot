@@ -61,8 +61,8 @@ class ContactRouteTests(unittest.TestCase):
             self.assertEqual(again.status_code, 200, again.json())
             self.assertEqual(returning.get("/ai-chat/session").json()["messages"], [])
         with self.store.connect() as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM chat_customers").fetchone()[0], 1)
-            self.assertEqual(db.execute("SELECT count(*) FROM chat_customer_intake").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM chat_customers").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT count(*) FROM chat_customer_intake").fetchone()[0], 2)
 
     def test_bad_contact_is_rejected_without_unlocking_chat(self):
         self.client.get("/ai-chat/session")

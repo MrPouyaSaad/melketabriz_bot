@@ -1003,6 +1003,48 @@ class CampaignService:
         labels = _loads(row.get("filter_labels_json"), [])
         if not isinstance(labels, list):
             labels = []
+    def public_list(self) -> list[dict[str, Any]]:
+        if self.engine is None:
+            return []
+        try:
+            self.ensure()
+        except Exception:
+            return []
+        try:
+            with self.engine.begin() as conn:
+                rows = [dict(r) for r in conn.execute(
+                    select(campaigns).where(
+                        campaigns.c.deleted_at.is_(None),
+                        campaigns.c.is_active.is_(True),
+                    ).order_by(campaigns.c.id.desc())).mappings().all()]
+        except Exception:
+            return []
+        out = []
+        for row in rows:
+            if str(row.get("status") or "") == "draft":
+                continue
+            short_id = str(row.get("short_id") or "").strip()
+            if not short_id:
+                continue
+            count = 0
+            try:
+                from core import search_link_cache
+                filters = _loads(row.get("filters_json"), {"mode": "filters"})
+                environment = str(row.get("environment") or "production")
+                _status, cached, _ = search_link_cache.read_snapshot_rows(
+                    CAMPAIGN_BOT_ID, short_id, filters, environment)
+                count = len(cached or [])
+            except Exception:
+                count = 0
+            out.append({
+                "short_id": short_id,
+                "title": str(row.get("title") or "کمپین املاک"),
+                "description": str(row.get("description") or ""),
+                "count": count,
+                "last_refresh_at": int(row["last_cache_refresh_at"]) if row.get("last_cache_refresh_at") else None,
+            })
+        return out
+
         return {
             "ok": True,
             "state": "active",
@@ -1019,7 +1061,11 @@ class CampaignService:
     def record_event(self, short_id: str, event_type: str, *, visitor_token: str = "",
                      session_token: str = "") -> bool:
         """Record anonymous campaign entry/chat attribution with daily dedupe."""
-        if self.engine is None or event_type not in {"entry", "chat_entry"}:
+        if self.engine is None or event_type not in {
+            "entry", "unique_visit", "view", "view_listing", "property_view",
+            "like", "visit_request", "conversation_start", "chat_entry",
+            "demand_create", "conversion", "chat_started",
+        }:
             return False
         try:
             self.ensure()

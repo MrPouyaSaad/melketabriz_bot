@@ -74,6 +74,27 @@ def _state(db, conversation_id, messages, customer_id):
     }
 
 
+def _conversation_messages(db, conversation_id, fallback_raw=None):
+    try:
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_messages'").fetchone()
+        if exists:
+            rows = db.execute("SELECT message_json FROM chat_messages WHERE conversation_id=? ORDER BY seq, created_at", (conversation_id,)).fetchall()
+            out = []
+            for (raw,) in rows:
+                try:
+                    out.append(json.loads(raw))
+                except (TypeError, json.JSONDecodeError):
+                    continue
+            if out:
+                return out
+    except Exception:
+        pass
+    try:
+        return json.loads(fallback_raw or "[]")
+    except (TypeError, json.JSONDecodeError):
+        return []
+
+
 def list_conversations(db, *, since=0, until=None, page=1, page_size=25, status="all"):
     until = until or time.time()
     page = max(1, int(page)); page_size = 25
@@ -84,8 +105,7 @@ def list_conversations(db, *, since=0, until=None, page=1, page_size=25, status=
                       ("org:melketabriz", since, until)).fetchall()
     items = []
     for row in rows:
-        try: messages = json.loads(row[3] or "[]")
-        except (TypeError, json.JSONDecodeError): messages = []
+        messages = _conversation_messages(db, row[0], row[3])
         state = _state(db, row[0], messages, row[2])
         if status != "all" and not state.get(status, False):
             continue
@@ -103,8 +123,7 @@ def conversation_detail(db, conversation_id):
     row = next((r for r in rows if _anon(r[0]) == conversation_id or r[0] == conversation_id), None)
     if not row:
         return None
-    try: messages = json.loads(row[3] or "[]")
-    except (TypeError, json.JSONDecodeError): messages = []
+    messages = _conversation_messages(db, row[0], row[3])
     private = _private_values(db, row[2])
     case = db.execute("SELECT requirements FROM chat_central_cases WHERE conversation_id=?", (row[0],)).fetchone()
     suggested = [r[0] for r in db.execute("SELECT property_code FROM chat_central_suggestions WHERE conversation_id=? ORDER BY created_at", (row[0],))]

@@ -7,8 +7,9 @@
   <script>(function(){try{var t=localStorage.getItem("advisor24-ai-chat-theme-v1");if(t!=="dark"&&t!=="light")t="dark";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#131314":"#f2f5f9");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-38">
-  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-38"></script>
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-62">
+  <script defer src="/static/js/html2canvas.min.js"></script>
+  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-62"></script>
 </head>
 <body class="chat-v2">
   <div class="app">
@@ -32,6 +33,9 @@
         <h2>تاریخچه گفت‌وگو</h2>
         <button id="history-close" type="button" aria-label="بستن تاریخچه">×</button>
       </div>
+      <button id="new-chat" class="history-new-chat-card" type="button" aria-label="شروع گفت‌وگوی جدید">
+        <span class="history-new-chat-title">گفت‌وگوی جدید</span>
+      </button>
       <div id="chat-history-list" class="history-list"></div>
       <p id="history-empty" class="history-empty" hidden>هنوز گفت‌وگوی دیگری ثبت نشده است.</p>
     </aside>
@@ -58,9 +62,10 @@
         <span class="tab-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 10v4h3l7 5V5L7 10H4z"/><path d="M17.5 9a4.5 4.5 0 0 1 0 6M19.8 6.8a8 8 0 0 1 0 10.4"/></svg></span>
         <div class="tab-panel-head-text">
           <h2 id="panel-campaigns-title">کمپین‌ها</h2>
-          <p>به‌زودی</p>
+          <p>کمپین‌های فعال و پیشنهادهای ویژه</p>
         </div>
       </div>
+      <div id="campaign-list" class="tab-list"></div>
     </section>
 
     <section id="panel-visits" class="tab-panel" hidden aria-labelledby="panel-visits-title">
@@ -88,7 +93,6 @@
         </button></div>
     </section>
 
-    <button id="new-chat" class="new-chat-float" type="button" title="شروع گفت‌وگوی جدید" aria-label="شروع گفت‌وگوی جدید"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M18 3l3 3-10 10-4 1 1-4z"/></svg></button>
     <div class="composer-area">
       <button id="to-bottom" class="to-bottom" hidden title="رفتن به آخرین پیام" aria-label="رفتن به آخرین پیام">↓</button>
       <button id="stop" type="button" hidden title="توقف پاسخ">■ توقف</button>
@@ -138,10 +142,12 @@
   </dialog>
   <dialog id="property-lightbox" class="property-lightbox" aria-label="جزئیات ملک">
     <div class="pd-topbar">
-      <button id="property-lightbox-close" type="button" aria-label="بستن جزئیات">×</button>
-      <button id="tour" type="button">نمایش سینمایی</button>
+      <button id="property-lightbox-close" type="button" aria-label="بازگشت" title="بازگشت"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg></button>
+      <div class="pd-topbar-title">دستیار هوشمند مهندس احمدی</div>
+      <span class="pd-topbar-mark" aria-hidden="true">م<i class="online-dot"></i></span>
       <button id="gallery-share" type="button" class="share-btn" aria-label="اشتراک‌گذاری آگهی" title="اشتراک‌گذاری آگهی"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>
-      <span id="frame-index"></span>
+      <button id="tour" type="button" hidden>نمایش سینمایی</button>
+      <span id="frame-index" hidden></span>
     </div>
     <div id="cinema" hidden>
       <div id="film-tracks"></div>
@@ -157,16 +163,12 @@
           <div class="pd-track" id="property-lightbox-track" dir="ltr"></div>
           <button id="property-lightbox-prev" type="button" class="gallery-arrow prev" aria-label="تصویر قبلی" title="عکس قبلی"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg></button>
           <button id="property-lightbox-next" type="button" class="gallery-arrow next" aria-label="تصویر بعدی" title="عکس بعدی"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button>
-          <div id="property-lightbox-dots" class="pd-dots" role="tablist" aria-label="انتخاب تصویر"></div>
         </div>
-        <div id="property-lightbox-thumbs" class="thumbs" aria-label="تصاویر ملک"></div>
-        <div class="pd-gallery-foot">
-          <span class="pd-gallery-identity"><i aria-hidden="true"></i>تصاویر ملک</span>
-          <span class="pd-gallery-hint">برای تغییر عکس بکشید یا از فلش‌ها استفاده کنید</span>
-        </div>
+        <div id="property-lightbox-dots" class="pd-dots" role="tablist" aria-label="انتخاب تصویر"></div>
+        <div id="property-lightbox-thumbs" class="thumbs" aria-hidden="true" hidden></div>
       </div>
       <div class="pd-info">
-        <button id="sheet-grip" aria-expanded="true" aria-label="نمایش مشخصات"></button>
+        <button id="sheet-grip" aria-expanded="true" aria-label="نمایش مشخصات" hidden></button>
         <div class="pd-info-scroll" id="gallery-info-scroll">
           <div id="gallery-code" class="pd-code" hidden></div>
           <h2 id="gallery-title"></h2>
@@ -196,7 +198,7 @@
           </section>
         </div>
         <div class="pd-actions">
-          <button id="gallery-like" type="button" class="pd-action like-btn" aria-pressed="false">❤️ پسندیدم</button>
+          <button id="gallery-like" type="button" class="pd-action like-btn" aria-pressed="false">پسندیدم</button>
           <button id="gallery-visit" type="button" class="pd-action visit-btn" aria-pressed="false">بازدید می‌خوام</button>
         </div>
       </div>
@@ -221,6 +223,23 @@
         <button id="visit-dialog-cancel" type="button" class="visit-dialog-cancel">بستن</button>
         <button id="visit-dialog-confirm" type="button" class="visit-dialog-confirm">تأیید و ثبت درخواست</button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="story-auth-dialog" class="story-auth-dialog" aria-labelledby="story-auth-title">
+    <div class="story-auth-card">
+      <h2 id="story-auth-title">ساخت استوری</h2>
+      <p class="story-auth-lead">برای ساخت استوری، شمارهٔ مجاز خود را وارد کنید.</p>
+      <label for="story-phone">شمارهٔ موبایل</label>
+      <input id="story-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="09xxxxxxxxx">
+      <button id="story-request-otp" type="button" class="story-auth-btn">ارسال کد</button>
+      <div id="story-otp-row" class="story-otp-row" hidden>
+        <label for="story-code">کد تأیید</label>
+        <input id="story-code" type="text" inputmode="numeric" maxlength="6" placeholder="کد ۴ رقمی">
+        <button id="story-verify-otp" type="button" class="story-auth-btn">تأیید</button>
+      </div>
+      <p id="story-auth-status" class="story-auth-status" role="alert"></p>
+      <button id="story-auth-close" type="button" class="story-auth-cancel">بستن</button>
     </div>
   </dialog>
 

@@ -1,4 +1,4 @@
-﻿"""Dedicated SQLite store: no dependency on platform tables or migrations."""
+"""Dedicated SQLite store: no dependency on platform tables or migrations."""
 from __future__ import annotations
 
 import hashlib
@@ -45,6 +45,38 @@ class ChatStore:
                     workspace TEXT NOT NULL, conversation_id TEXT NOT NULL, property_code TEXT NOT NULL,
                     liked_at REAL NOT NULL,
                     PRIMARY KEY(workspace, conversation_id, property_code));
+                                CREATE TABLE IF NOT EXISTS chat_messages (
+                    id TEXT NOT NULL,
+                    conversation_id TEXT NOT NULL,
+                    workspace TEXT,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL DEFAULT '',
+                    status TEXT,
+                    seq INTEGER NOT NULL,
+                    message_json TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY(conversation_id, id),
+                    FOREIGN KEY(conversation_id) REFERENCES chat_conversations(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS chat_messages_conversation_seq ON chat_messages(conversation_id, seq);
+                CREATE TABLE IF NOT EXISTS chat_message_recovery (
+                    id TEXT PRIMARY KEY,
+                    source_session_id TEXT,
+                    message_id TEXT NOT NULL,
+                    conversation_id TEXT,
+                    workspace TEXT,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL DEFAULT '',
+                    status TEXT,
+                    seq INTEGER NOT NULL DEFAULT 0,
+                    message_json TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    recovered_at REAL NOT NULL,
+                    reason TEXT NOT NULL DEFAULT 'no_valid_conversation',
+                    UNIQUE(source_session_id, message_id)
+                );
+                CREATE INDEX IF NOT EXISTS chat_message_recovery_session ON chat_message_recovery(source_session_id);
             """)
 
     @contextmanager
@@ -81,16 +113,37 @@ class ChatStore:
             if workspace:
                 if not self._workspace_open(db, workspace):
                     raise ChatConflict()
-                # Keep unclaimed legacy records out of automatic cleanup.
+                # Migrate messages of expired sessions before cleanup.
+                expired = [r[0] for r in db.execute("""
+                    SELECT id FROM sessions WHERE expires<? AND id IN
+                    (SELECT session_id FROM chat_conversations WHERE workspace=?)
+                """, (time.time(), workspace)).fetchall()]
+                for sid in expired:
+                    self._migrate_session_messages(db, sid)
+                    self._recover_orphan_session_messages(db, sid)
+                # Also recover orphan sessions (no conversation) that are expired.
+                orphan_expired = [r[0] for r in db.execute(
+                    "SELECT id FROM sessions WHERE expires<?", (time.time(),)).fetchall()]
+                for sid in orphan_expired:
+                    self._recover_orphan_session_messages(db, sid)
                 db.execute("""
                     DELETE FROM sessions WHERE expires<? AND id IN
                     (SELECT session_id FROM chat_conversations WHERE workspace=?)
                 """, (time.time(), workspace))
+                # delete orphan expired sessions too, but only after recovery
+                db.execute("DELETE FROM sessions WHERE expires<? AND id NOT IN (SELECT session_id FROM chat_conversations WHERE session_id IS NOT NULL)", (time.time(),))
                 count = db.execute("SELECT count(session_id) FROM chat_conversations WHERE workspace=?",
                                    (workspace,)).fetchone()[0]
             else:
                 if available(db):
                     raise ChatConflict()
+                expired = [r[0] for r in db.execute("SELECT id FROM sessions WHERE expires < ?", (time.time(),)).fetchall()]
+                for sid in expired:
+                    self._migrate_session_messages(db, sid)
+                    self._recover_orphan_session_messages(db, sid)
+                # recover any orphan expired sessions (no conversation) too
+                for sid, in db.execute("SELECT id FROM sessions WHERE expires < ?", (time.time(),)).fetchall():
+                    self._recover_orphan_session_messages(db, sid)
                 db.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
                 count = db.execute("SELECT count(*) FROM sessions").fetchone()[0]
             if count >= 10000:
@@ -111,6 +164,20 @@ class ChatStore:
         if row is None:
             return None
         messages = json.loads(row[0])
+        # Prefer persistent chat_messages when available.
+        conv_row = None
+        try:
+            with self.connect() as db2:
+                if self._messages_table_exists(db2):
+                    conv_row = db2.execute("SELECT id,workspace FROM chat_conversations WHERE session_id=?", (self.digest(token),)).fetchone()
+                    if conv_row:
+                        loaded = self._load_messages(db2, conv_row[0])
+                        if loaded is not None and len(loaded) > 0:
+                            messages = loaded
+                        elif loaded is not None and len(loaded) == 0 and len(messages) > 0:
+                            self._persist_messages(db2, conv_row[0], conv_row[1], messages)
+        except Exception:
+            pass
         with self.connect() as db:
             liked_rows = db.execute(
                 "SELECT property_code FROM chat_property_likes WHERE workspace=? AND conversation_id=(SELECT id FROM chat_conversations WHERE session_id=? AND workspace=?)",
@@ -189,6 +256,12 @@ class ChatStore:
             next_due = float(queue[0]["due_at"]) if queue else 0
             db.execute("UPDATE sessions SET messages=?,active=?,lease=? WHERE id=?",
                        (json.dumps(messages, ensure_ascii=False), "scripted-intro" if queue else None, next_due, session_id))
+            try:
+                crow = db.execute("SELECT id,workspace FROM chat_conversations WHERE session_id=?", (session_id,)).fetchone()
+                if crow:
+                    self._persist_messages(db, crow[0], crow[1], messages)
+            except Exception:
+                pass
             return bool(queue)
 
     def reset_to_main_menu(self, token):
@@ -200,7 +273,7 @@ class ChatStore:
         Returns the appended message id.
         """
         session_id = self.digest(token)
-        from core.ai_chat_flow import ROUTES, new_state as _new_state
+        from core.ai_chat_flow import MAIN_MENU_BUTTONS, new_state as _new_state
         now = time.time()
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -229,7 +302,7 @@ class ChatStore:
                 "role": "assistant",
                 "content": "",
                 "status": "complete",
-                "buttons": list(ROUTES.values()),
+                "buttons": list(MAIN_MENU_BUTTONS),
             }
             messages.append(menu_message)
             db.execute(
@@ -240,6 +313,12 @@ class ChatStore:
             )
             db.execute("UPDATE sessions SET messages=?,active=NULL,lease=0 WHERE id=?",
                        (json.dumps(messages, ensure_ascii=False), session_id))
+            try:
+                crow = db.execute("SELECT id,workspace FROM chat_conversations WHERE session_id=?", (session_id,)).fetchone()
+                if crow:
+                    self._persist_messages(db, crow[0], crow[1], messages)
+            except Exception:
+                pass
             return menu_message["id"]
 
     def save_central_state(self, token, conversation_id, state):
@@ -279,6 +358,12 @@ class ChatStore:
                 messages = (messages + [message])[-40:]
                 db.execute("UPDATE sessions SET messages=? WHERE id=?",
                            (json.dumps(messages, ensure_ascii=False), session_id))
+                try:
+                    crow = db.execute("SELECT id,workspace FROM chat_conversations WHERE session_id=?", (session_id,)).fetchone()
+                    if crow:
+                        self._persist_messages(db, crow[0], crow[1], messages)
+                except Exception:
+                    pass
             return messages
 
     def delete_central_state(self, token):
@@ -327,6 +412,141 @@ class ChatStore:
                 return str(msg["content"]).strip().replace("\n", " ")[:80]
         return "گفت‌وگوی جدید"
 
+    @staticmethod
+    def _messages_table_exists(db):
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_messages'").fetchone() is not None
+
+    def _load_messages(self, db, conversation_id):
+        if not conversation_id or not self._messages_table_exists(db):
+            return None
+        rows = db.execute("SELECT message_json FROM chat_messages WHERE conversation_id=? ORDER BY seq, created_at", (conversation_id,)).fetchall()
+        out = []
+        for (raw,) in rows:
+            try:
+                out.append(json.loads(raw))
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    def _persist_messages(self, db, conversation_id, workspace, messages):
+        if not conversation_id or not self._messages_table_exists(db):
+            return
+        # replace snapshot
+        db.execute("DELETE FROM chat_messages WHERE conversation_id=?", (conversation_id,))
+        now = time.time()
+        for index, message in enumerate(messages or []):
+            if not isinstance(message, dict):
+                continue
+            mid = str(message.get("id") or f"msg-{conversation_id}-{index}")
+            db.execute(
+                "INSERT OR REPLACE INTO chat_messages(id,conversation_id,workspace,role,content,status,seq,message_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (mid, conversation_id, workspace, str(message.get("role") or "assistant"),
+                 str(message.get("content") or ""), message.get("status"), index,
+                 json.dumps(message, ensure_ascii=False), now, now),
+            )
+
+    def _migrate_session_messages(self, db, session_id):
+        """Copy a session's messages into its attached conversation (idempotent)."""
+        if not self._messages_table_exists(db):
+            return
+        row = db.execute("SELECT c.id,c.workspace FROM chat_conversations c WHERE c.session_id=?", (session_id,)).fetchone()
+        if not row:
+            return
+        conversation_id, workspace = row[0], row[1]
+        srow = db.execute("SELECT messages FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not srow or not srow[0]:
+            return
+        try:
+            messages = json.loads(srow[0])
+        except (TypeError, ValueError):
+            messages = []
+        if not isinstance(messages, list) or not messages:
+            return
+        # only migrate if no messages yet
+        existing = db.execute("SELECT count(*) FROM chat_messages WHERE conversation_id=?", (conversation_id,)).fetchone()[0]
+        if existing:
+            return
+        self._persist_messages(db, conversation_id, workspace, messages)
+
+    def _recover_orphan_session_messages(self, db, session_id):
+        """Preserve messages of a session with no valid conversation link.
+
+        Idempotent. Never assigns an owner or exposes via public history.
+        """
+        if not self._recovery_table_exists(db):
+            return
+        has_conv = db.execute(
+            "SELECT 1 FROM chat_conversations WHERE session_id=?", (session_id,)
+        ).fetchone()
+        if has_conv:
+            return
+        srow = db.execute("SELECT messages FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not srow or not srow[0]:
+            return
+        try:
+            messages = json.loads(srow[0])
+        except (TypeError, ValueError):
+            messages = []
+        if not isinstance(messages, list) or not messages:
+            return
+        now = time.time()
+        for index, message in enumerate(messages):
+            if not isinstance(message, dict):
+                continue
+            mid = str(message.get("id") or "").strip()
+            if not mid:
+                mid = f"orphan-{session_id}-{index}"
+            exists = db.execute(
+                "SELECT 1 FROM chat_message_recovery WHERE source_session_id=? AND message_id=?",
+                (session_id, mid),
+            ).fetchone()
+            if exists:
+                continue
+            row_id = f"recovery-{session_id}-{mid}"
+            if db.execute("SELECT 1 FROM chat_message_recovery WHERE id=?", (row_id,)).fetchone():
+                row_id = f"recovery-{session_id}-{mid}-{index}"
+            db.execute(
+                "INSERT OR IGNORE INTO chat_message_recovery"
+                "(id,source_session_id,message_id,conversation_id,workspace,role,content,status,seq,message_json,created_at,recovered_at,reason) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (row_id, session_id, mid, None, None,
+                 str(message.get("role") or "assistant"),
+                 str(message.get("content") or ""), message.get("status"), index,
+                 json.dumps(message, ensure_ascii=False), now, now,
+                 "no_valid_conversation"),
+            )
+
+    @staticmethod
+    def _recovery_table_exists(db):
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_message_recovery'").fetchone() is not None
+
+    def recovered_message_count(self):
+        with self.connect() as db:
+            if not self._recovery_table_exists(db):
+                return 0
+            return db.execute("SELECT count(*) FROM chat_message_recovery").fetchone()[0]
+
+    def list_recovered_messages(self, limit=100):
+        with self.connect() as db:
+            if not self._recovery_table_exists(db):
+                return []
+            rows = db.execute(
+                "SELECT id,source_session_id,message_id,role,content,status,seq,message_json,created_at,recovered_at,reason "
+                "FROM chat_message_recovery ORDER BY recovered_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        out = []
+        for r in rows:
+            try:
+                mj = json.loads(r[7])
+            except (TypeError, ValueError):
+                mj = None
+            out.append({
+                "id": r[0], "source_session_id": r[1], "message_id": r[2],
+                "role": r[3], "content": r[4], "status": r[5], "seq": r[6],
+                "message": mj, "created_at": r[8], "recovered_at": r[9], "reason": r[10],
+            })
+        return out
+
     def list_chat_history(self, token):
         """This visitor's conversations (newest first) for the history drawer.
 
@@ -348,22 +568,34 @@ class ChatStore:
                 "WHERE c.visitor_id=? AND c.workspace=? ORDER BY c.created_at DESC LIMIT 50",
                 (visitor_id, CENTRAL_WORKSPACE),
             ).fetchall()
-        result = []
-        for cid, sid, created, title, raw in rows:
-            msgs = []
-            if raw:
-                try:
-                    msgs = json.loads(raw)
-                except (TypeError, ValueError):
-                    msgs = []
-            result.append({
-                "id": cid,
-                "title": self._history_title(msgs, title),
-                "created_at": created,
-                "current": bool(sid and sid == current_sid),
-                "message_count": len(msgs),
-            })
-        return result
+            result = []
+            for cid, sid, created, title, raw in rows:
+                msgs = []
+                loaded = self._load_messages(db, cid) if self._messages_table_exists(db) else None
+                if loaded is not None:
+                    msgs = loaded
+                elif raw:
+                    try:
+                        msgs = json.loads(raw)
+                    except (TypeError, ValueError):
+                        msgs = []
+                # backfill if needed
+                if (not loaded) and raw and self._messages_table_exists(db):
+                    try:
+                        parsed = json.loads(raw)
+                        if isinstance(parsed, list) and parsed:
+                            self._persist_messages(db, cid, None, parsed)
+                    except (TypeError, ValueError):
+                        pass
+                result.append({
+                    "id": cid,
+                    "title": self._history_title(msgs, title),
+                    "created_at": created,
+                    "current": bool(sid and sid == current_sid),
+                    "message_count": len(msgs),
+                    "last_message": (msgs[-1].get("content") if msgs and isinstance(msgs[-1], dict) else None),
+                })
+            return result
 
     def _history_owned(self, db, token, conversation_id):
         visitor_id = self._visitor_id_for_token(db, token)
@@ -394,29 +626,48 @@ class ChatStore:
                 db.execute("DELETE FROM sessions WHERE id=?", (sid,))
                 if self._central_flow_schema(db):
                     db.execute("DELETE FROM central_chat_state WHERE session_id=?", (sid,))
+            if self._messages_table_exists(db):
+                db.execute("DELETE FROM chat_messages WHERE conversation_id=?", (conversation_id,))
             db.execute("UPDATE chat_conversations SET session_id=NULL WHERE id=?", (conversation_id,))
             db.execute("UPDATE chat_conversations SET title='' WHERE id=?", (conversation_id,))
         return {"id": conversation_id, "deleted": True}
 
     def open_chat_history(self, token, conversation_id):
-        """Re-attach a past conversation to this session token's cookie slot.
+        """Read a past conversation's messages from persistent storage.
 
-        The old session row (if any) is kept; the conversation row is pointed
-        at it and the cookie must already carry this token, so we simply
-        return that session's messages. If the past session was deleted,
-        its row is gone and there is nothing to show.
+        Does not require an active session for that conversation.
         """
         with self.connect() as db:
             if not self._history_schema(db):
                 raise ChatConflict()
             row = self._history_owned(db, token, conversation_id)
-            if row is None or not row[0]:
+            if row is None:
                 raise ChatConflict()
             sid = row[0]
-            srow = db.execute("SELECT messages FROM sessions WHERE id=? AND expires>?", (sid, time.time())).fetchone()
-            if not srow:
-                raise ChatConflict()
-            msgs = json.loads(srow[0])
+            msgs = []
+            if self._messages_table_exists(db):
+                loaded = self._load_messages(db, conversation_id)
+                if loaded is not None:
+                    msgs = loaded
+            # fallback to session messages if persistent empty
+            if not msgs and sid:
+                srow = db.execute("SELECT messages FROM sessions WHERE id=?", (sid,)).fetchone()
+                if srow and srow[0]:
+                    try:
+                        msgs = json.loads(srow[0])
+                    except (TypeError, ValueError):
+                        msgs = []
+                if msgs and self._messages_table_exists(db):
+                    conv_row = db.execute("SELECT workspace FROM chat_conversations WHERE id=?", (conversation_id,)).fetchone()
+                    ws = conv_row[0] if conv_row else None
+                    self._persist_messages(db, conversation_id, ws, msgs)
+            # migrate session messages if present
+            if sid:
+                self._migrate_session_messages(db, sid)
+            if self._messages_table_exists(db):
+                loaded = self._load_messages(db, conversation_id)
+                if loaded is not None:
+                    msgs = loaded
         return {"messages": msgs, "conversation_id": conversation_id}
 
     def central_customer_id(self, token):
@@ -458,6 +709,13 @@ class ChatStore:
             if not row or row[1] and row[2] > time.time():
                 raise ChatConflict()
             messages = json.loads(row[0])
+            try:
+                cid = self._conversation_id(db, token, workspace)
+                loaded = self._load_messages(db, cid)
+                if loaded is not None and len(loaded) > len(messages):
+                    messages = loaded
+            except Exception:
+                pass
             if not retry and client_message_id:
                 if not isinstance(client_message_id, str) or not re.fullmatch(r"[a-f0-9]{24}", client_message_id):
                     raise ChatConflict("invalid_message_id")
@@ -475,6 +733,12 @@ class ChatStore:
             messages = messages[-40:]
             db.execute("UPDATE sessions SET messages=?,active=?,lease=? WHERE id=?",
                        (json.dumps(messages), answer["id"], time.time() + 100, self.digest(token)))
+            try:
+                cid = self._conversation_id(db, token, workspace)
+            except Exception:
+                cid = None
+            if cid:
+                self._persist_messages(db, cid, workspace, messages)
         history, size = [], 0
         for message in reversed(messages[:-1]):
             size += len(message["content"])
@@ -491,14 +755,28 @@ class ChatStore:
             db.execute("UPDATE sessions SET messages=?,active=?,lease=? WHERE id=? AND active=?",
                        (json.dumps(messages), None if final else answer["id"], 0 if final else time.time() + 100,
                         self.digest(token), answer["id"]))
+            # persist to chat_messages
+            try:
+                # find workspace from conversations
+                row = db.execute("SELECT id,workspace FROM chat_conversations WHERE session_id=?", (self.digest(token),)).fetchone()
+                if row:
+                    self._persist_messages(db, row[0], row[1], messages)
+            except Exception:
+                pass
 
     def delete(self, token, workspace=None):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if not self._can_use(db, token, workspace):
                 raise ChatConflict()
-            db.execute("DELETE FROM sessions WHERE id=?", (self.digest(token),))
             sid = self.digest(token)
+            if self._history_schema(db):
+                _row = db.execute("SELECT s.messages,c.title FROM sessions s JOIN chat_conversations c ON c.session_id=s.id WHERE s.id=?", (sid,)).fetchone()
+            else:
+                _row = db.execute("SELECT s.messages,NULL FROM sessions s JOIN chat_conversations c ON c.session_id=s.id WHERE s.id=?", (sid,)).fetchone()
+            self._migrate_session_messages(db, sid)
+            self._recover_orphan_session_messages(db, sid)
+            db.execute("DELETE FROM sessions WHERE id=?", (sid,))
             if self._central_flow_schema(db):
                 db.execute("DELETE FROM central_chat_state WHERE session_id=?", (sid,))
             # A new chat must not come back with the old conversation:
@@ -509,7 +787,6 @@ class ChatStore:
             # conversation in the same transaction so the next session
             # starts clean; customer/contact rows stay for later reuse.
             if self._history_schema(db):
-                _row = db.execute("SELECT messages,title FROM sessions s JOIN chat_conversations c ON c.session_id=s.id WHERE s.id=?", (sid,)).fetchone()
                 if _row:
                     try:
                         _msgs = json.loads(_row[0])

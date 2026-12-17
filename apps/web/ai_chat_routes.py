@@ -235,7 +235,7 @@ async def session(request, workspace, cookie):
 @router.get("/ai-chat", include_in_schema=False)
 async def page(request: Request):
     await service_context(request)
-    return FileResponse(
+    response = FileResponse(
         ROOT / "templates" / "ai_chat.html",
         headers={
             **HEADERS,
@@ -246,6 +246,15 @@ async def page(request: Request):
             ),
         },
     )
+    campaign_id = _campaign_short_id(request.query_params.get("c", "")) or _campaign_short_id(
+        request.query_params.get("campaign", ""))
+    if campaign_id:
+        response.set_cookie(CAMPAIGN_COOKIE, campaign_id, max_age=30 * TTL, httponly=True,
+                            secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    elif request.cookies.get(CAMPAIGN_COOKIE):
+        # Avoid stale campaign attribution when entering chat without a campaign link.
+        response.delete_cookie(CAMPAIGN_COOKIE, path="/ai-chat")
+    return response
 
 
 CAMPAIGN_COOKIE = "advisor24_campaign"
@@ -279,6 +288,21 @@ async def campaign_public_page(request: Request, short_id: str):
     return response
 
 
+@router.get("/ai-chat/campaigns")
+async def campaign_list_public(request: Request):
+    await service_context(request)
+    await limit(request, "campaign-list", 120, 60)
+    try:
+        from core.ai_chat_crm_campaigns import CampaignService
+        from core.db import engine as panel_engine
+        service = CampaignService(panel_engine, env=os.environ)
+        items = await run_in_threadpool(service.public_list)
+    except Exception:
+        logger.exception("campaign list failed")
+        items = []
+    return JSONResponse({"ok": True, "items": items}, headers=HEADERS)
+
+
 @router.get("/ai-chat/c/{short_id}/data")
 async def campaign_public_data(request: Request, short_id: str):
     await service_context(request)
@@ -303,7 +327,38 @@ async def campaign_public_data(request: Request, short_id: str):
     response = JSONResponse(payload, headers=HEADERS)
     response.set_cookie(VISITOR_COOKIE, visitor, max_age=30 * TTL, httponly=True,
                         secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    response.set_cookie(CAMPAIGN_COOKIE, clean_id, max_age=30 * TTL, httponly=True,
+                        secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
     return response
+
+
+@router.post("/ai-chat/c/{short_id}/event")
+async def campaign_event(request: Request, short_id: str):
+    await service_context(request)
+    check_origin(request)
+    await limit(request, "campaign-event", 240, 60)
+    clean_id = _campaign_short_id(short_id)
+    if not clean_id:
+        raise HTTPException(404, "کمپین پیدا نشد.")
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    event_type = str((data or {}).get("event_type") or "").strip()
+    visitor = request.cookies.get(VISITOR_COOKIE, "")
+    if len(visitor) != 43:
+        visitor = secrets.token_urlsafe(32)
+    token = request.cookies.get(COOKIE, "") or request.cookies.get("advisor24_org_chat_session", "")
+    try:
+        from core.ai_chat_crm_campaigns import CampaignService
+        from core.db import engine as panel_engine
+        service = CampaignService(panel_engine, env=os.environ)
+        await run_in_threadpool(service.record_event, clean_id, event_type,
+                                visitor_token=visitor,
+                                session_token=token if len(token) == 43 else "")
+    except Exception:
+        logger.warning("campaign event failed", exc_info=True)
+    return JSONResponse({"ok": True}, headers=HEADERS)
 
 
 @router.get("/ai-chat/c/{short_id}/start", include_in_schema=False)
@@ -356,7 +411,7 @@ async def get_session(request: Request):
         state = {"messages": [], "active": False}
     # Campaign attribution is best effort and must never break public chat.
     campaign_id = _campaign_short_id(request.cookies.get(CAMPAIGN_COOKIE, "")) or _campaign_short_id(
-        request.query_params.get("campaign", ""))
+        request.query_params.get("campaign", "")) or _campaign_short_id(request.query_params.get("c", ""))
     if campaign_id and len(token) == 43:
         try:
             from core.ai_chat_crm_campaigns import CampaignService
@@ -392,6 +447,9 @@ async def get_session(request: Request):
                 state["visit_consents"] = {}
             state["visit_consent_text"] = NOTICE_TEXT
     response = JSONResponse(state, headers=HEADERS)
+    if campaign_id and (request.query_params.get("c") or request.query_params.get("campaign")):
+        response.set_cookie(CAMPAIGN_COOKIE, campaign_id, max_age=30 * TTL, httponly=True,
+                            secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
     if workspace and new_visitor:
         response.set_cookie(
             VISITOR_COOKIE,
@@ -736,6 +794,19 @@ async def like_organization_card(request: Request, property_code: str):
     except ChatConflict:
         raise HTTPException(409, "فایل در این گفت‌وگو ثبت نشده است") from None
     await _record_taste_event(token, property_code, bool(result.get("liked")))
+    campaign_id = _campaign_short_id(request.cookies.get(CAMPAIGN_COOKIE, "")) or _campaign_short_id(
+        request.query_params.get("c", "")) or _campaign_short_id(request.query_params.get("campaign", ""))
+    if campaign_id and result.get("liked"):
+        try:
+            from core.ai_chat_crm_campaigns import CampaignService
+            from core.db import engine as panel_engine
+            await run_in_threadpool(
+                CampaignService(panel_engine, env=os.environ).record_event,
+                campaign_id, "like", visitor_token=request.cookies.get(VISITOR_COOKIE, ""),
+                session_token=token if len(token) == 43 else "",
+            )
+        except Exception:
+            logger.warning("campaign like attribution failed", exc_info=True)
     return JSONResponse(result, headers=HEADERS)
 
 
@@ -1396,7 +1467,54 @@ async def message(request: Request):
                                                             {"contact_method": "chat", "priorities": [], "flow_answers": flow_answers})
                                 except CRMError as exc:
                                     logger.info("scripted intake CRM upsert deferred code=%s", exc.detail.get("code", "unknown"))
-                            if result.get("search"):
+                            if result.get("code_lookup"):
+                                code = str(result.get("code") or "").strip()
+                                from apps.web.property_api_routes import _lookup_property, _normalize_code
+                                try:
+                                    normalized = _normalize_code(code)
+                                except Exception:
+                                    normalized = code
+                                try:
+                                    status, _prop = await run_in_threadpool(_lookup_property, normalized)
+                                except Exception:
+                                    status = "unavailable"
+                                flow_events = []
+                                if status == "unavailable":
+                                    message_text = "فعلاً نتونستم اطلاعات این ملک رو دریافت کنم."
+                                    buttons = ["تلاش مجدد", "بازگشت"]
+                                    answer["content"] = message_text
+                                    flow_events.append(event("delta", {"text": message_text}))
+                                elif status == "not_found":
+                                    message_text = "این آگهی در حال حاضر در دسترس نیست."
+                                    buttons = ["وارد کردن کد دیگر", "بازگشت"]
+                                    answer["content"] = message_text
+                                    flow_events.append(event("delta", {"text": message_text}))
+                                else:
+                                    payload = await run_in_threadpool(_load_property_details_sync, code)
+                                    if payload:
+                                        card = public_cards([payload])[0]
+                                        await db_call("record_property_cards", token, CENTRAL_WORKSPACE, [card])
+                                        answer["cards"] = [card]
+                                        answer["content"] = ""
+                                        buttons = ["جست‌وجوی کد دیگر", "بازگشت به منوی اصلی"]
+                                        flow_events.append(event("cards", {"cards": answer["cards"]}))
+                                    else:
+                                        message_text = "این آگهی در حال حاضر در دسترس نیست."
+                                        buttons = ["وارد کردن کد دیگر", "بازگشت"]
+                                        answer["content"] = message_text
+                                        flow_events.append(event("delta", {"text": message_text}))
+                                answer["buttons"] = buttons
+                                flow_events.append(event("buttons", {"buttons": buttons}))
+                                next_state["last_input_id"] = user_message.get("id")
+                                await db_call("save_central_state", token, next_state["conversation_id"], next_state)
+                                if result.get("delay_ms"):
+                                    remaining = result["delay_ms"] / 1000 - (time.monotonic() - flow_started)
+                                    if remaining > 0:
+                                        await asyncio.sleep(remaining)
+                                for flow_event in flow_events:
+                                    yield flow_event
+                                parts = empty_stream()
+                            elif result.get("search"):
                                 from apps.web.central_conversation import scripted_search_page
                                 answers_now = next_state.get("collected_answers") or {}
                                 needs = {key: answers_now.get(key) for key in
@@ -1533,6 +1651,9 @@ async def message(request: Request):
                             answer["content"] = result["text"]
                             yield event("delta", {"text": result["text"]})
                             yield event("buttons", {"buttons": answer["buttons"]})
+                        elif result.get("buttons"):
+                            answer["buttons"] = result.get("buttons", [])
+                            yield event("buttons", {"buttons": answer["buttons"]})
                         parts = empty_stream()
                     else:
                         from apps.web.central_conversation import central_answer
@@ -1586,6 +1707,7 @@ async def message(request: Request):
 # Story capability access endpoints (shared with CRM superadmin allowlist)
 # ---------------------------------------------------------------------------
 STORY_SESSION_COOKIE = "advisor24_story_session"
+STORY_LINK_COOKIE = "advisor24_story_link"
 
 
 def _story_engine():
@@ -1634,6 +1756,57 @@ async def story_access(request: Request):
             return JSONResponse({"status": "needs_bale_connect", "phone": phone}, headers=HEADERS)
         return JSONResponse({"status": "allowed", "phone": phone}, headers=HEADERS)
     return JSONResponse({"status": "unauthenticated"}, headers=HEADERS)
+
+
+@router.get("/api/ai-chat/story/access/me")
+async def story_access_me(request: Request):
+    """Story-access eligibility for the mobile registered in the current AI Chat session."""
+    check_origin(request)
+    await limit(request, "story-access-me", 120, 60)
+    from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, session_validate
+    eng = _story_engine()
+    await run_in_threadpool(ensure_schema, eng)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        return JSONResponse({"status": "unauthenticated"}, headers=HEADERS)
+    token = await session(request, workspace, cookie)
+    try:
+        customer_id = await db_call("central_customer_id", token)
+    except Exception:
+        customer_id = None
+    if not customer_id:
+        return JSONResponse({"status": "unregistered"}, headers=HEADERS)
+    mobile = None
+    try:
+        with store().connect() as db:
+            row = db.execute(
+                "SELECT contact_ciphertext FROM chat_identities WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
+                (CENTRAL_WORKSPACE, customer_id),
+            ).fetchone()
+        if row and row[0]:
+            from cryptography.fernet import Fernet
+            mobile = Fernet(AI_CHAT_CONTACT_ENCRYPTION_KEY.encode()).decrypt(str(row[0]).encode()).decode()
+    except Exception:
+        mobile = None
+    phone = normalize_phone(mobile or "")
+    if not phone:
+        return JSONResponse({"status": "unregistered"}, headers=HEADERS)
+    srow = await run_in_threadpool(allowlist_get, eng, phone)
+    if srow is None:
+        return JSONResponse({"status": "not_allowed", "phone": phone}, headers=HEADERS)
+    if not bool(srow.get("enabled")):
+        return JSONResponse({"status": "disabled", "phone": phone}, headers=HEADERS)
+    if str(srow.get("connection_status") or "") != "connected" or not srow.get("bale_user_id"):
+        return JSONResponse({"status": "needs_bale_connect", "phone": phone}, headers=HEADERS)
+    # Eligible but ownership/session must be validated separately.
+    token = request.cookies.get(STORY_SESSION_COOKIE, "")
+    now = int(time.time())
+    sess = None
+    if len(token) >= 20:
+        sess = await run_in_threadpool(session_validate, eng, token, now)
+    if sess is not None and str(sess.get("phone") or "") == phone:
+        return JSONResponse({"status": "allowed", "phone": phone}, headers=HEADERS)
+    return JSONResponse({"status": "verification_required", "phone": phone}, headers=HEADERS)
 
 
 @router.post("/api/ai-chat/story/otp/request")
@@ -1761,3 +1934,136 @@ async def story_event(request: Request):
     await run_in_threadpool(record_event, eng, sess["phone"], sess["bale_user_id"],
                             property_code, action, result, ip, now)
     return JSONResponse({"ok": True}, headers=HEADERS)
+
+
+@router.post("/api/ai-chat/story-links")
+async def story_link_create(request: Request):
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    await limit(request, "story-link-create", 30, 60)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    primary_code = str((data or {}).get("primary_code") or "").strip()
+    if not re.fullmatch(r"[0-9]{1,32}", primary_code):
+        raise HTTPException(422, "کد فایل معتبر نیست.")
+    link_type = str((data or {}).get("link_type") or "normal").strip()
+    if link_type not in {"normal", "similar"}:
+        link_type = "normal"
+    similar_codes = (data or {}).get("similar_codes") or []
+    if not isinstance(similar_codes, list):
+        similar_codes = []
+    similar_codes = [str(x).strip() for x in similar_codes if re.fullmatch(r"[0-9]{1,32}", str(x).strip())]
+    # de-dupe preserving order, exclude primary
+    deduped = []
+    for c in similar_codes:
+        if c == primary_code or c in deduped:
+            continue
+        deduped.append(c)
+    similar_codes = deduped
+    if len(similar_codes) > 20:
+        raise HTTPException(422, "حداکثر ۲۰ فایل مشابه مجاز است.")
+    if link_type == "similar" and not similar_codes:
+        raise HTTPException(422, "حداقل یک فایل مشابه لازم است.")
+    # auth
+    from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, session_validate
+    eng = _story_engine()
+    await run_in_threadpool(ensure_schema, eng)
+    token = request.cookies.get(STORY_SESSION_COOKIE, "")
+    sess = None
+    if len(token) >= 20:
+        sess = await run_in_threadpool(session_validate, eng, token, int(time.time()))
+    if not sess:
+        raise HTTPException(403, "دسترسی استوری لازم است.")
+    phone = str(sess.get("phone") or "")
+    srow = await run_in_threadpool(allowlist_get, eng, phone)
+    if srow is None or not bool(srow.get("enabled")):
+        raise HTTPException(403, "دسترسی استوری لازم است.")
+    if str(srow.get("connection_status") or "") != "connected" or not srow.get("bale_user_id"):
+        raise HTTPException(403, "دسترسی استوری لازم است.")
+    creator_id = str(sess.get("bale_user_id") or phone)
+    from core.ai_chat_story_links import create_link
+    link_id = await run_in_threadpool(create_link, eng, creator_id, primary_code, link_type, similar_codes)
+    return JSONResponse({"ok": True, "link_id": link_id, "url": "/ai-chat/s/" + link_id}, headers=HEADERS)
+
+
+@router.get("/ai-chat/s/{link_id}", include_in_schema=False)
+async def story_link_page(request: Request, link_id: str):
+    await service_context(request)
+    await limit(request, "story-page", 240, 60)
+    response = FileResponse(
+        ROOT / "templates" / "ai_chat.html",
+        headers={
+            **HEADERS,
+            "Content-Security-Policy": (
+                "default-src 'none'; script-src 'self' 'sha256-gsdAgJvXZVnu/YKSlXKjLQJME6nntIl1LShLlSU0j2s='; style-src 'self'; font-src 'self'; media-src 'self'; "
+                "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
+                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+            ),
+        },
+    )
+    response.set_cookie(STORY_LINK_COOKIE, link_id, max_age=30 * TTL, httponly=True,
+                        secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    return response
+
+
+@router.get("/ai-chat/story-links/{link_id}")
+async def story_link_data(request: Request, link_id: str):
+    check_origin(request)
+    await limit(request, "story-link-data", 120, 60)
+    workspace, _, _cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,64}", link_id):
+        raise HTTPException(422, "لینک معتبر نیست.")
+    from core.ai_chat_story_links import get_link
+    from core.db import engine as _e
+    link = await run_in_threadpool(get_link, _e, link_id)
+    if not link or link.get("status") != "active":
+        raise HTTPException(404, "لینک یافت نشد.")
+    # load primary payload
+    cached = _property_details_cache.get(link["primary_code"])
+    if cached and cached[0] > time.time():
+        payload = cached[1]
+    else:
+        payload = await run_in_threadpool(_load_property_details_sync, link["primary_code"])
+        if payload and payload.get("publication_state") == "published":
+            _property_details_cache[link["primary_code"]] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
+    expired = (not payload) or payload.get("publication_state") == "unpublished"
+    similar_codes = link["similar_codes"] if link["link_type"] == "similar" else []
+    # Gate similar codes behind contact registration.
+    token = request.cookies.get(COOKIE, "") or request.cookies.get("advisor24_org_chat_session", "")
+    contact_required = True
+    if len(token) == 43:
+        try:
+            status = await db_call("contact_status", token, workspace)
+            contact_required = bool(status.get("contact_required"))
+        except Exception:
+            contact_required = True
+    if contact_required:
+        similar_codes = []
+    if expired and not similar_codes:
+        raise HTTPException(404, "این ملک در حال حاضر در دسترس نیست.")
+        return JSONResponse({
+            "ok": True,
+            "link_id": link["link_id"],
+            "link_type": link["link_type"],
+            "creator_id": link["creator_id"],
+            "primary_code": link["primary_code"],
+            "similar_codes": similar_codes,
+            "card": None,
+            "expired": True,
+        }, headers=HEADERS)
+    return JSONResponse({
+        "ok": True,
+        "link_id": link["link_id"],
+        "link_type": link["link_type"],
+        "creator_id": link["creator_id"],
+        "primary_code": link["primary_code"],
+        "similar_codes": similar_codes,
+        "card": payload,
+        "expired": False,
+    }, headers=HEADERS)

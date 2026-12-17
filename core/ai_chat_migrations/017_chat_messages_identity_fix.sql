@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS chat_messages_identity_idx ON chat_messages(conversation_id, id);

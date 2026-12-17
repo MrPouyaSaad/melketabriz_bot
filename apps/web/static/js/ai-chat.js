@@ -26,6 +26,7 @@
   const lightboxStage = $('property-lightbox-stage');
   const lightboxThumbs = $('property-lightbox-thumbs');
   $('property-lightbox-close')?.addEventListener('click', () => imageLightbox?.close());
+  document.addEventListener('click', () => { document.querySelectorAll('.card-action-menu').forEach((menu) => { menu.hidden = true; }); });
   $('property-lightbox-prev')?.addEventListener('click', () => shiftLightbox(-1));
   $('property-lightbox-next')?.addEventListener('click', () => shiftLightbox(1));
   imageLightbox?.addEventListener('click', (event) => { if (event.target === imageLightbox) imageLightbox.close(); });
@@ -49,10 +50,10 @@
     if (lightboxOpener && typeof lightboxOpener.focus === 'function') lightboxOpener.focus({preventScroll:true});
     lightboxOpener = null;
   });
+  // تپ روی تصویر هیچ عملی انجام نمی‌دهد (بدون نمایش تمام‌صفحه).
   lightboxStage?.addEventListener('click', (event) => {
     if (event.target.closest('button')) return;
     if (lightboxJustDragged) return;
-    openFullscreenViewer();
   });
   bindGalleryDrag(lightboxStage);
   lightboxThumbs?.addEventListener('click', (event) => {
@@ -118,9 +119,54 @@
   let messages = [];
   const sharedAdMessages = new Map();
   let sharedOnlyMode = false;
+  let storyAccessAllowed = false;
+  async function refreshStoryAccess(rerender) {
+    try {
+      const response = await fetch('/api/ai-chat/story/access/me', {credentials: 'same-origin'});
+      const data = await response.json();
+      storyAccessAllowed = !!(data && data.status === 'allowed');
+    } catch (e) { storyAccessAllowed = false; }
+    if (rerender) messages.forEach(render);
+  }
+  const campaignMessages = new Map();
+  let campaignOnlyMode = false;
   let sharedSimilarCards = [];
   let sharedSimilarIndex = 0;
   let sharedSimilarCode = '';
+  let storyLinkId = '';
+  let storyLinkData = null;
+  let pendingStoryAction = null;
+  function savePendingStoryAction(action) {
+    pendingStoryAction = action || null;
+    try { if (action) sessionStorage.setItem('advisor24_pending_story_action', JSON.stringify(action)); else sessionStorage.removeItem('advisor24_pending_story_action'); } catch (e) { /* ignore */ }
+  }
+  function loadPendingStoryAction() {
+    try {
+      const raw = sessionStorage.getItem('advisor24_pending_story_action');
+      if (raw) pendingStoryAction = JSON.parse(raw);
+    } catch (e) { pendingStoryAction = null; }
+  }
+  function clearPendingStoryAction() {
+    pendingStoryAction = null;
+    try { sessionStorage.removeItem('advisor24_pending_story_action'); } catch (e) { /* ignore */ }
+  }
+  async function resumePendingStoryAction() {
+    const action = pendingStoryAction;
+    if (!action) return;
+    clearPendingStoryAction();
+    if (action.type === 'visit') {
+      let card = null;
+      try {
+        const r = await api('shared/' + encodeURIComponent(action.code));
+        card = await r.json();
+      } catch (e) { /* ignore */ }
+      if (card && card.code) openVisitDialog(card);
+    } else if (action.type === 'send') {
+      send(action.text || '');
+    } else if (action.type === 'similar') {
+      // no-op; handled by button
+    }
+  }
   let pendingSimilarCode = '';
   let similarLoading = false;
   let scrollFreezeTop = null;
@@ -1115,7 +1161,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     }
 
     const parts = [
-      card.title,
+      String(card.title || '').replace(/(^|\s)مسکونی(\s|$)/g, ' ').replace(/\s+/g, ' ').trim(),
       card.area,
       card.price
         ? `${Number(card.price).toLocaleString('fa-IR')} تومان`
@@ -1356,9 +1402,6 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     grip?.setAttribute?.('aria-expanded', String(next !== 'closed'));
     grip?.setAttribute?.('aria-label', next === 'full' ? 'جمع کردن مشخصات' : next === 'closed' ? 'باز کردن مشخصات' : 'بستن مشخصات');
     if (grip) grip.textContent = next === 'closed' ? 'مشاهده مشخصات' : '';
-    const scroll = $('gallery-info-scroll');
-    if (scroll) scroll.style.overflowY = next === 'full' ? 'auto' : 'hidden';
-    paintSheet(sheetHeight(next), animate);
   }
 
   function nearestSheetState(heightPx) {
@@ -1697,7 +1740,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   function displayPropertyTitle(card) {
     let title = card && card.title ? String(card.title).trim() : 'آگهی ملکی';
     // Trade type stays internal metadata; never present it inside the title.
-    title = title.replace(/(^|\s)(فروش|اجاره)(\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    title = title.replace(/(^|\s)(فروش|اجاره|مسکونی)(\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
     const area = cardLocation(card);
     if (area && title !== 'آگهی ملکی' && !title.includes(`در ${area}`)) {
       title = title.endsWith(area)
@@ -1767,8 +1810,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   // One physical field under provider aliases (rooms/room_whole,
   // «تعداد خواب»/«تعداد اتاق») must render once. Distinct fields are
   // never merged: only these explicit aliases canonicalize.
-  const FACT_CANONICAL_NAMES = {rooms: 'rooms', room_whole: 'rooms', bedroom_count: 'rooms', bedrooms: 'rooms', room_count: 'rooms'};
-  const FACT_CANONICAL_LABELS = {'تعداد اتاق': 'rooms', 'تعداد خواب': 'rooms'};
+  const FACT_CANONICAL_NAMES = {rooms: 'rooms', room_whole: 'rooms', bedroom_count: 'rooms', bedrooms: 'rooms', room_count: 'rooms', construct_type: 'build_type', unit: 'units_per_floor', sanad: 'doc_type', side: 'direction'};
+  const FACT_CANONICAL_LABELS = {'تعداد اتاق': 'rooms', 'تعداد خواب': 'rooms', 'نوع سازه': 'build_type', 'نوع سند': 'doc_type', 'تعداد واحد در طبقه': 'units_per_floor', 'موقعیت': 'direction', 'جهت': 'direction'};
 
   function factCanonicalKey(name, label) {
     return FACT_CANONICAL_NAMES[String(name || '')]
@@ -1788,7 +1831,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       if (name) seen.add(name);
       const rawLabel = String(item.label || name);
       const canonical = factCanonicalKey(name, rawLabel);
-      if (canonical === 'rooms' && seenCanonical.has(canonical)) return;
+      if (seenCanonical.has(canonical)) return;
       seenCanonical.add(canonical);
       const faLabel = FA_AMENITY_LABELS[rawLabel.toLowerCase()]
         || (rawLabel === name ? FA_AMENITY_LABELS[name.toLowerCase()] : null);
@@ -1945,14 +1988,19 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     if (['land_residential', 'shop'].includes(card.category_id)) {
       factRow(summary, 'listing-meta', cardSpecs(card).map(value => [null, value]));
     } else {
+      const directionFact = detailFactItems(card).find((fact) => factCanonicalKey(fact.name, fact.label) === 'direction');
       factRow(summary, 'listing-primary', [
         ['box', area],
         ['bed', card.rooms != null && card.rooms !== '' && card.rooms + ' خواب'],
-        ['floors', listingFloor(card)]
+        ['floors', listingFloor(card)],
+        ['compass', card.direction || (directionFact && directionFact.value) || '']
       ]);
     }
     summary.hidden = !summary.childElementCount;
     if (priceBlockEl) priceBlockEl.hidden = !priceText;
+    if (imageLightbox && imageLightbox.open) {
+      window.requestAnimationFrame(() => fitListingFacts(imageLightbox));
+    }
   }
 
   function parseDisplayNumber(value) {
@@ -2074,7 +2122,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     }[field]);
 
     // 'title' segment: property type + space + area (trade prefix kept).
-    let titleSegment = faDigits(String((card && card.title) || '').trim().replace(/\s+/g, ' '));
+    let titleSegment = faDigits(String((card && card.title) || '').trim().replace(/(^|\s)مسکونی(\s|$)/g, ' ').replace(/\s+/g, ' '));
     if (!titleSegment) titleSegment = displayPropertyTitle(card);
     const spaceKnown = card && card.space !== undefined && card.space !== null && card.space !== ''
       ? faNum(card.space) : null;
@@ -2158,34 +2206,39 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     'space', 'rooms', 'floor', 'total_floors', 'floor_whole', 'price_per_meter', 'title'
   ]);
 
+  const GALLERY_FACT_LABELS = {
+    year: 'سال ساخت',
+    units_per_floor: 'تعداد واحد در طبقه',
+    build_type: 'نوع ساخت',
+    doc_type: 'نوع سند'
+  };
+  const GALLERY_FACTS_ORDER = ['year', 'units_per_floor', 'build_type', 'doc_type'];
+
   function galleryFactValue(fact) {
-    const value = `${fact.value}${fact.unit ? ' ' + fact.unit : ''}`.trim();
-    if (factCanonicalKey(fact.name, fact.label) !== 'year') return value;
-    const segment = buildYearSegment(fact);
-    if (segment === 'نوساز') return segment;
-    const aged = segment.match(/^([۰-۹]+) سال ساخت$/);
-    return aged ? `${aged[1]} ساله` : segment.replace(/^سال ساخت\s*/, '');
+    const canonical = factCanonicalKey(fact.name, fact.label);
+    const raw = `${fact.value}${fact.unit ? ' ' + fact.unit : ''}`.trim();
+    if (canonical === 'year') {
+      const segment = buildYearSegment(fact);
+      if (segment === 'نوساز') return segment;
+      const ageMatch = segment.match(/^([\d۰-۹]+)\s+سال(?:\s+ساخت)?$/);
+      return ageMatch ? `${ageMatch[1]} سال` : (segment || raw);
+    }
+    if (canonical === 'units_per_floor') {
+      if (/واحد/.test(raw)) return raw.replace(/\s*در طبقه\s*/, ' ').replace(/\s+/g, ' ').trim();
+      return `${raw} واحد`;
+    }
+    return raw;
   }
 
-  // مشخصات به شکل برچسب/مقدار، بدون تکرار عنوان و چیپ‌های بالای صفحه.
+  // مشخصات به شکل ردیف‌های برچسب/مقدار؛ فقط همین چهار عنوان نمایش داده می‌شوند.
   function galleryFactRows(card, facts) {
-    const titleEl = $('gallery-title');
-    const titleKey = plainText(titleEl ? titleEl.textContent : '');
-    const seen = new Set();
     const rows = [];
-    (facts || []).forEach((fact) => {
-      const canonical = factCanonicalKey(fact.name, fact.label);
-      if (SUMMARY_FACT_KEYS.has(canonical)) return;
-      const label = String(fact.label || fact.name || '').trim();
-      if (!label) return;
+    GALLERY_FACTS_ORDER.forEach((canonical) => {
+      const fact = (facts || []).find((item) => factCanonicalKey(item.name, item.label) === canonical);
+      if (!fact) return;
       const value = galleryFactValue(fact);
-      const valueKey = plainText(value);
-      if (!valueKey) return;
-      if (titleKey.includes(valueKey)) return;
-      const key = `${plainText(label)}|${valueKey}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      rows.push([label, value]);
+      if (!value || !plainText(value)) return;
+      rows.push([GALLERY_FACT_LABELS[canonical], value]);
     });
     return rows;
   }
@@ -2223,7 +2276,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const rows = galleryFactRows(card, facts);
       rows.forEach(([label, value]) => {
         const row = el('div', undefined, 'pd-fact');
-        row.append(el('b', value, 'pd-fact-value'), el('span', label, 'pd-fact-label'));
+        row.append(el('span', label, 'pd-fact-label'), el('b', value, 'pd-fact-value'));
         introEl.append(row);
       });
       introEl.classList.toggle('pd-facts', Boolean(rows.length));
@@ -2240,7 +2293,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         paragraphs = String(raw).split(/\n+/).map((part) => part.trim()).filter(Boolean);
       }
       // عنوان، مشخصات و جمله‌های تکراری داخل توضیحات دوباره نمایش داده نمی‌شوند.
-      paragraphs = uniqueDescription(paragraphs, card, facts);
+      const filtered = uniqueDescription(paragraphs, card, facts);
+      paragraphs = filtered.length ? filtered : paragraphs;
       paragraphs.forEach((part) => descEl.append(el('p', part)));
       // توضیح واقعی خالی است: بخش را مخفی کن، پیام جایگزین نفرست.
       const descSection = $('gallery-description-section');
@@ -2361,6 +2415,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     setSheetState('half', false);
     if (!imageLightbox.open) {
       imageLightbox.showModal();
+      window.requestAnimationFrame(() => fitListingFacts(imageLightbox));
       history.pushState({chatGallery:true}, '');
             const origin = opener && opener.closest ? opener.closest('.property-card') : null;
       const media = origin ? origin.querySelector('.property-card-media') : null;
@@ -2424,6 +2479,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         window.setTimeout(() => button.classList.remove('pop'), 400);
       }
       if (lightboxCard === card) updateGalleryLikeButton();
+      const campaignCodeForLike = campaignCodeFromLocation();
+      if (campaignCodeForLike && card.liked) {
+        try { await api(`c/${encodeURIComponent(campaignCodeForLike)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'like', property_code: card.code})}); } catch (e) { /* ignore */ }
+      }
       announce(card.liked ? 'به موارد پسندیده‌شده اضافه شد.' : 'پسندیدن لغو شد.');
     } catch (error) {
       notice('پسندیدن ثبت نشد؛ دوباره تلاش کن.');
@@ -2491,8 +2550,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     const mobileInput = $('visit-mobile');
     const noteInput = $('visit-note');
     const errorEl = $('visit-dialog-error');
-    if (nameInput) nameInput.value = ($('contact-name')?.value || '').trim();
-    if (mobileInput) mobileInput.value = normalizeMobile($('contact-mobile')?.value || '');
+    const stored = readStoredContact();
+    if (nameInput) nameInput.value = (($('contact-name')?.value || '').trim() || stored.name || '');
+    if (mobileInput) mobileInput.value = normalizeMobile($('contact-mobile')?.value || stored.mobile || '');
     if (noteInput) noteInput.value = readVisitNote(card);
     if (errorEl) errorEl.textContent = '';
   }
@@ -2567,6 +2627,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         if ($('contact-name')) $('contact-name').value = name;
         if ($('contact-mobile')) $('contact-mobile').value = mobile;
         storeContact(name, mobile);
+        void refreshStoryAccess(true);
+        void resumePendingStoryAction();
       }
       const done = await confirmVisitRequest(note);
       if (done) {
@@ -2611,6 +2673,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       });
       const payload = await response.json();
       showConfirmedVisit(payload.id);
+      const campaignCodeForVisit = campaignCodeFromLocation();
+      if (campaignCodeForVisit) {
+        try { await api(`c/${encodeURIComponent(campaignCodeForVisit)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'visit_request', property_code: card.code})}); } catch (e) { /* ignore */ }
+      }
       return true;
     } catch (error) {
       if (confirmationStarted) {
@@ -2736,24 +2802,33 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   // اندازه ثابت نیست، تا در هر عرضی یک خط بماند.
   function fitListingFacts(root) {
     const cells = Array.from((root || document).querySelectorAll(
-      '.property-card .listing-primary > span, .property-card .listing-meta > span'));
-    // خانه‌های پرمتن کمی پهن‌تر می‌شوند تا فونت لازم نباشد خیلی کوچک شود.
-    const lengths = cells.map((cell) => cell.textContent.trim().length);
-    const longest = Math.max(1, ...lengths);
-    cells.forEach((cell, index) => {
-      cell.style.flexGrow = String(Math.max(1, Math.min(2, lengths[index] / longest + .35)));
-    });
+      '.property-card .listing-primary > span, .property-card .listing-meta > span, #property-lightbox #gallery-summary .listing-primary > span'));
+    // هر ردیف جدا اندازه‌گیری می‌شود تا اندازه‌ها بین کارت و دیالوگ قاطی نشوند.
+    const rows = new Map();
     cells.forEach((cell) => {
-      cell.style.fontSize = '';
-      const base = parseFloat(getComputedStyle(cell).fontSize);
-      if (!base || !cell.clientWidth) return;
-      let size = base;
-      let guard = 0;
-      while (cell.scrollWidth > cell.clientWidth + 1 && size > 9 && guard < 60) {
-        size -= 0.4;
-        cell.style.fontSize = size.toFixed(2) + 'px';
-        guard += 1;
-      }
+      const parent = cell.parentElement;
+      if (!rows.has(parent)) rows.set(parent, []);
+      rows.get(parent).push(cell);
+    });
+    rows.forEach((group) => {
+      // خانه‌های پرمتن کمی پهن‌تر می‌شوند تا فونت لازم نباشد خیلی کوچک شود.
+      const lengths = group.map((cell) => cell.textContent.trim().length);
+      const longest = Math.max(1, ...lengths);
+      group.forEach((cell, index) => {
+        cell.style.flexGrow = String(Math.max(1, Math.min(2, lengths[index] / longest + .35)));
+      });
+      group.forEach((cell) => {
+        cell.style.fontSize = '';
+        const base = parseFloat(getComputedStyle(cell).fontSize);
+        if (!base || !cell.clientWidth) return;
+        let size = base;
+        let guard = 0;
+        while (cell.scrollWidth > cell.clientWidth + 1 && size > 9 && guard < 60) {
+          size -= 0.4;
+          cell.style.fontSize = size.toFixed(2) + 'px';
+          guard += 1;
+        }
+      });
     });
   }
 
@@ -2875,12 +2950,284 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     }
   }
 
+  async function ensureStoryAuth() {
+    try {
+      const response = await fetch('/api/ai-chat/story/access/me', {credentials: 'same-origin'});
+      const data = await response.json();
+      if (data && data.status === 'allowed') {
+        // confirm a valid story session exists
+        const check = await fetch('/api/ai-chat/story/access', {credentials: 'same-origin'});
+        const cdata = await check.json();
+        if (cdata && cdata.status === 'authenticated') return true;
+      }
+      if (data && data.status === 'verification_required') return openStoryAuthDialog(data.phone || '');
+    } catch (error) { /* fall through */ }
+    return false;
+  }
+
+  function openStoryAuthDialog(prefilledPhone) {
+    return new Promise((resolve) => {
+      const dialog = $('story-auth-dialog');
+      const codeRow = $('story-otp-row');
+      const codeInput = $('story-code');
+      const status = $('story-auth-status');
+      const verifyBtn = $('story-verify-otp');
+      const closeBtn = $('story-auth-close');
+      if (!dialog) { resolve(false); return; }
+      const phone = String(prefilledPhone || '').trim();
+      if (codeInput) codeInput.value = '';
+      if (codeRow) codeRow.hidden = true;
+      if (status) status.textContent = '';
+      const cleanup = () => {
+        if (verifyBtn) verifyBtn.onclick = null;
+        if (closeBtn) closeBtn.onclick = null;
+        try { dialog.close(); } catch (e) { /* ignore */ }
+      };
+      if (closeBtn) closeBtn.onclick = () => { cleanup(); resolve(false); };
+      const requestOtp = async () => {
+        if (status) status.textContent = '';
+        try {
+          const response = await fetch('/api/ai-chat/story/otp/request', {
+            method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({phone})
+          });
+          const data = await response.json();
+          if (data && data.status === 'needs_bale_connect') {
+            if (status) status.innerHTML = 'برای اتصال بله: <a href="' + String(data.connect_url || '') + '" target="_blank">کلیک کنید</a>';
+            return;
+          }
+          if (!response.ok) { if (status) status.textContent = (data && data.detail) || 'خطا'; return; }
+          if (codeRow) codeRow.hidden = false;
+          if (status) status.textContent = 'کد ارسال شد.';
+        } catch (error) { if (status) status.textContent = 'خطا در ارتباط'; }
+      };
+      if (verifyBtn) verifyBtn.onclick = async () => {
+        const code = String(codeInput ? codeInput.value : '').trim();
+        try {
+          const response = await fetch('/api/ai-chat/story/otp/verify', {
+            method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({phone, code})
+          });
+          if (!response.ok) { if (status) status.textContent = 'کد اشتباه یا منقضی است.'; return; }
+          await refreshStoryAccess(true);
+          cleanup();
+          resolve(true);
+        } catch (error) { if (status) status.textContent = 'خطا در ارتباط'; }
+      };
+      try { dialog.showModal(); } catch (e) { dialog.setAttribute('open', ''); }
+      void requestOtp();
+    });
+  }
+
+  async function createStory(card, cardEl) {
+    const authorized = await ensureStoryAuth();
+    if (!authorized) return;
+    const element = cardEl || (card && card.code ? document.querySelector('.property-card[data-card-code="' + String(card.code) + '"]') : null);
+    if (!element) { notice('کارت آگهی در دسترس نیست.'); return; }
+    element.classList.add('story-capturing');
+    let captured = null;
+    try {
+      if (typeof html2canvas !== 'function') { throw new Error('html2canvas missing'); }
+      captured = await html2canvas(element, {scale: 2, useCORS: true, allowTaint: true, backgroundColor: null});
+    } catch (error) {
+      element.classList.remove('story-capturing');
+      notice('ساخت استوری ناموفق بود.');
+      try { await fetch('/api/ai-chat/story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'failure'})}); } catch (e) { /* ignore */ }
+      return;
+    }
+    element.classList.remove('story-capturing');
+    try {
+      const out = document.createElement('canvas');
+      out.width = 1080; out.height = 1920;
+      const ctx = out.getContext('2d');
+      ctx.fillStyle = (window.getComputedStyle(document.body).backgroundColor) || '#000000';
+      ctx.fillRect(0, 0, 1080, 1920);
+      const scale = Math.min(1080 / captured.width, 1920 / captured.height);
+      const w = captured.width * scale;
+      const h = captured.height * scale;
+      ctx.drawImage(captured, (1080 - w) / 2, (1920 - h) / 2, w, h);
+      const dataUrl = out.toDataURL('image/png');
+      try { await fetch('/api/ai-chat/story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'success'})}); } catch (e) { /* ignore */ }
+      showStoryPreview(card, dataUrl);
+    } catch (error) {
+      notice('ساخت استوری ناموفق بود.');
+    }
+  }
+
+  function showStoryPreview(card, dataUrl) {
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#fff;border-radius:12px;max-width:420px;width:100%;padding:16px;max-height:90vh;overflow:auto;';
+    const img = document.createElement('img');
+    img.src = dataUrl;
+    img.style.cssText = 'width:100%;border-radius:8px;display:block;margin-bottom:12px;';
+    box.appendChild(img);
+    const download = document.createElement('a');
+    download.href = dataUrl;
+    download.download = 'story-' + String(card && card.code || 'card') + '.png';
+    download.textContent = 'دریافت تصویر';
+    download.style.cssText = 'display:inline-block;margin-bottom:12px;padding:8px 12px;border:1px solid #ccc;border-radius:8px;text-decoration:none;';
+    box.appendChild(download);
+    const normalBtn = document.createElement('button');
+    normalBtn.textContent = 'ساخت لینک معمولی';
+    normalBtn.style.cssText = 'display:block;width:100%;margin-bottom:8px;padding:10px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
+    box.appendChild(normalBtn);
+    const similarBtn = document.createElement('button');
+    similarBtn.textContent = 'ساخت لینک همراه فایل‌های مشابه';
+    similarBtn.style.cssText = 'display:block;width:100%;margin-bottom:8px;padding:10px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
+    box.appendChild(similarBtn);
+    const result = document.createElement('div');
+    result.style.cssText = 'margin-top:12px;';
+    box.appendChild(result);
+    const close = document.createElement('button');
+    close.textContent = 'بستن';
+    close.style.cssText = 'display:block;width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;margin-top:8px;';
+    close.onclick = () => overlay.remove();
+    box.appendChild(close);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+
+    async function createLink(linkType, similarCodes) {
+      try {
+        const response = await fetch('/api/ai-chat/story-links', {
+          method: 'POST', credentials: 'same-origin',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({primary_code: String(card && card.code || ''), link_type: linkType, similar_codes: similarCodes || []})
+        });
+        const data = await response.json();
+        if (!response.ok) { result.textContent = (data && data.detail) || 'خطا'; return; }
+        const url = location.origin + data.url;
+        result.innerHTML = '';
+        const input = document.createElement('input');
+        input.value = url; input.readOnly = true; input.style.cssText = 'width:100%;padding:8px;margin-bottom:8px;';
+        result.appendChild(input);
+        const copy = document.createElement('button');
+        copy.textContent = 'کپی لینک';
+        copy.style.cssText = 'padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
+        copy.onclick = () => { try { navigator.clipboard.writeText(url); notice('لینک کپی شد.'); } catch (e) { notice('کپی نشد.'); } };
+        result.appendChild(copy);
+      } catch (e) { result.textContent = 'خطا در ارتباط'; }
+    }
+
+    normalBtn.onclick = () => createLink('normal', []);
+
+    similarBtn.onclick = () => {
+      // show similar builder
+      box.innerHTML = '';
+      box.appendChild(img);
+      const title = document.createElement('div');
+      title.textContent = 'فایل‌های مشابه';
+      title.style.cssText = 'font-weight:bold;margin-bottom:8px;';
+      box.appendChild(title);
+      const input = document.createElement('input');
+      input.placeholder = 'کد آگهی';
+      input.style.cssText = 'width:70%;padding:8px;margin-left:4px;';
+      box.appendChild(input);
+      const counter = document.createElement('div');
+      counter.style.cssText = 'margin:8px 0;font-size:12px;';
+      box.appendChild(counter);
+      const addBtn = document.createElement('button');
+      addBtn.textContent = 'افزودن';
+      addBtn.style.cssText = 'padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
+      box.appendChild(addBtn);
+      const list = document.createElement('div');
+      list.style.cssText = 'margin:12px 0;';
+      box.appendChild(list);
+      const createBtn = document.createElement('button');
+      createBtn.textContent = 'ساخت لینک';
+      createBtn.style.cssText = 'display:block;width:100%;padding:10px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;margin-top:8px;';
+      box.appendChild(createBtn);
+      box.appendChild(result);
+      const back = document.createElement('button');
+      back.textContent = 'بازگشت';
+      back.style.cssText = 'display:block;width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;margin-top:8px;';
+      back.onclick = () => overlay.remove();
+      box.appendChild(back);
+
+      const selected = []; // {code, card}
+      function updateCounter() {
+        counter.textContent = selected.length + ' آگهی از ۲۰ آگهی';
+      }
+      function renderList() {
+        list.innerHTML = '';
+        selected.forEach((item, idx) => {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:8px;border:1px solid #eee;border-radius:8px;';
+          const thumb = document.createElement('img');
+          thumb.src = (item.card && item.card.image) || '';
+          thumb.style.cssText = 'width:48px;height:48px;object-fit:cover;border-radius:6px;';
+          row.appendChild(thumb);
+          const info = document.createElement('div');
+          info.style.cssText = 'flex:1;font-size:12px;';
+          info.textContent = (item.card && (item.card.title || '')) + ' | ' + (item.card && item.card.code) + ' | ' + (item.card && item.card.price) + ' | ' + (item.card && item.card.space);
+          row.appendChild(info);
+          const up = document.createElement('button');
+          up.textContent = '↑';
+          up.style.cssText = 'padding:4px 8px;border:0;border-radius:6px;background:#555;color:#fff;cursor:pointer;';
+          up.onclick = () => { if (idx > 0) { const t = selected[idx-1]; selected[idx-1] = selected[idx]; selected[idx] = t; renderList(); } };
+          row.appendChild(up);
+          const down = document.createElement('button');
+          down.textContent = '↓';
+          down.style.cssText = 'padding:4px 8px;border:0;border-radius:6px;background:#555;color:#fff;cursor:pointer;';
+          down.onclick = () => { if (idx < selected.length-1) { const t = selected[idx+1]; selected[idx+1] = selected[idx]; selected[idx] = t; renderList(); } };
+          row.appendChild(down);
+          const remove = document.createElement('button');
+          remove.textContent = 'حذف';
+          remove.style.cssText = 'padding:4px 8px;border:0;border-radius:6px;background:#c00;color:#fff;cursor:pointer;';
+          remove.onclick = () => { selected.splice(idx, 1); renderList(); };
+          row.appendChild(remove);
+          list.appendChild(row);
+        });
+        updateCounter();
+      }
+      addBtn.onclick = async () => {
+        if (selected.length >= 20) { notice('حداکثر ۲۰ آگهی مجاز است.'); return; }
+        const code = String(input.value || '').trim().replace(/[۰-۹]/g, d => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, d => String.fromCharCode(d.charCodeAt(0) - 1584));
+        if (!/^[0-9]{1,32}$/.test(code)) { notice('کد نامعتبر است.'); return; }
+        if (code === String(card && card.code)) { notice('کد اصلی پذیرفته نمی‌شود.'); return; }
+        if (selected.some(x => x.code === code)) { notice('کد تکراری است.'); return; }
+        try {
+          const response = await fetch('/ai-chat/shared/' + encodeURIComponent(code), {credentials: 'same-origin'});
+          if (!response.ok) { notice('آگهی نامعتبر یا منقضی است.'); return; }
+          const payload = await response.json();
+          if (!payload || payload.publication_state === 'unpublished') { notice('آگهی نامعتبر یا منقضی است.'); return; }
+          selected.push({code, card: payload});
+          input.value = '';
+          renderList();
+        } catch (e) { notice('خطا در ارتباط'); }
+      };
+      createBtn.onclick = () => {
+        if (!selected.length) { notice('حداقل یک فایل مشابه لازم است.'); return; }
+        createLink('similar', selected.map(x => x.code));
+      };
+    };
+  }
+
   function sharedCodeFromLocation() {
     const fromPath = location.pathname.match(/\/a\/([0-9]{1,32})\/?$/);
     if (fromPath) return fromPath[1];
     try {
       const q = new URLSearchParams(location.search).get('ad');
       return q && /^[0-9]{1,32}$/.test(q) ? q : '';
+    } catch (e) { return ''; }
+  }
+
+  function storyLinkFromLocation() {
+    const fromPath = location.pathname.match(/\/s\/([A-Za-z0-9_-]{10,64})\/?$/);
+    if (fromPath) return fromPath[1];
+    try {
+      const q = new URLSearchParams(location.search).get('story');
+      return q && /^[A-Za-z0-9_-]{10,64}$/.test(q) ? q : '';
+    } catch (e) { return ''; }
+  }
+
+  function campaignCodeFromLocation() {
+    try {
+      const q = new URLSearchParams(location.search).get('c') || new URLSearchParams(location.search).get('campaign');
+      return q && /^[A-Za-z0-9_-]{6,40}$/.test(q) ? q : '';
     } catch (e) { return ''; }
   }
 
@@ -2990,6 +3337,187 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       });
     } catch (error) {
       notice(error.message || 'این آگهی در دسترس نیست.');
+    }
+  }
+
+  async function openCampaign(id) {
+    const clean = String(id || '').trim();
+    if (!/^[A-Za-z0-9_-]{6,40}$/.test(clean)) return;
+    try {
+      const response = await api(`c/${encodeURIComponent(clean)}/data`);
+      const data = await response.json();
+      let message;
+      if (!data || !data.ok) {
+        let text = 'در حال حاضر امکان نمایش فایل‌ها نیست؛ لطفاً بعداً دوباره تلاش کنید.';
+        if (data && data.state === 'disabled') text = 'این کمپین در حال حاضر غیرفعال است.';
+        else if (data && data.state === 'not_found') text = 'لینک کمپین معتبر نیست.';
+        else if (data && data.state === 'unavailable') text = 'در حال حاضر امکان نمایش فایل‌ها نیست؛ لطفاً بعداً دوباره تلاش کنید.';
+        message = {id: 'campaign-' + clean, role: 'assistant', content: text, _campaign: true, _campaignId: clean};
+      } else {
+        const title = data.title || 'فایل‌های پیشنهادی';
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        const count = (typeof data.count === 'number') ? data.count : rows.length;
+        if (!rows.length) {
+          let text = 'فایلی برای نمایش آماده نیست.';
+          if (data.cache_state === 'preparing') text = 'دریافت فایل‌های این کمپین در حال انجام است؛ چند دقیقه دیگر دوباره سر بزنید.';
+          message = {id: 'campaign-' + clean, role: 'assistant', content: title + '\n' + text, _campaign: true, _campaignId: clean};
+        } else {
+          message = {id: 'campaign-' + clean, role: 'assistant', content: title + '\n' + count + ' فایل', cards: rows, _campaign: true, _campaignId: clean, _campaignTitle: title};
+          campaignMessages.set(clean, message);
+          campaignOnlyMode = true;
+          try { await api(`c/${encodeURIComponent(clean)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'view'})}); } catch (e) { /* ignore */ }
+        }
+      }
+      messages = [message];
+      list.replaceChildren();
+      nodes.clear();
+      const node = el('article', undefined, 'message assistant');
+      node.dataset.id = message.id;
+      const author = el('div', undefined, 'author');
+      author.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+      node.append(author, el('div', undefined, 'content'));
+      list.append(node);
+      nodes.set(message.id, node);
+      render(message);
+      hidePageLoader();
+      window.requestAnimationFrame(() => {
+        const item = node.querySelector('.property-card');
+        if (item) item.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
+      });
+    } catch (error) {
+      notice(error.message || 'فایل‌های کمپین در دسترس نیست.');
+    }
+  }
+
+  async function openStoryLink(id) {
+    const clean = String(id || '').trim();
+    if (!/^[A-Za-z0-9_-]{10,64}$/.test(clean)) return;
+    try {
+      const response = await api('story-links/' + encodeURIComponent(clean));
+      const data = await response.json();
+      if (!data) throw new Error('لینک معتبر نیست.');
+      if (data.expired && !data.card) {
+        const similarCodes = Array.isArray(data.similar_codes) ? data.similar_codes : [];
+        const follow = {id: 'story-expired-' + clean, role: 'assistant', content: 'این ملک در حال حاضر در دسترس نیست، اما می‌تونم برای پیدا کردن خونه‌ای مشابه کمکت کنم.', _storyLink: true};
+        messages = [follow]; list.replaceChildren(); nodes.clear();
+        const node = el('article', undefined, 'message assistant'); node.dataset.id = follow.id;
+        const author = el('div', undefined, 'author'); author.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+        node.append(author, el('div', undefined, 'content')); list.append(node); nodes.set(follow.id, node); render(follow); hidePageLoader();
+        const content = node.querySelector('.content');
+        if (similarCodes.length) {
+          const b = document.createElement('button'); b.textContent = 'مشاهده فایل‌های مشابه'; b.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
+          b.onclick = async () => {
+            if (!(await ensureContactForSimilar(data.primary_code))) return;
+            for (const code of similarCodes) {
+              try {
+                const r = await api('shared/' + encodeURIComponent(code)); const card = await r.json();
+                if (card && card.code && card.publication_state !== 'unpublished') {
+                  const m = {id: 'story-similar-' + clean + '-' + code, role: 'assistant', content: '', cards: [card], _storySimilar: true};
+                  messages.push(m); const n = el('article', undefined, 'message assistant'); n.dataset.id = m.id;
+                  const a = el('div', undefined, 'author'); a.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+                  n.append(a, el('div', undefined, 'content')); list.append(n); nodes.set(m.id, n); render(m);
+                }
+              } catch (e) { /* ignore */ }
+            }
+          };
+          content.appendChild(b);
+        }
+        const b2 = document.createElement('button'); b2.textContent = 'شروع جست‌وجوی ملک'; b2.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
+        b2.onclick = () => { if (contactRequired) openContactDialog(); else send('جستجو'); };
+        content.appendChild(b2);
+        return;
+      }
+      storyLinkId = clean;
+      storyLinkData = data;
+      const message = {id: 'story-link-' + clean, role: 'assistant', content: '', cards: [data.card], _storyLink: true, _storyLinkType: data.link_type};
+      messages = [message];
+      list.replaceChildren();
+      nodes.clear();
+      const node = el('article', undefined, 'message assistant shared-ad-message');
+      node.dataset.id = message.id;
+      const author = el('div', undefined, 'author');
+      author.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+      node.append(author, el('div', undefined, 'content'));
+      list.append(node);
+      nodes.set(message.id, node);
+      render(message);
+      hidePageLoader();
+      await adoptSharedCard(data.card);
+      const followId = 'story-follow-' + clean;
+      const followText = data.link_type === 'similar'
+        ? 'چند تا خونه مشابه این مورد هم برات در نظر گرفتیم که شاید بیشتر به سلیقه‌ات بخوره. دوست داری اون‌ها رو هم ببینی؟'
+        : 'این خونه به چیزی که دنبالش هستی نزدیکه؟';
+      const follow = {id: followId, role: 'assistant', content: followText, _storyLink: true};
+      messages.push(follow);
+      const node2 = el('article', undefined, 'message assistant');
+      node2.dataset.id = follow.id;
+      const author2 = el('div', undefined, 'author');
+      author2.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+      node2.append(author2, el('div', undefined, 'content'));
+      list.append(node2);
+      nodes.set(follow.id, node2);
+      render(follow);
+      const content = node2.querySelector('.content');
+      if (data.link_type === 'similar') {
+        const b1 = document.createElement('button');
+        b1.textContent = 'بله، فایل‌های مشابه رو ببینم';
+        b1.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
+        b1.onclick = async () => {
+          if (!(await ensureContactForSimilar(data.primary_code))) return;
+          let freshCodes = data.similar_codes || [];
+          try {
+            const r = await api('story-links/' + encodeURIComponent(clean));
+            const fresh = await r.json();
+            if (fresh && Array.isArray(fresh.similar_codes)) freshCodes = fresh.similar_codes;
+          } catch (e) { /* ignore */ }
+          for (const code of freshCodes) {
+            try {
+              const r = await api('shared/' + encodeURIComponent(code));
+              const card = await r.json();
+              if (card && card.code) {
+                const m = {id: 'story-similar-' + clean + '-' + code, role: 'assistant', content: '', cards: [card], _storySimilar: true};
+                messages.push(m);
+                const n = el('article', undefined, 'message assistant');
+                n.dataset.id = m.id;
+                const a = el('div', undefined, 'author');
+                a.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+                n.append(a, el('div', undefined, 'content'));
+                list.append(n);
+                nodes.set(m.id, n);
+                render(m);
+              }
+            } catch (e) { /* ignore */ }
+          }
+        };
+        content.appendChild(b1);
+        const b2 = document.createElement('button');
+        b2.textContent = 'می‌خوام جست‌وجوی خودم رو انجام بدم';
+        b2.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
+        b2.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'send', text:'جستجو'}); openContactDialog(); } else send('جستجو'); };
+        content.appendChild(b2);
+      } else {
+        const visitBtn = document.createElement('button');
+        visitBtn.textContent = 'می‌خوام بازدید کنم';
+        visitBtn.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
+        visitBtn.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'visit', code: String(card && card.code || '')}); openContactDialog(); } else openVisitDialog(card); };
+        content.appendChild(visitBtn);
+        const otherBtn = document.createElement('button');
+        otherBtn.textContent = 'دوست دارم خونه‌های دیگه‌ای هم ببینم';
+        otherBtn.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
+        otherBtn.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'send', text:'دوست دارم خونه‌های دیگه‌ای هم ببینم'}); openContactDialog(); } else send('دوست دارم خونه‌های دیگه‌ای هم ببینم'); };
+        content.appendChild(otherBtn);
+        const diffBtn = document.createElement('button');
+        diffBtn.textContent = 'دنبال یه خونه متفاوت هستم';
+        diffBtn.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
+        diffBtn.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'send', text:'دنبال یه خونه متفاوت هستم'}); openContactDialog(); } else send('دنبال یه خونه متفاوت هستم'); };
+        content.appendChild(diffBtn);
+      }
+      window.requestAnimationFrame(() => {
+        const item = node.querySelector('.property-card');
+        if (item) item.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
+      });
+    } catch (error) {
+      notice(error.message || 'این لینک در دسترس نیست.');
     }
   }
 
@@ -3141,13 +3669,34 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const details = el('button', hasPhotos ? 'دیدن تصاویر' : 'جزئیات آگهی', 'listing-open');
       if (hasPhotos) details.prepend(icon('photo'));
       details.type = 'button';
-      const shareBtn = el('button', undefined, 'share-card-btn share-card-icon-btn');
-      shareBtn.type = 'button';
-      shareBtn.setAttribute('aria-label', 'اشتراک‌گذاری آگهی');
-      shareBtn.title = 'اشتراک‌گذاری آگهی';
-      shareBtn.append(icon('share'));
-      shareBtn.addEventListener('click', (event) => { event.stopPropagation(); shareProperty(card, shareBtn); });
-      media.append(shareBtn);
+      const menuBtn = el('button', undefined, 'share-card-btn share-card-icon-btn card-menu-btn');
+      menuBtn.type = 'button';
+      menuBtn.setAttribute('aria-label', 'منوی آگهی');
+      menuBtn.title = 'منو';
+      menuBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+      const cardMenu = el('div', undefined, 'card-action-menu');
+      cardMenu.hidden = true;
+      const shareItem = el('button', 'اشتراک‌گذاری', 'card-action-menu-item');
+      const storyItem = storyAccessAllowed ? el('button', 'ساخت استوری', 'card-action-menu-item') : null;
+      if (storyItem) cardMenu.append(storyItem, shareItem);
+      else cardMenu.append(shareItem);
+      menuBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const willOpen = cardMenu.hidden;
+        document.querySelectorAll('.card-action-menu').forEach((m) => { m.hidden = true; });
+        cardMenu.hidden = !willOpen;
+      });
+      if (storyItem) storyItem.addEventListener('click', (event) => {
+        event.stopPropagation();
+        cardMenu.hidden = true;
+        createStory(card, item);
+      });
+      shareItem.addEventListener('click', (event) => {
+        event.stopPropagation();
+        cardMenu.hidden = true;
+        shareProperty(card, shareItem);
+      });
+      media.append(menuBtn, cardMenu);
       actions.append(details);
       const hasNextProperty = Array.isArray(message._buttons)
         && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)
@@ -4200,7 +4749,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       // Shared-ad link: the visitor sees the one card and its details
       // first. The contact dialog must not cover them; it still appears
       // for normal chat use (choice buttons stay disabled until then).
-      if (!sharedCodeFromLocation()) {
+      if (!sharedCodeFromLocation() && !campaignCodeFromLocation() && !storyLinkFromLocation()) {
         const savedContact = readStoredContact();
         if (savedContact.name && savedContact.mobile) autoRegisterContact();
         else openContactDialog();
@@ -4220,6 +4769,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         ? messages.filter((m) => String(m.id).startsWith('shared-similar-') || m.id === kept.id)
         : [...messages.filter((m) => m.id !== kept.id), kept];
       if (sharedOnlyMode && kept && !messages.some((m) => m.id === kept.id)) messages = [kept];
+    }
+    const campaignCode = campaignCodeFromLocation();
+    if (campaignCode) {
+      const kept = campaignMessages.get(campaignCode);
+      if (kept) messages = campaignOnlyMode
+        ? messages.filter((m) => m.id === kept.id)
+        : [...messages.filter((m) => m.id !== kept.id), kept];
+      if (campaignOnlyMode && kept && !messages.some((m) => m.id === kept.id)) messages = [kept];
     }
     const activeIds = new Set(
       messages.map((message) => message.id)
@@ -4323,6 +4880,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const state = await response.json();
 
       sync(state);
+      void refreshStoryAccess(true);
+      if (!contactRequired) void resumePendingStoryAction();
 
       ready = true;
       hidePageLoader();
@@ -4398,6 +4957,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         });
         storeContact(name, mobile);
         await load();
+        void refreshStoryAccess(true);
+        void resumePendingStoryAction();
         const sharedCodeAfterContact = sharedCodeFromLocation();
         if (sharedCodeAfterContact) await adoptSharedCard(sharedAdMessages.get(sharedCodeAfterContact));
         closeContactDialog();
@@ -5011,6 +5572,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         autoContactState = 'done';
         return load();
       })
+      .then(() => { void refreshStoryAccess(true); if (!contactRequired) void resumePendingStoryAction(); })
       .catch(() => {
         // Silent registration can fail transiently (the server also
         // rejects a contact posted against a just-deleted session).
@@ -5146,16 +5708,46 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const data = await response.json();
       const request = data && data.request;
       if (request) {
-        blocks.push(el('h3', 'بازدید ثبت شده', 'tab-subtitle'));
-        blocks.push(tabRow('وضعیت', VISIT_STATUS_LABELS[request.status] || 'ثبت شد'));
-        blocks.push(tabRow('تعداد فایل', faDigits(request.items || 0)));
+        const card = el('div', undefined, 'visit-request-card');
+        card.append(el('h3', 'بازدید ثبت شده', 'visit-request-title'));
+        card.append(tabRow('وضعیت', VISIT_STATUS_LABELS[request.status] || 'ثبت شد'));
+        card.append(tabRow('تعداد فایل', faDigits(request.items || 0)));
         const created = Number(request.created_at) * 1000;
         if (created) {
-          blocks.push(tabRow('تاریخ ثبت', faDigits(new Date(created).toLocaleDateString('fa-IR'))));
+          card.append(tabRow('تاریخ ثبت', faDigits(new Date(created).toLocaleDateString('fa-IR'))));
         }
+        blocks.push(card);
       }
     } catch (_) { /* وضعیت بازدید در دسترس نیست؛ هیستوری نمایش داده می‌شود */ }
     box.replaceChildren(...blocks);
+  }
+
+  async function renderCampaignsPanel() {
+    const box = $('campaign-list');
+    if (!box) return;
+    box.replaceChildren();
+    try {
+      const response = await api('campaigns');
+      const data = await response.json();
+      const items = Array.isArray(data && data.items) ? data.items : [];
+      if (!items.length) {
+        box.append(el('p', 'کمپین فعالی وجود ندارد.', 'tab-empty'));
+        return;
+      }
+      items.forEach((item) => {
+        const card = el('div', undefined, 'tab-card');
+        card.append(el('b', item.title || 'کمپین', 'tab-card-title'));
+        if (item.description) card.append(el('p', item.description, 'tab-card-sub'));
+        card.append(el('p', (item.count || 0) + ' فایل', 'tab-card-sub'));
+        const btn = el('button', 'btn small', 'مشاهده آگهی‌ها');
+        btn.type = 'button';
+        btn.addEventListener('click', () => { void openCampaign(item.short_id); });
+        card.append(btn);
+        box.append(card);
+      });
+    } catch (e) {
+      box.append(el('p', 'کمپین‌ها در دسترس نیستند.', 'tab-empty'));
+    }
   }
 
   function setTab(next) {
@@ -5173,6 +5765,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     });
     const appEl = document.querySelector('.app');
     if (appEl) appEl.classList.toggle('tabs-open', active !== 'chat');
+    if (active === 'campaigns') renderCampaignsPanel();
     if (active === 'visits') renderHistoryPanel();
     if (active === 'profile') renderProfilePanel();
     if (active === 'chat' && follow) bottom();
@@ -5360,9 +5953,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
      شروع برنامه
      --------------------------------------------------------- */
 
+  loadPendingStoryAction();
   resizeInput();
   load().finally(() => {
     const sharedCode = sharedCodeFromLocation();
+    const campaignCode = campaignCodeFromLocation();
+    const storyCode = storyLinkFromLocation();
     if (sharedCode) void openSharedAd(sharedCode);
+    else if (campaignCode) void openCampaign(campaignCode);
+    else if (storyCode) void openStoryLink(storyCode);
   });
 })();

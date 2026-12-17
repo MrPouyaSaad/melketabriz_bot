@@ -412,6 +412,31 @@ def confirm_visit_selections(token: str = Depends(customer_session)):
         if detail.get("status") != "found" or not specs.get("is_published"):
             raise HTTPException(409, "property_not_available")
     result = invoke(crm.confirm_visit_selections, token)
+<<<<<<< HEAD
+=======
+    # Transfer source campaign id to CRM (best effort, never breaks visit request).
+    try:
+        campaign_id = chat._campaign_short_id(request.cookies.get(chat.CAMPAIGN_COOKIE, "")) or \
+            chat._campaign_short_id(request.query_params.get("c", "")) or \
+            chat._campaign_short_id(request.query_params.get("campaign", ""))
+        if campaign_id:
+            from core.ai_chat_crm_campaigns import CampaignService
+            from core.db import engine as panel_engine
+            visitor_token = request.cookies.get(chat.VISITOR_COOKIE, "")
+            CampaignService(panel_engine, env=os.environ).record_event(
+                campaign_id, "visit_request", visitor_token=visitor_token,
+                session_token=token if len(token) == 43 else "",
+            )
+    except Exception:
+        pass
+    # Transfer story link attribution (best effort) if available.
+    try:
+        cookie_name = getattr(chat, "STORY_LINK_COOKIE", None)
+        story_link_id = cookie_name and request.cookies.get(cookie_name, "")
+        if story_link_id and hasattr(crm, "record_story_visit_attribution"):
+            invoke(crm.record_story_visit_attribution, token, result.get("id"), story_link_id)
+    except Exception:
+        pass
     return {**result, "selections": []}
 
 

@@ -3126,6 +3126,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       input.placeholder = 'کد آگهی';
       input.style.cssText = 'width:70%;padding:8px;margin-left:4px;';
       box.appendChild(input);
+      const counter = document.createElement('div');
+      counter.style.cssText = 'margin:8px 0;font-size:12px;';
+      box.appendChild(counter);
       const addBtn = document.createElement('button');
       addBtn.textContent = 'افزودن';
       addBtn.style.cssText = 'padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
@@ -3145,6 +3148,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       box.appendChild(back);
 
       const selected = []; // {code, card}
+      function updateCounter() {
+        counter.textContent = selected.length + ' آگهی از ۲۰ آگهی';
+      }
       function renderList() {
         list.innerHTML = '';
         selected.forEach((item, idx) => {
@@ -3156,8 +3162,18 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           row.appendChild(thumb);
           const info = document.createElement('div');
           info.style.cssText = 'flex:1;font-size:12px;';
-          info.textContent = (item.card && (item.card.title || '')) + ' | ' + (item.card && item.card.code) + ' | ' + (item.card && item.card.price);
+          info.textContent = (item.card && (item.card.title || '')) + ' | ' + (item.card && item.card.code) + ' | ' + (item.card && item.card.price) + ' | ' + (item.card && item.card.space);
           row.appendChild(info);
+          const up = document.createElement('button');
+          up.textContent = '↑';
+          up.style.cssText = 'padding:4px 8px;border:0;border-radius:6px;background:#555;color:#fff;cursor:pointer;';
+          up.onclick = () => { if (idx > 0) { const t = selected[idx-1]; selected[idx-1] = selected[idx]; selected[idx] = t; renderList(); } };
+          row.appendChild(up);
+          const down = document.createElement('button');
+          down.textContent = '↓';
+          down.style.cssText = 'padding:4px 8px;border:0;border-radius:6px;background:#555;color:#fff;cursor:pointer;';
+          down.onclick = () => { if (idx < selected.length-1) { const t = selected[idx+1]; selected[idx+1] = selected[idx]; selected[idx] = t; renderList(); } };
+          row.appendChild(down);
           const remove = document.createElement('button');
           remove.textContent = 'حذف';
           remove.style.cssText = 'padding:4px 8px;border:0;border-radius:6px;background:#c00;color:#fff;cursor:pointer;';
@@ -3165,9 +3181,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           row.appendChild(remove);
           list.appendChild(row);
         });
+        updateCounter();
       }
       addBtn.onclick = async () => {
-        const code = String(input.value || '').trim();
+        if (selected.length >= 20) { notice('حداکثر ۲۰ آگهی مجاز است.'); return; }
+        const code = String(input.value || '').trim().replace(/[۰-۹]/g, d => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, d => String.fromCharCode(d.charCodeAt(0) - 1584));
         if (!/^[0-9]{1,32}$/.test(code)) { notice('کد نامعتبر است.'); return; }
         if (code === String(card && card.code)) { notice('کد اصلی پذیرفته نمی‌شود.'); return; }
         if (selected.some(x => x.code === code)) { notice('کد تکراری است.'); return; }
@@ -3446,7 +3464,13 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         b1.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
         b1.onclick = async () => {
           if (!(await ensureContactForSimilar(data.primary_code))) return;
-          for (const code of (data.similar_codes || [])) {
+          let freshCodes = data.similar_codes || [];
+          try {
+            const r = await api('story-links/' + encodeURIComponent(clean));
+            const fresh = await r.json();
+            if (fresh && Array.isArray(fresh.similar_codes)) freshCodes = fresh.similar_codes;
+          } catch (e) { /* ignore */ }
+          for (const code of freshCodes) {
             try {
               const r = await api('shared/' + encodeURIComponent(code));
               const card = await r.json();

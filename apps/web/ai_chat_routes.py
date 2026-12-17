@@ -1964,6 +1964,8 @@ async def story_link_create(request: Request):
             continue
         deduped.append(c)
     similar_codes = deduped
+    if len(similar_codes) > 20:
+        raise HTTPException(422, "حداکثر ۲۰ فایل مشابه مجاز است.")
     if link_type == "similar" and not similar_codes:
         raise HTTPException(422, "حداقل یک فایل مشابه لازم است.")
     # auth
@@ -2032,9 +2034,19 @@ async def story_link_data(request: Request, link_id: str):
             _property_details_cache[link["primary_code"]] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
     expired = (not payload) or payload.get("publication_state") == "unpublished"
     similar_codes = link["similar_codes"] if link["link_type"] == "similar" else []
+    # Gate similar codes behind contact registration.
+    token = request.cookies.get(COOKIE, "") or request.cookies.get("advisor24_org_chat_session", "")
+    contact_required = True
+    if len(token) == 43:
+        try:
+            status = await db_call("contact_status", token, workspace)
+            contact_required = bool(status.get("contact_required"))
+        except Exception:
+            contact_required = True
+    if contact_required:
+        similar_codes = []
     if expired and not similar_codes:
         raise HTTPException(404, "این ملک در حال حاضر در دسترس نیست.")
-    if expired:
         return JSONResponse({
             "ok": True,
             "link_id": link["link_id"],

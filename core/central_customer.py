@@ -1264,6 +1264,15 @@ class CentralCRM(ChatCRM):
             return db.execute("SELECT 1 FROM chat_central_visit_groups WHERE workspace=? AND conversation_id=? LIMIT 1",
                               (CENTRAL_WORKSPACE, conversation["id"])).fetchone() is not None
 
+    def record_story_visit_attribution(self, token, visit_id, story_link_id):
+        with self.transaction() as db:
+            conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
+            customer_id = conversation["customer_id"]
+            self._activity(db, CENTRAL_WORKSPACE, "customer", "story_visit_attribution",
+                           customer=customer_id, conversation=conversation["id"],
+                           visit_id=visit_id, story_link_id=story_link_id)
+            return {"ok": True}
+
     def latest_visit_request(self, token):
         with self.transaction(write=False) as db:
             conversation = self._conversation(db, token, CENTRAL_WORKSPACE)

@@ -442,6 +442,13 @@ def confirm_visit_selections(token: str = Depends(customer_session)):
             )
     except Exception:
         pass
+    # Transfer story link attribution (best effort).
+    try:
+        story_link_id = chat.STORY_LINK_COOKIE and request.cookies.get(chat.STORY_LINK_COOKIE, "")
+        if story_link_id:
+            invoke(crm.record_story_visit_attribution, token, result.get("id"), story_link_id)
+    except Exception:
+        pass
     return {**result, "selections": []}
 
 

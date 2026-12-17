@@ -1707,6 +1707,7 @@ async def message(request: Request):
 # Story capability access endpoints (shared with CRM superadmin allowlist)
 # ---------------------------------------------------------------------------
 STORY_SESSION_COOKIE = "advisor24_story_session"
+STORY_LINK_COOKIE = "advisor24_story_link"
 
 
 def _story_engine():
@@ -1933,3 +1934,110 @@ async def story_event(request: Request):
     await run_in_threadpool(record_event, eng, sess["phone"], sess["bale_user_id"],
                             property_code, action, result, ip, now)
     return JSONResponse({"ok": True}, headers=HEADERS)
+
+
+@router.post("/api/ai-chat/story-links")
+async def story_link_create(request: Request):
+    check_origin(request)
+    workspace, _, cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    await limit(request, "story-link-create", 30, 60)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    primary_code = str((data or {}).get("primary_code") or "").strip()
+    if not re.fullmatch(r"[0-9]{1,32}", primary_code):
+        raise HTTPException(422, "کد فایل معتبر نیست.")
+    link_type = str((data or {}).get("link_type") or "normal").strip()
+    if link_type not in {"normal", "similar"}:
+        link_type = "normal"
+    similar_codes = (data or {}).get("similar_codes") or []
+    if not isinstance(similar_codes, list):
+        similar_codes = []
+    similar_codes = [str(x).strip() for x in similar_codes if re.fullmatch(r"[0-9]{1,32}", str(x).strip())]
+    # de-dupe preserving order, exclude primary
+    deduped = []
+    for c in similar_codes:
+        if c == primary_code or c in deduped:
+            continue
+        deduped.append(c)
+    similar_codes = deduped
+    if link_type == "similar" and not similar_codes:
+        raise HTTPException(422, "حداقل یک فایل مشابه لازم است.")
+    # auth
+    from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, session_validate
+    eng = _story_engine()
+    await run_in_threadpool(ensure_schema, eng)
+    token = request.cookies.get(STORY_SESSION_COOKIE, "")
+    sess = None
+    if len(token) >= 20:
+        sess = await run_in_threadpool(session_validate, eng, token, int(time.time()))
+    if not sess:
+        raise HTTPException(403, "دسترسی استوری لازم است.")
+    phone = str(sess.get("phone") or "")
+    srow = await run_in_threadpool(allowlist_get, eng, phone)
+    if srow is None or not bool(srow.get("enabled")):
+        raise HTTPException(403, "دسترسی استوری لازم است.")
+    if str(srow.get("connection_status") or "") != "connected" or not srow.get("bale_user_id"):
+        raise HTTPException(403, "دسترسی استوری لازم است.")
+    creator_id = str(sess.get("bale_user_id") or phone)
+    from core.ai_chat_story_links import create_link
+    link_id = await run_in_threadpool(create_link, eng, creator_id, primary_code, link_type, similar_codes)
+    return JSONResponse({"ok": True, "link_id": link_id, "url": "/ai-chat/s/" + link_id}, headers=HEADERS)
+
+
+@router.get("/ai-chat/s/{link_id}", include_in_schema=False)
+async def story_link_page(request: Request, link_id: str):
+    await service_context(request)
+    await limit(request, "story-page", 240, 60)
+    response = FileResponse(
+        ROOT / "templates" / "ai_chat.html",
+        headers={
+            **HEADERS,
+            "Content-Security-Policy": (
+                "default-src 'none'; script-src 'self' 'sha256-gsdAgJvXZVnu/YKSlXKjLQJME6nntIl1LShLlSU0j2s='; style-src 'self'; font-src 'self'; media-src 'self'; "
+                "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
+                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+            ),
+        },
+    )
+    response.set_cookie(STORY_LINK_COOKIE, link_id, max_age=30 * TTL, httponly=True,
+                        secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
+    return response
+
+
+@router.get("/ai-chat/story-links/{link_id}")
+async def story_link_data(request: Request, link_id: str):
+    check_origin(request)
+    await limit(request, "story-link-data", 120, 60)
+    workspace, _, _cookie = await service_context(request)
+    if workspace != CENTRAL_WORKSPACE:
+        raise HTTPException(404, "AI Chat unavailable")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,64}", link_id):
+        raise HTTPException(422, "لینک معتبر نیست.")
+    from core.ai_chat_story_links import get_link
+    from core.db import engine as _e
+    link = await run_in_threadpool(get_link, _e, link_id)
+    if not link or link.get("status") != "active":
+        raise HTTPException(404, "لینک یافت نشد.")
+    # load primary payload
+    cached = _property_details_cache.get(link["primary_code"])
+    if cached and cached[0] > time.time():
+        payload = cached[1]
+    else:
+        payload = await run_in_threadpool(_load_property_details_sync, link["primary_code"])
+        if payload and payload.get("publication_state") == "published":
+            _property_details_cache[link["primary_code"]] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
+    if not payload or payload.get("publication_state") == "unpublished":
+        raise HTTPException(404, "این ملک در حال حاضر در دسترس نیست.")
+    return JSONResponse({
+        "ok": True,
+        "link_id": link["link_id"],
+        "link_type": link["link_type"],
+        "creator_id": link["creator_id"],
+        "primary_code": link["primary_code"],
+        "similar_codes": link["similar_codes"] if link["link_type"] == "similar" else [],
+        "card": payload,
+    }, headers=HEADERS)

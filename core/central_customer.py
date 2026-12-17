@@ -540,28 +540,44 @@ class CentralCRM(ChatCRM):
         with self.transaction(write=False) as db:
             row = self._case(db, case_id)
 
-            session = db.execute(
-                """
-                SELECT messages
-                FROM sessions
-                WHERE id=? AND expires>?
-                """,
-                (
-                    row["session_id"],
-                    time.time(),
-                ),
-            ).fetchone()
-
-            if not session:
-                raise CRMError("conversation_unavailable")
-
+            messages = None
+            # Prefer persistent chat_messages (survives session expiry/cleanup).
             try:
-                messages = json.loads(session["messages"])
-            except (TypeError, ValueError):
-                raise CRMError("conversation_unavailable") from None
-
-            if not isinstance(messages, list):
-                raise CRMError("conversation_unavailable")
+                exists = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_messages'"
+                ).fetchone()
+                if exists:
+                    mrows = db.execute(
+                        "SELECT message_json FROM chat_messages WHERE conversation_id=? ORDER BY seq, created_at",
+                        (case_id,),
+                    ).fetchall()
+                    loaded = []
+                    for (raw,) in mrows:
+                        try:
+                            loaded.append(json.loads(raw))
+                        except (TypeError, ValueError):
+                            continue
+                    if loaded:
+                        messages = loaded
+            except Exception:
+                messages = None
+            if messages is None:
+                session = db.execute(
+                    """
+                    SELECT messages
+                    FROM sessions
+                    WHERE id=?
+                    """,
+                    (row["session_id"],),
+                ).fetchone() if row["session_id"] else None
+                if not session:
+                    raise CRMError("conversation_unavailable")
+                try:
+                    messages = json.loads(session["messages"])
+                except (TypeError, ValueError):
+                    raise CRMError("conversation_unavailable") from None
+                if not isinstance(messages, list):
+                    raise CRMError("conversation_unavailable")
 
             return [
                 {

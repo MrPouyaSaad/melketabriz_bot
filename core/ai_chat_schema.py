@@ -10,8 +10,8 @@ MIGRATIONS = ("001_crm.sql", "002_service_ownership.sql", "003_report_outbox.sql
               "007_dot_staging_visits.sql", "008_reporter_access.sql",
               "009_reporter_delivery_status.sql", "010_visit_report_routes.sql",
               "011_central_chat_contact.sql", "012_central_chat_state.sql",
-              "013_central_visit_selection_groups.sql", "014_chat_history_title.sql",
-              "015_chat_messages.sql")
+              "013_central_visit_selection_groups.sql",               "014_chat_history_title.sql", "015_chat_messages.sql",
+              "016_chat_message_recovery.sql")
 
 
 def migrate(path, *, target=3):
@@ -43,6 +43,8 @@ def migrate(path, *, target=3):
                 raise ValueError("invalid AI Chat migration")
             if version == 15:
                 _migrate_sessions_messages_to_chat_messages(db)
+            if version == 16:
+                _migrate_orphan_sessions_to_recovery(db)
             db.execute("INSERT INTO chat_schema_versions VALUES (?)", (version,))
         db.commit()
     finally:
@@ -94,6 +96,58 @@ def _migrate_sessions_messages_to_chat_messages(db):
                  json.dumps(message, ensure_ascii=False), base + (index * 0.001), time.time()),
             )
     # also migrate detached/expired sessions? sessions rows still present only. Done.
+
+
+def _migrate_orphan_sessions_to_recovery(db):
+    """Preserve messages of sessions without a valid conversation link.
+
+    Idempotent: recovery rows are keyed by (source_session_id, message_id).
+    Never assigns an owner or creates a public conversation.
+    """
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "chat_message_recovery" not in tables or "sessions" not in tables:
+        return
+    now = time.time()
+    sessions = db.execute("SELECT id, messages FROM sessions").fetchall()
+    for session_id, raw in sessions:
+        # only orphan sessions: no conversation references this session
+        has_conv = db.execute(
+            "SELECT 1 FROM chat_conversations WHERE session_id=?", (session_id,)
+        ).fetchone()
+        if has_conv:
+            continue
+        try:
+            messages = json.loads(raw) if raw else []
+        except (TypeError, ValueError):
+            messages = []
+        if not isinstance(messages, list) or not messages:
+            continue
+        for index, message in enumerate(messages):
+            if not isinstance(message, dict):
+                continue
+            mid = str(message.get("id") or "").strip()
+            if not mid:
+                mid = f"orphan-{session_id}-{index}"
+            exists = db.execute(
+                "SELECT 1 FROM chat_message_recovery WHERE source_session_id=? AND message_id=?",
+                (session_id, mid),
+            ).fetchone()
+            if exists:
+                continue
+            row_id = f"recovery-{session_id}-{mid}"
+            # avoid PK collision
+            if db.execute("SELECT 1 FROM chat_message_recovery WHERE id=?", (row_id,)).fetchone():
+                row_id = f"recovery-{session_id}-{mid}-{index}"
+            db.execute(
+                "INSERT OR IGNORE INTO chat_message_recovery"
+                "(id,source_session_id,message_id,conversation_id,workspace,role,content,status,seq,message_json,created_at,recovered_at,reason) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (row_id, session_id, mid, None, None,
+                 str(message.get("role") or "assistant"),
+                 str(message.get("content") or ""), message.get("status"), index,
+                 json.dumps(message, ensure_ascii=False), now, now,
+                 "no_valid_conversation"),
+            )
 
 
 def legacy_inventory(db):

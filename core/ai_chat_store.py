@@ -59,6 +59,23 @@ class ChatStore:
                     FOREIGN KEY(conversation_id) REFERENCES chat_conversations(id) ON DELETE CASCADE
                 );
                 CREATE INDEX IF NOT EXISTS chat_messages_conversation_seq ON chat_messages(conversation_id, seq);
+                CREATE TABLE IF NOT EXISTS chat_message_recovery (
+                    id TEXT PRIMARY KEY,
+                    source_session_id TEXT,
+                    message_id TEXT NOT NULL,
+                    conversation_id TEXT,
+                    workspace TEXT,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL DEFAULT '',
+                    status TEXT,
+                    seq INTEGER NOT NULL DEFAULT 0,
+                    message_json TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    recovered_at REAL NOT NULL,
+                    reason TEXT NOT NULL DEFAULT 'no_valid_conversation',
+                    UNIQUE(source_session_id, message_id)
+                );
+                CREATE INDEX IF NOT EXISTS chat_message_recovery_session ON chat_message_recovery(source_session_id);
             """)
 
     @contextmanager
@@ -102,10 +119,18 @@ class ChatStore:
                 """, (time.time(), workspace)).fetchall()]
                 for sid in expired:
                     self._migrate_session_messages(db, sid)
+                    self._recover_orphan_session_messages(db, sid)
+                # Also recover orphan sessions (no conversation) that are expired.
+                orphan_expired = [r[0] for r in db.execute(
+                    "SELECT id FROM sessions WHERE expires<?", (time.time(),)).fetchall()]
+                for sid in orphan_expired:
+                    self._recover_orphan_session_messages(db, sid)
                 db.execute("""
                     DELETE FROM sessions WHERE expires<? AND id IN
                     (SELECT session_id FROM chat_conversations WHERE workspace=?)
                 """, (time.time(), workspace))
+                # delete orphan expired sessions too, but only after recovery
+                db.execute("DELETE FROM sessions WHERE expires<? AND id NOT IN (SELECT session_id FROM chat_conversations WHERE session_id IS NOT NULL)", (time.time(),))
                 count = db.execute("SELECT count(session_id) FROM chat_conversations WHERE workspace=?",
                                    (workspace,)).fetchone()[0]
             else:
@@ -114,6 +139,10 @@ class ChatStore:
                 expired = [r[0] for r in db.execute("SELECT id FROM sessions WHERE expires < ?", (time.time(),)).fetchall()]
                 for sid in expired:
                     self._migrate_session_messages(db, sid)
+                    self._recover_orphan_session_messages(db, sid)
+                # recover any orphan expired sessions (no conversation) too
+                for sid, in db.execute("SELECT id FROM sessions WHERE expires < ?", (time.time(),)).fetchall():
+                    self._recover_orphan_session_messages(db, sid)
                 db.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
                 count = db.execute("SELECT count(*) FROM sessions").fetchone()[0]
             if count >= 10000:
@@ -438,6 +467,85 @@ class ChatStore:
             return
         self._persist_messages(db, conversation_id, workspace, messages)
 
+    def _recover_orphan_session_messages(self, db, session_id):
+        """Preserve messages of a session with no valid conversation link.
+
+        Idempotent. Never assigns an owner or exposes via public history.
+        """
+        if not self._recovery_table_exists(db):
+            return
+        has_conv = db.execute(
+            "SELECT 1 FROM chat_conversations WHERE session_id=?", (session_id,)
+        ).fetchone()
+        if has_conv:
+            return
+        srow = db.execute("SELECT messages FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not srow or not srow[0]:
+            return
+        try:
+            messages = json.loads(srow[0])
+        except (TypeError, ValueError):
+            messages = []
+        if not isinstance(messages, list) or not messages:
+            return
+        now = time.time()
+        for index, message in enumerate(messages):
+            if not isinstance(message, dict):
+                continue
+            mid = str(message.get("id") or "").strip()
+            if not mid:
+                mid = f"orphan-{session_id}-{index}"
+            exists = db.execute(
+                "SELECT 1 FROM chat_message_recovery WHERE source_session_id=? AND message_id=?",
+                (session_id, mid),
+            ).fetchone()
+            if exists:
+                continue
+            row_id = f"recovery-{session_id}-{mid}"
+            if db.execute("SELECT 1 FROM chat_message_recovery WHERE id=?", (row_id,)).fetchone():
+                row_id = f"recovery-{session_id}-{mid}-{index}"
+            db.execute(
+                "INSERT OR IGNORE INTO chat_message_recovery"
+                "(id,source_session_id,message_id,conversation_id,workspace,role,content,status,seq,message_json,created_at,recovered_at,reason) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (row_id, session_id, mid, None, None,
+                 str(message.get("role") or "assistant"),
+                 str(message.get("content") or ""), message.get("status"), index,
+                 json.dumps(message, ensure_ascii=False), now, now,
+                 "no_valid_conversation"),
+            )
+
+    @staticmethod
+    def _recovery_table_exists(db):
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_message_recovery'").fetchone() is not None
+
+    def recovered_message_count(self):
+        with self.connect() as db:
+            if not self._recovery_table_exists(db):
+                return 0
+            return db.execute("SELECT count(*) FROM chat_message_recovery").fetchone()[0]
+
+    def list_recovered_messages(self, limit=100):
+        with self.connect() as db:
+            if not self._recovery_table_exists(db):
+                return []
+            rows = db.execute(
+                "SELECT id,source_session_id,message_id,role,content,status,seq,message_json,created_at,recovered_at,reason "
+                "FROM chat_message_recovery ORDER BY recovered_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        out = []
+        for r in rows:
+            try:
+                mj = json.loads(r[7])
+            except (TypeError, ValueError):
+                mj = None
+            out.append({
+                "id": r[0], "source_session_id": r[1], "message_id": r[2],
+                "role": r[3], "content": r[4], "status": r[5], "seq": r[6],
+                "message": mj, "created_at": r[8], "recovered_at": r[9], "reason": r[10],
+            })
+        return out
+
     def list_chat_history(self, token):
         """This visitor's conversations (newest first) for the history drawer.
 
@@ -666,6 +774,7 @@ class ChatStore:
             else:
                 _row = db.execute("SELECT s.messages,NULL FROM sessions s JOIN chat_conversations c ON c.session_id=s.id WHERE s.id=?", (sid,)).fetchone()
             self._migrate_session_messages(db, sid)
+            self._recover_orphan_session_messages(db, sid)
             db.execute("DELETE FROM sessions WHERE id=?", (sid,))
             if self._central_flow_schema(db):
                 db.execute("DELETE FROM central_chat_state WHERE session_id=?", (sid,))

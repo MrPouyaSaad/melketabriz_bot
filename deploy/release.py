@@ -178,6 +178,9 @@ FEATURE_RELEASE_MODULES = {
             "core/ai_chat_store.py",
             "core/ai_chat_flow.py",
             "core/central_customer.py",
+            "core/ai_chat_visit_worker.py",
+            "core/central_visit_worker.py",
+            "core/org_reporting.py",
             "apps/web/templates/ai_chat.html",
             "apps/web/static/css/ai-chat.css",
             "apps/web/static/js/ai-chat.js",
@@ -191,6 +194,7 @@ FEATURE_RELEASE_MODULES = {
             "deploy/run_ai_chat_crm_panel.py",
             "deploy/advisor24-ai-chat-crm@.service",
             "deploy/advisor24-ai-chat-reporter@.service",
+            "deploy/advisor24-ai-chat-visit@.service",
             "deploy/release.py",
             "requirements-ai-chat.txt",
             "scripts/deployment_preflight.py",
@@ -198,10 +202,11 @@ FEATURE_RELEASE_MODULES = {
         ],
         "required_packages": ["fastapi", "uvicorn[standard]", "sqlalchemy", "cryptography", "requests", "argon2-cffi", "baleRobot"],
         "requirements_file": "requirements-ai-chat.txt",
-        "affected_services": ["CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT", "WEB_UNIT", "REPORTER_UNIT"],
+        "affected_services": ["CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT", "AI_CHAT_VISIT_UNIT", "WEB_UNIT", "REPORTER_UNIT"],
         "unit_templates": {
             "advisor24-ai-chat-crm@.service": "CRM_MANAGER_UNIT",
             "advisor24-ai-chat-reporter@.service": "AI_CHAT_REPORTER_UNIT",
+            "advisor24-ai-chat-visit@.service": "AI_CHAT_VISIT_UNIT",
         },
         "sqlite_backup_env": "AI_CHAT_DB_PATH",
         "human_evidence_impacts": ("runtime_topology",),
@@ -732,6 +737,8 @@ def assert_units_backable(config: dict[str, str]) -> None:
         override = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system")) / name
         fragment = _systemd_properties(config, unit).get("FragmentPath", "")
         if not (override.is_file() or (fragment and Path(fragment).is_file())):
+            if config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
+                continue  # New scoped unit: installed by this release and removed on rollback.
             raise ReleaseError(f"prior systemd unit cannot be backed up: {unit}")
 
 
@@ -748,8 +755,14 @@ def stop_units(config: dict[str, str]) -> None:
     for unit in units:
         if unit == config.get("REFRESH_TIMER") and config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
             continue
+        if (config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE
+                and _systemd_properties(config, unit).get("LoadState") == "not-found"):
+            continue  # New scoped unit installed later in this release.
         run_command(config, f"stop-{unit}", ["systemctl", "stop", unit])
     for unit in units:
+        if (config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE
+                and _systemd_properties(config, unit).get("LoadState") == "not-found"):
+            continue
         result = subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False)
         if result.returncode == 0:
             raise ReleaseError(f"service did not stop cleanly: {unit}")
@@ -1028,6 +1041,9 @@ def backup(config: dict[str, str], previous: str, migration_state: dict | None) 
         fragment = _systemd_properties(config, unit).get("FragmentPath", "")
         original = override if override.is_file() else Path(fragment)
         if not original.is_file():
+            if config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
+                unit_state[name] = {"had_etc": False, "new": True}
+                continue
             raise ReleaseError(f"prior systemd unit fragment cannot be backed up: {unit}")
         shutil.copy2(original, units / name)
         (units / name).chmod(0o600)
@@ -1059,9 +1075,13 @@ def restore_units(config: dict[str, str], backup_dir: Path) -> None:
         raise ReleaseError("previous systemd unit snapshot is incomplete")
     for name in unit_templates(config):
         source = saved / name
+        destination = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system")) / name
+        if state[name].get("new"):
+            if destination.is_file():
+                destination.unlink()
+            continue
         if not source.is_file():
             raise ReleaseError(f"previous systemd unit is missing: {name}")
-        destination = Path(config.get("SYSTEMD_UNIT_DIR", "/etc/systemd/system")) / name
         if state[name]["had_etc"]:
             run_command(config, f"restore-unit-{name}", ["install", "-m", "0644", str(source), str(destination)])
         elif destination.is_file():
@@ -1095,6 +1115,9 @@ def runtime_snapshot(config):
 
 def restore_runtime(config, states, scope, feature_module):
     for unit, active in states.items():
+        if (not active and scope == RELEASE_SCOPE_FEATURE
+                and _systemd_properties(config, unit).get("LoadState") == "not-found"):
+            continue
         run_command(config, "restore-runtime-" + unit, ["systemctl", "start" if active else "stop", unit])
     check_config = dict(config)
     if config.get("REFRESH_TIMER") in states and not states[config["REFRESH_TIMER"]]:
@@ -1102,7 +1125,11 @@ def restore_runtime(config, states, scope, feature_module):
     service_health(check_config, require_running=True, check_runtime=(scope == RELEASE_SCOPE_FULL),
                    scope=scope, feature_module=feature_module)
     for unit, expected in states.items():
-        if (_systemd_properties(config, unit).get("ActiveState") == "active") != expected:
+        properties = _systemd_properties(config, unit)
+        if (scope == RELEASE_SCOPE_FEATURE and not expected
+                and properties.get("LoadState") == "not-found"):
+            continue
+        if (properties.get("ActiveState") == "active") != expected:
             raise ReleaseError(f"rollback runtime state differs: {unit}")
 
 
@@ -1373,7 +1400,7 @@ def database_rehearsal(config: dict[str, str], release: Path, reviewed_version: 
 
 
 def _systemd_properties(config: dict[str, str], unit: str) -> dict[str, str]:
-    output = command_output(config, f"systemd-properties-{unit}", ["systemctl", "show", unit, "-p", "MainPID", "-p", "NRestarts", "-p", "ActiveState", "-p", "ControlGroup", "-p", "DropInPaths", "-p", "FragmentPath"])
+    output = command_output(config, f"systemd-properties-{unit}", ["systemctl", "show", unit, "-p", "MainPID", "-p", "NRestarts", "-p", "ActiveState", "-p", "LoadState", "-p", "ControlGroup", "-p", "DropInPaths", "-p", "FragmentPath"])
     properties: dict[str, str] = {}
     for line in output.splitlines():
         if "=" in line:

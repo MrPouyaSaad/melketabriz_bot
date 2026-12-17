@@ -758,6 +758,7 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
             token = decrypt_ai_chat_reporter_token(reporter.token_ciphertext)
         except Exception:
             return False
+        reporter_id = reporter.id
         work = []
         for admin in admins:
             key = f"ai-chat-visit:{visit_id}:admin:{admin.id}"
@@ -772,9 +773,10 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
             else:
                 previous.status, previous.payload_text = "sending", text
                 previous.attempts = (previous.attempts or 0) + 1
-            work.append((previous.id if previous.id else None, admin.bale_chat_id))
+            work.append((previous, admin.bale_chat_id))
         admin_by_destination = {admin.bale_chat_id: admin.id for admin in admins}
         db.flush()
+        work = [(previous.id, destination) for previous, destination in work]
     if not work:
         return True
     sent = False
@@ -800,7 +802,7 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
                     log = db.get(ReporterDeliveryLog, log_id)
                     if log:
                         log.status, log.delivered_at = "delivered", utcnow()
-                    reporter_row = db.get(ReporterBot, reporter.id)
+                    reporter_row = db.get(ReporterBot, reporter_id)
                     if reporter_row:
                         reporter_row.last_delivery_status = "delivered"
                         reporter_row.last_delivery_at = utcnow()
@@ -812,7 +814,7 @@ async def deliver_ai_chat_visit_report(*, visit_id: str, text: str, reply_markup
                         legacy_admin = db.get(AIChatReporterAdmin, legacy_id) if legacy_id else None
                         if legacy_admin:
                             admin_row = db.scalar(select(_RA2).where(
-                                _RA2.reporter_id == reporter.id,
+                                _RA2.reporter_id == reporter_id,
                                 _RA2.bale_user_id == str(legacy_admin.bale_user_id),
                             ))
                             if admin_row:

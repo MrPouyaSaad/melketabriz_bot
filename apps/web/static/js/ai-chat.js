@@ -2748,14 +2748,19 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       return true;
     } catch (error) {
       if (confirmationStarted) {
+        // The confirm endpoint is idempotent. Retry it once so a committed
+        // request is recovered by its real response, never by an older visit
+        // from another conversation (request-status is customer-wide).
         try {
-          const response = await api('organization/visit-selections/request-status');
-          const result = await response.json();
-          if (result.request && ['pending_assignment','assigned','completed'].includes(result.request.status)) {
-            showConfirmedVisit(result.request.id);
+          const retry = await api('organization/visit-selections/confirm', {
+            method:'POST', body:JSON.stringify(note ? {note} : {})
+          });
+          const payload = await retry.json();
+          if (payload && payload.id) {
+            showConfirmedVisit(payload.id);
             return true;
           }
-        } catch (_) { /* بررسی وضعیت بعد از اتصال دوباره انجام می‌شود */ }
+        } catch (_) { /* تأیید واقعی انجام نشد */ }
         notice('وضعیت درخواست هنوز قابل بررسی نیست؛ پس از اتصال دوباره تلاش کنید. درخواست تکراری ثبت نخواهد شد.');
         return false;
       }

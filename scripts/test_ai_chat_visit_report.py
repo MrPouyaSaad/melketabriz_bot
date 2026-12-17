@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch, AsyncMock
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from core import reporter
@@ -148,6 +148,11 @@ class AiChatVisitReportTests(unittest.TestCase):
         self.assertEqual(len(transport.sent), 1)
         self.assertEqual(transport.sent[0][0], "synthetic-admin-chat")
         self.assertIn("سلام 🌷", transport.sent[0][1])
+        with self.sessions() as db:
+            log = db.scalar(select(ReporterDeliveryLog).where(
+                ReporterDeliveryLog.event_type == "ai_chat.visit.ready"))
+            self.assertIsNotNone(log)
+            self.assertEqual(log.status, "delivered")
 
     def test_idempotent_when_already_delivered(self):
         reporter_id = self._reporter()

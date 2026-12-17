@@ -407,11 +407,27 @@ class CentralCRM(ChatCRM):
             ).fetchone()
         )
 
+    @staticmethod
+    def _contact_registered(db, customer):
+        """True when this customer has a recorded public-chat registration.
+
+        Older registrations could lose their chat_identities row because
+        INSERT OR IGNORE skipped a duplicate mobile key. The intake row still
+        proves registration, so a valid visit request must not fail with a
+        false visit_not_qualified 409.
+        """
+        if not customer:
+            return False
+        return db.execute(
+            "SELECT 1 FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
+            (CENTRAL_WORKSPACE, customer),
+        ).fetchone() is not None
+
     @classmethod
     def _qualified(cls, db, customer):
-        return cls._mobile_verified(
-            db,
-            customer,
+        return (
+            cls._mobile_verified(db, customer)
+            or cls._contact_registered(db, customer)
         ) and all(
             cls._permission(db, customer, purpose)
             for purpose in PURPOSES
@@ -1131,9 +1147,6 @@ class CentralCRM(ChatCRM):
             ).fetchone()
             if not suggestion or suggestion[0] != case["updated_at"] or not card:
                 raise CRMError("property_not_suggested")
-            if selected and db.execute("SELECT 1 FROM chat_central_visits WHERE customer_id=? AND property_code=?",
-                                        (conversation["customer_id"], property_code)).fetchone():
-                raise CRMError("visit_already_registered")
             now = time.time()
             if selected:
                 db.execute(
@@ -1153,7 +1166,7 @@ class CentralCRM(ChatCRM):
             ).fetchall()
             return [{"code": row[0], "summary": json.loads(row[1]), "selected_at": row[2]} for row in rows]
 
-    def confirm_visit_selections(self, token):
+    def confirm_visit_selections(self, token, note=""):
         """Create one idempotent visit parent, all selected items, and one outbox report."""
         with self.transaction() as db:
             conversation = self._conversation(db, token, CENTRAL_WORKSPACE)
@@ -1188,9 +1201,34 @@ class CentralCRM(ChatCRM):
                 (CENTRAL_WORKSPACE, conversation_id, key),
             ).fetchone()
             if existing:
+                db.executemany("DELETE FROM chat_central_visit_selections WHERE workspace=? AND conversation_id=? AND property_code=?",
+                               [(CENTRAL_WORKSPACE, conversation_id, code) for code in codes])
                 self._append_visit_confirmation(db, conversation["session_id"], existing[0], existing[1])
                 return {"id": existing[0], "status": existing[1], "registered": True, "duplicate": True,
                         "items": len(selections)}
+            # Idempotent repeat across conversations/devices: if this customer
+            # already has a registered visit for a selected file, return that
+            # real request instead of raising a false 409. Keep only genuinely
+            # new codes for a possible new visit group.
+            existing_rows = db.execute(
+                "SELECT v.property_code, v.id, COALESCE(g.status, v.status) AS status "
+                "FROM chat_central_visits v LEFT JOIN chat_central_visit_groups g ON g.visit_id=v.id "
+                "WHERE v.customer_id=? AND v.property_code IN (" + ",".join("?" for _ in codes) + ")",
+                (customer_id, *codes),
+            ).fetchall()
+            existing_map = {row[0]: (row[1], row[2]) for row in existing_rows}
+            if existing_map:
+                first_existing = next((existing_map[row[0]] for row in selections if row[0] in existing_map), None)
+                remaining = [row for row in selections if row[0] not in existing_map]
+                db.executemany("DELETE FROM chat_central_visit_selections WHERE workspace=? AND conversation_id=? AND property_code=?",
+                               [(CENTRAL_WORKSPACE, conversation_id, code) for code in existing_map])
+                if not remaining:
+                    self._append_visit_confirmation(db, conversation["session_id"], first_existing[0], first_existing[1])
+                    return {"id": first_existing[0], "status": first_existing[1], "registered": True,
+                            "duplicate": True, "items": len(existing_map)}
+                selections = remaining
+                codes = [row[0] for row in selections]
+                key = hashlib.sha256("\n".join(sorted(codes)).encode()).hexdigest()
             if not visit_outbox_available(db):
                 raise CRMError("migration_required")
             suggestions = {row[0] for row in db.execute(
@@ -1199,13 +1237,6 @@ class CentralCRM(ChatCRM):
             ).fetchall()}
             if not set(codes) <= suggestions:
                 raise CRMError("property_not_suggested")
-            already_requested = db.execute(
-                "SELECT property_code FROM chat_central_visits WHERE customer_id=? AND property_code IN (" +
-                ",".join("?" for _ in codes) + ")",
-                (customer_id, *codes),
-            ).fetchall()
-            if already_requested:
-                raise CRMError("visit_already_registered")
             now = time.time()
             parent_code = codes[0]
             visit_id = uuid4().hex
@@ -1216,16 +1247,24 @@ class CentralCRM(ChatCRM):
                 (visit_id, conversation_id, row[0], row[1], row[2]) for row in selections
             ])
             case = db.execute("SELECT requirements FROM chat_central_cases WHERE conversation_id=?", (conversation_id,)).fetchone()
+            requirements = case[0] if case else "{}"
+            if note:
+                try:
+                    parsed = json.loads(requirements)
+                except (TypeError, ValueError):
+                    parsed = {}
+                parsed["visit_note"] = note.strip()[:500]
+                requirements = json.dumps(parsed, ensure_ascii=False)
             has_route = any(col[1] == "reporter_route" for col in db.execute("PRAGMA table_info(chat_central_visit_outbox)"))
             # Requests originating from the dedicated scripted AI Chat always
             # use its isolated reporter route; the central reporter is not a fallback.
             route = "ai_chat" if has_route else "central"
             if route == "ai_chat":
                 db.execute("INSERT INTO chat_central_visit_outbox(visit_id,requirements,next_attempt_at,updated_at,reporter_route) VALUES (?,?,?,?,?)",
-                           (visit_id, case[0], now, now, route))
+                           (visit_id, requirements, now, now, route))
             else:
                 db.execute("INSERT INTO chat_central_visit_outbox(visit_id,requirements,next_attempt_at,updated_at) VALUES (?,?,?,?)",
-                           (visit_id, case[0], now, now))
+                           (visit_id, requirements, now, now))
             db.executemany("DELETE FROM chat_central_visit_selections WHERE workspace=? AND conversation_id=? AND property_code=?",
                            [(CENTRAL_WORKSPACE, conversation_id, code) for code in codes])
             self._activity(db, CENTRAL_WORKSPACE, "customer", "visit_request_confirmed", customer=customer_id,

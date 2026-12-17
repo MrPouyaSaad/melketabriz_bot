@@ -94,7 +94,8 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
     customer_name = needs.get("customer_name") or "ثبت نشده"
     liked = []
     phone = "ثبت نشده"
-    contact_key = os.getenv("ADVISOR24_CENTRAL_CONTACT_KEY", "").strip()
+    contact_key = (os.getenv("ADVISOR24_CENTRAL_CONTACT_KEY", "").strip()
+                   or os.getenv("AI_CHAT_CONTACT_ENCRYPTION_KEY", "").strip())
     with crm.transaction(write=False) as db:
         table_names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         name_key = os.getenv("AI_CHAT_CONTACT_ENCRYPTION_KEY", "").strip()
@@ -121,19 +122,94 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
                     phone = Fernet(contact_key.encode()).decrypt(identity[0].encode()).decode()
                 except (ValueError, InvalidToken):
                     phone = "ثبت نشده"
-    text = ("🏠 درخواست جدید بازدید\n\n"
-            f"👤 نام مشتری: {customer_name}\n📞 شماره تماس: {phone if include_contact else 'ثبت نشده'}\n"
-            f"ðŸ“„ کد آگهی‌ها: {', '.join(str(item.get('code')) for item in visit_items if item.get('code'))}\n🏘 تعداد فایل‌های انتخابی: {len(visit_items)}\n📍 نیاز مشتری: {json.dumps(summarize_visit_needs(needs), ensure_ascii=False, sort_keys=True)}\n"
-            f"📍 نیاز مشتری: {json.dumps(summarize_visit_needs(needs), ensure_ascii=False, sort_keys=True)}\n"
-            f"💰 بودجه: {needs.get('budget_min', 'ثبت نشده')} تا {needs.get('budget_max', 'ثبت نشده')}\n"
-            f"❤️ فایل‌های پسندیده: {', '.join(liked) if liked else 'ثبت نشده'}\n"
-            f"🗓 زمان پیشنهادی بازدید: {preferred_time}\n🗂 شناسه گفت‌وگو: {visit['conversation_id']}\n"
-            f"🔖 شناسه بازدید: {visit_id}\n"
-            "📌 وضعیت: در انتظار تخصیص")
-    from bot.keyboards import kb
-    assignment_markup = kb([[{"text": "انتخاب مشاور", "callback_data": f"ai_visit:{visit_id}:choose"}]])
+    # تبدیل نیاز مشتری به خطوط خوانا
+    property_type_fa = {"apartment": "آپارتمان", "villa": "ویلا", "land": "زمین",
+                        "house": "خانه", "shop": "مغازه", "office": "دفتر", "other": "سایر"}
+    transaction_fa = {"buy": "خرید", "rent": "اجاره", "sell": "فروش"}
+    pt = property_type_fa.get(needs.get("property_type"), needs.get("property_type", "—"))
+    tr = transaction_fa.get(needs.get("transaction"), needs.get("transaction", "—"))
+    area_min = needs.get("area_min")
+    area_max = needs.get("area_max")
+    if area_min is not None and area_max is not None:
+        area_text = f"{area_min} تا {area_max} متر"
+    elif area_min is not None:
+        area_text = f"{area_min} متر به بالا"
+    elif area_max is not None:
+        area_text = f"تا {area_max} متر"
+    else:
+        area_text = "—"
+    budget_min = needs.get("budget_min")
+    budget_max = needs.get("budget_max")
+    if budget_min is not None and budget_max is not None:
+        budget_text = f"{budget_min // 1000000000} تا {budget_max // 1000000000} میلیارد تومان"
+    elif budget_min is not None:
+        budget_text = f"{budget_min // 1000000000} میلیارد تومان به بالا"
+    elif budget_max is not None:
+        budget_text = f"تا {budget_max // 1000000000} میلیارد تومان"
+    else:
+        budget_text = "—"
+    status_fa = visit["status"]
+    status_emoji = "⏳"
+    if status_fa in ("assigned", "تخصیص‌یافته"):
+        status_emoji = "✅"
+        status_fa = "تخصیص‌یافته"
+    elif status_fa in ("cancelled", "لغو شده"):
+        status_emoji = "❌"
+        status_fa = "لغو شده"
+    elif status_fa in ("pending_assignment", "در انتظار تخصیص"):
+        status_emoji = "⏳"
+        status_fa = "در انتظار تخصیص"
+    codes = [str(item.get("code")) for item in visit_items if item.get("code")]
+    code_text = ", ".join(codes) if codes else "—"
+    liked_text = ", ".join(liked) if liked else "—"
+    preferred = preferred_time if preferred_time and preferred_time not in ("ثبت نشده", "") else "—"
+    note_text = needs.get("visit_note") or "—"
+    if note_text and note_text not in ("ثبت نشده", ""):
+        note_text = note_text.strip()
+    else:
+        note_text = "—"
+    # زمان ثبت
+    try:
+        created_dt = datetime.fromtimestamp(visit["created_at"], timezone.utc)
+        created_text = created_dt.strftime("%Y/%m/%d %H:%M")
+    except Exception:
+        created_text = None
+    # ساخت پیام
+    lines = []
+    lines.append(f"🏠 *درخواست بازدید جدید* | {status_emoji} {status_fa}")
+    lines.append("━━━━━━━━━━━━━━━━━━")
+    lines.append(f"👤 *{customer_name}*")
+    lines.append(f"📞 {phone if include_contact else 'ثبت نشده'}")
+    if created_text:
+        lines.append(f"🕒 ثبت: {created_text}")
+    lines.append("")
+    lines.append(f"🏢 {pt} | {tr}")
+    lines.append(f"📐 {area_text}")
+    lines.append(f"💰 *{budget_text}*")
+    lines.append(f"🔖 کد آگهی: {code_text} ({len(visit_items)} فایل)")
+    lines.append("")
+    lines.append(f"❤️ پسندیده: {liked_text}")
+    lines.append(f"🗓️ زمان بازدید: {preferred}")
+    if note_text != "—":
+        lines.append(f"📝 توضیحات: {note_text}")
+    lines.append("")
+    lines.append("━━━━━━━━━━━━━━━━━━")
+    lines.append(f"🆔 گفت‌وگو: `{visit['conversation_id']}`")
+    lines.append(f"🔖 بازدید: `{visit_id}`")
+    lines.append("")
+    import os
+    panel_base = os.getenv("AI_CHAT_CRM_REPORTER_ADVISOR_BASE_URL", "https://orbit-c9.advisor24.ir").rstrip("/")
+    panel_url = f"{panel_base}/panel#visits"
+    lines.append("دکمه‌های پیشنهادی:")
+    lines.append(f"🔗 مشاهده در پنل → {panel_url}")
+    if phone and phone not in ("ثبت نشده", ""):
+        lines.append(f"📞 تماس با مشتری → tel:{phone}")
+    if code_text and code_text != "—":
+        first_code = codes[0] if codes else code_text
+        lines.append(f"🗺️ مشاهده فایل → https://melketabriz.com/p/{first_code}")
+    text = "\n".join(lines)
     return await delivery(tenant_id=tenant_id, expected_owner_id=owner_id, event_type="org.visit.ready",
-                          text=text, reply_markup=assignment_markup,
+                          text=text, reply_markup=None,
                           idempotency_key=f"org-visit-ready:{visit_id}")
 
 

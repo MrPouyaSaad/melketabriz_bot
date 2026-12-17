@@ -163,13 +163,17 @@ $featureModules = @{
             "deploy\run_ai_chat_crm_panel.py",
             "deploy\advisor24-ai-chat-crm@.service",
             "deploy\advisor24-ai-chat-reporter@.service",
+            "deploy\advisor24-ai-chat-visit@.service",
+            "core\ai_chat_visit_worker.py",
+            "core\central_visit_worker.py",
+            "core\org_reporting.py",
             "deploy\release.py",
             "scripts\deployment_preflight.py",
             "requirements-ai-chat.txt",
             "deploy\keycloak\advisor24-ai-chat-crm-realm.json"
         )
         requiredPackages = @("fastapi", "uvicorn[standard]", "sqlalchemy", "cryptography", "requests", "argon2-cffi", "baleRobot")
-        affectedServices = @("CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT", "WEB_UNIT", "REPORTER_UNIT")
+        affectedServices = @("CRM_MANAGER_UNIT", "CRM_ADVISOR_UNIT", "CRM_SUPERADMIN_UNIT", "AI_CHAT_REPORTER_UNIT", "AI_CHAT_VISIT_UNIT", "WEB_UNIT", "REPORTER_UNIT")
         requirementsFile = "requirements-ai-chat.txt"
     }
     "search_pagination" = @{

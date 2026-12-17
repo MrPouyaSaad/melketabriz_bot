@@ -1,182 +1,71 @@
 # Advisor24 / ملک تبریز
 
-این مخزن فعلاً دو لایه دارد: مسیر legacy ربات ملک تبریز و برش جدید پلتفرم چندباتی. مسیر legacy عمداً حفظ شده و `run.py` همچنان پنل قبلی و polling ربات فعلی را اجرا می‌کند.
+Advisor24 is a multi-service platform: public AI Chat, AI Chat CRM panels
+(superadmin, manager, advisor), Bale/Telegram bots, reporter services, platform
+admin web, publishing/catalog tools and background workers.
 
-## اجرای محلی
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe web_server.py
-```
-
-## Web and independent bot worker
-
-Open two PowerShell terminals in the repository root:
+## Run locally on Windows (one command)
 
 ```powershell
-.\.venv\Scripts\python.exe web_server.py
-.\.venv\Scripts\python.exe worker.py
+.\run-local.ps1
 ```
 
-Then open `http://127.0.0.1:8080/admin/bots`, sign in as a superadmin, register and verify the test bot token, and use the test-bot Start, Stop, or Restart buttons. The web process only queues a database command; `worker.py` owns bot processes. Test-bot data is isolated under `runtime_data\test_bot` and uses explicit mock property records when `BOT_MOCK_DATA=1`.
+This creates/uses `.venv`, installs missing dependencies, prepares an isolated
+local SQLite environment under `runtime_data\local_dev\`, starts every local
+service, runs health checks and smoke tests, and prints all panel URLs and local
+test accounts. Press `Ctrl+C` to stop all processes the script started.
 
-For a live manual check, click Start for the test bot, wait for the runtime status to become Active, then send `/start` from a customer Bale account. Send `/start` from the numeric owner/admin account configured in that bot's isolated `config.json` to check the owner menu. Send a normal search request and use code `TEST-1001` to exercise the mock search path. Stop and Restart from the panel; only one polling process is allowed for the verified Bale bot id.
+Local URLs:
 
-وب‌سرویس جدید روی `http://127.0.0.1:8080` اجرا می‌شود. اجرای legacy:
+| Service | URL |
+|---|---|
+| Main web / admin | http://127.0.0.1:8080 |
+| AI Chat | http://127.0.0.1:8081/ai-chat (also http://127.0.0.1:8080/ai-chat) |
+| CRM Superadmin | http://localhost:8087 |
+| CRM Manager | http://localhost:8085 |
+| CRM Advisor | http://localhost:8086 |
+| Reporter | LOCAL MOCK (process only) |
 
-```powershell
-.\.venv\Scripts\python.exe run.py
-```
+Local mode uses only fake test data and blocks real Bale/Telegram messages.
+Details: [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md).
 
-این دستور polling واقعی بله را فعال می‌کند. برای تست فقط پنل legacy از `admin_server.py` استفاده شود.
+## Documentation
 
-## پایگاه داده و migration
+- [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) - local setup, ports, accounts, logs, tests
+- [docs/SERVICE_MAP.md](docs/SERVICE_MAP.md) - production and local services, entry points, dependencies
+- [docs/LOCAL_TROUBLESHOOTING.md](docs/LOCAL_TROUBLESHOOTING.md) - common local errors and fixes
+- [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md) - structure, database/migrations, tests, Git workflow
 
-در محیط عملیاتی `DATABASE_URL` باید PostgreSQL باشد. اگر متغیر تنظیم نشده باشد، محیط محلی از `platform.local.db` استفاده می‌کند تا توسعه بدون PostgreSQL هم ممکن باشد؛ این fallback برای production نیست.
+## Repository state
 
-پیش‌نمایش انتقال دادهٔ legacy:
+- Unified development branch: `dev/full-project-clean-unified`
+- Production baseline commit: `e7ed22933e72484bcb314a8286993bfe024d7b5f`
+  (release `advisor24-20261218-000346`; its extra uncommitted changes are
+  captured in commit `ab7a0e1` on the reference branch)
+- Backups of all refs, worktree patches and archived artifacts:
+  `../recovery-backups/20261218-consolidation/`
 
-```powershell
-.\.venv\Scripts\python.exe scripts\migrate_legacy.py --preview
-```
+## Database
 
-اجرای انتقال `tenant_001`:
+- Production: PostgreSQL via `DATABASE_URL`; additive SQL migrations in
+  `deploy/migrations/` applied by `deploy/migrate.py`.
+- AI Chat data: SQLite-compatible store at `AI_CHAT_DB_PATH`.
+- Local: SQLite files under `runtime_data/local_dev/` only.
 
-```powershell
-.\.venv\Scripts\python.exe scripts\migrate_legacy.py --apply
-```
+## Production deployment (reference)
 
-انتقال با کلیدهای یکتا انجام می‌شود و اجرای دوباره رکوردهای کاربر، رویداد و سرنخ را تکرار نمی‌کند. فایل‌های `users.jsonl`، `messages.jsonl` و `leads.jsonl` فقط منبع خواندن هستند و حذف یا بازنویسی نمی‌شوند.
-
-ساخت نخستین حساب سوپرادمین:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\create_admin.py admin@example.com "یک-رمز-طولانی-حداقل-۱۲-کاراکتری" --superadmin
-```
-
-توکن بات در دیتابیس به‌صورت رمزگذاری‌شده نگهداری می‌شود و API آن را برنمی‌گرداند. در production حتماً `APP_SECRET_KEY` و `TOKEN_ENCRYPTION_KEY` را با مقدار تصادفی امن تنظیم کنید و HTTPS را فعال کنید.
-
-## وضعیت این برش
-
-مدل‌های tenant، owner، user، event، lead، plan، order و subscription، ورود/خروج با نشست HttpOnly امضاشده، نقش‌های owner/superadmin، routeهای `/login`، `/panel`، `/admin`، `/health` و API پایهٔ tenant آماده شده‌اند. تست‌های import، compile، migration idempotency، احراز هویت و اجرای localhost انجام شده‌اند.
-
-موارد باقی‌مانده برای production شامل اتصال واقعی PostgreSQL و Alembic migration، بازیابی رمز یک‌بارمصرف، CSRF، صف‌های worker، بات فروش، داشبوردهای کامل، جداسازی اجرای هر bot و استقرار HTTPS/reverse proxy است. این بخش‌ها عمداً بدون اطلاعات محیط عملیاتی، DNS یا ارسال واقعی بله فعال نشده‌اند.
-
-## Ubuntu production deployment
-
-The production layout is `/opt/advisor24` with `/opt/advisor24/.venv`,
-`/opt/advisor24/.env`, PostgreSQL, `advisor24-web.service`,
-`advisor24-worker.service`, and `advisor24-reporter.service`. The web process listens on the port configured by
-`WEB_PORT` (the production default is `8080`). The worker is the only process
-allowed to start centrally managed bots. Do not run `run.py` in production: it
-starts the legacy panel and legacy bot loop.
-
-Build a clean release ZIP on Windows. The script excludes `.env`, keys,
-databases, runtime data, receipts, operational JSON/JSONL, virtualenvs,
-caches, and logs while retaining `.env.example`, source code, requirements,
-systemd units, and deploy scripts:
+Production runs under `/opt/advisor24` with systemd units from `deploy/`
+(`advisor24-web`, `advisor24-worker`, `advisor24-reporter`, AI Chat CRM panels,
+visit worker). Build a clean release ZIP with:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build_release.ps1
 ```
 
-Upload and deploy on Ubuntu:
+See `docs/deployment/` and `deploy/` for deploy and rollback steps.
 
-```powershell
-scp -P 2238 .\advisor24-release-YYYYMMDD-HHMMSS.zip root@SERVER:/root/
-ssh -p 2238 root@SERVER
-```
+## Legacy
 
-```bash
-ARCHIVE=/root/advisor24-release-YYYYMMDD-HHMMSS.zip
-TMP_DEPLOY=$(mktemp -d)
-unzip -q "$ARCHIVE" -d "$TMP_DEPLOY"
-chmod +x "$TMP_DEPLOY/deploy/deploy.sh" "$TMP_DEPLOY/deploy/rollback.sh"
-APP_DIR=/opt/advisor24 "$TMP_DEPLOY/deploy/deploy.sh" "$ARCHIVE"
-rm -rf "$TMP_DEPLOY"
-curl -fsS http://127.0.0.1:8080/health
-systemctl status advisor24-web advisor24-worker advisor24-reporter --no-pager
-```
-
-For a later update, the same command can be run from the installed release:
-
-```bash
-APP_DIR=/opt/advisor24 /opt/advisor24/current/deploy/deploy.sh /root/advisor24-release-YYYYMMDD-HHMMSS.zip
-```
-
-The deploy script validates the extracted package, backs up PostgreSQL,
-`.env`, runtime data and the previous release, installs dependencies, checks
-Python compilation and database connectivity, switches `/opt/advisor24/current`
-atomically, then starts web, the platform worker, and the dedicated reporter polling
-service. It never prints secret values. The reporter service waits until a
-verified central reporter is configured; platform worker restart recovery starts
-only central tenants whose persisted `desired_status` is `running`, while
-stopped and external tenants remain stopped.
-
-Rollback the code release without overwriting current operational data:
-
-```bash
-/opt/advisor24/current/deploy/rollback.sh /var/backups/advisor24/TIMESTAMP
-```
-
-The PostgreSQL dump is intentionally not restored automatically. Use the
-explicit destructive option only during an approved database rollback:
-
-```bash
-/opt/advisor24/current/deploy/rollback.sh /var/backups/advisor24/TIMESTAMP --restore-db
-```
-
-Change a verified bot between external and central without starting polling:
-
-```bash
-/opt/advisor24/.venv/bin/python /opt/advisor24/current/scripts/set_execution_mode.py tenant_001 central --previous-stopped
-```
-
-The old runtime must be stopped first. The command requires an encrypted token
-and verified Bale identity, changes only the persisted mode, and prints
-`polling_started=False`. Start the bot separately from the private panel after
-the old process is confirmed stopped.
-
-## Route access policy
-
-- Public routes: `/`, `/health`, the configured admin login path, and the public CSS/JS assets under `/static/css/` and `/static/js/`.
-- Superadmin session required: `/dashboard`, `/panel`, `/admin/*`, `/api/admin/*`, `/api/tenants/*`, `/private/receipts/*`, and `/private/media/*`.
-- There is no public administrator registration route. The manager signs in through `ADMIN_LOGIN_PATH` using an existing superadmin account.
-- Administrative screenshots and other retained media are stored in `apps/web/private_media`, outside the public static directory. Receipt files remain under the private runtime receipt storage and are served only through the authenticated receipt route.
-- A reverse proxy may publish the public site on `advisor24.ir` and the manager UI on a separate hostname, but server-side superadmin checks remain mandatory on every management route.
-- No one-time advisor invitation route is currently present or activated. The future advisor area must use a separate invitation flow and ownership checks before `/panel` is opened to non-superadmins.
-
-## Production domain and secure manager access
-
-The application intentionally listens on `127.0.0.1:8080`. A public domain must
-point to the server and an Nginx (or equivalent) reverse proxy must forward
-HTTPS traffic to that local port. The example configuration is in
-`deploy/nginx/advisor24.conf.example`; it does not install Nginx or issue a
-certificate automatically.
-
-On the server, set these values in `/opt/advisor24/.env` before restarting the
-web service:
-
-```dotenv
-APP_BASE_URL=https://advisor24.ir
-WEB_HOST=127.0.0.1
-WEB_PORT=8080
-ADMIN_LOGIN_PATH=/manage-replace-with-a-long-random-path
-```
-
-The login path is configurable to prevent casual discovery, but it is not an
-authorization mechanism. HTTPS, the existing HttpOnly session, CSRF protection
-and the server-side `superadmin` check remain mandatory. Do not put the login
-path or credentials in the public landing page.
-
-Example server setup:
-
-```bash
-sudo cp /opt/advisor24/current/deploy/nginx/advisor24.conf.example /etc/nginx/sites-available/advisor24
-sudo ln -sfn /etc/nginx/sites-available/advisor24 /etc/nginx/sites-enabled/advisor24
-sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d advisor24.ir -d www.advisor24.ir
-sudo systemctl restart advisor24-web
-```
-
-Then open `https://advisor24.ir/<the-value-of-ADMIN_LOGIN_PATH>`.
+`run.py` starts the legacy admin panel and legacy Bale polling loop. Do not run
+it in production. The new platform entry point is `web_server.py` plus
+`worker.py`; see [docs/SERVICE_MAP.md](docs/SERVICE_MAP.md).

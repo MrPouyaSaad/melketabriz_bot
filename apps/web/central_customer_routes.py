@@ -449,3 +449,135 @@ def confirm_visit_selections(token: str = Depends(customer_session)):
     except Exception:
         pass
     return {**result, "selections": []}
+
+def owner_router(platform):
+    router = APIRouter(include_in_schema=False)
+
+    def owner_account(session, db):
+        organization = db.get(Organization, ORG_ID)
+        owner = db.get(Owner, int(session["owner_id"]))
+
+        if (
+            not organization
+            or not owner
+            or organization.owner_id != owner.id
+            or not owner.is_active
+            or owner.role not in {"owner", "superadmin"}
+        ):
+            raise HTTPException(403)
+
+        return owner
+
+    def require_owner(request, response, session, db):
+        response.headers["Cache-Control"] = "no-store"
+        chat.check_origin(request)
+
+        if not platform._csrf_ok(
+            request.headers.get("x-csrf-token", ""),
+            request.cookies.get(platform.CSRF_COOKIE),
+        ):
+            raise HTTPException(403)
+
+        return owner_account(session, db)
+
+    @router.get("/panel/visit-inbox")
+    def visit_page(request: Request, session: dict = Depends(platform.current_session)):
+        from core.security import issue_csrf, verify_csrf
+
+        if os.getenv("ADVISOR24_ORG_CORE_ENABLED") != "1":
+            raise HTTPException(404)
+
+        with session_scope() as db:
+            owner = owner_account(session, db)
+            advisors = {
+                row.id: row.display_name or row.bot_id
+                for row in db.scalars(
+                    select(Tenant).where(
+                        Tenant.owner_id == owner.id,
+                        Tenant.bot_type == "advisor",
+                        Tenant.status == "active",
+                    )
+                )
+            }
+
+        visits = invoke(service().visits, True)
+
+        for item in visits:
+            for key in ("created_at", "assigned_at"):
+                if item.get(key):
+                    item[key] = datetime.fromtimestamp(item[key], timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+        previous = request.cookies.get(platform.CSRF_COOKIE, "")
+        csrf = previous if previous and verify_csrf(previous) else issue_csrf()
+
+        response = platform._user_template(
+            request,
+            session,
+            "صندوق بازدید",
+            template="owner_visit_inbox.html",
+            visits=visits,
+            advisors=advisors,
+            csrf=csrf,
+        )
+        response.headers["Cache-Control"] = "no-store"
+
+        if csrf != previous:
+            response.set_cookie(
+                platform.CSRF_COOKIE,
+                csrf,
+                samesite="lax",
+                secure=request.url.scheme == "https",
+            )
+
+        return response
+
+    @router.post("/api/org/visit-inbox/{visit_id}/assignment")
+    def assign(
+        visit_id: str,
+        payload: Assignment,
+        request: Request,
+        response: Response,
+        session: dict = Depends(platform.current_session),
+    ):
+        with session_scope() as db:
+            owner = require_owner(request, response, session, db)
+
+            # No implicit selection, platform-wide assignment or cross-owner delegation.
+            advisor = db.scalar(
+                select(Tenant).where(
+                    Tenant.id == payload.advisor_tenant_id,
+                    Tenant.bot_type == "advisor",
+                    Tenant.status == "active",
+                    Tenant.owner_id == owner.id,
+                )
+            )
+
+            if not advisor:
+                raise HTTPException(404)
+
+            return invoke(service().assign, visit_id, owner.id, advisor.id)
+
+    @router.post("/api/org/visit-inbox/{visit_id}/complete")
+    def complete(visit_id: str, request: Request, response: Response,
+                 session: dict = Depends(platform.current_session)):
+        with session_scope() as db:
+            owner = require_owner(request, response, session, db)
+            return invoke(service().complete_visit, visit_id, owner.id)
+
+    @router.post("/api/org/visit-inbox/{visit_id}/contact")
+    def contact(
+        visit_id: str,
+        request: Request,
+        response: Response,
+        session: dict = Depends(platform.current_session),
+    ):
+        with session_scope() as db:
+            owner = require_owner(request, response, session, db)
+
+            encryption_key = os.getenv("ADVISOR24_CENTRAL_CONTACT_KEY", "")
+            if not encryption_key:
+                raise HTTPException(503, "Contact access unavailable")
+
+            return invoke(service().owner_contact, visit_id, owner.id, encryption_key)
+
+    return router

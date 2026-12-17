@@ -273,7 +273,7 @@ class ChatStore:
         Returns the appended message id.
         """
         session_id = self.digest(token)
-        from core.ai_chat_flow import ROUTES, new_state as _new_state
+        from core.ai_chat_flow import MAIN_MENU_BUTTONS, new_state as _new_state
         now = time.time()
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -302,7 +302,7 @@ class ChatStore:
                 "role": "assistant",
                 "content": "",
                 "status": "complete",
-                "buttons": list(ROUTES.values()),
+                "buttons": list(MAIN_MENU_BUTTONS),
             }
             messages.append(menu_message)
             db.execute(

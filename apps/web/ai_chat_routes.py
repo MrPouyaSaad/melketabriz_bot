@@ -1452,7 +1452,54 @@ async def message(request: Request):
                                                             {"contact_method": "chat", "priorities": [], "flow_answers": flow_answers})
                                 except CRMError as exc:
                                     logger.info("scripted intake CRM upsert deferred code=%s", exc.detail.get("code", "unknown"))
-                            if result.get("search"):
+                            if result.get("code_lookup"):
+                                code = str(result.get("code") or "").strip()
+                                from apps.web.property_api_routes import _lookup_property, _normalize_code
+                                try:
+                                    normalized = _normalize_code(code)
+                                except Exception:
+                                    normalized = code
+                                try:
+                                    status, _prop = await run_in_threadpool(_lookup_property, normalized)
+                                except Exception:
+                                    status = "unavailable"
+                                flow_events = []
+                                if status == "unavailable":
+                                    message_text = "فعلاً نتونستم اطلاعات این ملک رو دریافت کنم."
+                                    buttons = ["تلاش مجدد", "بازگشت"]
+                                    answer["content"] = message_text
+                                    flow_events.append(event("delta", {"text": message_text}))
+                                elif status == "not_found":
+                                    message_text = "این آگهی در حال حاضر در دسترس نیست."
+                                    buttons = ["وارد کردن کد دیگر", "بازگشت"]
+                                    answer["content"] = message_text
+                                    flow_events.append(event("delta", {"text": message_text}))
+                                else:
+                                    payload = await run_in_threadpool(_load_property_details_sync, code)
+                                    if payload:
+                                        card = public_cards([payload])[0]
+                                        await db_call("record_property_cards", token, CENTRAL_WORKSPACE, [card])
+                                        answer["cards"] = [card]
+                                        answer["content"] = ""
+                                        buttons = ["جست‌وجوی کد دیگر", "بازگشت به منوی اصلی"]
+                                        flow_events.append(event("cards", {"cards": answer["cards"]}))
+                                    else:
+                                        message_text = "این آگهی در حال حاضر در دسترس نیست."
+                                        buttons = ["وارد کردن کد دیگر", "بازگشت"]
+                                        answer["content"] = message_text
+                                        flow_events.append(event("delta", {"text": message_text}))
+                                answer["buttons"] = buttons
+                                flow_events.append(event("buttons", {"buttons": buttons}))
+                                next_state["last_input_id"] = user_message.get("id")
+                                await db_call("save_central_state", token, next_state["conversation_id"], next_state)
+                                if result.get("delay_ms"):
+                                    remaining = result["delay_ms"] / 1000 - (time.monotonic() - flow_started)
+                                    if remaining > 0:
+                                        await asyncio.sleep(remaining)
+                                for flow_event in flow_events:
+                                    yield flow_event
+                                parts = empty_stream()
+                            elif result.get("search"):
                                 from apps.web.central_conversation import scripted_search_page
                                 answers_now = next_state.get("collected_answers") or {}
                                 needs = {key: answers_now.get(key) for key in
@@ -1588,6 +1635,9 @@ async def message(request: Request):
                             answer["buttons"] = result.get("buttons", [])
                             answer["content"] = result["text"]
                             yield event("delta", {"text": result["text"]})
+                            yield event("buttons", {"buttons": answer["buttons"]})
+                        elif result.get("buttons"):
+                            answer["buttons"] = result.get("buttons", [])
                             yield event("buttons", {"buttons": answer["buttons"]})
                         parts = empty_stream()
                     else:

@@ -13,6 +13,8 @@ ROUTES = {
     "rent": "می‌خوام اجاره کنم",
     "rent_out": "می‌خوام اجاره بدم",
 }
+CODE_LOOKUP_LABEL = "جست‌وجو با کد آگهی"
+MAIN_MENU_BUTTONS = list(ROUTES.values()) + [CODE_LOOKUP_LABEL]
 WELCOME = "من دستیار هوشمند مهندس احمدی در ملک تبریز هستم."
 INTRO = "برای اینکه بهتر بتونم کنارت باشم و راهنماییت کنم، چند تا سؤال کوتاه ازت می‌پرسم."
 ROUTE_QUESTION = "خب، بریم ببینیم دنبال چه کاری هستی؟ 🌱"
@@ -302,15 +304,19 @@ def parse_area_range(text):
 
 def greeting_message():
     return {"id": "flow-welcome", "role": "assistant", "content": WELCOME_ALL, "status": "complete",
-            "buttons": list(ROUTES.values())}
+            "buttons": list(MAIN_MENU_BUTTONS)}
 
 def intro_queue(now=None):
     now = time.time() if now is None else float(now)
     message = {"id": "flow-welcome", "role": "assistant", "content": WELCOME_ALL, "status": "complete",
-               "buttons": list(ROUTES.values())}
+               "buttons": list(MAIN_MENU_BUTTONS)}
     return [{"due_at": now, "message": message}]
 
 def prompt_for(step):
+    if step == "route":
+        return ("", list(MAIN_MENU_BUTTONS))
+    if step == "code_lookup":
+        return ("کد آگهی موردنظرت رو وارد کن تا مشخصات کامل ملک رو بهت نشون بدم.", ["مشاهده آگهی"])
     # The former "features" step is removed entirely; any legacy state
     # still pointing at it resumes on the timing prompt.
     if step == "features":
@@ -482,8 +488,15 @@ def transition(previous, answer, *, input_id=None, action=None):
         msg, buttons = prompt_for(step)
         return state, {"text": msg, "buttons": buttons + ["بازگشت"], "delay_ms": 1000}
     if state.get("current_step") == "route":
+        if answer == CODE_LOOKUP_LABEL:
+            state.update(selected_path=None, current_step="code_lookup")
+            state["last_input_id"] = input_id
+            state["last_activity"] = time.time()
+            state["revision"] = int(state.get("revision") or 0) + 1
+            return state, {"text": "کد آگهی موردنظرت رو وارد کن تا مشخصات کامل ملک رو بهت نشون بدم.",
+                           "buttons": ["مشاهده آگهی", "بازگشت"], "delay_ms": 1000}
         route = next((k for k, v in ROUTES.items() if answer == v), None)
-        if not route: return state, {"text": INVALID, "buttons": list(ROUTES.values()), "delay_ms": 1000}
+        if not route: return state, {"text": INVALID, "buttons": list(MAIN_MENU_BUTTONS), "delay_ms": 1000}
         state.update(selected_path=route, current_step=PATH_STEPS[route][0])
     else:
         step = state["current_step"]
@@ -521,6 +534,40 @@ def transition(previous, answer, *, input_id=None, action=None):
             state["last_activity"] = time.time()
             state["revision"] += 1
             return state, _region_selector_result(state)
+        if step == "code_lookup":
+            if answer in {"بازگشت به منوی اصلی"}:
+                state["current_step"] = "route"
+                state["last_input_id"] = input_id
+                state["last_activity"] = time.time()
+                state["revision"] = int(state.get("revision") or 0) + 1
+                return state, {"text": "", "buttons": list(MAIN_MENU_BUTTONS), "delay_ms": 1000}
+            if answer in {"وارد کردن کد دیگر", "جست‌وجوی کد دیگر"}:
+                state["last_input_id"] = input_id
+                state["last_activity"] = time.time()
+                state["revision"] = int(state.get("revision") or 0) + 1
+                return state, {"text": "کد آگهی موردنظرت رو وارد کن تا مشخصات کامل ملک رو بهت نشون بدم.",
+                               "buttons": ["مشاهده آگهی", "بازگشت"], "delay_ms": 1000}
+            if answer == "تلاش مجدد" and state.get("code_lookup_last"):
+                code = state["code_lookup_last"]
+                state["last_input_id"] = input_id
+                state["last_activity"] = time.time()
+                state["revision"] = int(state.get("revision") or 0) + 1
+                return state, {"code_lookup": True, "code": code,
+                               "buttons": ["جست‌وجوی کد دیگر", "بازگشت به منوی اصلی"], "delay_ms": 1000}
+            normalized = re.sub(r"\D", "", _digits(answer))
+            if not re.fullmatch(r"[0-9]{3,32}", normalized):
+                state["last_input_id"] = input_id
+                state["last_activity"] = time.time()
+                state["revision"] = int(state.get("revision") or 0) + 1
+                return state, {"text": "لطفاً کد آگهی رو به‌صورت عدد وارد کن.",
+                               "buttons": ["مشاهده آگهی", "بازگشت"], "delay_ms": 1000}
+            state["code_lookup_last"] = normalized
+            state["last_input_id"] = input_id
+            state["last_activity"] = time.time()
+            state["revision"] = int(state.get("revision") or 0) + 1
+            return state, {"code_lookup": True, "code": normalized,
+                           "buttons": ["جست‌وجوی کد دیگر", "بازگشت به منوی اصلی"], "delay_ms": 1000}
+
         filter_steps = {
             "تغییر فیلترها": "area",
             "تغییر منطقه": "area",
@@ -627,6 +674,7 @@ TEXT_INPUT_STEPS = frozenset({
     "budget", "rent_budget", "sell_price", "owner_price",
     "rent_specs", "sell_specs", "owner_specs",
     "timing", "rent_timing", "sell_timing", "owner_timing",
+    "code_lookup",
 })
 # Steps whose only meaningful continuation is a presented button
 # (route/motivation/type choices, the region selector, pyramid paging).
@@ -655,7 +703,7 @@ def allowed_action_labels(state):
     step = state.get("current_step") or "route"
     labels = {"بازگشت"}
     if step == "route":
-        labels.update(ROUTES.values())
+        labels.update(MAIN_MENU_BUTTONS)
     elif step in REGION_AREA_STEPS:
         labels.update(REGION_CATEGORIES)
         for regions in REGION_CATEGORIES.values():

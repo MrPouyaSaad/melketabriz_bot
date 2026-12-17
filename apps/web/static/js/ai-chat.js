@@ -119,6 +119,14 @@
   let messages = [];
   const sharedAdMessages = new Map();
   let sharedOnlyMode = false;
+  let storyAccessAllowed = false;
+  async function refreshStoryAccess() {
+    try {
+      const response = await fetch('/api/ai-chat/story/access/me', {credentials: 'same-origin'});
+      const data = await response.json();
+      storyAccessAllowed = !!(data && data.status === 'allowed');
+    } catch (e) { storyAccessAllowed = false; }
+  }
   const campaignMessages = new Map();
   let campaignOnlyMode = false;
   let sharedSimilarCards = [];
@@ -3343,16 +3351,17 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       menuBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
       const cardMenu = el('div', undefined, 'card-action-menu');
       cardMenu.hidden = true;
-      const storyItem = el('button', 'ساخت استوری', 'card-action-menu-item');
       const shareItem = el('button', 'اشتراک‌گذاری', 'card-action-menu-item');
-      cardMenu.append(storyItem, shareItem);
+      const storyItem = storyAccessAllowed ? el('button', 'ساخت استوری', 'card-action-menu-item') : null;
+      if (storyItem) cardMenu.append(storyItem, shareItem);
+      else cardMenu.append(shareItem);
       menuBtn.addEventListener('click', (event) => {
         event.stopPropagation();
         const willOpen = cardMenu.hidden;
         document.querySelectorAll('.card-action-menu').forEach((m) => { m.hidden = true; });
         cardMenu.hidden = !willOpen;
       });
-      storyItem.addEventListener('click', (event) => {
+      if (storyItem) storyItem.addEventListener('click', (event) => {
         event.stopPropagation();
         cardMenu.hidden = true;
         createStory(card, item);
@@ -4546,6 +4555,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const state = await response.json();
 
       sync(state);
+      void refreshStoryAccess();
 
       ready = true;
       hidePageLoader();

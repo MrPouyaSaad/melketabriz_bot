@@ -288,6 +288,21 @@ async def campaign_public_page(request: Request, short_id: str):
     return response
 
 
+@router.get("/ai-chat/campaigns")
+async def campaign_list_public(request: Request):
+    await service_context(request)
+    await limit(request, "campaign-list", 120, 60)
+    try:
+        from core.ai_chat_crm_campaigns import CampaignService
+        from core.db import engine as panel_engine
+        service = CampaignService(panel_engine, env=os.environ)
+        items = await run_in_threadpool(service.public_list)
+    except Exception:
+        logger.exception("campaign list failed")
+        items = []
+    return JSONResponse({"ok": True, "items": items}, headers=HEADERS)
+
+
 @router.get("/ai-chat/c/{short_id}/data")
 async def campaign_public_data(request: Request, short_id: str):
     await service_context(request)

@@ -5383,6 +5383,34 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     box.replaceChildren(...blocks);
   }
 
+  async function renderCampaignsPanel() {
+    const box = $('campaign-list');
+    if (!box) return;
+    box.replaceChildren();
+    try {
+      const response = await api('campaigns');
+      const data = await response.json();
+      const items = Array.isArray(data && data.items) ? data.items : [];
+      if (!items.length) {
+        box.append(el('p', 'کمپین فعالی وجود ندارد.', 'tab-empty'));
+        return;
+      }
+      items.forEach((item) => {
+        const card = el('div', undefined, 'tab-card');
+        card.append(el('b', item.title || 'کمپین', 'tab-card-title'));
+        if (item.description) card.append(el('p', item.description, 'tab-card-sub'));
+        card.append(el('p', (item.count || 0) + ' فایل', 'tab-card-sub'));
+        const btn = el('button', 'btn small', 'مشاهده آگهی‌ها');
+        btn.type = 'button';
+        btn.addEventListener('click', () => { void openCampaign(item.short_id); });
+        card.append(btn);
+        box.append(card);
+      });
+    } catch (e) {
+      box.append(el('p', 'کمپین‌ها در دسترس نیستند.', 'tab-empty'));
+    }
+  }
+
   function setTab(next) {
     const active = next === 'campaigns' || next === 'visits' || next === 'profile' ? next : 'chat';
     if (tabBar) {
@@ -5398,6 +5426,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     });
     const appEl = document.querySelector('.app');
     if (appEl) appEl.classList.toggle('tabs-open', active !== 'chat');
+    if (active === 'campaigns') renderCampaignsPanel();
     if (active === 'visits') renderHistoryPanel();
     if (active === 'profile') renderProfilePanel();
     if (active === 'chat' && follow) bottom();

@@ -1,75 +1,71 @@
-# ==================== محیط ====================
+# ==================== Environment / secrets ====================
 .env
-*.env
-!.env.example
-
-# ==================== داده‌های حساس ====================
-config.json
-users.jsonl
-leads.jsonl
-share_cache.json
-restart.flag
-
-# ==================== تصاویر دانلودشده ====================
-downloaded_images/
-images/
-
-# ==================== پایتون ====================
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-env/
-venv/
-.venv/
-platform.local.db
-platform_test.db
-ENV/
-build/
-dist/
-*.egg-info/
-
-# ==================== IDE ====================
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# ==================== سیستم ====================
-.DS_Store
-Thumbs.db
-
-# ==================== لاگ ====================
-*.log
-# Local UI review fixtures and credentials
-.ui-work/
-
-# Recovery checkpoint: local secrets, runtime data and generated output
 .env.*
 !.env.example
+!.env.local.example
 *.pem
 *.key
 *.p12
 *.pfx
 credentials*.json
 *service-account*.json
+config.json
+share_cache.json
+
+# ==================== Local databases / runtime data ====================
 *.db
 *.db-*
+*.db.*
 *.sqlite
 *.sqlite3
 *.sqlite3-*
 *.jsonl
 *.lock
+restart.flag
 runtime_data/
 private_receipts/
 private_catalogs/
 uploads/
 stories/
 apps/web/private_media/
-property_image_cache.json
-*_cache.json
-bot_detail_*_preview.png
+downloaded_images/
+images/
+
+# ==================== Python / tooling ====================
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# ==================== Node / frontend ====================
+node_modules/
+.next/
+*.tsbuildinfo
+
+# ==================== Logs / generated output ====================
+*.log
+*.bak
+*.tmp
+advisor24-*.zip
+*.zip.sha256
 advisor24-release-*.zip
 advisor24-release-*.zip.sha256
+*.sha256
+bot_detail_*_preview.png
+property_image_cache.json
+*_cache.json
+
+# ==================== Local dev runner ====================
+.local-dev/
+recovery-backups/
 scripts/publish.config.psd1
+.ui-work/
+
+# ==================== Release checkpoints ====================
+*.orig
+*.rej

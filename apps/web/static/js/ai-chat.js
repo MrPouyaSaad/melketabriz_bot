@@ -135,6 +135,38 @@
   let sharedSimilarCode = '';
   let storyLinkId = '';
   let storyLinkData = null;
+  let pendingStoryAction = null;
+  function savePendingStoryAction(action) {
+    pendingStoryAction = action || null;
+    try { if (action) sessionStorage.setItem('advisor24_pending_story_action', JSON.stringify(action)); else sessionStorage.removeItem('advisor24_pending_story_action'); } catch (e) { /* ignore */ }
+  }
+  function loadPendingStoryAction() {
+    try {
+      const raw = sessionStorage.getItem('advisor24_pending_story_action');
+      if (raw) pendingStoryAction = JSON.parse(raw);
+    } catch (e) { pendingStoryAction = null; }
+  }
+  function clearPendingStoryAction() {
+    pendingStoryAction = null;
+    try { sessionStorage.removeItem('advisor24_pending_story_action'); } catch (e) { /* ignore */ }
+  }
+  async function resumePendingStoryAction() {
+    const action = pendingStoryAction;
+    if (!action) return;
+    clearPendingStoryAction();
+    if (action.type === 'visit') {
+      let card = null;
+      try {
+        const r = await api('shared/' + encodeURIComponent(action.code));
+        card = await r.json();
+      } catch (e) { /* ignore */ }
+      if (card && card.code) openVisitDialog(card);
+    } else if (action.type === 'send') {
+      send(action.text || '');
+    } else if (action.type === 'similar') {
+      // no-op; handled by button
+    }
+  }
   let pendingSimilarCode = '';
   let similarLoading = false;
   let scrollFreezeTop = null;
@@ -2596,6 +2628,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         if ($('contact-mobile')) $('contact-mobile').value = mobile;
         storeContact(name, mobile);
         void refreshStoryAccess(true);
+        void resumePendingStoryAction();
       }
       const done = await confirmVisitRequest(note);
       if (done) {
@@ -3344,7 +3377,38 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     try {
       const response = await api('story-links/' + encodeURIComponent(clean));
       const data = await response.json();
-      if (!data || !data.card) throw new Error('لینک معتبر نیست.');
+      if (!data) throw new Error('لینک معتبر نیست.');
+      if (data.expired && !data.card) {
+        const similarCodes = Array.isArray(data.similar_codes) ? data.similar_codes : [];
+        const follow = {id: 'story-expired-' + clean, role: 'assistant', content: 'این ملک در حال حاضر در دسترس نیست، اما می‌تونم برای پیدا کردن خونه‌ای مشابه کمکت کنم.', _storyLink: true};
+        messages = [follow]; list.replaceChildren(); nodes.clear();
+        const node = el('article', undefined, 'message assistant'); node.dataset.id = follow.id;
+        const author = el('div', undefined, 'author'); author.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+        node.append(author, el('div', undefined, 'content')); list.append(node); nodes.set(follow.id, node); render(follow); hidePageLoader();
+        const content = node.querySelector('.content');
+        if (similarCodes.length) {
+          const b = document.createElement('button'); b.textContent = 'مشاهده فایل‌های مشابه'; b.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
+          b.onclick = async () => {
+            if (!(await ensureContactForSimilar(data.primary_code))) return;
+            for (const code of similarCodes) {
+              try {
+                const r = await api('shared/' + encodeURIComponent(code)); const card = await r.json();
+                if (card && card.code && card.publication_state !== 'unpublished') {
+                  const m = {id: 'story-similar-' + clean + '-' + code, role: 'assistant', content: '', cards: [card], _storySimilar: true};
+                  messages.push(m); const n = el('article', undefined, 'message assistant'); n.dataset.id = m.id;
+                  const a = el('div', undefined, 'author'); a.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+                  n.append(a, el('div', undefined, 'content')); list.append(n); nodes.set(m.id, n); render(m);
+                }
+              } catch (e) { /* ignore */ }
+            }
+          };
+          content.appendChild(b);
+        }
+        const b2 = document.createElement('button'); b2.textContent = 'شروع جست‌وجوی ملک'; b2.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
+        b2.onclick = () => { if (contactRequired) openContactDialog(); else send('جستجو'); };
+        content.appendChild(b2);
+        return;
+      }
       storyLinkId = clean;
       storyLinkData = data;
       const message = {id: 'story-link-' + clean, role: 'assistant', content: '', cards: [data.card], _storyLink: true, _storyLinkType: data.link_type};
@@ -3405,16 +3469,24 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         const b2 = document.createElement('button');
         b2.textContent = 'می‌خوام جست‌وجوی خودم رو انجام بدم';
         b2.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
-        b2.onclick = () => { if (contactRequired) openContactDialog(); };
+        b2.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'send', text:'جستجو'}); openContactDialog(); } else send('جستجو'); };
         content.appendChild(b2);
       } else {
-        ['می‌خوام بازدید کنم', 'دوست دارم خونه‌های دیگه‌ای هم ببینم', 'دنبال یه خونه متفاوت هستم'].forEach((label) => {
-          const b = document.createElement('button');
-          b.textContent = label;
-          b.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
-          b.onclick = () => { if (contactRequired) openContactDialog(); };
-          content.appendChild(b);
-        });
+        const visitBtn = document.createElement('button');
+        visitBtn.textContent = 'می‌خوام بازدید کنم';
+        visitBtn.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
+        visitBtn.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'visit', code: String(card && card.code || '')}); openContactDialog(); } else openVisitDialog(card); };
+        content.appendChild(visitBtn);
+        const otherBtn = document.createElement('button');
+        otherBtn.textContent = 'دوست دارم خونه‌های دیگه‌ای هم ببینم';
+        otherBtn.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
+        otherBtn.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'send', text:'دوست دارم خونه‌های دیگه‌ای هم ببینم'}); openContactDialog(); } else send('دوست دارم خونه‌های دیگه‌ای هم ببینم'); };
+        content.appendChild(otherBtn);
+        const diffBtn = document.createElement('button');
+        diffBtn.textContent = 'دنبال یه خونه متفاوت هستم';
+        diffBtn.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
+        diffBtn.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'send', text:'دنبال یه خونه متفاوت هستم'}); openContactDialog(); } else send('دنبال یه خونه متفاوت هستم'); };
+        content.appendChild(diffBtn);
       }
       window.requestAnimationFrame(() => {
         const item = node.querySelector('.property-card');
@@ -4785,6 +4857,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
       sync(state);
       void refreshStoryAccess(true);
+      if (!contactRequired) void resumePendingStoryAction();
 
       ready = true;
       hidePageLoader();
@@ -4861,6 +4934,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         storeContact(name, mobile);
         await load();
         void refreshStoryAccess(true);
+        void resumePendingStoryAction();
         const sharedCodeAfterContact = sharedCodeFromLocation();
         if (sharedCodeAfterContact) await adoptSharedCard(sharedAdMessages.get(sharedCodeAfterContact));
         closeContactDialog();
@@ -5474,6 +5548,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         autoContactState = 'done';
         return load();
       })
+      .then(() => { void refreshStoryAccess(true); if (!contactRequired) void resumePendingStoryAction(); })
       .catch(() => {
         // Silent registration can fail transiently (the server also
         // rejects a contact posted against a just-deleted session).
@@ -5854,6 +5929,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
      شروع برنامه
      --------------------------------------------------------- */
 
+  loadPendingStoryAction();
   resizeInput();
   load().finally(() => {
     const sharedCode = sharedCodeFromLocation();

@@ -2030,14 +2030,28 @@ async def story_link_data(request: Request, link_id: str):
         payload = await run_in_threadpool(_load_property_details_sync, link["primary_code"])
         if payload and payload.get("publication_state") == "published":
             _property_details_cache[link["primary_code"]] = (time.time() + _PROPERTY_DETAILS_TTL, payload)
-    if not payload or payload.get("publication_state") == "unpublished":
+    expired = (not payload) or payload.get("publication_state") == "unpublished"
+    similar_codes = link["similar_codes"] if link["link_type"] == "similar" else []
+    if expired and not similar_codes:
         raise HTTPException(404, "این ملک در حال حاضر در دسترس نیست.")
+    if expired:
+        return JSONResponse({
+            "ok": True,
+            "link_id": link["link_id"],
+            "link_type": link["link_type"],
+            "creator_id": link["creator_id"],
+            "primary_code": link["primary_code"],
+            "similar_codes": similar_codes,
+            "card": None,
+            "expired": True,
+        }, headers=HEADERS)
     return JSONResponse({
         "ok": True,
         "link_id": link["link_id"],
         "link_type": link["link_type"],
         "creator_id": link["creator_id"],
         "primary_code": link["primary_code"],
-        "similar_codes": link["similar_codes"] if link["link_type"] == "similar" else [],
+        "similar_codes": similar_codes,
         "card": payload,
+        "expired": False,
     }, headers=HEADERS)

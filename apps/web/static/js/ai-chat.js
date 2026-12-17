@@ -120,12 +120,13 @@
   const sharedAdMessages = new Map();
   let sharedOnlyMode = false;
   let storyAccessAllowed = false;
-  async function refreshStoryAccess() {
+  async function refreshStoryAccess(rerender) {
     try {
       const response = await fetch('/api/ai-chat/story/access/me', {credentials: 'same-origin'});
       const data = await response.json();
       storyAccessAllowed = !!(data && data.status === 'allowed');
     } catch (e) { storyAccessAllowed = false; }
+    if (rerender) messages.forEach(render);
   }
   const campaignMessages = new Map();
   let campaignOnlyMode = false;
@@ -2592,6 +2593,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         if ($('contact-name')) $('contact-name').value = name;
         if ($('contact-mobile')) $('contact-mobile').value = mobile;
         storeContact(name, mobile);
+        void refreshStoryAccess(true);
       }
       const done = await confirmVisitRequest(note);
       if (done) {
@@ -2915,38 +2917,39 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   async function ensureStoryAuth() {
     try {
-      const response = await fetch('/api/ai-chat/story/access', {credentials: 'same-origin'});
+      const response = await fetch('/api/ai-chat/story/access/me', {credentials: 'same-origin'});
       const data = await response.json();
-      if (data && data.status === 'authenticated') return true;
+      if (data && data.status === 'allowed') {
+        // confirm a valid story session exists
+        const check = await fetch('/api/ai-chat/story/access', {credentials: 'same-origin'});
+        const cdata = await check.json();
+        if (cdata && cdata.status === 'authenticated') return true;
+      }
+      if (data && data.status === 'verification_required') return openStoryAuthDialog(data.phone || '');
     } catch (error) { /* fall through */ }
-    return openStoryAuthDialog();
+    return false;
   }
 
-  function openStoryAuthDialog() {
+  function openStoryAuthDialog(prefilledPhone) {
     return new Promise((resolve) => {
       const dialog = $('story-auth-dialog');
-      const phoneInput = $('story-phone');
       const codeRow = $('story-otp-row');
       const codeInput = $('story-code');
       const status = $('story-auth-status');
-      const requestBtn = $('story-request-otp');
       const verifyBtn = $('story-verify-otp');
       const closeBtn = $('story-auth-close');
       if (!dialog) { resolve(false); return; }
-      let phone = '';
-      if (phoneInput) phoneInput.value = '';
+      const phone = String(prefilledPhone || '').trim();
       if (codeInput) codeInput.value = '';
       if (codeRow) codeRow.hidden = true;
       if (status) status.textContent = '';
       const cleanup = () => {
-        if (requestBtn) requestBtn.onclick = null;
         if (verifyBtn) verifyBtn.onclick = null;
         if (closeBtn) closeBtn.onclick = null;
         try { dialog.close(); } catch (e) { /* ignore */ }
       };
       if (closeBtn) closeBtn.onclick = () => { cleanup(); resolve(false); };
-      if (requestBtn) requestBtn.onclick = async () => {
-        phone = String(phoneInput ? phoneInput.value : '').trim();
+      const requestOtp = async () => {
         if (status) status.textContent = '';
         try {
           const response = await fetch('/api/ai-chat/story/otp/request', {
@@ -2973,11 +2976,13 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
             body: JSON.stringify({phone, code})
           });
           if (!response.ok) { if (status) status.textContent = 'کد اشتباه یا منقضی است.'; return; }
+          await refreshStoryAccess(true);
           cleanup();
           resolve(true);
         } catch (error) { if (status) status.textContent = 'خطا در ارتباط'; }
       };
       try { dialog.showModal(); } catch (e) { dialog.setAttribute('open', ''); }
+      void requestOtp();
     });
   }
 
@@ -4555,7 +4560,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const state = await response.json();
 
       sync(state);
-      void refreshStoryAccess();
+      void refreshStoryAccess(true);
 
       ready = true;
       hidePageLoader();
@@ -4631,6 +4636,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         });
         storeContact(name, mobile);
         await load();
+        void refreshStoryAccess(true);
         const sharedCodeAfterContact = sharedCodeFromLocation();
         if (sharedCodeAfterContact) await adoptSharedCard(sharedAdMessages.get(sharedCodeAfterContact));
         closeContactDialog();

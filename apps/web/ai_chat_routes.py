@@ -1762,7 +1762,7 @@ async def story_access_me(request: Request):
     """Story-access eligibility for the mobile registered in the current AI Chat session."""
     check_origin(request)
     await limit(request, "story-access-me", 120, 60)
-    from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get
+    from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, session_validate
     eng = _story_engine()
     await run_in_threadpool(ensure_schema, eng)
     workspace, _, cookie = await service_context(request)
@@ -1797,8 +1797,15 @@ async def story_access_me(request: Request):
         return JSONResponse({"status": "disabled", "phone": phone}, headers=HEADERS)
     if str(srow.get("connection_status") or "") != "connected" or not srow.get("bale_user_id"):
         return JSONResponse({"status": "needs_bale_connect", "phone": phone}, headers=HEADERS)
-    # OTP session validity is checked via cookie on the standard endpoint.
-    return JSONResponse({"status": "allowed", "phone": phone}, headers=HEADERS)
+    # Eligible but ownership/session must be validated separately.
+    token = request.cookies.get(STORY_SESSION_COOKIE, "")
+    now = int(time.time())
+    sess = None
+    if len(token) >= 20:
+        sess = await run_in_threadpool(session_validate, eng, token, now)
+    if sess is not None and str(sess.get("phone") or "") == phone:
+        return JSONResponse({"status": "allowed", "phone": phone}, headers=HEADERS)
+    return JSONResponse({"status": "verification_required", "phone": phone}, headers=HEADERS)
 
 
 @router.post("/api/ai-chat/story/otp/request")

@@ -393,7 +393,7 @@ class CRMData:
         identities = {}
         for r in db.execute(
                 f"SELECT customer_id, identity_kind, identity_key, "
-                f"CASE WHEN contact_ciphertext IS NOT NULL THEN 1 ELSE 0 END verified, verified_at "
+                f"CASE WHEN contact_ciphertext IS NOT NULL AND verified_at > 0 THEN 1 ELSE 0 END verified, verified_at "
                 f"FROM chat_identities WHERE workspace=? AND customer_id IN ({ph})",
                 (_WS, *customer_ids)):
             # Never expose the raw mobile/Bale identity key (or any

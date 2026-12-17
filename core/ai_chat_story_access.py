@@ -105,10 +105,12 @@ def ensure_schema(engine) -> None:
     Previously this ran CREATE/ALTER TABLE on every story request. On
     PostgreSQL those statements take table locks and can wait behind a long
     transaction, which surfaced as 504 responses from the admin panel.
+    The cache key includes the engine URL so a reused Python id for a
+    different database can never skip a required schema check.
     """
     if engine is None:
         return
-    key = id(engine)
+    key = (id(engine), str(getattr(engine, "url", "")))
     if key in _SCHEMA_READY:
         return
     with _SCHEMA_LOCK:
@@ -134,7 +136,7 @@ _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "012
 
 def normalize_phone(value: Any) -> str:
     raw = str(value or "").strip().translate(_PERSIAN_DIGITS)
-    raw = raw.replace(" ", "").replace("-", "")
+    raw = re.sub(r"[\s\-()]+", "", raw)
     if raw.startswith("+98"):
         raw = "0" + raw[3:]
     elif raw.startswith("0098"):
@@ -158,6 +160,7 @@ def _hash_token(raw: str) -> str:
 def allowlist_list(engine, q: str = "") -> list[dict]:
     ensure_schema(engine)
     q = str(q or "").strip()
+    q_norm = normalize_phone(q) if q else ""
     now = int(time.time())
     with engine.begin() as conn:
         rows = [dict(r) for r in conn.execute(select(story_allowlist).order_by(story_allowlist.c.id.desc())).mappings().all()]
@@ -172,7 +175,8 @@ def allowlist_list(engine, q: str = "") -> list[dict]:
     out = []
     for r in rows:
         phone = str(r.get("phone") or "")
-        if q and q not in (phone + " " + str(r.get("full_name") or "") + " " + str(r.get("bale_user_id") or "") + " " + str(r.get("notes") or "")):
+        haystack = phone + " " + str(r.get("full_name") or "") + " " + str(r.get("bale_user_id") or "") + " " + str(r.get("notes") or "")
+        if q and q not in haystack and not (q_norm and q_norm in phone):
             continue
         active_sessions = 0
         for s in by_session.get(phone, []):
@@ -327,7 +331,16 @@ def confirm_bale_link(engine, raw_token: str, bale_user_id: str, bale_chat_id: s
             bale_chat_id=str(bale_chat_id)[:64]).execution_options(synchronize_session=False))
         if int(claimed.rowcount or 0) != 1:
             raise ValueError("invalid_link")
-        allowlist_set_bale(engine, str(row["phone"]), bale_user_id, bale_chat_id, now)
+        # Update the allowlist row in the SAME transaction. Calling
+        # allowlist_set_bale() here would open a second transaction on the
+        # same engine, which deadlocks on SQLite and can wait on locks in
+        # PostgreSQL.
+        conn.execute(update(story_allowlist).where(
+            story_allowlist.c.phone == str(row["phone"])).values(
+            bale_user_id=str(bale_user_id or "")[:64],
+            bale_chat_id=str(bale_chat_id or "")[:64],
+            connection_status="connected",
+            updated_at=int(now)))
     return str(row["phone"])
 
 
@@ -388,6 +401,11 @@ def otp_verify(engine, phone: str, code: str, ip: str, now: int) -> str | None:
         if int(row["expires_at"]) <= int(now):
             return None
         if int(row["attempts"]) >= int(row["max_attempts"]):
+            return None
+        # disabled allowlist entries must not create a session
+        al = conn.execute(select(story_allowlist).where(
+            story_allowlist.c.phone == phone)).mappings().first()
+        if al is None or not bool(al.get("enabled")):
             return None
         if not hmac.compare_digest(row["code_hash"], _hash_code(code, row["salt"])):
             conn.execute(update(story_otp).where(story_otp.c.id == row["id"]).values(

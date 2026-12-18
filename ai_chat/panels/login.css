@@ -9,3 +9,13 @@ h1{font-size:22px;font-weight:800;margin:18px 0 6px}p{color:#b9c4e8;font-size:14
 .btn{display:block;width:100%;padding:14px;border:0;border-radius:14px;background:var(--accent);color:#fff;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer;text-decoration:none}
 .btn:hover{filter:brightness(1.12)}.note{font-size:12px;color:#8fa0c9;margin-top:16px;line-height:1.9}
 #install{display:none;margin-top:12px;background:transparent;border:1px solid var(--accent);color:#fff}
+.hint{background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.35);color:#ddd6fe;border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.9;margin:0 0 12px;text-align:right}
+.msg{min-height:20px;margin:12px 0 0;font-size:12.5px;font-weight:600}
+.msg.error{color:#fca5a5}.msg.success{color:#6ee7b7}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px}
+.btn[disabled]{opacity:.7;cursor:wait}
+.spin{display:none;width:16px;height:16px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:login-spin .8s linear infinite}
+.btn.loading .spin{display:inline-block}
+@keyframes login-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--glow)}

@@ -46,6 +46,70 @@ _SECURITY_HEADERS = {
 }
 
 
+_DETAIL_FA = {
+    "Service unavailable": "سرویس موقتاً در دسترس نیست. چند لحظه بعد دوباره تلاش کنید.",
+    "authentication required": "نشست شما منقضی شده است. لطفاً دوباره وارد شوید.",
+    "insufficient permission": "شما به این بخش دسترسی ندارید.",
+    "invalid request body": "اطلاعات ارسالی نامعتبر است.",
+    "invalid request": "درخواست نامعتبر است.",
+    "invalid username": "نام کاربری نامعتبر است.",
+    "username already exists": "این نام کاربری قبلاً ثبت شده است.",
+    "password is too short": "رمز عبور باید حداقل ۱۰ کاراکتر باشد.",
+    "invalid role": "نقش انتخاب‌شده نامعتبر است.",
+    "invalid csrf token": "نشست شما منقضی شده است. صفحه را دوباره باز کنید و مجدد تلاش کنید.",
+    "origin not allowed": "درخواست از مبدأ نامعتبر رد شد.",
+    "invalid or expired activation link": "لینک فعال‌سازی نامعتبر یا منقضی شده است.",
+    "advisor account service is unavailable": "سرویس حساب مشاوران در دسترس نیست.",
+    "advisor account is disabled": "حساب مشاور غیرفعال است.",
+    "advisor not found": "مشاور پیدا نشد.",
+    "invalid advisor data": "اطلاعات مشاور نامعتبر است.",
+    "account not found": "حساب کاربری پیدا نشد.",
+    "manager not found": "مدیر پیدا نشد.",
+    "notification not found": "اعلان پیدا نشد.",
+    "section not found": "بخش درخواستی پیدا نشد.",
+    "not_found": "مورد درخواستی پیدا نشد.",
+    "not_found_or_forbidden": "مورد درخواستی پیدا نشد یا دسترسی به آن مجاز نیست.",
+    "not_assigned": "این مورد به شما تخصیص داده نشده است.",
+    "invalid outcome kind": "نوع نتیجه نامعتبر است.",
+    "invalid owner_id": "شناسه مسئول نامعتبر است.",
+    "owner_id is required": "انتخاب مسئول الزامی است.",
+    "module not found": "ماژول درخواستی پیدا نشد.",
+    "phone already exists": "این شماره موبایل قبلاً ثبت شده است.",
+    "invalid reporter settings": "تنظیمات گزارشگر نامعتبر است.",
+    "follow-up time is required": "برای ثبت «پیگیری»، تعیین زمان پیگیری بعدی الزامی است.",
+    "visit_not_assignable": "مشتری مجوز تماس و بازدید را کامل نکرده است؛ ابتدا رضایت مشاهده ملک و تأیید موبایل لازم است.",
+    "visit_not_found": "درخواست بازدید پیدا نشد.",
+    "visit_not_completable": "این بازدید در وضعیت فعلی قابل تغییر نیست؛ اگر نتیجه بازدید ثبت شده باشد امکان تغییر مسئول وجود ندارد.",
+    "migration_required": "پایگاه داده سامانه به‌روزرسانی نشده است. با پشتیبانی تماس بگیرید.",
+    "consent_required": "رضایت مشتری برای این عملیات ثبت نشده است.",
+    "invalid_transition": "تغییر وضعیت در این مرحله مجاز نیست.",
+    "contact_unavailable": "اطلاعات تماس مشتری در دسترس نیست.",
+    "visit not found": "درخواست بازدید پیدا نشد.",
+    "customer not found": "مشتری پیدا نشد.",
+    "conversation not found": "مکالمه پیدا نشد.",
+    "campaign not found": "کمپین پیدا نشد.",
+    "invalid visit time": "زمان بازدید نامعتبر است.",
+    "invalid date": "تاریخ واردشده نامعتبر است.",
+    "invalid_tenant_id": "شناسه میزکار (tenant) نامعتبر است.",
+    "invalid_owner_id": "شناسه مالک ARM نامعتبر است.",
+    "source_unavailable": "منبع داده AI Chat در دسترس نیست.",
+    "not_found": "مورد درخواستی پیدا نشد.",
+}
+
+
+def _fa_detail(detail: Any) -> Any:
+    """Translate known English service error codes into user-facing Persian."""
+    if isinstance(detail, str):
+        key = detail.strip()
+        if key in _DETAIL_FA:
+            return _DETAIL_FA[key]
+        if key and all(ord(ch) < 128 for ch in key) and ("_" in key or key[:1].isupper()):
+            # Unknown machine code: never leak raw English to the panel.
+            return "انجام این عملیات ممکن نشد. دوباره تلاش کنید."
+        return detail
+    return detail
+
+
 def _client_ip(request: Request) -> str | None:
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
@@ -168,7 +232,7 @@ def create_app(
     @app.exception_handler(AuthError)
     async def auth_error_handler(request: Request, exc: AuthError):
         return JSONResponse(
-            {"detail": exc.detail},
+            {"detail": _fa_detail(exc.detail)},
             status_code=exc.status_code,
             headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
         )
@@ -312,32 +376,57 @@ input{{width:100%;padding:12px;margin:6px 0 14px;border-radius:10px;border:1px s
 label{{display:block;text-align:right;font-size:.9em}}</style></head><body>
 <main class="card"><img src="/panel-assets/{panel}/logo.png" alt="مشاور24">
 <h1>ورود به سامانه مشاور24</h1><p>{_title}</p>
-<form id="lf">
-<label>نام کاربری</label>
-<input name="username" dir="ltr" autocomplete="username" required>
-<label>رمز عبور</label>
-<input name="password" type="password" dir="ltr" autocomplete="current-password" required>
+<form id="lf" novalidate>
+<label for="lu">نام کاربری</label>
+<input id="lu" name="username" dir="ltr" autocomplete="username" required>
+<label for="lp">رمز عبور</label>
+<input id="lp" name="password" type="password" dir="ltr" autocomplete="current-password" required>
 <span id="mc" style="display:none">
-<label>رمز عبور جدید</label>
-<input name="new_password" type="password" dir="ltr" autocomplete="new-password">
-<label>تکرار رمز عبور جدید</label>
-<input name="confirm_password" type="password" dir="ltr" autocomplete="new-password">
+<div class="hint">این حساب در اولین ورود باید رمز عبور خود را تغییر دهد. رمز جدید حداقل ۱۰ کاراکتر باشد.</div>
+<label for="lnp">رمز عبور جدید</label>
+<input id="lnp" name="new_password" type="password" dir="ltr" autocomplete="new-password">
+<label for="lcp">تکرار رمز عبور جدید</label>
+<input id="lcp" name="confirm_password" type="password" dir="ltr" autocomplete="new-password">
 </span>
-<button class="btn">ورود</button>
-<p class="note" id="lm"></p></form>
+<button class="btn" id="lbtn" type="submit"><span class="spin" aria-hidden="true"></span><span id="lbtntxt">ورود</span></button>
+<p class="note msg" id="lm" role="alert" aria-live="polite"></p></form>
 <button class="btn" id="install">نصب اپلیکیشن</button>
 <p class="note">اطلاعات ورود شما در این دستگاه ذخیره نمی‌شود.</p></main>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');
 let d;addEventListener('beforeinstallprompt',e=>{{e.preventDefault();d=e;document.getElementById('install').style.display='block'}});
 document.getElementById('install').onclick=()=>d&&d.prompt();
-const mc=window.__MUST_CHANGE__===true;
-if(mc)document.getElementById('mc').style.display='block';
-document.getElementById('lf').onsubmit=async e=>{{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
-const body={{username:f.username,password:f.password}};
-if(mc){{body.new_password=f.new_password||'';body.confirm_password=f.confirm_password||'';}}
-const r=await fetch('/api/auth/login',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
-const jj=await r.json().catch(()=>({{}}));
-if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj.detail||'ورود ناموفق بود.';}};</script></body></html>'''
+(function(){{
+const form=document.getElementById('lf'),lm=document.getElementById('lm'),mcBox=document.getElementById('mc'),btn=document.getElementById('lbtn'),btnTxt=document.getElementById('lbtntxt');
+let mc=window.__MUST_CHANGE__===true;
+function setMsg(t,k){{lm.textContent=t||'';lm.className='note msg'+(k?' '+k:'');}}
+function showNewPw(){{mc=true;mcBox.style.display='block';btnTxt.textContent='ثبت رمز و ورود';}}
+function setBusy(b,t){{btn.disabled=b;btn.classList.toggle('loading',b);btnTxt.textContent=t||(b?'در حال ورود…':(mc?'ثبت رمز و ورود':'ورود'));}}
+if(mc)showNewPw();
+form.onsubmit=async e=>{{
+ e.preventDefault(); if(btn.disabled)return;
+ const f=Object.fromEntries(new FormData(form));
+ const username=(f.username||'').trim(),password=f.password||'';
+ if(!username){{setMsg('نام کاربری را وارد کنید.','error');document.getElementById('lu').focus();return;}}
+ if(!password){{setMsg('رمز عبور را وارد کنید.','error');document.getElementById('lp').focus();return;}}
+ const body={{username,password}};
+ if(mc){{
+  const np=f.new_password||'',cp=f.confirm_password||'';
+  if(np.length<10){{setMsg('رمز عبور جدید باید حداقل ۱۰ کاراکتر باشد.','error');document.getElementById('lnp').focus();return;}}
+  if(np!==cp){{setMsg('رمز عبور جدید و تکرار آن یکسان نیستند.','error');document.getElementById('lcp').focus();return;}}
+  if(np===password){{setMsg('رمز عبور جدید باید با رمز فعلی متفاوت باشد.','error');document.getElementById('lnp').focus();return;}}
+  body.new_password=np;body.confirm_password=cp;
+ }}
+ setMsg('در حال ورود…',''); setBusy(true);
+ try{{
+  const r=await fetch('/api/auth/login',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
+  const jj=await r.json().catch(()=>({{}}));
+  if(r.ok){{setMsg('ورود موفق؛ در حال انتقال به پنل…','success');btnTxt.textContent='در حال انتقال…';location.href='/panel';return;}}
+  if(jj&&jj.must_change_password){{showNewPw();setMsg(jj.detail||'برای ورود اول، رمز عبور جدید را وارد و تکرار کنید.','error');document.getElementById('lnp').focus();}}
+  else setMsg(jj.detail||'ورود ناموفق بود. دوباره تلاش کنید.','error');
+ }}catch(err){{setMsg('ارتباط با سرور برقرار نشد. اتصال خود را بررسی و دوباره تلاش کنید.','error');}}
+ setBusy(false);
+}};
+}})();</script></body></html>'''
 
         @app.get("/login", include_in_schema=False)
         @app.get("/", include_in_schema=False)
@@ -552,7 +641,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             source = "unavailable"
             if _eng is not None:
                 _repo = _AR(_eng)
-                _all = _repo.list("")
+                _all = [a for a in _repo.list("") if a.get("created_by_subject") == context.subject]
                 counts["active_advisors"] = sum(1 for a in _all if a["status"] == "active")
                 recent = _all[:5]
                 from ai_chat.core.ai_chat_crm_data import CRMData as _CD
@@ -561,17 +650,9 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 for _k, _v in _ov.items():
                     if _k not in {"ok", "source"}:
                         counts[_k] = _v
-                # Due follow-ups across every advisor (manager scope).
-                from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
-                _wr = _WR(_eng)
-                _now = int(clock())
-                _due = 0
-                for _a in _all:
-                    _subj = _a.get("keycloak_subject") or ""
-                    if _subj:
-                        _due += sum(1 for n in _wr.list_notes(_subj)
-                                    if n["next_followup_at"] and n["next_followup_at"] <= _now)
-                counts["due_tasks"] = _due
+                from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository
+                subjects = {a["keycloak_subject"]: a["username"] for a in _all if a.get("keycloak_subject")}
+                counts["due_tasks"] = AdvisorWorkRepository(_eng).manager_followups(subjects, due_at=int(clock()))
             return {"ok": True, **counts, "recent_advisors": recent, "source": source}
 
         _SECTIONS = {"conversations", "customers", "demands", "visits", "tasks", "ads", "campaigns", "reports", "ai"}
@@ -599,10 +680,17 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 return data.visits()
             if name == "conversations":
                 return data.conversations(q=q)
-            if name == "tasks":
-                return {"ok": True, "source": "crm_notes", "items": [], "note": "وظایف در یادداشت‌های مشاوران ثبت می‌شود؛ فهرست کامل در بخش پیگیری‌ها نمایش داده می‌شود."}
-            if name == "ads":
-                return {"ok": True, "source": "ai_chat", "items": [], "note": "آگهی‌های معرفی‌شده، مشاهده‌شده و پسندیده‌شده در پروفایل هر مشتری نمایش داده می‌شوند."}
+            if name in {"tasks", "ads"}:
+                if not can(context, "cases.followup"):
+                    raise AuthError(403, "insufficient permission")
+                from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository
+                from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository
+                engine = repository.engine
+                subjects = {a["keycloak_subject"]: a["username"] for a in AdvisorRepository(engine).list("")
+                            if a.get("created_by_subject") == context.subject and a.get("keycloak_subject")}
+                if name == "ads":
+                    return data.list_shares(managed_subjects=subjects)
+                return {"ok": True, "items": AdvisorWorkRepository(engine).manager_followups(subjects)}
             if name == "campaigns":
                 if not can(context, "campaigns.manage"):
                     raise AuthError(403, "insufficient permission")
@@ -1145,11 +1233,10 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             _eng = getattr(repository, "engine", None)
             if _eng is not None:
                 _repo = _WR(_eng)
-                _mine = _repo.list_notes(context.subject)
-                counts["my_notes"] = len(_mine)
-                counts["due_followups"] = sum(1 for n in _mine if n["next_followup_at"] and n["next_followup_at"] <= int(clock()))
-                recent = _mine[:5]
-                upcoming = _repo.upcoming_followups(context.subject, now=int(clock()))[:5]
+                summary = _repo.dashboard(context.subject, int(clock()))
+                recent = summary.pop("recent_notes")
+                upcoming = summary.pop("upcoming")
+                counts.update(summary)
                 from ai_chat.core.ai_chat_crm_data import CRMData as _CD
                 _ov = _CD(_eng, environment).overview(subject=context.subject)
                 source = _ov.get("source", "unavailable")
@@ -1347,7 +1434,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             return JSONResponse({"ok": True, "note": note}, status_code=201)
 
         @app.get("/api/advisor/profile")
-        def advisor_profile(context: SessionContext = Depends(permission_dependency("panel.advisor.access"))):
+        def advisor_profile(request: Request, context: SessionContext = Depends(permission_dependency("panel.advisor.access"))):
             from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
             profile = {"username": context.username, "subject": context.subject,
                        "first_name": "", "last_name": "", "mobile": "", "status": ""}
@@ -1357,6 +1444,10 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 row = _repo.get_by_username(context.username)
                 if row is None:
                     _acct = _accounts(request).get_by_subject(context.subject)
+                    if _acct:
+                        profile["status"] = "active" if _acct["enabled"] else "disabled"
+                        for field in ("first_name", "last_name", "mobile"):
+                            profile[field] = _acct.get(field) or ""
                     if _acct and _acct.get("advisor_id"):
                         row = _repo.get(int(_acct["advisor_id"]))
                 if row is None:
@@ -1541,7 +1632,10 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                     _reporter.notifications.c.status == "failed").order_by(
                     _reporter.notifications.c.id.desc()).limit(50)).mappings().all()
             return [{"id": r["id"], "kind": r["kind"], "attempts": r["attempts"],
-                     "last_error": (r.get("last_error") or "")[:200]} for r in rows]
+                     "last_error": (r.get("last_error") or "")[:200],
+                     "created_at": r.get("created_at"), "panel": r.get("recipient_panel") or "",
+                     "title": r.get("title") or "", "body": (r.get("body") or "")[:300]}
+                    for r in rows]
         except Exception:
             return []
 
@@ -1700,11 +1794,11 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     # -- Super-admin advisor management (global scope) -------------------
     def _sa_arepo():
         from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
-        if _engine() is None:
+        if _eng() is None:
             raise AuthError(503, "Service unavailable")
         r = getattr(app.state, "crm_advisor_repo", None)
         if r is None:
-            r = _AR(_engine())
+            r = _AR(_eng())
             app.state.crm_advisor_repo = r
         return r
 
@@ -1752,6 +1846,12 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         for _it in items:
             _subj = _it.get("keycloak_subject") or ""
             _it["bale_link"] = _plink(arepo.engine, panel="advisor", subject=_subj, now=now) if _subj else {"status": "pending", "bale_user_id": ""}
+            try:
+                _arm = _cc_data().arm_link_for("advisor", _subj) if _subj else None
+            except Exception:
+                _arm = None
+            _it["arm_owner_id"] = (_arm or {}).get("arm_owner_id")
+            _it["arm_tenant_id"] = (_arm or {}).get("arm_tenant_id")
         return {"items": items}
 
     @app.post("/api/superadmin/advisors")
@@ -2001,6 +2101,15 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         try:
             from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
             items = _AR(eng).list(q)
+            try:
+                _data = _cc_data()
+                for _it in items:
+                    _subj = _it.get("keycloak_subject") or ""
+                    _link = _data.arm_link_for("advisor", _subj) if _subj else None
+                    _it["arm_owner_id"] = (_link or {}).get("arm_owner_id")
+                    _it["arm_tenant_id"] = (_link or {}).get("arm_tenant_id")
+            except Exception:
+                pass
         except Exception:
             items = []
         return {"items": items, "accounts": _users(request, q, _RA)}
@@ -2058,6 +2167,25 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     def superadmin_settings(context: SessionContext = _perm("settings.read")):
         return {"ok": True, "crm": _crm_settings(_eng()), "health": _config_health(environment),
                 "fields": ["system_name", "support_note", "maintenance_message"]}
+
+    @app.get("/api/superadmin/ai-settings")
+    def superadmin_ai_settings(context: SessionContext = _perm("settings.read")):
+        env = environment
+
+        def flag(key: str) -> bool:
+            return str(env.get(key) or "").strip().lower() in ("1", "true", "yes", "on")
+
+        model = str(env.get("AI_CHAT_MODEL") or "").strip()
+        return {"ok": True, "settings": {
+            "model": model or "پیش‌فرض سامانه",
+            "model_explicit": bool(model),
+            "scripted_flow": flag("AI_CHAT_SCRIPTED_FLOW_ENABLED"),
+            "central_ai": flag("ADVISOR24_CENTRAL_AI_ENABLED"),
+            "central_chat": flag("ADVISOR24_CENTRAL_CHAT_ENABLED"),
+            "provider_key_configured": bool(str(env.get("FREE_AI_API_KEY") or "").strip()
+                                            or str(env.get("CONTENT_CREATION_API_KEY") or "").strip()),
+            "reporter_token_configured": bool(_reporter.reporter_token(env)),
+        }}
 
     @app.post("/api/superadmin/settings")
     async def superadmin_update_settings(request: Request, context: SessionContext = _D(csrf_session)):
@@ -2154,6 +2282,48 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         checks["internal_accounts"] = True
         return {"ok": True, "checks": checks, "generated_at": now}
 
+    @app.get("/api/superadmin/notifications")
+    def superadmin_notifications(context: SessionContext = _perm("reporter.read")):
+        eng = _eng()
+        _reporter.ensure_schema(eng)
+        rows = []
+        try:
+            with eng.begin() as conn:
+                rows = [dict(r) for r in conn.execute(
+                    select(_reporter.notifications).order_by(
+                        _reporter.notifications.c.id.desc()).limit(150)).mappings().all()]
+        except Exception:
+            rows = []
+        kind_fa = dict(_reporter.KIND_LABELS)
+        panel_fa = {"manager": "پنل مدیر", "advisor": "پنل مشاور"}
+        status_fa = {"pending": "در صف ارسال", "sent": "ارسال‌شده",
+                     "failed": "ناموفق", "disabled": "غیرفعال"}
+        counts = {"total": len(rows), "pending": 0, "sent": 0, "failed": 0, "unread": 0}
+        items = []
+        for r in rows:
+            st = str(r.get("status") or "pending")
+            if st in counts:
+                counts[st] += 1
+            if r.get("read_at") is None:
+                counts["unread"] += 1
+            items.append({
+                "id": r.get("id"),
+                "kind": r.get("kind") or "",
+                "kind_fa": kind_fa.get(r.get("kind") or "", "اعلان"),
+                "panel": r.get("recipient_panel") or "",
+                "panel_fa": panel_fa.get(r.get("recipient_panel") or "", "پنل"),
+                "title": r.get("title") or "",
+                "body": r.get("body") or "",
+                "status": st,
+                "status_fa": status_fa.get(st, st),
+                "attempts": int(r.get("attempts") or 0),
+                "last_error": r.get("last_error") or "",
+                "read_at": r.get("read_at"),
+                "created_at": int(r.get("created_at") or 0),
+                "sent_at": r.get("sent_at"),
+            })
+        return {"ok": True, "items": items, "counts": counts}
+
     @app.get("/api/superadmin/errors")
     def superadmin_errors(context: SessionContext = _perm("errors.read")):
         return {"ok": True, "audit": _audit_view(repository, event="login_failure", limit=100), "queue": _failed_queue(_eng())}
@@ -2249,7 +2419,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             if not _can(context, "campaigns.manage"):
                 raise AuthError(403, "insufficient permission")
             from ai_chat.core.ai_chat_crm_campaigns import CampaignService as _CS
-            return _CS(_engine, environment).list()
+            return _CS(_eng(), environment).list()
         snap = _cc_snap(request)
         if snap.get("source") != "ai_chat":
             return {"ok": True, "source": snap.get("source"), "items": []}
@@ -2279,10 +2449,11 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     @app.get("/api/superadmin/users")
     def superadmin_users(request: Request, q: str = "",
                          context: SessionContext = _perm("superadmin.dashboard.read")):
-        from ai_chat.core.ai_chat_crm_data import _WS, cc_directory
+        from ai_chat.core.ai_chat_crm_data import _WS, cc_directory, cc_staff_directory
         data = _cc_data()
         db = data._connect()
         try:
+            staff_names = {k: (v.get("name") or k) for k, v in cc_staff_directory(data).items()}
             try:
                 ids = [r[0] for r in db.execute("SELECT id FROM chat_customers ORDER BY created_at")]
             except Exception:
@@ -2401,7 +2572,8 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                     "last_activity_at": last_at,
                     "first_activity_at": first_at,
                     "created_at": created_at,
-                    "assigned_to": (asg.get("advisor_username") if asg else "تخصیص نیافته"),
+                    "assigned_to": ((staff_names.get(str(asg.get("advisor_username") or ""))
+                                     or asg.get("advisor_username")) if asg else "تخصیص نیافته"),
                     "advisor_relation": (asg.get("advisor_username") if asg else "تخصیص نیافته"),
                     "customer_status": ("مشتری CRM" if cid in consented else "ثبت‌شده"),
                 }
@@ -2448,7 +2620,8 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
 
     @app.get("/api/superadmin/users/{user_id}")
     def superadmin_user_detail(user_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
-        from ai_chat.core.ai_chat_crm_data import cc_customer_detail, CRMDataError as _DE, _WS, cc_directory
+        from ai_chat.core.ai_chat_crm_data import (cc_customer_detail, CRMDataError as _DE, _WS,
+                                                   cc_directory, cc_short_code, OUTCOME_FA, _fa_from_map)
         try:
             return cc_customer_detail(_cc_data(), user_id)
         except _DE:
@@ -2457,9 +2630,40 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             try:
                 directory = cc_directory(data, db, [user_id], allow_phone_view=True)
                 info = directory.get(user_id) or {}
-                conv_n = db.execute(
-                    "SELECT COUNT(*) FROM chat_conversations WHERE workspace=? AND customer_id=?",
-                    (_WS, user_id)).fetchone()[0]
+                conv_rows = db.execute(
+                    "SELECT c.id, c.created_at, a.outcome FROM chat_conversations c "
+                    "LEFT JOIN chat_central_cases a ON a.conversation_id=c.id "
+                    "WHERE c.workspace=? AND c.customer_id=? ORDER BY c.created_at DESC",
+                    (_WS, user_id)).fetchall()
+                conv_n = len(conv_rows)
+                msg_counts = {}
+                try:
+                    for r in db.execute(
+                            "SELECT m.conversation_id, COUNT(*) c FROM chat_messages m "
+                            "JOIN chat_conversations c ON c.id=m.conversation_id "
+                            "WHERE c.workspace=? AND c.customer_id=? GROUP BY m.conversation_id",
+                            (_WS, user_id)):
+                        msg_counts[str(r[0])] = int(r[1])
+                except Exception:
+                    msg_counts = {}
+                conversations_list = []
+                timeline = []
+                for r in conv_rows:
+                    cid_conv = str(r["id"])
+                    code = cc_short_code("گ", cid_conv)
+                    created = r["created_at"]
+                    conversations_list.append({
+                        "conversation_id": cid_conv, "conversation_code": code,
+                        "customer_id": user_id, "customer_label": info.get("display_name") or "",
+                        "created_at": created, "topic": "نیاز استخراج نشده است",
+                        "message_count": msg_counts.get(cid_conv, 0), "messages_available": True,
+                        "outcome_fa": _fa_from_map(OUTCOME_FA, r["outcome"], "نتیجه ثبت نشده"),
+                        "suggested_count": 0, "has_matching_files": False,
+                        "unanswered": False, "has_requirements": False,
+                    })
+                    timeline.append({"time": created, "icon": "lucide:messages-square",
+                                     "title": "گفتگوی " + code, "detail": ""})
+                last_activity = max([float(x["created_at"] or 0) for x in conversations_list] + [0]) or None
                 profile = {
                     "customer_id": user_id,
                     "customer_code": info.get("customer_code") or str(user_id)[:8],
@@ -2473,15 +2677,16 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                     "conversations": conv_n,
                     "demands": 0,
                     "visits": 0,
-                    "last_activity_at": None,
+                    "last_activity_at": last_activity,
                     "assigned_to": "تخصیص نیافته",
-                    "status_fa": "بدون پیگیری",
+                    "status_fa": "ثبت‌شده",
+                    "is_registered_user": True,
                     "demands_list": [],
                     "visits_list": [],
-                    "conversations_list": [],
+                    "conversations_list": conversations_list,
                     "followups": [],
                     "suggested_ads": {"suggested": [], "seen": [], "liked": []},
-                    "timeline": [],
+                    "timeline": sorted(timeline, key=lambda x: -float(x.get("time") or 0)),
                     "activities": [],
                 }
                 return {"ok": True, "source": "ai_chat", "profile": profile,
@@ -2600,16 +2805,23 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         from ai_chat.core.ai_chat_store import ChatStore as _CS
         from core.central_customer import CentralCRM as _CC
         from ai_chat.core.ai_chat_crm import CRMError as _CE
-        try:
-            result = _CC(_CS(data.db_path())).assign(visit_id, arm_owner, arm_tenant)
-        except _CE as exc:
-            raise AuthError(400, str(exc)) from None
         import sqlite3 as _sq
+        _crm = _CC(_CS(data.db_path()))
         _db = _sq.connect("file:%s?mode=ro" % data.db_path().replace(chr(92), "/"), uri=True)
         try:
-            _row = _db.execute("SELECT customer_id FROM chat_central_visits WHERE id=?", (visit_id,)).fetchone()
+            _row = _db.execute("SELECT customer_id, status FROM chat_central_visits WHERE id=?", (visit_id,)).fetchone()
         finally:
             _db.close()
+        if _row is None:
+            raise AuthError(404, "visit not found")
+        _reassign = str(_row[1]) == "assigned"
+        try:
+            if _reassign:
+                result = _crm.reassign(visit_id, arm_owner, arm_tenant)
+            else:
+                result = _crm.assign(visit_id, arm_owner, arm_tenant)
+        except _CE as exc:
+            raise AuthError(400, str(exc)) from None
         if _row:
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
@@ -2618,11 +2830,13 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             except _DE as exc:
                 _cc_raise(exc)
         try:
-            data.record_assignment("visit", visit_id, adv["keycloak_subject"], adv["username"], context.username, "assign", int(clock()))
+            data.record_assignment("visit", visit_id, adv["keycloak_subject"], adv["username"],
+                                   context.username, "reassign" if _reassign else "assign", int(clock()))
         except Exception:
             pass
         _event(request, context, "security_settings_changed",
-               {"action": "visit_assigned", "advisor": adv["username"]})
+               {"action": "visit_reassigned" if _reassign else "visit_assigned",
+                "advisor": adv["username"]})
         return {"ok": True, **result}
 
     @app.post("/api/superadmin/visits/{visit_id}/complete")
@@ -2696,7 +2910,48 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     @app.post("/api/superadmin/visits/{visit_id}/schedule")
     async def superadmin_schedule_visit(visit_id: str, request: Request,
                                         context: SessionContext = _D(csrf_session)):
-        raise AuthError(501, "ثبت زمان بازدید در سرویس فعلی CRM توسعه نیافته است.")
+        if not _can(context, "cases.followup"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        try:
+            scheduled_at = int(body.get("scheduled_at") or 0)
+        except (TypeError, ValueError):
+            scheduled_at = 0
+        if scheduled_at <= 0:
+            raise AuthError(400, "زمان بازدید را انتخاب کنید.")
+        note = str(body.get("note") or "").strip()[:500]
+        data = _cc_data()
+        db = data._connect()
+        try:
+            row = db.execute("SELECT id FROM chat_central_visits WHERE id=?", (visit_id,)).fetchone()
+        finally:
+            db.close()
+        if not row:
+            raise AuthError(404, "بازدید یافت نشد.")
+        from sqlalchemy import text as _text
+        eng = _eng()
+        now = int(clock())
+        with eng.begin() as conn:
+            conn.execute(_text(
+                "CREATE TABLE IF NOT EXISTS ai_chat_crm_visit_schedules ("
+                "visit_id VARCHAR(64) PRIMARY KEY, scheduled_at BIGINT NOT NULL DEFAULT 0, "
+                "note VARCHAR(500) NOT NULL DEFAULT '', updated_by VARCHAR(255) NOT NULL DEFAULT '', "
+                "updated_at BIGINT NOT NULL DEFAULT 0)"))
+            params = {"vid": visit_id, "ts": scheduled_at, "note": note,
+                      "by": context.subject, "now": now}
+            existing = conn.execute(_text(
+                "SELECT visit_id FROM ai_chat_crm_visit_schedules WHERE visit_id=:vid"), params).fetchone()
+            if existing:
+                conn.execute(_text(
+                    "UPDATE ai_chat_crm_visit_schedules SET scheduled_at=:ts, note=:note, "
+                    "updated_by=:by, updated_at=:now WHERE visit_id=:vid"), params)
+            else:
+                conn.execute(_text(
+                    "INSERT INTO ai_chat_crm_visit_schedules (visit_id, scheduled_at, note, updated_by, updated_at) "
+                    "VALUES (:vid, :ts, :note, :by, :now)"), params)
+        _event(request, context, "security_settings_changed",
+               {"action": "visit_scheduled", "visit": visit_id})
+        return {"ok": True, "visit_id": visit_id, "scheduled_at": scheduled_at, "note": note}
 
     # -- Superadmin campaigns: full global access to all campaigns/creators --
     def _sa_campaign_service():

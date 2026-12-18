@@ -52,7 +52,9 @@
   function splitCodes(text) {
     var out = [], seen = {};
     String(text || "").split(/[\s,،;؛]+/).forEach(function (token) {
-      token = token.trim();
+      token = token.trim().replace(/[۰-۹٠-٩]/g, function (d) {
+        return String(d.charCodeAt(0) - (d >= "۰" ? 0x06f0 : 0x0660));
+      });
       if (!token || seen[token]) return;
       if (!/^[0-9]{1,32}$/.test(token)) return;
       seen[token] = true;

@@ -405,13 +405,17 @@ def otp_verify(engine, phone: str, code: str, ip: str, now: int) -> str | None:
         # disabled allowlist entries must not create a session
         al = conn.execute(select(story_allowlist).where(
             story_allowlist.c.phone == phone)).mappings().first()
-        if al is None or not bool(al.get("enabled")):
+        if (al is None or not al["enabled"] or al["connection_status"] != "connected"
+                or not al["bale_user_id"] or al["bale_user_id"] != row["bale_user_id"]):
             return None
         if not hmac.compare_digest(row["code_hash"], _hash_code(code, row["salt"])):
             conn.execute(update(story_otp).where(story_otp.c.id == row["id"]).values(
                 attempts=int(row["attempts"]) + 1))
             return None
-        conn.execute(update(story_otp).where(story_otp.c.id == row["id"]).values(used=1))
+        claimed = conn.execute(update(story_otp).where(
+            story_otp.c.id == row["id"], story_otp.c.used == 0).values(used=1))
+        if claimed.rowcount != 1:
+            return None
     # create session
     raw = secrets.token_urlsafe(32)
     with engine.begin() as conn:
@@ -449,7 +453,8 @@ def session_validate(engine, raw_token: str, now: int) -> dict | None:
         # check allowlist still enabled
         al = conn.execute(select(story_allowlist).where(
             story_allowlist.c.phone == row["phone"])).mappings().first()
-        if al is None or not bool(al["enabled"]):
+        if (al is None or not al["enabled"] or al["connection_status"] != "connected"
+                or not al["bale_user_id"] or al["bale_user_id"] != row["bale_user_id"]):
             conn.execute(update(story_sessions).where(
                 story_sessions.c.token_hash == digest).values(revoked=1))
             return None

@@ -261,6 +261,7 @@ class UnifiedBackendTests(unittest.TestCase):
         try:
             story.ensure_schema(eng)
             story.allowlist_add(eng, "09121110000", "admin", int(time.time()))
+            story.allowlist_set_bale(eng, "09121110000", "bale-1", "bale-1", int(time.time()))
             code = story.otp_create(eng, "09121110000", "bale-1", "1.2.3.4", int(time.time()))
             self.assertTrue(re.fullmatch(r"\d{4,8}", code or ""))
             token = story.otp_verify(eng, "09121110000", code, "1.2.3.4", int(time.time()))
@@ -304,7 +305,7 @@ class UnifiedBackendTests(unittest.TestCase):
         self.assertIn("appendCodeLookupForm", js)
         self.assertIn("isCodeLookupPrompt", js)
         self.assertIn("code-lookup-input", css)
-        self.assertIn("amadi-v2-66" if False else "ahmadi-v2-66", html)
+        self.assertIn("ahmadi-v2-70", html)
         self.assertNotIn("ahmadi-v2-65", html)
         self.assertIn("api('activity')", js)
         self.assertIn("history-new-chat-card", css)
@@ -362,6 +363,20 @@ class UnifiedHttpScenario(unittest.TestCase):
         self.assertEqual(resp.status_code, 200, resp.text)
         return resp
 
+    def test_history_rename_and_delete(self):
+        self.client.get("/ai-chat/session")
+        self._register(self.client, "کاربر تاریخچه", "09121230000")
+        self.client.get("/ai-chat/session")
+        path = "/ai-chat/history"
+        current = next(c for c in self.client.get(path).json()["chats"] if c["current"])
+        url = path + "/" + current["id"]
+        self.assertEqual(self.client.patch(url, json={"title": "عنوان جدید"}).status_code, 200)
+        chats = self.client.get(path).json()["chats"]
+        self.assertEqual(next(c for c in chats if c["id"] == current["id"])["title"], "عنوان جدید")
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        self.client.get("/ai-chat/session")
+        self.assertNotIn(current["id"], [c["id"] for c in self.client.get(path).json()["chats"]])
+
     def test_end_to_end_history_and_activity_api(self):
         self.client.get("/ai-chat/session")
         self._register(self.client, "کاربر سناریو", "09121230000")
@@ -388,20 +403,106 @@ class UnifiedHttpScenario(unittest.TestCase):
         reg = self.client.post("/ai-chat/contact", json={"name": "کاربر سناریو", "mobile": "09121230000"})
         self.assertEqual(reg.status_code, 200)
 
+    def test_story_login_and_logout(self):
+        from unittest.mock import AsyncMock
+        eng = create_engine("sqlite:///" + str(Path(self.temporary.name) / "login.sqlite3"))
+        self.addCleanup(eng.dispose)
+        phone = "09120008888"
+        now = int(time.time())
+        story.allowlist_add(eng, phone, "admin", now)
+        story.allowlist_set_bale(eng, phone, "test-user", "test-chat", now)
+        self.client.get("/ai-chat/session")
+        self._register(self.client, "کاربر مجاز", phone)
+        bot = AsyncMock()
+        with patch.object(routes, "_story_engine", return_value=eng), \
+                patch.dict("os.environ", {"AI_CHAT_CRM_REPORTER_BALE_BOT_TOKEN": "test"}), \
+                patch("core.bale.default_client_factory", return_value=bot):
+            access = "/ai-chat/story/access/me"
+            self.assertEqual(self.client.get(access).json()["status"], "verification_required")
+            request = "/ai-chat/story/otp/request"
+            self.assertEqual(self.client.post(request, json={"phone": "09120009999"}).status_code, 403)
+            self.assertEqual(self.client.post(request, json={"phone": phone}).json()["status"], "otp_sent")
+            bot.send_message.assert_awaited_once()
+            destination, body = bot.send_message.await_args.args
+            self.assertEqual(destination, "test-chat")
+            code = re.search(r"[0-9]{4}", body).group()
+            links = "/ai-chat/story-links"
+            payload = {"primary_code": "12345"}
+            self.assertEqual(self.client.post(links, json=payload).status_code, 403)
+            verified = self.client.post("/ai-chat/story/otp/verify", json={"phone": phone, "code": code})
+            self.assertEqual(verified.status_code, 200, verified.text)
+            self.assertEqual(self.client.get(access).json()["status"], "allowed")
+            url = self.client.post(links, json=payload).json()["url"]
+            self.assertEqual(self.client.get(url).status_code, 200)
+            card = {"code": "12345", "publication_state": "published"}
+            with patch.object(routes, "_property_details_cache", {}), patch.object(
+                    routes, "_load_property_details_sync", return_value=card):
+                data = self.client.get(links + "/" + url.split("=")[-1]).json()
+                self.assertEqual(data["card"]["code"], "12345")
+            token = self.client.cookies.get(routes.STORY_SESSION_COOKIE)
+            self.assertEqual(self.client.post("/ai-chat/logout").status_code, 200)
+            self.assertIsNone(story.session_validate(eng, token, now))
+            self.assertTrue(self.client.get("/ai-chat/session").json()["contact_required"])
+
     def test_story_otp_rejects_non_allowlisted_phone(self):
         eng = create_engine("sqlite:///" + str(Path(self.temporary.name) / "story_http.sqlite3"))
         try:
             with patch.object(routes, "_story_engine", return_value=eng):
-                denied = self.client.post("/api/ai-chat/story/otp/request",
+                self.client.get("/ai-chat/session")
+                self._register(self.client, "کاربر عادی", "09120009999")
+                denied = self.client.post("/ai-chat/story/otp/request",
                                           json={"phone": "09120009999"})
                 self.assertEqual(denied.status_code, 403, denied.text)
                 story.allowlist_add(eng, "09120009999", "admin", int(time.time()))
-                pending = self.client.post("/api/ai-chat/story/otp/request",
+                pending = self.client.post("/ai-chat/story/otp/request",
                                            json={"phone": "09120009999"})
                 self.assertEqual(pending.status_code, 200, pending.text)
                 self.assertEqual(pending.json().get("status"), "needs_bale_connect")
         finally:
             eng.dispose()
+
+    def test_campaign_create_to_chat(self):
+        from ai_chat.core.ai_chat_crm_campaigns import CampaignService
+        from core import db, search_link_cache, search_link_refresh
+        root = Path(self.temporary.name)
+        engine = create_engine("sqlite:///" + str(root / "campaign.sqlite3"))
+        self.addCleanup(engine.dispose)
+        service = CampaignService(engine)
+        rows = [{"code": str(n), "title": f"ملک {n}"} for n in range(1200, 1225)]
+        pages = [{"page": index + 1, "status": "ready", "rows": batch, "result_count": len(batch)}
+                 for index, batch in enumerate((rows[:24], rows[24:]))]
+        with patch.object(db, "engine", engine), patch.object(search_link_cache, "BASE_DIR", root), \
+                patch.object(search_link_refresh, "_stage_pages", return_value=pages):
+            self.client.get("/ai-chat/session")
+            self._register(self.client, "کاربر کمپین", "09121230000")
+            body = {"title": "کمپین تست", "filters": {"mode": "codes", "codes": [r["code"] for r in rows]}}
+            service.create({"username": "admin"}, body, draft=True)
+            self.assertEqual(service.public_list(), [])
+            service.create({"username": "admin"}, body)
+            for _ in range(100):
+                if service.public_list():
+                    break
+                time.sleep(.05)
+            items = self.client.get("/ai-chat/campaigns").json()["items"]
+            self.assertEqual(len(items), 1)
+            item = items[0]
+            self.assertEqual(item["count"], len(rows))
+            path = "/ai-chat/c/" + item["short_id"]
+            self.assertEqual(self.client.get(path).status_code, 200)
+            result = self.client.get(path + "/data").json()
+            self.assertTrue(result["ok"], result)
+            self.assertEqual([r["code"] for r in result["rows"]], [r["code"] for r in rows])
+            self.assertEqual(self.client.get(result["chat_url"], follow_redirects=False).status_code, 302)
+            like = self.client.post("/ai-chat/organization/cards/1224/like", json={"liked": True})
+            self.assertEqual(like.status_code, 200, like.text)
+            self.assertTrue(self.client.get(path + "/data").json()["rows"][-1]["liked"])
+
+            campaign = service._row_by_short_id(item["short_id"])
+            self.assertEqual(campaign["entry_count"], 1)
+            self.assertEqual(campaign["chat_entry_count"], 1)
+            service.toggle({"username": "admin"}, campaign["id"], False)
+            self.assertEqual(service.public_list(), [])
+            self.assertEqual(self.client.get(path + "/data").json()["state"], "disabled")
 
     def test_campaigns_public_endpoint_returns_items_list(self):
         resp = self.client.get("/ai-chat/campaigns")

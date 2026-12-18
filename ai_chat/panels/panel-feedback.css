@@ -1,0 +1,35 @@
+
+.request-state:not([hidden]) { display:flex; align-items:center; gap:12px; padding:12px 16px; margin-bottom:14px; border:1px solid #3f3f46; background:#18181b; border-radius:14px; font-size:13px; }
+.request-state[role=alert] { color:#fecaca; border-color:#854045; justify-content:space-between; }
+.request-state[role=status]::before,button[aria-busy=true]::before { content:''; width:14px; height:14px; display:inline-block; border:2px solid currentColor; border-top-color:transparent; border-radius:50%; animation:panel-spin .9s linear infinite; }
+@keyframes panel-spin { to { transform:rotate(360deg) } }
+@media(prefers-reduced-motion:reduce){.request-state::before,button[aria-busy=true]::before{animation:none!important}}
+.toast.show { max-width:min(420px,90vw); overflow-wrap:anywhere; z-index:9999; }
+.toast[data-type=error] { border-color:#f87171; color:#fecaca; }
+button:disabled { opacity:.62; cursor:wait; }
+.card,.note-row,.page { min-width:0; overflow-wrap:anywhere; }
+.card { overflow-x:auto; }
+.card input[type=checkbox] { width:18px; height:18px; flex:none; margin:0; accent-color:var(--green); }
+.page .empty,.page .note-row [style*="71717A"] { color:#a1a1aa!important; }
+.page input[type=search] { margin-block:8px; }
+#morePages { display:none; }
+@media(max-width:860px) {
+  #morePages { display:block; max-width:42vw; font:inherit; font-size:12px; min-height:40px; }
+  .topbar:has(#morePages) .date-pill { display:none; }
+  .page .btn { min-height:40px; }
+  .page .row { flex-wrap:wrap; }
+  .page table { font-size:12px; }
+  #advBody { overflow-x:auto; }
+  .bottom-nav button { min-width:0; }
+}
+
+.topbar .crumb, .topbar .crumb .cur { min-width:0; }
+.topbar .crumb .cur { text-overflow:ellipsis; overflow:hidden; }
+.topbar .menu-btn { flex:none; }
+@media(max-width:600px) {
+  .topbar:has(#menuBtn) { gap:8px; }
+  .topbar:has(#menuBtn) .crumb { font-size:0; gap:0; }
+  .topbar:has(#menuBtn) .crumb iconify-icon { display:none; }
+  .topbar:has(#menuBtn) .crumb .cur { font-size:12px; }
+  .topbar .gsearch input { width:min(40vw,155px); padding-inline:28px 8px; font-size:12px; }
+}

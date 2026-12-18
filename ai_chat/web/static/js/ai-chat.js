@@ -120,14 +120,58 @@
   const sharedAdMessages = new Map();
   let sharedOnlyMode = false;
   let storyAccessAllowed = false;
-  async function refreshStoryAccess(rerender) {
-    try {
-      const response = await fetch('/api/ai-chat/story/access/me', {credentials: 'same-origin'});
-      const data = await response.json();
-      storyAccessAllowed = !!(data && data.status === 'allowed');
-    } catch (e) { storyAccessAllowed = false; }
-    if (rerender) messages.forEach(render);
+  let storyCheck = 0;
+  let promptedPhone = '';
+  async function refreshStoryAccess(rerender, prompt = false) {
+    const request = ++storyCheck;
+    let data = {};
+    if (!contactRequired) {
+      try {
+        data = await (await api('story/access/me')).json();
+      } catch (error) {
+        data = {status: 'error'};
+      }
+    }
+    if (request !== storyCheck) return false;
+    const allowed = data.status === 'allowed';
+    const changed = storyAccessAllowed !== allowed;
+    storyAccessAllowed = allowed;
+    if (changed && rerender) messages.forEach(render);
+    const retry = $('profile-story');
+    retry.hidden = !['verification_required', 'needs_bale_connect', 'error'].includes(data.status);
+    retry.textContent = data.status === 'error' ? 'بررسی دوباره دسترسی استوری' : 'فعال‌سازی استوری و لینک هوشمند';
+    if (data.status === 'needs_bale_connect') {
+      $('profile-status').textContent = 'برای دریافت کد، اتصال بله را از طریق مدیر تکمیل کنید.';
+    } else {
+      $('profile-status').textContent = allowed ? 'استوری و لینک هوشمند فعال است.' : '';
+    }
+    if (prompt && data.status === 'verification_required' && promptedPhone !== data.phone) {
+      promptedPhone = data.phone;
+      return openStoryAuthDialog(data.phone);
+    }
+    return allowed;
   }
+
+  $('profile-story').addEventListener('click', () => {
+    promptedPhone = '';
+    void refreshStoryAccess(true, true);
+  });
+  $('profile-logout').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await api('logout', {method: 'POST'});
+      clearPendingStoryAction();
+      localStorage.removeItem(CONTACT_STORAGE_KEY);
+      localStorage.removeItem(HISTORY_KEY);
+      Object.keys(localStorage).filter(key => key.startsWith('advisor24-visit-note-'))
+        .forEach(key => localStorage.removeItem(key));
+      location.replace(location.pathname.startsWith('/ai-chat/organization') ? '/ai-chat/organization' : '/ai-chat');
+    } catch (error) {
+      $('profile-status').textContent = 'خروج کامل نشد. دوباره تلاش کنید.';
+      button.disabled = false;
+    }
+  });
   const campaignMessages = new Map();
   let campaignOnlyMode = false;
   let sharedSimilarCards = [];
@@ -1121,6 +1165,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   function updateActions(article, message) {
     let actions = article.querySelector('.actions');
+    if (message._campaign) {
+      actions?.remove();
+      return;
+    }
 
     if (message.status === 'generating') {
       if (actions) {
@@ -3024,18 +3072,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   }
 
   async function ensureStoryAuth() {
-    try {
-      const response = await fetch('/api/ai-chat/story/access/me', {credentials: 'same-origin'});
-      const data = await response.json();
-      if (data && data.status === 'allowed') {
-        // confirm a valid story session exists
-        const check = await fetch('/api/ai-chat/story/access', {credentials: 'same-origin'});
-        const cdata = await check.json();
-        if (cdata && cdata.status === 'authenticated') return true;
-      }
-      if (data && data.status === 'verification_required') return openStoryAuthDialog(data.phone || '');
-    } catch (error) { /* fall through */ }
-    return false;
+    promptedPhone = '';
+    return refreshStoryAccess(true, true);
   }
 
   function openStoryAuthDialog(prefilledPhone) {
@@ -3053,43 +3091,52 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       if (codeInput) codeInput.value = '';
       if (codeRow) codeRow.hidden = true;
       if (status) status.textContent = '';
-      const cleanup = () => {
-        if (verifyBtn) verifyBtn.onclick = null;
-        if (closeBtn) closeBtn.onclick = null;
-        try { dialog.close(); } catch (e) { /* ignore */ }
+      const resend = $('story-resend');
+      let closed = false;
+      const finish = (ok) => {
+        closed = true;
+        dialog.oncancel = null;
+        verifyBtn.onclick = closeBtn.onclick = resend.onclick = null;
+        dialog.close();
+        resolve(ok);
       };
-      if (closeBtn) closeBtn.onclick = () => { cleanup(); resolve(false); };
+      dialog.oncancel = closeBtn.onclick = () => finish(false);
       const requestOtp = async () => {
-        if (status) status.textContent = '';
+        status.textContent = 'در حال ارسال کد به بله…';
+        resend.disabled = true;
         try {
-          const response = await fetch('/api/ai-chat/story/otp/request', {
-            method: 'POST', credentials: 'same-origin',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({phone})
-          });
+          const response = await api('story/otp/request', {method: 'POST', body: JSON.stringify({phone})});
           const data = await response.json();
-          if (data && data.status === 'needs_bale_connect') {
-            if (status) status.innerHTML = 'برای اتصال بله: <a href="' + String(data.connect_url || '') + '" target="_blank">کلیک کنید</a>';
+          if (closed) return;
+          if (data.status === 'needs_bale_connect') {
+            status.textContent = 'اتصال بله را از طریق مدیر تکمیل کنید.';
             return;
           }
-          if (!response.ok) { if (status) status.textContent = (data && data.detail) || 'خطا'; return; }
-          if (codeRow) codeRow.hidden = false;
-          if (status) status.textContent = 'کد ارسال شد.';
-        } catch (error) { if (status) status.textContent = 'خطا در ارتباط'; }
+          codeRow.hidden = false;
+          codeInput.focus();
+          status.textContent = data.status === 'pending' ? 'کد قبلی را وارد کنید یا یک دقیقه دیگر تلاش کنید.' : 'کد به بله ارسال شد.';
+        } catch (error) {
+          if (!closed) status.textContent = error.message;
+        } finally {
+          if (!closed) resend.disabled = false;
+        }
       };
-      if (verifyBtn) verifyBtn.onclick = async () => {
-        const code = String(codeInput ? codeInput.value : '').trim();
+      resend.onclick = requestOtp;
+      verifyBtn.disabled = false;
+      verifyBtn.onclick = async () => {
+        const code = normalizeLookupCode(codeInput.value);
+        if (code.length !== 4) { status.textContent = 'کد چهار رقمی را وارد کنید.'; return; }
+        verifyBtn.disabled = true;
         try {
-          const response = await fetch('/api/ai-chat/story/otp/verify', {
-            method: 'POST', credentials: 'same-origin',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({phone, code})
-          });
-          if (!response.ok) { if (status) status.textContent = 'کد اشتباه یا منقضی است.'; return; }
-          await refreshStoryAccess(true);
-          cleanup();
-          resolve(true);
-        } catch (error) { if (status) status.textContent = 'خطا در ارتباط'; }
+          await api('story/otp/verify', {method: 'POST', body: JSON.stringify({phone, code})});
+          if (await refreshStoryAccess(true)) {
+            if (!closed) finish(true);
+          } else if (!closed) status.textContent = 'دسترسی تأیید نشد.';
+        } catch (error) {
+          if (!closed) status.textContent = error.message;
+        } finally {
+          if (!closed) verifyBtn.disabled = false;
+        }
       };
       try { dialog.showModal(); } catch (e) { dialog.setAttribute('open', ''); }
       void requestOtp();
@@ -3099,7 +3146,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   async function createStory(card, cardEl) {
     const authorized = await ensureStoryAuth();
     if (!authorized) return;
-    const element = cardEl || (card && card.code ? document.querySelector('.property-card[data-card-code="' + String(card.code) + '"]') : null);
+    const element = (cardEl?.isConnected && cardEl) || (card && card.code ? document.querySelector('.property-card[data-card-code="' + String(card.code) + '"]') : null);
     if (!element) { notice('کارت آگهی در دسترس نیست.'); return; }
     element.classList.add('story-capturing');
     let captured = null;
@@ -3109,7 +3156,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     } catch (error) {
       element.classList.remove('story-capturing');
       notice('ساخت استوری ناموفق بود.');
-      try { await fetch('/api/ai-chat/story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'failure'})}); } catch (e) { /* ignore */ }
+      try { await api('story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'failure'})}); } catch (e) { /* ignore */ }
       return;
     }
     element.classList.remove('story-capturing');
@@ -3124,7 +3171,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const h = captured.height * scale;
       ctx.drawImage(captured, (1080 - w) / 2, (1920 - h) / 2, w, h);
       const dataUrl = out.toDataURL('image/png');
-      try { await fetch('/api/ai-chat/story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'success'})}); } catch (e) { /* ignore */ }
+      try { await api('story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'success'})}); } catch (e) { /* ignore */ }
       showStoryPreview(card, dataUrl);
     } catch (error) {
       notice('ساخت استوری ناموفق بود.');
@@ -3167,7 +3214,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
     async function createLink(linkType, similarCodes) {
       try {
-        const response = await fetch('/api/ai-chat/story-links', {
+        const response = await api('story-links', {
           method: 'POST', credentials: 'same-origin',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({primary_code: String(card && card.code || ''), link_type: linkType, similar_codes: similarCodes || []})
@@ -3419,7 +3466,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     const clean = String(id || '').trim();
     if (!/^[A-Za-z0-9_-]{6,40}$/.test(clean)) return;
     try {
+      notice('در حال دریافت فایل‌های کمپین…');
       const response = await api(`c/${encodeURIComponent(clean)}/data`);
+      notice('');
       const data = await response.json();
       let message;
       if (!data || !data.ok) {
@@ -3431,34 +3480,22 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       } else {
         const title = data.title || 'فایل‌های پیشنهادی';
         const rows = Array.isArray(data.rows) ? data.rows : [];
-        const count = (typeof data.count === 'number') ? data.count : rows.length;
+        const count = faDigits(rows.length);
         if (!rows.length) {
           let text = 'فایلی برای نمایش آماده نیست.';
           if (data.cache_state === 'preparing') text = 'دریافت فایل‌های این کمپین در حال انجام است؛ چند دقیقه دیگر دوباره سر بزنید.';
           message = {id: 'campaign-' + clean, role: 'assistant', content: title + '\n' + text, _campaign: true, _campaignId: clean};
         } else {
           message = {id: 'campaign-' + clean, role: 'assistant', content: title + '\n' + count + ' فایل', cards: rows, _campaign: true, _campaignId: clean, _campaignTitle: title};
-          campaignMessages.set(clean, message);
-          campaignOnlyMode = true;
-          try { await api(`c/${encodeURIComponent(clean)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'view'})}); } catch (e) { /* ignore */ }
+          void api(`c/${encodeURIComponent(clean)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'view'})}).catch(() => {});
         }
       }
-      messages = [message];
-      list.replaceChildren();
-      nodes.clear();
-      const node = el('article', undefined, 'message assistant');
-      node.dataset.id = message.id;
-      const author = el('div', undefined, 'author');
-      author.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
-      node.append(author, el('div', undefined, 'content'));
-      list.append(node);
-      nodes.set(message.id, node);
-      render(message);
+      campaignMessages.set(clean, message);
+      campaignOnlyMode = true;
+      follow = false;
+      sync({messages: [message], contact_required: contactRequired, flow_enabled: scriptedFlowEnabled});
+      area.scrollTop = 0;
       hidePageLoader();
-      window.requestAnimationFrame(() => {
-        const item = node.querySelector('.property-card');
-        if (item) item.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
-      });
     } catch (error) {
       notice(error.message || 'فایل‌های کمپین در دسترس نیست.');
     }
@@ -3848,7 +3885,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     });
 
     const end = cards.querySelector('.property-card:last-child .listing-jump');
-    if (end && message._sharedAd) {
+    if (end && message._campaign) {
+      end.replaceChildren('بازگشت به کمپین‌ها');
+      end.onclick = () => setTab('campaigns');
+    } else if (end && message._sharedAd) {
       end.disabled = false;
       end.className = 'next-property-btn similar-files-btn';
       end.replaceChildren('مشاهده فایل‌های مشابه');
@@ -4972,8 +5012,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const state = await response.json();
 
       sync(state);
-      void refreshStoryAccess(true);
-      if (!contactRequired) void resumePendingStoryAction();
+      void refreshStoryAccess(true, true).then(() => { if (!contactRequired) void resumePendingStoryAction(); });
 
       ready = true;
       hidePageLoader();
@@ -5049,8 +5088,6 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         });
         storeContact(name, mobile);
         await load();
-        void refreshStoryAccess(true);
-        void resumePendingStoryAction();
         const sharedCodeAfterContact = sharedCodeFromLocation();
         if (sharedCodeAfterContact) await adoptSharedCard(sharedAdMessages.get(sharedCodeAfterContact));
         closeContactDialog();
@@ -5125,6 +5162,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     ) {
       return;
     }
+    if (sharedOnlyMode || (retry && !messages.some(m => m.id === retry))) return;
     sendInFlightKey = sendKey;
     activeSearchText = normalizedText;
     activeSearchState = isSearchTrigger(normalizedText) ? 'searching'
@@ -5137,8 +5175,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
     const activeController = controller;
 
-    if (sharedOnlyMode) return;
-    const followAtStart = follow || isNextPageLabel(normalizedText) || isSearchTrigger(normalizedText);
+    follow = true;
     scrollFreezeTop = area ? area.scrollTop : 0;
     if (isNextPageLabel(normalizedText)) {
       notice('در حال آماده‌سازی پیشنهادهای بعدی…');
@@ -5166,14 +5203,6 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const retryIndex = messages.findIndex(
         (message) => message.id === retry
       );
-
-      if (retryIndex < 0) {
-        busy = false;
-        controller = null;
-        notice('پیام موردنظر برای تلاش دوباره پیدا نشد.');
-        updateControls();
-        return;
-      }
 
       messages = messages.slice(0, retryIndex);
     } else {
@@ -5443,7 +5472,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const frozenTop = scrollFreezeTop;
       scrollFreezeTop = null;
       if (frozenTop !== null && area) area.scrollTop = frozenTop;
-      if (pendingNextCardScroll) {
+      if (pendingNextCardScroll && follow) {
         pendingNextCardScroll = false;
         const lastCard = started
           ? [...document.querySelectorAll('#messages .property-card')].pop()
@@ -5455,7 +5484,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
             behavior: reduced.matches ? 'instant' : 'smooth'
           }));
         }
-      } else if (started && followAtStart) {
+      } else if (started && follow) {
         const lastAssistant = [...list.querySelectorAll('.message.assistant')].pop();
         const target = lastAssistant && (lastAssistant.querySelector('.property-card') || lastAssistant);
         if (target) {
@@ -5467,6 +5496,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         }
       }
 
+      pendingNextCardScroll = false;
       if (started && done) notice('');
       updateControls();
 
@@ -5479,16 +5509,12 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       if (isNextPage && started && done) {
         pendingBatchToken = '';
       }
-      if (done) {
-        pendingChoiceLabel = '';
-        document.querySelectorAll('.message.is-choices-pending').forEach((node) => {
-          node.classList.remove('is-choices-pending');
-          node.querySelectorAll('.flow-choice').forEach((btn) => {
-            btn.classList.remove('is-pending-click');
-            btn.style.animation = '';
-          });
-        });
-      }
+      pendingChoiceLabel = '';
+      document.querySelectorAll('.flow-choice.is-pending-click').forEach(btn => {
+        btn.classList.remove('is-pending-click', 'is-loading');
+        btn.style.animation = '';
+      });
+      document.querySelectorAll('.message.is-choices-pending').forEach(clearChoicesPending);
       if (follow && suppressNextBottom) {
         suppressNextBottom = false;
       } else if (follow && !started) {
@@ -5529,7 +5555,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     area.addEventListener(
       'scroll',
       () => {
-        if (scrollFreezeTop !== null) return;
+        if (scrollFreezeTop !== null) {
+          if (Math.abs(area.scrollTop - scrollFreezeTop) < 2) return;
+          scrollFreezeTop = area.scrollTop;
+        }
         follow =
           area.scrollHeight -
           area.scrollTop -
@@ -5546,7 +5575,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   if (toBottomButton) {
     toBottomButton.addEventListener('click', () => {
       follow = true;
-      bottom();
+      area.scrollTop = area.scrollHeight;
+      if (scrollFreezeTop !== null) scrollFreezeTop = area.scrollTop;
+      toBottomButton.hidden = true;
     });
   }
 
@@ -5607,6 +5638,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           method: 'DELETE'
         });
 
+        if (campaignCodeFromLocation()) {
+          location.replace('/ai-chat');
+          return;
+        }
         autoContactState = 'idle';
         ready = false;
         sync({messages: []});
@@ -5660,21 +5695,6 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     no_result: 'بدون نتیجه',
     no_show: 'مشتری حاضر نشد'
   };
-  const ACTIVITY_ACTION_LABELS = {
-    contact_registered: 'ثبت اطلاعات تماس',
-    contact_matched: 'بازیابی پرونده قبلی',
-    contact_conflict: 'بررسی تداخل اطلاعات',
-    identity_verified: 'تأیید هویت',
-    customer_linked: 'اتصال به پرونده مشتری',
-    visit_readiness_confirmed: 'ثبت درخواست بازدید',
-    visit_selection_added: 'انتخاب فایل برای بازدید',
-    visit_selection_removed: 'حذف فایل از بازدید',
-    consent_granted: 'ثبت اجازه پیگیری',
-    consent_withdrawn: 'لغو اجازه پیگیری',
-    story_visit_attribution: 'ثبت بازدید از استوری',
-    manager_reply: 'پاسخ مشاور'
-  };
-
   // اگر نام و شماره قبلاً در همین مرورگر ذخیره شده باشد، در گفت‌وگوی
   // جدید بی‌صدا ثبت می‌شود و دوباره از کاربر پرسیده نمی‌شود.
   function autoRegisterContact() {
@@ -5687,7 +5707,6 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         autoContactState = 'done';
         return load();
       })
-      .then(() => { void refreshStoryAccess(true); if (!contactRequired) void resumePendingStoryAction(); })
       .catch(() => {
         // Silent registration can fail transiently (the server also
         // rejects a contact posted against a just-deleted session).
@@ -5787,7 +5806,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     } catch (_) { /* ذخیره‌سازی مرورگر در دسترس نیست */ }
   }
 
-  function historyRow(entry) {
+  function historyRow(entry, liked) {
     const row = el('button', undefined, 'history-item');
     row.type = 'button';
     if (entry.image) {
@@ -5802,7 +5821,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     text.append(el('b', entry.title || 'آگهی ملکی'), el('span', entry.price || 'بدون قیمت'));
     row.append(text);
     row.addEventListener('click', () => {
-      const card = historyCardOf(entry);
+      const card = {...historyCardOf(entry), liked};
       showLightbox(getCardImages(card, GALLERY_IMAGE_WIDTH), 0, card, null);
     });
     return row;
@@ -5827,91 +5846,41 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     try {
       const response = await api('activity');
       activity = await response.json();
-    } catch (e) { activity = null; }
+    } catch (error) {
+      box.replaceChildren(el('p', 'دریافت فعالیت‌ها ممکن نشد.', 'tab-empty'));
+      return;
+    }
     const blocks = [];
     if (!activity || activity.registered === false) {
-      blocks.push(el('p', 'برای بازیابی تاریخچه و فعالیت‌هایت، نام و شمارهٔ موبایل‌ت را ثبت کن.', 'tab-empty'));
-    } else if (activity) {
-      const liked = Array.isArray(activity.liked) ? activity.liked : [];
-      const viewedServer = Array.isArray(activity.viewed) ? activity.viewed : [];
-      const visits = Array.isArray(activity.visits) ? activity.visits : [];
-      const needs = Array.isArray(activity.needs) ? activity.needs : [];
-      const acts = Array.isArray(activity.activities) ? activity.activities : [];
-      blocks.push(el('h3', 'آگهی‌های پسندیده‌شده', 'tab-subtitle'));
-      if (liked.length) {
-        liked.slice(0, 30).forEach((item) => {
-          const title = item.title || ('کد فایل ' + faDigits(item.code));
-          const sub = [item.area_name, item.price_text].filter(Boolean).join(' · ') || ('کد ' + faDigits(item.code));
-          blocks.push(activityCard(title, [sub]));
-        });
-      } else {
-        blocks.push(el('p', 'هنوز آگهی‌ای را نپسندیدی.', 'tab-empty'));
-      }
-      const viewedLocal = readHistory();
-      blocks.push(el('h3', 'آگهی‌های دیده‌شده', 'tab-subtitle'));
-      if (viewedServer.length) {
-        viewedServer.slice(0, 30).forEach((item) => {
-          const title = item.title || ('کد فایل ' + faDigits(item.code));
-          const sub = [item.area_name, item.price_text].filter(Boolean).join(' · ') || ('کد ' + faDigits(item.code));
-          blocks.push(activityCard(title, [sub]));
-        });
-      } else if (viewedLocal.length) {
-        viewedLocal.slice(0, HISTORY_LIMIT).forEach((entry) => blocks.push(historyRow(entry)));
-      } else {
-        blocks.push(el('p', 'هنوز آگهی‌ای را باز نکردی.', 'tab-empty'));
-      }
-      blocks.push(el('h3', 'درخواست‌های بازدید', 'tab-subtitle'));
-      if (visits.length) {
-        visits.slice(0, 20).forEach((v) => {
-          const codes = (v.codes || []).map((c) => faDigits(c)).join('، ');
-          const created = Number(v.created_at) * 1000;
-          blocks.push(activityCard('وضعیت: ' + statusLabelFor(v.status), [
-            codes ? ('فایل‌ها: ' + codes) : 'بدون فایل',
-            created ? ('تاریخ ثبت: ' + faDigits(new Date(created).toLocaleDateString('fa-IR'))) : ''
-          ].filter(Boolean)));
-        });
-      } else {
-        blocks.push(el('p', 'هنوز درخواست بازدیدی ثبت نکردی.', 'tab-empty'));
-      }
-      blocks.push(el('h3', 'نیازهای ثبت‌شده', 'tab-subtitle'));
-      if (needs.length) {
-        needs.slice(0, 10).forEach((n) => {
-          const req = n.requirements || {};
-          const parts = [];
-          if (req.transaction) parts.push('نوع: ' + ({buy: 'خرید', rent: 'اجاره', sell: 'فروش', buy_sell: 'خرید و فروش'}[req.transaction] || req.transaction));
-          if (req.property_type) parts.push('ملک: ' + req.property_type);
-          if (req.area_min || req.area_max) parts.push('متراژ: ' + faDigits((req.area_min || '') + ' تا ' + (req.area_max || '')));
-          if (req.budget_max) parts.push('بودجه تا ' + faDigits(Number(req.budget_max).toLocaleString('fa-IR')));
-          blocks.push(activityCard(parts[0] || 'نیاز ملکی', parts.slice(1)));
-        });
-      } else {
-        blocks.push(el('p', 'نیازی ثبت نشده است.', 'tab-empty'));
-      }
-      if (acts.length) {
-        blocks.push(el('h3', 'آخرین فعالیت‌ها', 'tab-subtitle'));
-        acts.slice(0, 15).forEach((a) => {
-          const title = ACTIVITY_ACTION_LABELS[a.action] || 'فعالیت';
-          const created = Number(a.created_at) * 1000;
-          blocks.push(activityCard(title, [created ? faDigits(new Date(created).toLocaleString('fa-IR')) : '']));
-        });
-      }
+      box.replaceChildren(el('p', 'برای مشاهده فعالیت‌ها نام و شماره موبایل خود را ثبت کنید.', 'tab-empty'));
+      return;
     }
-    try {
-      const response = await api('organization/visit-selections/request-status');
-      const data = await response.json();
-      const request = data && data.request;
-      if (request) {
-        const card = el('div', undefined, 'visit-request-card');
-        card.append(el('h3', 'آخرین بازدید ثبت‌شده', 'visit-request-title'));
-        card.append(tabRow('وضعیت', statusLabelFor(request.status)));
-        card.append(tabRow('تعداد فایل', faDigits(request.items || 0)));
-        const created = Number(request.created_at) * 1000;
-        if (created) {
-          card.append(tabRow('تاریخ ثبت', faDigits(new Date(created).toLocaleDateString('fa-IR'))));
-        }
-        blocks.push(card);
-      }
-    } catch (_) { /* وضعیت بازدید فعلی در دسترس نیست؛ تاریخچه نمایش داده می‌شود */ }
+    const visits = Array.isArray(activity.visits) ? activity.visits : [];
+    const liked = Array.isArray(activity.liked) ? activity.liked : [];
+    const recent = readHistory();
+    blocks.push(el('h3', 'بازدیدها', 'tab-subtitle'));
+    if (visits.length) {
+      visits.slice(0, 20).forEach((v) => {
+        const codes = (v.codes || []).map((c) => faDigits(c)).join('، ');
+        const created = Number(v.created_at) * 1000;
+        blocks.push(activityCard('وضعیت: ' + statusLabelFor(v.status), [
+          codes ? ('فایل‌ها: ' + codes) : 'بدون فایل',
+          created ? ('تاریخ ثبت: ' + faDigits(new Date(created).toLocaleDateString('fa-IR'))) : ''
+        ].filter(Boolean)));
+      });
+    } else {
+      blocks.push(el('p', 'هنوز درخواست بازدیدی ثبت نکردی.', 'tab-empty'));
+    }
+    blocks.push(el('h3', 'فایل‌های پسندیده‌شده', 'tab-subtitle'));
+    const likedCodes = new Set(liked.map(item => String(item.code)));
+    if (!liked.length) blocks.push(el('p', 'هنوز فایلی را نپسندیدی.', 'tab-empty'));
+    liked.forEach(item => {
+      const saved = recent.find(entry => String(entry.code) === String(item.code));
+      blocks.push(historyRow(saved || {...item, price: item.price_text, title: item.title || 'کد فایل ' + faDigits(item.code)}, true));
+    });
+    blocks.push(el('h3', 'فایل‌های مشاهده‌شدهٔ اخیر', 'tab-subtitle'));
+    if (!recent.length) blocks.push(el('p', 'هنوز فایلی را باز نکردی.', 'tab-empty'));
+    recent.forEach(entry => blocks.push(historyRow(entry, likedCodes.has(String(entry.code)))));
     box.replaceChildren(...blocks);
   }
 
@@ -5943,7 +5912,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         card.append(el('p', meta.join(' · '), 'tab-card-sub'));
         const btn = el('button', 'مشاهده آگهی‌ها', 'tab-card-action');
         btn.type = 'button';
-        btn.addEventListener('click', () => { void openCampaign(item.short_id); });
+        btn.addEventListener('click', () => {
+          location.assign('/ai-chat?campaign=' + encodeURIComponent(item.short_id));
+        });
         card.append(btn);
         box.append(card);
       });
@@ -5978,6 +5949,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     if (active === 'campaigns') renderCampaignsPanel();
     if (active === 'visits') renderHistoryPanel();
     if (active === 'profile') renderProfilePanel();
+    if (active === 'profile') void refreshStoryAccess(true);
     if (active === 'chat' && follow) bottom();
   }
 
@@ -6002,16 +5974,29 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     if (historyBackdrop) historyBackdrop.hidden = true;
   }
 
+  let historyRequest = 0;
+  function historyStatus(message) {
+    const status = el('p', message);
+    status.setAttribute('role', 'status');
+    historyListEl.querySelector('[role="status"]')?.remove();
+    historyListEl.prepend(status);
+  }
+
   async function renderChatHistory() {
     if (!historyListEl) return;
+    const request = ++historyRequest;
     historyListEl.replaceChildren();
+    if (historyEmptyEl) historyEmptyEl.hidden = true;
+    historyStatus('در حال دریافت تاریخچه…');
     try {
       const response = await api('history');
       const data = await response.json();
+      if (request !== historyRequest) return;
+      historyListEl.replaceChildren();
       historyChats = Array.isArray(data.chats) ? data.chats : [];
     } catch (e) {
-      historyChats = [];
-      notice(e.message || 'تاریخچه در دسترس نیست.');
+      if (request === historyRequest) historyStatus(e.message || 'تاریخچه در دسترس نیست.');
+      return;
     }
     if (historyEmptyEl) historyEmptyEl.hidden = historyChats.length > 0;
     historyChats.forEach((chat) => {
@@ -6028,6 +6013,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           const data = await response.json();
           if (Array.isArray(data.messages)) {
             sharedOnlyMode = false;
+            if (campaignOnlyMode) {
+              campaignOnlyMode = false;
+              campaignMessages.clear();
+              window.history.replaceState(null, '', location.pathname);
+            }
             sync({messages: data.messages, contact_required: contactRequired, flow_enabled: scriptedFlowEnabled});
             closeHistory();
             setTab('chat');
@@ -6046,18 +6036,33 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         input.value = chat.title || '';
         input.maxLength = 80;
         input.setAttribute('aria-label', 'عنوان جدید گفت‌وگو');
+        const saveButton = el('button', '✓', 'history-edit');
+        saveButton.type = 'button';
+        saveButton.setAttribute('aria-label', 'ذخیره عنوان');
+        const restore = () => item.replaceChildren(main, edit, del);
         const save = async () => {
+          if (saveButton.disabled || !input.isConnected) return;
           const title = input.value.trim();
-          if (!title) { renderChatHistory(); return; }
+          if (!title || title === chat.title) return restore();
+          saveButton.disabled = input.disabled = true;
           try {
             const response = await api('history/' + encodeURIComponent(chat.id), {method: 'PATCH', body: JSON.stringify({title})});
-            await response.json();
-            await renderChatHistory();
-          } catch (e) { notice(e.message || 'ذخیره عنوان ممکن نشد.'); }
+            chat.title = (await response.json()).title || title;
+            main.querySelector('.history-item-title').textContent = chat.title;
+            restore();
+          } catch (e) {
+            saveButton.disabled = input.disabled = false;
+            historyStatus(e.message || 'ذخیره عنوان ممکن نشد.');
+            input.focus();
+          }
         };
-        input.addEventListener('keydown', (event) => { if (event.key === 'Enter') save(); if (event.key === 'Escape') renderChatHistory(); });
-        input.addEventListener('blur', save);
-        item.replaceChildren(input);
+        input.addEventListener('keydown', (event) => {
+          if (event.isComposing) return;
+          if (event.key === 'Enter') save();
+          if (event.key === 'Escape') { event.stopPropagation(); restore(); }
+        });
+        saveButton.addEventListener('click', save);
+        item.replaceChildren(input, saveButton);
         input.focus();
         input.select?.();
       });
@@ -6067,12 +6072,17 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       del.setAttribute('aria-label', 'حذف گفت‌وگو');
       del.title = 'حذف گفت‌وگو';
       del.addEventListener('click', async () => {
+        if (del.disabled || !window.confirm('این گفت‌وگو حذف شود؟')) return;
+        del.disabled = edit.disabled = main.disabled = true;
         try {
           const response = await api('history/' + encodeURIComponent(chat.id), {method: 'DELETE'});
           await response.json();
           if (chat.current) { closeHistory(); await load(); }
           await renderChatHistory();
-        } catch (e) { notice(e.message || 'حذف ممکن نشد.'); }
+        } catch (e) {
+          del.disabled = edit.disabled = main.disabled = false;
+          historyStatus(e.message || 'حذف ممکن نشد.');
+        }
       });
       item.append(main, edit, del);
       historyListEl.append(item);
@@ -6096,6 +6106,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   if (mainMenuButton) {
     mainMenuButton.addEventListener('click', async () => {
       if (mainMenuButton.disabled) return;
+      if (campaignCodeFromLocation()) { location.assign('/ai-chat'); return; }
       mainMenuButton.disabled = true;
       if (controller) controller.abort();
       window.clearTimeout(poll);

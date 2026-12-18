@@ -108,7 +108,7 @@
 
     if (row.images && row.images.length > 1) {
       var gallery = el("div", "cp-gallery");
-      row.images.slice(1, 3).forEach(function (src) {
+      (row.thumbnails || row.images).slice(1, 3).forEach(function (src) {
         var thumb = el("img");
         thumb.loading = "lazy";
         thumb.alt = "تصویر بیشتر";

@@ -594,21 +594,23 @@ class ChatStore:
                 return []
             current_sid = self.digest(token)
             verified_customer = self._verified_customer_id_for_token(db, token)
+            # Deleted conversations retain a CRM row. Filter before LIMIT
+            # while preserving detached history with a title or saved messages.
+            owned = "c.visitor_id=?"
+            params = [CENTRAL_WORKSPACE, visitor_id]
             if verified_customer:
-                rows = db.execute(
-                    "SELECT c.id, c.session_id, c.created_at, c.title, s.messages "
-                    "FROM chat_conversations c LEFT JOIN sessions s ON s.id=c.session_id "
-                    "WHERE c.workspace=? AND (c.visitor_id=? OR c.customer_id=?) "
-                    "ORDER BY c.created_at DESC LIMIT 50",
-                    (CENTRAL_WORKSPACE, visitor_id, verified_customer),
-                ).fetchall()
-            else:
-                rows = db.execute(
-                    "SELECT c.id, c.session_id, c.created_at, c.title, s.messages "
-                    "FROM chat_conversations c LEFT JOIN sessions s ON s.id=c.session_id "
-                    "WHERE c.visitor_id=? AND c.workspace=? ORDER BY c.created_at DESC LIMIT 50",
-                    (visitor_id, CENTRAL_WORKSPACE),
-                ).fetchall()
+                owned = "(c.visitor_id=? OR c.customer_id=?)"
+                params.append(verified_customer)
+            saved = "c.session_id IS NOT NULL OR c.title<>''"
+            if self._messages_table_exists(db):
+                saved += " OR EXISTS (SELECT 1 FROM chat_messages m WHERE m.conversation_id=c.id)"
+            rows = db.execute(
+                "SELECT c.id, c.session_id, c.created_at, c.title, s.messages "
+                "FROM chat_conversations c LEFT JOIN sessions s ON s.id=c.session_id "
+                f"WHERE c.workspace=? AND {owned} AND ({saved}) "
+                "ORDER BY c.created_at DESC LIMIT 50",
+                params,
+            ).fetchall()
             result = []
             for cid, sid, created, title, raw in rows:
                 msgs = []

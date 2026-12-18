@@ -1823,6 +1823,78 @@ class CentralCRM(ChatCRM):
                 "advisor_tenant_id": advisor_tenant_id,
             }
 
+    def reassign(
+        self,
+        visit_id,
+        owner_id,
+        advisor_tenant_id,
+    ):
+        """Move an already-assigned, not-yet-completed visit to another owner."""
+        with self.transaction() as db:
+            if not central_available(db):
+                raise CRMError("migration_required")
+
+            row = db.execute(
+                "SELECT * FROM chat_central_visits WHERE id=?",
+                (visit_id,),
+            ).fetchone()
+
+            if row is None:
+                raise CRMError("visit_not_found")
+
+            if row["status"] != "assigned":
+                raise CRMError("visit_not_assignable")
+
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visit_groups'"
+            ).fetchone():
+                group = db.execute(
+                    "SELECT status FROM chat_central_visit_groups WHERE visit_id=?",
+                    (visit_id,),
+                ).fetchone()
+                if group is not None and group[0] == "completed":
+                    raise CRMError("visit_not_completable")
+
+            previous = db.execute(
+                "SELECT owner_id FROM chat_central_assignments WHERE visit_id=?",
+                (visit_id,),
+            ).fetchone()
+            previous_owner = previous[0] if previous else None
+            now = time.time()
+
+            db.execute(
+                "UPDATE chat_central_visits SET advisor_tenant_id=? WHERE id=?",
+                (advisor_tenant_id, visit_id),
+            )
+            if previous is not None:
+                db.execute(
+                    "UPDATE chat_central_assignments SET owner_id=?, advisor_tenant_id=?, created_at=? WHERE visit_id=?",
+                    (owner_id, advisor_tenant_id, now, visit_id),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO chat_central_assignments VALUES (?,?,?,?)",
+                    (visit_id, owner_id, advisor_tenant_id, now),
+                )
+
+            self._activity(
+                db,
+                CENTRAL_WORKSPACE,
+                f"owner:{owner_id}",
+                "visit_reassigned",
+                customer=row["customer_id"],
+                visit_id=visit_id,
+                advisor_tenant_id=advisor_tenant_id,
+            )
+
+            return {
+                "id": visit_id,
+                "status": "assigned",
+                "advisor_tenant_id": advisor_tenant_id,
+                "reassigned": True,
+                "previous_owner_id": previous_owner,
+            }
+
     def owner_contact(
         self,
         visit_id,

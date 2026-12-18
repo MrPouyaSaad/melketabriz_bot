@@ -9,7 +9,8 @@
 <link rel="manifest" href="/panel-assets/advisor/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/panel-assets/advisor/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/panel-assets/advisor/panel.css">
-<script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
+<script async src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
+<link rel="stylesheet" href="/panel-assets/panel-feedback.css?v=1">
 </head><body>
 <div class="layout">
 <aside class="sidebar">
@@ -27,7 +28,7 @@
  </div>
 </aside>
 <main class="main">
- <header class="topbar">
+ <header class="topbar"><select id="morePages" aria-label="همه بخش‌ها"></select>
   <div class="crumb">خانه <iconify-icon icon="lucide:chevron-left"></iconify-icon> <span class="cur" id="crumbCur">داشبورد</span></div>
   <span class="date-pill"><iconify-icon icon="lucide:calendar"></iconify-icon><span id="todayLabel"></span></span>
  </header>
@@ -41,14 +42,14 @@
   <div class="card"><h2><iconify-icon icon="lucide:sticky-note"></iconify-icon> آخرین یادداشت‌های من</h2><div id="ovNotes"></div></div>
  </section>
 
- <section class="page" id="page-customers"><div class="card"><h2><iconify-icon icon="lucide:users"></iconify-icon> مشتریان من</h2><input id="custQ" placeholder="جست‌وجوی مشتری اختصاص‌یافته…" aria-label="جست‌وجوی مشتری"><div class="row"><button class="btn small">همه</button><button class="btn small ghost">خریدار</button><button class="btn small ghost">فروشنده</button><button class="btn small ghost">اجاره</button></div><div id="list-customers"></div></div></section>
+ <section class="page" id="page-customers"><div class="card"><h2><iconify-icon icon="lucide:users"></iconify-icon> مشتریان من</h2><input id="custQ" placeholder="جست‌وجوی مشتری اختصاص‌یافته…" aria-label="جست‌وجوی مشتری"><div class="row" data-filters="customers"><button type="button" class="btn small" data-index="0">همه</button><button type="button" class="btn small ghost" data-index="1">موبایل تأییدشده</button><button type="button" class="btn small ghost" data-index="2">بدون تأیید</button></div><div id="list-customers"></div></div></section>
 
- <section class="page" id="page-conversations"><div class="card"><h2><iconify-icon icon="lucide:messages-square"></iconify-icon> مکالمات مشتریان من با هوش مصنوعی</h2><input placeholder="جست‌وجو در مکالمات…" aria-label="جست‌وجوی مکالمه"><div class="row"><button class="btn small">همه</button><button class="btn small ghost">باز</button><button class="btn small ghost">بسته</button></div><div id="list-conversations"></div></div></section>
+ <section class="page" id="page-conversations"><div class="card"><h2><iconify-icon icon="lucide:messages-square"></iconify-icon> مکالمات مشتریان من با هوش مصنوعی</h2><input placeholder="جست‌وجو در مکالمات…" aria-label="جست‌وجوی مکالمه"><div class="row" data-filters="conversations"><button type="button" class="btn small" data-index="0">همه</button><button type="button" class="btn small ghost" data-index="1">دارای نتیجه</button><button type="button" class="btn small ghost" data-index="2">بدون نتیجه</button></div><div id="list-conversations"></div></div></section>
 
- <section class="page" id="page-demands"><div class="card"><h2><iconify-icon icon="lucide:clipboard-list"></iconify-icon> تقاضاهای ملکی مشتریان من</h2><input placeholder="جست‌وجوی تقاضا…" aria-label="جست‌وجوی تقاضا"><div class="row"><button class="btn small">همه</button><button class="btn small ghost">فعال</button><button class="btn small ghost">در انتظار</button><button class="btn small ghost">بایگانی</button></div><div id="list-demands"></div></div></section>
+ <section class="page" id="page-demands"><div class="card"><h2><iconify-icon icon="lucide:clipboard-list"></iconify-icon> تقاضاهای ملکی مشتریان من</h2><input placeholder="جست‌وجوی تقاضا…" aria-label="جست‌وجوی تقاضا"><div class="row" data-filters="demands"><button type="button" class="btn small" data-index="0">همه</button><button type="button" class="btn small ghost" data-index="1">دارای فایل</button><button type="button" class="btn small ghost" data-index="2">بدون فایل</button></div><div id="list-demands"></div></div></section>
 
  <section class="page" id="page-visits">
-  <div class="card"><h2><iconify-icon icon="lucide:calendar-range"></iconify-icon> درخواست‌های بازدید مشتریان من</h2><input type="date" aria-label="تاریخ بازدید"><div class="row"><button class="btn small">امروز</button><button class="btn small ghost">این هفته</button><button class="btn small ghost">همه</button></div><div id="list-visits"></div></div>
+  <div class="card"><h2><iconify-icon icon="lucide:calendar-range"></iconify-icon> درخواست‌های بازدید مشتریان من</h2><input type="date" aria-label="تاریخ بازدید"><div class="row" data-filters="visits"><button type="button" class="btn small" data-index="0">همه</button><button type="button" class="btn small ghost" data-index="1">امروز</button><button type="button" class="btn small ghost" data-index="2">این هفته</button></div><div id="list-visits"></div></div>
   <div class="card"><h2><iconify-icon icon="lucide:clipboard-check"></iconify-icon> ثبت نتیجه بازدید</h2>
    <form id="visitForm">
     <label>شناسه مشتری (پس از اتصال داده در مرحلهٔ هشتم از فهرست انتخاب می‌شود)</label><input name="customer_ref" placeholder="مثلاً شناسه مشتری" dir="ltr">
@@ -71,9 +72,9 @@
   <div class="card"><h2><iconify-icon icon="lucide:check-square"></iconify-icon> وظایف و پیگیری‌های من</h2><div id="taskList"></div></div>
  </section>
 
- <section class="page" id="page-ads"><div class="card"><h2><iconify-icon icon="lucide:search"></iconify-icon> جست‌وجو، پیشنهاد و اشتراک‌گذاری آگهی</h2><input placeholder="جست‌وجوی آگهی…" aria-label="جست‌وجوی آگهی"><div class="row"><button class="btn small">همه</button><button class="btn small ghost">منتشرشده</button><button class="btn small ghost">پیش‌نویس</button></div><div id="list-ads"></div></div></section>
+ <section class="page" id="page-ads"><div class="card"><h2><iconify-icon icon="lucide:search"></iconify-icon> جست‌وجو، پیشنهاد و اشتراک‌گذاری آگهی</h2><input placeholder="جست‌وجوی آگهی…" aria-label="جست‌وجوی آگهی"><div id="list-ads"></div></div></section>
 
- <section class="page" id="page-report"><div class="card"><h2><iconify-icon icon="lucide:pie-chart"></iconify-icon> گزارش عملکرد شخصی</h2><div class="row"><select aria-label="بازه گزارش"><option>۷ روز اخیر</option><option>۳۰ روز اخیر</option><option>امسال</option></select><button class="btn small">به‌روزرسانی</button></div><div id="list-report"></div></div></section>
+ <section class="page" id="page-report"><div class="card"><h2><iconify-icon icon="lucide:pie-chart"></iconify-icon> گزارش عملکرد شخصی</h2><div class="row"><span>گزارش کل دوره</span><button class="btn small" data-refresh>به‌روزرسانی</button></div><div id="list-report"></div></div></section>
 
 <section class="page" id="page-notifications"><div class="card"><h2><iconify-icon icon="lucide:bell"></iconify-icon> اعلان‌های من <span class="badge" id="notifUnread"></span></h2><div class="row"><button class="btn small ghost" onclick="notifReadAll()">خواندن همه</button></div><div id="list-notifications"></div></div></section>
 
@@ -84,5 +85,6 @@
 </main></div>
 <nav class="bottom-nav" id="bottomNav" aria-label="منوی پایین موبایل"></nav>
 <div class="toast" id="toast"></div>
-<script src="/panel-assets/advisor/panel.js"></script>
+<script src="/panel-assets/panel-feedback.js?v=1"></script>
+<script src="/panel-assets/advisor/panel.js?v=2"></script>
 </body></html>

@@ -5,6 +5,7 @@
 <link rel="icon" href="/panel-assets/manager/icons/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/panel-assets/manager/panel.css">
+<link rel="stylesheet" href="/panel-assets/panel-feedback.css">
 <link rel="stylesheet" href="/superadmin-assets/panel.css">
 <link rel="stylesheet" href="/panel-assets/campaigns/campaigns.css">
 </head><body>
@@ -18,13 +19,13 @@
  <div class="side-foot"><div class="user-card">
    <img src="/panel-assets/manager/logo.png" alt="سوپرادمین">
    <div style="flex:1;min-width:0"><div class="user-name">سوپرادمین سامانه</div><div class="user-role">دسترسی کامل مدیریت</div></div>
-   <button class="icon-btn" id="logoutBtn" title="خروج از حساب" aria-label="خروج از حساب"><iconify-icon icon="lucide:log-out"></iconify-icon></button>
+   <button class="icon-btn" id="logoutBtn" type="button" title="خروج از حساب" aria-label="خروج از حساب"><iconify-icon icon="lucide:log-out"></iconify-icon></button>
  </div></div>
 </aside>
 <main class="main">
  <header class="topbar">
   <div style="display:flex;align-items:center;gap:14px;min-width:0">
-   <button class="btn small menu-btn" id="menuBtn"><iconify-icon icon="lucide:menu"></iconify-icon> منو</button>
+   <button class="btn small menu-btn" id="menuBtn" type="button" aria-label="باز و بسته کردن منو"><iconify-icon icon="lucide:menu"></iconify-icon> منو</button>
    <div class="crumb">خانه <iconify-icon icon="lucide:chevron-left"></iconify-icon> <span class="cur" id="crumbCur">داشبورد</span></div>
   </div>
   <div class="top-actions">
@@ -45,11 +46,11 @@
 
   <section class="page" id="page-analytics"><div class="page-head"><div><h1>آمار و تحلیل کسب‌وکار</h1><p class="sub">روند جذب، رفتار مشتری، عملکرد مشاوران و دستیار هوشمند</p></div></div><div id="rangeAnalytics"></div><div id="analyticsBody"></div></section>
 
-  <section class="page" id="page-customers"><div class="page-head"><div><h1>مشتریان</h1><p class="sub">فهرست مشتریان با نیاز، بودجه، منطقه و آخرین فعالیت</p></div><button class="btn small ghost" id="custReset"><iconify-icon icon="lucide:rotate-ccw"></iconify-icon> پاک‌کردن فیلتر</button></div><div class="card"><div class="list-toolbar"><input id="custQ" placeholder="جستجوی نام، کد یا شماره تماس..."><select id="custFilter"><option value="all">همه مشتریان</option><option value="nofollow">بدون پیگیری</option><option value="visit">دارای بازدید</option><option value="active">فعال در بازه</option><option value="assigned">دارای مشاور</option><option value="unassigned">بدون مشاور</option></select></div><div id="custBody"></div></div></section>
+  <section class="page" id="page-customers"><div class="page-head"><div><h1>مشتریان</h1><p class="sub">فهرست مشتریان با نیاز، بودجه، منطقه و آخرین فعالیت</p></div><button class="btn small ghost" id="custReset" type="button"><iconify-icon icon="lucide:rotate-ccw"></iconify-icon> پاک‌کردن فیلتر</button></div><div class="card"><div class="list-toolbar"><input id="custQ" placeholder="جستجوی نام، کد یا شماره تماس..."><select id="custFilter"><option value="all">همه مشتریان</option><option value="nofollow">بدون پیگیری</option><option value="visit">دارای بازدید</option><option value="active">فعال در بازه</option><option value="assigned">دارای مشاور</option><option value="unassigned">بدون مشاور</option></select></div><div id="custBody"></div></div></section>
 
   <section class="page" id="page-users"><div class="page-head"><div><h1>کاربران AI Chat</h1><p class="sub">تمام افرادی که در AI Chat ثبت‌نام کرده‌اند</p></div></div><div id="rangeUsers"></div><div class="card"><div class="list-toolbar"><input id="usersQ" placeholder="جستجوی نام یا شماره موبایل..."><select id="usersFilter"><option value="all">همه کاربران</option><option value="crm">تبدیل‌شده به مشتری CRM</option><option value="notcrm">هنوز مشتری CRM نشده</option><option value="active">فعال (۳۰ روز)</option><option value="new">کاربران جدید</option></select></div><div id="usersKpis" style="margin-bottom:12px"></div><div id="usersBody"></div></div></section>
 
-  <section class="page" id="page-customer-detail"><div class="page-head"><div><h1>پروفایل مشتری</h1><p class="sub">نمای کامل ۳۶۰ درجه از مشتری، تقاضاها، مکالمات، فایل‌ها و بازدیدها</p></div><button class="btn small ghost" id="cdBack"><iconify-icon icon="lucide:arrow-right"></iconify-icon> بازگشت به مشتریان</button></div><div id="cdBody"></div></section>
+  <section class="page" id="page-customer-detail"><div class="page-head"><div><h1>پروفایل مشتری</h1><p class="sub">نمای کامل ۳۶۰ درجه از مشتری، تقاضاها، مکالمات، فایل‌ها و بازدیدها</p></div><button class="btn small ghost" id="cdBack" type="button"><iconify-icon icon="lucide:arrow-right"></iconify-icon> بازگشت به مشتریان</button></div><div id="cdBody"></div></section>
 
   <section class="page" id="page-conversations"><div class="page-head"><div><h1>مرکز مکالمات</h1><p class="sub">فهرست گفتگوها و پنل مطالعه متن گفتگو</p></div></div><div class="conv-layout"><div class="card" style="margin-bottom:0"><div class="list-toolbar"><input id="convQ" placeholder="جستجوی مشتری، موضوع یا نتیجه..."></div><div class="conv-list" id="convList"></div></div><div class="card chat-panel" id="convDetail" style="margin-bottom:0"></div></div></section>
 
@@ -61,11 +62,11 @@
 
   <section class="page" id="page-tasks"><div class="page-head"><div><h1>پیگیری‌ها و وظایف</h1><p class="sub">پیگیری‌های ثبت‌شده مشاوران و مدیران</p></div></div><div class="card"><div id="tasksBody"></div></div></section>
 
-  <section class="page" id="page-managers"><div class="page-head"><div><h1>مدیران</h1><p class="sub">ایجاد و مدیریت حساب مدیران</p></div></div><div class="card"><h2><iconify-icon icon="lucide:user-plus"></iconify-icon> مدیر جدید</h2><div class="row"><input id="mgrUsername" placeholder="نام کاربری (انگلیسی)" dir="ltr"><input id="mgrFirst" placeholder="نام"><input id="mgrLast" placeholder="نام خانوادگی"><button class="btn" id="mgrCreateBtn">ایجاد حساب مدیر</button></div><p class="note" id="mgrMsg"></p></div><div class="card"><h2><iconify-icon icon="lucide:users"></iconify-icon> حساب‌های مدیر</h2><div id="listManagers"></div></div></section>
+  <section class="page" id="page-managers"><div class="page-head"><div><h1>مدیران</h1><p class="sub">ایجاد و مدیریت حساب مدیران</p></div></div><div class="card"><h2><iconify-icon icon="lucide:user-plus"></iconify-icon> مدیر جدید</h2><div class="row form-grid"><input id="mgrUsername" placeholder="نام کاربری (انگلیسی)" dir="ltr" autocomplete="off"><input id="mgrFirst" placeholder="نام"><input id="mgrLast" placeholder="نام خانوادگی"><button class="btn" id="mgrCreateBtn" type="button">ایجاد حساب مدیر</button></div><p class="note form-msg" id="mgrMsg" role="status" aria-live="polite"></p></div><div class="card"><h2><iconify-icon icon="lucide:users"></iconify-icon> حساب‌های مدیر</h2><div id="listManagers"></div></div></section>
 
-  <section class="page" id="page-advisors"><div class="page-head"><div><h1>مشاوران</h1><p class="sub">ایجاد، مدیریت و انتخاب مشاوران</p></div></div><div class="card"><h2><iconify-icon icon="lucide:user-plus"></iconify-icon> مشاور جدید</h2><div class="row" style="flex-wrap:wrap"><input id="advFirst" placeholder="نام"><input id="advLast" placeholder="نام خانوادگی"><input id="advMobile" placeholder="موبایل 09..." dir="ltr"><input id="advUsername" placeholder="نام کاربری (اختیاری)" dir="ltr"><select id="advManager"><option value="">مدیر مسئول (پیش‌فرض: خودم)</option></select><button class="btn" id="advCreateBtn">ایجاد مشاور</button></div><p class="note" id="advMsg"></p></div><div class="card"><h2><iconify-icon icon="lucide:user-check"></iconify-icon> حساب‌های مشاور CRM</h2><div id="listAdvisors"></div></div><div class="card"><h2><iconify-icon icon="lucide:shield-check"></iconify-icon> حساب‌های مشاور سامانه</h2><div id="listAdvisorsKc"></div></div></section>
+  <section class="page" id="page-advisors"><div class="page-head"><div><h1>مشاوران</h1><p class="sub">ایجاد، مدیریت و انتخاب مشاوران</p></div></div><div class="card"><h2><iconify-icon icon="lucide:user-plus"></iconify-icon> مشاور جدید</h2><div class="row form-grid"><input id="advFirst" placeholder="نام"><input id="advLast" placeholder="نام خانوادگی"><input id="advMobile" placeholder="موبایل 09..." dir="ltr"><input id="advUsername" placeholder="نام کاربری (اختیاری)" dir="ltr"><select id="advManager"><option value="">مدیر مسئول (پیش‌فرض: خودم)</option></select><button class="btn" id="advCreateBtn" type="button">ایجاد مشاور</button></div><p class="note form-msg" id="advMsg" role="status" aria-live="polite"></p></div><div class="card"><h2><iconify-icon icon="lucide:user-check"></iconify-icon> حساب‌های مشاور CRM</h2><div id="listAdvisors"></div></div><div class="card"><h2><iconify-icon icon="lucide:shield-check"></iconify-icon> حساب‌های مشاور سامانه</h2><div id="listAdvisorsKc"></div></div></section>
 
-  <section class="page" id="page-roles"><div class="page-head"><div><h1>نقش‌ها و دسترسی‌ها</h1><p class="sub">نقش سوپرادمین از پنل قابل واگذاری نیست</p></div></div><div class="card"><h2><iconify-icon icon="lucide:key-round"></iconify-icon> نقش‌های سامانه</h2><div id="listRoles"></div></div><div class="card"><h2><iconify-icon icon="lucide:user-cog"></iconify-icon> تغییر نقش کاربر</h2><div class="row"><input id="roleUserId" placeholder="شناسه کاربر (crm:…)" dir="ltr"><select id="roleSelect"><option value="AI_CHAT_CRM_MANAGER">مدیر</option><option value="AI_CHAT_CRM_ADVISOR">مشاور</option></select><button class="btn" id="roleAssignBtn">ثبت نقش</button></div><p class="note" id="roleMsg"></p></div></section>
+  <section class="page" id="page-roles"><div class="page-head"><div><h1>نقش‌ها و دسترسی‌ها</h1><p class="sub">نقش سوپرادمین از پنل قابل واگذاری نیست</p></div></div><div class="card"><h2><iconify-icon icon="lucide:key-round"></iconify-icon> نقش‌های سامانه</h2><div id="listRoles"></div></div><div class="card"><h2><iconify-icon icon="lucide:user-cog"></iconify-icon> تغییر نقش کاربر</h2><div class="row form-grid"><select id="roleUserId"><option value="">انتخاب کاربر…</option></select><select id="roleSelect"><option value="AI_CHAT_CRM_MANAGER">مدیر</option><option value="AI_CHAT_CRM_ADVISOR">مشاور</option></select><button class="btn" id="roleAssignBtn" type="button">ثبت نقش</button></div><p class="note form-msg" id="roleMsg" role="status" aria-live="polite"></p></div></section>
 
   <section class="page" id="page-campaigns"><div class="page-head"><div><h1>کمپین‌ها و لینک‌ساز</h1><p class="sub">کمپین‌های ساخته‌شده و لینک ورود به AI Chat</p></div></div><div class="card"><div id="campBody"></div></div></section>
 
@@ -79,15 +80,15 @@
 
   <section class="page" id="page-ai-settings"><div class="page-head"><div><h1>تنظیمات هوش مصنوعی</h1><p class="sub">پیکربندی دستیار</p></div></div><div class="card"><div id="aiSetBody"></div></div></section>
 
-  <section class="page" id="page-reporter"><div class="page-head"><div><h1>بات گزارشگر اختصاصی</h1><p class="sub">وضعیت اتصال و تنظیمات گزارش‌های AI Chat</p></div></div><div class="card"><h2><iconify-icon icon="lucide:bell-ring"></iconify-icon> وضعیت گزارشگر</h2><div id="reporterState"></div><label>ساعت گزارش روزانه <input id="repDailyTime" style="width:120px" placeholder="08:00" dir="ltr"></label><div id="repKinds" style="margin-top:10px"></div><div class="row" style="margin-top:12px"><button class="btn" id="repSaveBtn">ذخیره تنظیمات</button><button class="btn ghost" id="repFlushBtn">ارسال صف معوق</button></div><p class="note" id="repMsg"></p></div></section>
+  <section class="page" id="page-reporter"><div class="page-head"><div><h1>بات گزارشگر اختصاصی</h1><p class="sub">وضعیت اتصال و تنظیمات گزارش‌های AI Chat</p></div></div><div class="card"><h2><iconify-icon icon="lucide:bell-ring"></iconify-icon> وضعیت گزارشگر</h2><div id="reporterState"></div><label>ساعت گزارش روزانه <input id="repDailyTime" style="width:120px" placeholder="08:00" dir="ltr"></label><div id="repKinds" style="margin-top:10px"></div><div class="row" style="margin-top:12px"><button class="btn" id="repSaveBtn" type="button">ذخیره تنظیمات</button><button class="btn ghost" id="repFlushBtn" type="button">ارسال صف معوق</button></div><p class="note form-msg" id="repMsg" role="status" aria-live="polite"></p></div></section>
 
   <section class="page" id="page-notifications"><div class="page-head"><div><h1>اعلان‌ها و گزارش‌ها</h1><p class="sub">اعلان‌های مدیریتی سوپرادمین</p></div></div><div class="card"><div id="notifBody"></div></div></section>
 
   <section class="page" id="page-modules"><div class="page-head"><div><h1>مدیریت امکانات</h1><p class="sub">فعال و غیرفعال کردن ماژول‌ها</p></div></div><div class="card"><div id="listModules"></div></div></section>
 
-  <section class="page" id="page-settings"><div class="page-head"><div><h1>تنظیمات سامانه</h1><p class="sub">تنظیمات نمایشی و سلامت پیکربندی</p></div></div><div class="card"><h2><iconify-icon icon="lucide:settings-2"></iconify-icon> تنظیمات نمایشی</h2><div class="row"><input id="setSystemName" placeholder="نام سامانه"><input id="setSupportNote" placeholder="یادداشت پشتیبانی"><input id="setMaintenance" placeholder="پیام تعمیر و نگهداری"><button class="btn" id="setSaveBtn">ذخیره</button></div><p class="note" id="setMsg"></p></div><div class="card"><h2><iconify-icon icon="lucide:shield-check"></iconify-icon> سلامت پیکربندی</h2><div id="setHealth"></div></div><div class="card"><h2><iconify-icon icon="lucide:key-round"></iconify-icon> دسترسی ساخت استوری</h2><p class="sub">مدیریت شماره‌های مجاز برای ساخت استوری</p><button class="btn" onclick="go('story-access')">مدیریت دسترسی ساخت استوری</button></div></section>
+  <section class="page" id="page-settings"><div class="page-head"><div><h1>تنظیمات سامانه</h1><p class="sub">تنظیمات نمایشی و سلامت پیکربندی</p></div></div><div class="card"><h2><iconify-icon icon="lucide:settings-2"></iconify-icon> تنظیمات نمایشی</h2><div class="row form-grid"><input id="setSystemName" placeholder="نام سامانه"><input id="setSupportNote" placeholder="یادداشت پشتیبانی"><input id="setMaintenance" placeholder="پیام تعمیر و نگهداری"><button class="btn" id="setSaveBtn" type="button">ذخیره</button></div><p class="note form-msg" id="setMsg" role="status" aria-live="polite"></p></div><div class="card"><h2><iconify-icon icon="lucide:shield-check"></iconify-icon> سلامت پیکربندی</h2><div id="setHealth"></div></div><div class="card"><h2><iconify-icon icon="lucide:key-round"></iconify-icon> دسترسی ساخت استوری</h2><p class="sub">مدیریت شماره‌های مجاز برای ساخت استوری</p><button class="btn" type="button" onclick="go('story-access')">مدیریت دسترسی ساخت استوری</button></div></section>
 
-<section class="page" id="page-story-access"><div class="page-head"><div><h1>مدیریت دسترسی ساخت استوری</h1><p class="sub">افزودن و مدیریت شماره‌های مجاز برای ساخت استوری</p></div><button class="btn small" id="saAddBtn">افزودن کاربر</button></div><div class="card"><div class="list-toolbar"><input id="saQ" placeholder="جستجوی نام یا شماره..."></div><div id="saBody"></div></div></section>
+<section class="page" id="page-story-access"><div class="page-head"><div><h1>مدیریت دسترسی ساخت استوری</h1><p class="sub">افزودن و مدیریت شماره‌های مجاز برای ساخت استوری</p></div><button class="btn small" id="saAddBtn" type="button">افزودن کاربر</button></div><div class="card"><div class="list-toolbar"><input id="saQ" placeholder="جستجوی نام یا شماره..."></div><div id="saBody"></div></div></section>
 
   <section class="page" id="page-sessions"><div class="page-head"><div><h1>امنیت و نشست‌ها</h1><p class="sub">نشست‌های فعال و لغو دسترسی</p></div></div><div class="card"><div id="listSessions"></div></div></section>
 
@@ -103,7 +104,7 @@
 </main>
 </div>
 <div class="modal-backdrop" id="modal" role="dialog" aria-modal="true"><div class="modal"><div class="modal-head"><h3 id="modalTitle"></h3><button class="modal-close" id="modalClose" aria-label="بستن">×</button></div><div id="modalBody"></div></div></div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/panel-assets/campaigns/campaigns.js"></script>
 <script src="/superadmin-assets/panel.js"></script>
 </body></html>

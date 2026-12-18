@@ -1,19 +1,7 @@
 @font-face {
-  font-family: YekanBakh;
-  src: url("/static/fonts/YekanBakhFaNum-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: YekanBakh;
-  src: url("/static/fonts/YekanBakhFaNum-SemiBold.woff2") format("woff2");
-  font-weight: 600;
-  font-display: swap;
-}
-@font-face {
-  font-family: YekanBakh;
-  src: url("/static/fonts/YekanBakhFaNum-Bold.woff2") format("woff2");
-  font-weight: 700;
+  font-family: Vazirmatn;
+  src: url("/static/fonts/Vazirmatn.woff2") format("woff2");
+  font-weight: 100 900;
   font-display: swap;
 }
 
@@ -39,7 +27,7 @@ body {
     radial-gradient(900px 420px at 5% 0%, rgba(59, 130, 246, .12), transparent 55%),
     var(--cp-bg);
   color: var(--cp-text);
-  font-family: YekanBakh, Vazirmatn, Tahoma, sans-serif;
+  font-family: Vazirmatn, Tahoma, sans-serif;
   font-size: 14px;
   line-height: 1.9;
 }

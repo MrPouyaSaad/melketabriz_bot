@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import time
 
-from sqlalchemy import Column, Integer, MetaData, String, Table, Text, and_, insert, select, update
+from sqlalchemy import Column, Integer, MetaData, String, Table, Text, and_, func, insert, select, update
 
 _metadata = MetaData()
 notes_table = Table(
@@ -39,6 +39,23 @@ class AdvisorWorkRepository:
             _metadata.create_all(self.engine, tables=list(NOTE_TABLES), checkfirst=True)
             self._ensured = True
 
+    def manager_followups(self, subjects, *, due_at=None):
+        """Read only scheduled follow-ups for the manager's own advisors."""
+        if not subjects:
+            return 0 if due_at is not None else []
+        self.ensure_schema()
+        t = notes_table.c
+        scope = and_(t.advisor_subject.in_(list(subjects)), t.next_followup_at > 0)
+        with self.engine.connect() as conn:
+            if due_at is not None:
+                return conn.scalar(select(func.count()).select_from(notes_table).where(
+                    scope, t.next_followup_at <= due_at))
+            rows = conn.execute(select(t.advisor_subject, t.next_followup_at, t.kind, t.customer_ref)
+                                .where(scope).order_by(t.next_followup_at, t.id)).mappings()
+            return [{"advisor": subjects[row["advisor_subject"]], "kind": row["kind"],
+                     "customer_ref": row["customer_ref"], "next_followup_at": row["next_followup_at"]}
+                    for row in rows]
+
     def list_notes(self, advisor_subject: str, customer_ref: str = "") -> list[dict]:
         self.ensure_schema()
         stmt = select(notes_table).where(
@@ -49,6 +66,22 @@ class AdvisorWorkRepository:
         with self.engine.begin() as conn:
             rows = conn.execute(stmt).mappings().all()
         return [{k: r[k] for k in _PUBLIC} for r in rows]
+
+    def dashboard(self, advisor_subject: str, now: int) -> dict:
+        """Fetch totals and the two five-row dashboard lists without loading every note."""
+        self.ensure_schema()
+        t = notes_table.c
+        mine = t.advisor_subject == advisor_subject
+        fields = [t[k] for k in _PUBLIC]
+        with self.engine.connect() as conn:
+            total = conn.scalar(select(func.count()).select_from(notes_table).where(mine))
+            due = conn.scalar(select(func.count()).select_from(notes_table).where(
+                mine, t.next_followup_at > 0, t.next_followup_at <= now))
+            recent = conn.execute(select(*fields).where(mine).order_by(t.id.desc()).limit(5)).mappings().all()
+            upcoming = conn.execute(select(*fields).where(mine, t.next_followup_at > now)
+                                    .order_by(t.next_followup_at, t.id).limit(5)).mappings().all()
+        return {"my_notes": total, "due_followups": due, "recent_notes": list(map(dict, recent)),
+                "upcoming": list(map(dict, upcoming))}
 
     def upcoming_followups(self, advisor_subject: str, now: int | None = None) -> list[dict]:
         now = int(time.time() if now is None else now)

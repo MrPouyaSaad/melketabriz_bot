@@ -2,7 +2,7 @@
    No sensitive data is cached. Never cache /auth/, /api/ or non-GET.
    On localhost this worker does nothing: it unregisters itself, so a stale
    worker from an earlier run can never block a page (ERR_FAILED). */
-const C = 'aiccrm-shell-v3';
+const C = 'aiccrm-shell-v4';
 const _isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
 self.addEventListener('install', function (e) { self.skipWaiting(); });

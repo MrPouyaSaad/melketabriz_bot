@@ -32,6 +32,7 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
 
 from sqlalchemy import Boolean, Column, Integer, MetaData, String, Table, Text, and_, inspect, select, text as sql_text
@@ -190,7 +191,17 @@ def _qmark(ids: list[str]) -> str:
     return ",".join("?" for _ in ids)
 
 
+_schema_lock = threading.Lock()
+
+
 def ensure_campaign_schema(engine) -> None:
+    # Overview and visits can be the first two requests to a new panel.
+    # Serialize their check-and-create sequence, including additive migrations.
+    with _schema_lock:
+        _ensure_campaign_schema(engine)
+
+
+def _ensure_campaign_schema(engine) -> None:
     """Create additive campaign tables/columns without touching old data."""
     _metadata.create_all(engine, tables=list(TABLES), checkfirst=True)
     # Additive migration for owner_links (arm_tenant_id) on existing databases.
@@ -262,19 +273,17 @@ def ensure_campaign_schema(engine) -> None:
 class CRMData:
     """Phase-08 read/write layer over the real AI Chat store."""
 
-    def ensure_schema(self) -> None:
-        if self.engine is not None:
-            ensure_campaign_schema(self.engine)
-
     def __init__(self, panel_engine, env=None, chat_path: str | None = None):
         self.engine = panel_engine
         self.env = os.environ if env is None else env
         self._chat_path_override = chat_path
+        self._schema_ready = False
 
     # -- panel-engine schema -------------------------------------------
     def ensure_schema(self) -> None:
-        if self.engine is not None:
+        if self.engine is not None and not self._schema_ready:
             ensure_campaign_schema(self.engine)
+            self._schema_ready = True
 
     # -- AI Chat store connection (read-only) ----------------------------
     def db_path(self) -> str:
@@ -928,11 +937,15 @@ class CRMData:
         return {"ok": True, "customer_id": customer_id, "property_code": code,
                 "created_at": now}
 
-    def list_shares(self, advisor_subject: str | None = None) -> dict:
+    def list_shares(self, advisor_subject: str | None = None, *, managed_subjects=None) -> dict:
         self.ensure_schema()
         stmt = select(shares).order_by(shares.c.id.desc())
         if advisor_subject is not None:
             stmt = stmt.where(shares.c.advisor_subject_hash == subject_hash(advisor_subject))
+        if managed_subjects is not None:
+            stmt = stmt.where(shares.c.advisor_subject_hash.in_(
+                [subject_hash(subject) for subject in managed_subjects]))
+            stmt = stmt.with_only_columns(shares.c.property_code, shares.c.customer_id, shares.c.created_at)
         with self.engine.begin() as conn:
             rows = [dict(r) for r in conn.execute(stmt).mappings().all()]
         return {"ok": True, "items": rows}
@@ -1622,7 +1635,23 @@ def cc_enrich_demands(data, db, items, directory, cards, notes, assignments, sta
     return out
 
 
-def cc_enrich_visits(data, db, items, directory, cards, notes, staff, arm_map) -> list:
+def cc_visit_schedules(data) -> dict:
+    """visit_id -> {scheduled_at, note} from the panel-side schedule table (if present)."""
+    if data.engine is None:
+        return {}
+    try:
+        from sqlalchemy import text as _text
+        with data.engine.begin() as conn:
+            rows = conn.execute(_text(
+                "SELECT visit_id, scheduled_at, note FROM ai_chat_crm_visit_schedules"
+            )).mappings().all()
+        return {str(r["visit_id"]): {"scheduled_at": int(r["scheduled_at"] or 0),
+                                     "note": r["note"] or ""} for r in rows}
+    except Exception:
+        return {}
+
+
+def cc_enrich_visits(data, db, items, directory, cards, notes, staff, arm_map, schedules=None) -> list:
     result_notes: dict = {}
     visit_notes: dict = {}
     for n in notes:
@@ -1677,6 +1706,7 @@ def cc_enrich_visits(data, db, items, directory, cards, notes, staff, arm_map) -
                 raw_status = "completed"
                 if not completed_at:
                     completed_at = note.get("created_at")
+        sch = (schedules or {}).get(vid) or {}
         out.append({
             "visit_code": cc_short_code("ب", vid),
             "visit_id": vid,
@@ -1693,7 +1723,8 @@ def cc_enrich_visits(data, db, items, directory, cards, notes, staff, arm_map) -
             "status": raw_status,
             "status_fa": _fa_from_map(VISIT_STATUS_FA, raw_status, "نامشخص"),
             "requested_at": v.get("created_at"),
-            "scheduled_at": None,
+            "scheduled_at": sch.get("scheduled_at") or None,
+            "schedule_note": sch.get("note") or "",
             "completed_at": completed_at,
             "owner_label": owner_label or "تخصیص نیافته",
             "owner_id": owner_id,
@@ -2056,28 +2087,56 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
         demands = cc_enrich_demands(data, db, raw_demands, directory, cards, notes,
                                     assignments, staff, area_names)
         raw_visits = data.visits(subject=None).get("items") or []
-        visits = cc_enrich_visits(data, db, raw_visits, directory, cards, notes, staff, arm_map)
+        visit_schedules = cc_visit_schedules(data)
+        visits = cc_enrich_visits(data, db, raw_visits, directory, cards, notes, staff, arm_map, visit_schedules)
         all_convs = [dict(r) for r in db.execute(
             "SELECT c.id,c.customer_id,c.created_at,c.session_id,a.outcome FROM chat_conversations c "
             "LEFT JOIN chat_central_cases a ON a.conversation_id=c.id "
             "WHERE c.workspace=? AND c.customer_id IS NOT NULL ORDER BY c.created_at DESC", (_WS,))]
         all_convs = [c for c in all_convs if str(c["customer_id"]) in consented]
         conv_customer = {str(c["id"]): str(c["customer_id"]) for c in all_convs}
-        msg_stats: dict = {}
-        messages_available = _cc_has_table(db, "sessions")
-        if messages_available:
+        conv_msg_stats: dict = {}
+        session_msg_stats: dict = {}
+        has_conv_messages = _cc_has_table(db, "chat_messages")
+        has_sessions = _cc_has_table(db, "sessions")
+        messages_available = has_conv_messages or has_sessions
+        if has_conv_messages:
+            try:
+                for r in db.execute(
+                        "SELECT conversation_id, role FROM chat_messages "
+                        "ORDER BY conversation_id, seq, created_at"):
+                    cid_m = str(r[0] or "")
+                    role_m = str(r[1] or "")
+                    st_m = conv_msg_stats.setdefault(
+                        cid_m, {"count": 0, "user": 0, "assistant": 0, "last_role": None})
+                    st_m["count"] += 1
+                    if role_m == "user":
+                        st_m["user"] += 1
+                    elif role_m in ("assistant", "ai", "bot"):
+                        st_m["assistant"] += 1
+                    st_m["last_role"] = role_m
+            except Exception:
+                conv_msg_stats = {}
+        if has_sessions:
             for r in db.execute("SELECT id, messages FROM sessions"):
                 raw = _loads(r[1], []) or []
                 if not isinstance(raw, list):
                     raw = []
                 roles = [m.get("role") for m in raw if isinstance(m, dict)]
                 last = raw[-1] if raw and isinstance(raw[-1], dict) else None
-                msg_stats[str(r[0])] = {
+                session_msg_stats[str(r[0])] = {
                     "count": len(raw),
                     "user": sum(1 for x in roles if x == "user"),
                     "assistant": sum(1 for x in roles if x in ("assistant", "ai", "bot")),
                     "last_role": last.get("role") if last else None,
                 }
+
+        def _conv_ms(conv_row):
+            """Message stats per conversation: persistent chat_messages first, legacy session fallback."""
+            cms = conv_msg_stats.get(str(conv_row.get("id") or ""))
+            if cms and cms.get("count"):
+                return cms
+            return session_msg_stats.get(str(conv_row.get("session_id") or ""), {})
         conv_range = [c for c in all_convs if _in_range(c["created_at"], start, end)]
         dem_range = [d for d in demands if _in_range(d.get("updated_at") or d.get("created_at"), start, end)]
         visit_range = [v for v in visits if _in_range(v.get("requested_at"), start, end)]
@@ -2157,7 +2216,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
         for c in all_convs[:300]:
             cid = str(c["customer_id"])
             info = directory.get(cid) or {}
-            ms = msg_stats.get(str(c.get("session_id") or ""), {})
+            ms = _conv_ms(c)
             d = demand_by_conv.get(str(c["id"]))
             outcome = c.get("outcome")
             conversations_out.append({
@@ -2196,7 +2255,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
         cohort = set(consented) if rng["key"] == "all" else {
             cid for cid in consented if cid in first_conv and _in_range(first_conv[cid], start, end)}
         started = {cid for cid in cohort if any(
-            (msg_stats.get(str(c.get("session_id") or ""), {}).get("count") or 0) > 0
+            (_conv_ms(c).get("count") or 0) > 0
             for c in convs_by_customer.get(cid, []))}
         need = {cid for cid in cohort if demands_by_customer.get(cid)}
         intro = {cid for cid in cohort if any(d["has_matching_files"] for d in demands_by_customer.get(cid, []))}
@@ -2375,7 +2434,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
         user_msgs = 0
         assistant_msgs = 0
         for c in conv_range:
-            ms = msg_stats.get(str(c.get("session_id") or ""))
+            ms = _conv_ms(c)
             if not ms:
                 continue
             if ms["count"] > 0:

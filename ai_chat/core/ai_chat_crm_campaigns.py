@@ -396,25 +396,22 @@ def _has_any_filter(filters: dict[str, Any]) -> bool:
     return any(filters.get(key) is True for key in _FEATURES)
 
 
-def _extract_image(row: dict[str, Any]) -> tuple[str | None, list[str]]:
+def _campaign_images(row: dict[str, Any]) -> tuple[list[str], list[str]]:
     images = row.get("images") if isinstance(row.get("images"), list) else []
     thumbs = row.get("thumbnails") if isinstance(row.get("thumbnails"), list) else []
-    urls: list[str] = []
-    for item in images:
+    urls, previews = [], []
+    for index, item in enumerate(images or thumbs):
+        preview = thumbs[index] if index < len(thumbs) else ""
         if isinstance(item, dict):
-            url = item.get("thumbnail") or item.get("image")
-            if not url:
-                url = item.get("image")
-        else:
-            url = item
-        url = str(url or "").strip()
+            preview = item.get("thumbnail") or preview
+            item = item.get("image")
+        url = str(item or preview or "").strip()
         if url and url not in urls:
             urls.append(url)
-    for item in thumbs:
-        url = str(item or "").strip()
-        if url and url not in urls:
-            urls.append(url)
-    return (urls[0] if urls else None), urls[:5]
+            previews.append(str(preview or url).strip())
+            if len(urls) == 5:
+                break
+    return urls, previews
 
 
 def _price_text(row: dict[str, Any]) -> str:
@@ -441,7 +438,7 @@ def _price_text(row: dict[str, Any]) -> str:
 def public_property(row: dict[str, Any]) -> dict[str, Any]:
     """Allowlisted public card shape. Never includes internal bookkeeping."""
     row = row if isinstance(row, dict) else {}
-    image, images = _extract_image(row)
+    images, thumbnails = _campaign_images(row)
     space = row.get("space")
     space_text = str(row.get("space_text") or "").strip()
     if not space_text and space not in (None, ""):
@@ -462,8 +459,9 @@ def public_property(row: dict[str, Any]) -> dict[str, Any]:
         "doc_type": _text(row.get("doc_type") or "", 60),
         "year": row.get("year"),
         "description": _text(row.get("description") or "", 360),
-        "image": image,
+        "image": images[0] if images else None,
         "images": images,
+        "thumbnails": thumbnails,
         "amenities": [str(x) for x in (row.get("amenity_items") or []) if str(x).strip()][:10],
     }
     if out["rooms"] in (None, ""):
@@ -986,7 +984,10 @@ class CampaignService:
             return {"ok": False, "state": "unavailable"}
         if not row:
             return {"ok": False, "state": "not_found"}
-        if row.get("deleted_at") or not row.get("is_active") or str(row.get("status") or "") == "draft":
+        current_env = str(self.env.get("BOT_ENVIRONMENT") or "production").strip() or "production"
+        if str(row.get("environment") or "production").strip() != current_env:
+            return {"ok": False, "state": "not_found"}
+        if row.get("deleted_at") or not row.get("is_active") or str(row.get("status") or "").lower() in ("draft", "inactive"):
             return {"ok": False, "state": "disabled"}
         filters = _loads(row.get("filters_json"), {"mode": "filters"})
         environment = str(row.get("environment") or "production")
@@ -1003,6 +1004,20 @@ class CampaignService:
         labels = _loads(row.get("filter_labels_json"), [])
         if not isinstance(labels, list):
             labels = []
+
+        return {
+            "ok": True,
+            "state": "active",
+            "title": str(row.get("title") or "کمپین املاک"),
+            "description": str(row.get("description") or ""),
+            "filter_labels": [str(x) for x in labels],
+            "cache_state": cache_state,
+            "count": len(rows),
+            "rows": rows,
+            "last_refresh_at": int(row["last_cache_refresh_at"]) if row.get("last_cache_refresh_at") else None,
+            "chat_url": "/ai-chat/c/" + short_id + "/start",
+        }
+
     def public_list(self) -> list[dict[str, Any]]:
         if self.engine is None:
             return []
@@ -1055,19 +1070,6 @@ class CampaignService:
             })
         return out
 
-        return {
-            "ok": True,
-            "state": "active",
-            "title": str(row.get("title") or "کمپین املاک"),
-            "description": str(row.get("description") or ""),
-            "filter_labels": [str(x) for x in labels],
-            "cache_state": cache_state,
-            "count": len(rows),
-            "rows": rows,
-            "last_refresh_at": int(row["last_cache_refresh_at"]) if row.get("last_cache_refresh_at") else None,
-            "chat_url": "/ai-chat/c/" + short_id + "/start",
-        }
-
     def record_event(self, short_id: str, event_type: str, *, visitor_token: str = "",
                      session_token: str = "") -> bool:
         """Record anonymous campaign entry/chat attribution with daily dedupe."""
@@ -1097,9 +1099,10 @@ class CampaignService:
                 conn.execute(campaign_entries.insert().values(
                     campaign_id=int(row["id"]), event_type=event_type, visitor_hash=visitor_hash,
                     session_hash=session_hash, dedupe_key=dedupe, created_at=now))
-                column = campaigns.c.chat_entry_count if event_type == "chat_entry" else campaigns.c.entry_count
-                conn.execute(update(campaigns).where(campaigns.c.id == int(row["id"])).values(
-                    **{column.name: column + 1, "last_entry_at": now}))
+                if event_type in {"entry", "chat_entry"}:
+                    column = campaigns.c.chat_entry_count if event_type == "chat_entry" else campaigns.c.entry_count
+                    conn.execute(update(campaigns).where(campaigns.c.id == int(row["id"])).values(
+                        **{column.name: column + 1, "last_entry_at": now}))
             return True
         except Exception:
             return False

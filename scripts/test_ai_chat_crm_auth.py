@@ -1,8 +1,8 @@
-"""Phase 03 acceptance tests for AI Chat CRM authentication (isolated env).
+"""Acceptance tests for AI Chat CRM panel authentication (isolated env).
 
-This suite starts a local fake OIDC provider with real RS256 signatures and
-PKCE. It uses synthetic test accounts only. Real Keycloak integration tests are
-run separately against a disposable Keycloak container.
+The CRM panels use internal username/password accounts stored in SQLite.
+This suite uses synthetic test accounts only. The fake OIDC provider is kept
+for the strict panel config, JWT helper and realm template checks.
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, update
 
 from apps.web.ai_chat_crm_auth_app import create_app
+from core.ai_chat_crm_accounts import AccountRepository, InternalAuthService, subject_for
 from core.ai_chat_crm_auth import (
     CRM_REALM,
     EVENT_ACCOUNT_CREATED,
@@ -49,6 +50,7 @@ from core.ai_chat_crm_auth import (
     OIDCClient,
     OIDCError,
     _decrypt,
+    sessions_table,
     build_panel_config,
     record_security_event,
     roles_from_claims,
@@ -438,6 +440,18 @@ class FakeOIDCServer:
         self.httpd.server_close()
 
 
+MANAGER_PASSWORD = "ManagerLocalTest1!"
+ADVISOR_PASSWORD = "AdvisorLocalTest1!"
+SUPERADMIN_PASSWORD = "SuperAdminLocalTest1!"
+ACCOUNTS = {
+    "manager-1": ("manager1", MANAGER_PASSWORD, ROLE_MANAGER),
+    "manager-2": ("manager2", MANAGER_PASSWORD, ROLE_MANAGER),
+    "advisor-1": ("advisor1", ADVISOR_PASSWORD, ROLE_ADVISOR),
+    "advisor-2": ("advisor2", ADVISOR_PASSWORD, ROLE_ADVISOR),
+    "super-1": ("super1", SUPERADMIN_PASSWORD, ROLE_SUPER_ADMIN),
+}
+
+
 class AuthTestBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -452,6 +466,12 @@ class AuthTestBase(unittest.TestCase):
         self.tmpdir = Path(self._tmp())
         self.engine = create_engine("sqlite:///" + (self.tmpdir / "auth.sqlite3").as_posix())
         self.repo = AuthRepository(self.engine)
+        self.accounts_repo = AccountRepository(self.engine, self.repo)
+        self.account_ids = {}
+        for key, (username, password, role) in ACCOUNTS.items():
+            account, _plain = self.accounts_repo.create_with_password(
+                username=username, password=password, role=role, now=1700000000)
+            self.account_ids[key] = int(account["id"])
         self.env = {
             "BOT_ENVIRONMENT": "test",
             "AI_CHAT_CRM_TOKEN_ENCRYPTION_KEY": TEST_FERNET_KEY,
@@ -474,18 +494,6 @@ class AuthTestBase(unittest.TestCase):
         self.advisor_app = create_app("advisor", repository=self.repo, env=self.env)
         self.superadmin_app = create_app("superadmin", repository=self.repo, env=self.env)
         self.ip_counter = 0
-        self.idp.state.fail_authorize = False
-        for account in self.idp.state.accounts.values():
-            account["active"] = True
-            account["roles"] = {
-                "manager-1": [ROLE_MANAGER],
-                "advisor-1": [ROLE_ADVISOR],
-                "advisor-2": [ROLE_ADVISOR],
-                "other-role-1": ["OTHER_ROLE"],
-                "dual-role-1": [ROLE_MANAGER, ROLE_ADVISOR],
-                "super-1": [ROLE_SUPER_ADMIN],
-            }[next(key for key, value in self.idp.state.accounts.items() if value is account)]
-        self.idp.state.access_ttl = 300
 
     def tearDown(self):
         self.engine.dispose()
@@ -505,23 +513,22 @@ class AuthTestBase(unittest.TestCase):
         self.ip_counter += 1
         return f"198.51.100.{self.ip_counter}"
 
-    def perform_login(self, client, account="manager-1", *, ip=None, expect_status=303):
-        self.idp.state.next_account = account
+    def account_id(self, account="manager-1"):
+        return self.account_ids[account]
+
+    def subject(self, account="manager-1"):
+        return subject_for(self.account_id(account))
+
+    def perform_login(self, client, account="manager-1", *, ip=None, expect_status=200):
+        username, password, _role = ACCOUNTS[account]
         ip = ip or self.next_ip()
-        headers = {"X-Forwarded-For": ip}
-        start = client.get("/auth/login", follow_redirects=False, headers=headers)
-        self.assertEqual(start.status_code, 302)
-        authorize = requests.get(start.headers["location"], allow_redirects=False, timeout=10)
-        if authorize.status_code != 302:
-            return authorize, start
-        callback = urlsplit(authorize.headers["location"])
-        result = client.get(
-            callback.path + ("?" + callback.query if callback.query else ""),
-            follow_redirects=False,
-            headers=headers,
+        result = client.post(
+            "/api/auth/login",
+            json={"username": username, "password": password},
+            headers={"X-Forwarded-For": ip},
         )
         self.assertEqual(result.status_code, expect_status)
-        return result, start
+        return result
 
     def set_cookie_header(self, response, name):
         matches = [value for value in response.headers.get_list("set-cookie") if value.startswith(name + "=")]
@@ -529,7 +536,6 @@ class AuthTestBase(unittest.TestCase):
 
     def session_cookies(self, client):
         return {cookie.name: cookie.value for cookie in client.cookies.jar}
-
 
 def _origins_patch(self, host="axis-m4.advisor24.ir"):
     return {"Origin": f"https://{host}"}
@@ -645,11 +651,9 @@ class ConfigurationAndTemplateTests(AuthTestBase):
 class AuthenticationFlowTests(AuthTestBase):
     def test_valid_manager_login_and_session_isolation_attributes(self):
         client = self.client(self.manager_app)
-        result, start = self.perform_login(client, "manager-1")
-        self.assertEqual(result.status_code, 303)
-        location = start.headers["location"]
-        self.assertIn("code_challenge_method=S256", location)
-        self.assertIn("prompt=login", location)
+        result = self.perform_login(client, "manager-1")
+        self.assertEqual(result.json().get("panel"), "manager")
+        self.assertEqual(result.json().get("username"), "manager1")
         set_cookies = result.headers.get_list("set-cookie")
         session_cookie = self.set_cookie_header(result, "aiccrm_manager_session")
         csrf_cookie = self.set_cookie_header(result, "aiccrm_manager_csrf")
@@ -665,9 +669,9 @@ class AuthenticationFlowTests(AuthTestBase):
         if os.environ.get("AI_CHAT_CRM_REQUIRE_SECURE_COOKIE"):
             self.assertIn("Secure", csrf_cookie)
         self.assertNotIn("HttpOnly", csrf_cookie)
-        # Flow cookies expire at /auth; no token is present in any cookie.
+        # No OIDC flow cookies or tokens are ever set.
         flow_names = [item.split("=", 1)[0] for item in set_cookies if item.startswith("aiccrm_manager_")]
-        self.assertTrue(any(name.endswith("_state") for name in flow_names))
+        self.assertFalse(any(name.endswith("_state") for name in flow_names))
         all_cookie_text = " ".join(set_cookies)
         self.assertNotIn(TEST_FERNET_KEY, all_cookie_text)
         self.assertNotIn("eyJ", all_cookie_text)
@@ -676,23 +680,30 @@ class AuthenticationFlowTests(AuthTestBase):
         body = session.json()
         self.assertEqual(body["panel"], "manager")
         self.assertEqual(body["role"], ROLE_MANAGER)
-        self.assertEqual(body["subject"], "manager-1")
+        self.assertEqual(body["subject"], self.subject("manager-1"))
+        self.assertEqual(body["username"], "manager1")
         self.assertNotIn("access_token", body)
         self.assertNotIn("refresh_token", body)
         self.assertEqual(client.get("/api/manager/access-check").status_code, 200)
-        # Tokens exist only encrypted in the server-side session row.
         rows = self.repo.find_audit(event=EVENT_LOGIN_SUCCESS)
         self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["username"], "manager1")
         self.assertNotIn("eyJ", rows[0]["detail_json"])
+        # Session token is stored only as a hash; ciphertext rows stay empty.
         with self.engine.begin() as conn:
-            from core.ai_chat_crm_auth import sessions_table
-
             row = conn.execute(select(sessions_table)).mappings().first()
+        raw_session = self.session_cookies(client)["aiccrm_manager_session"]
+        self.assertNotEqual(row["session_hash"], raw_session)
+        self.assertNotIn(raw_session, json.dumps(dict(row), default=str))
         self.assertNotIn("eyJ", row["access_token_ciphertext"])
         self.assertNotIn("eyJ", row["refresh_token_ciphertext"])
+        self.assertEqual(row["access_token_ciphertext"], "")
+        self.assertEqual(row["refresh_token_ciphertext"], "")
         self.assertEqual(row["panel"], "manager")
-        # Flow cookies are deleted after callback.
-        self.assertEqual(client.get("/auth/login", follow_redirects=False).status_code, 302)
+        # Legacy OIDC callback no longer performs a token exchange.
+        callback = client.get("/auth/callback?code=abc&state=wrong", follow_redirects=False)
+        self.assertEqual(callback.status_code, 302)
+        self.assertEqual(callback.headers["location"], "/login")
 
     def test_valid_advisor_login_and_panel_boundaries(self):
         advisor = self.client(self.advisor_app, "orbit-c9.advisor24.ir")
@@ -700,6 +711,7 @@ class AuthenticationFlowTests(AuthTestBase):
         session = advisor.get("/api/auth/session")
         self.assertEqual(session.status_code, 200)
         self.assertEqual(session.json()["role"], ROLE_ADVISOR)
+        self.assertEqual(session.json()["subject"], self.subject("advisor-1"))
         self.assertEqual(advisor.get("/api/advisor/access-check").status_code, 200)
         # Manager endpoint does not exist on the advisor application.
         self.assertEqual(advisor.get("/api/manager/access-check").status_code, 404)
@@ -709,40 +721,44 @@ class AuthenticationFlowTests(AuthTestBase):
         manager.cookies.set("aiccrm_manager_session", advisor_token)
         self.assertEqual(manager.get("/api/auth/session").status_code, 401)
         self.assertEqual(manager.get("/api/manager/access-check").status_code, 401)
-        # Advisor account cannot log in through the manager OIDC client.
+        # Advisor account cannot log in through the manager panel.
         manager2 = self.client(self.manager_app, "axis-m4.advisor24.ir")
-        result, _ = self.perform_login(manager2, "advisor-1", expect_status=403)
-        self.assertEqual(result.status_code, 403)
+        self.perform_login(manager2, "advisor-1", expect_status=401)
         self.assertNotIn("aiccrm_manager_session", self.session_cookies(manager2))
-        events = self.repo.find_audit(event=EVENT_UNAUTHORIZED_ACCESS)
+        events = self.repo.find_audit(event=EVENT_LOGIN_FAILURE)
         self.assertTrue(events)
-        self.assertIn("role_not_allowed_for_panel", events[-1]["detail_json"])
+        self.assertIn("invalid_credentials", events[-1]["detail_json"])
 
-    def test_wrong_password_and_invalid_state_rejected(self):
+    def test_wrong_password_and_legacy_oidc_callback_rejected(self):
         client = self.client(self.manager_app)
-        self.idp.state.next_account = "manager-1"
-        start = client.get("/auth/login", follow_redirects=False, headers={"X-Forwarded-For": self.next_ip()})
-        self.assertEqual(start.status_code, 302)
-        self.idp.state.fail_authorize = True
-        authorize = requests.get(start.headers["location"], allow_redirects=False, timeout=10)
-        self.assertEqual(authorize.status_code, 302)
-        self.assertIn("error=access_denied", authorize.headers["location"])
-        callback = urlsplit(authorize.headers["location"])
-        result = client.get(callback.path + "?" + callback.query, follow_redirects=False)
-        self.assertEqual(result.status_code, 401)
+        bad = client.post(
+            "/api/auth/login",
+            json={"username": "manager1", "password": "wrong-password"},
+            headers={"X-Forwarded-For": self.next_ip()},
+        )
+        self.assertEqual(bad.status_code, 401)
         self.assertNotIn("aiccrm_manager_session", self.session_cookies(client))
         self.assertTrue(self.repo.find_audit(event=EVENT_LOGIN_FAILURE))
-        # Invalid state is rejected.
-        self.idp.state.fail_authorize = False
-        start2 = client.get("/auth/login", follow_redirects=False, headers={"X-Forwarded-For": self.next_ip()})
-        self.assertEqual(start2.status_code, 302)
-        bad = client.get("/auth/callback?code=abc&state=wrong", follow_redirects=False)
-        self.assertEqual(bad.status_code, 401)
-        # Tampered code fails token exchange.
-        start3 = client.get("/auth/login", follow_redirects=False, headers={"X-Forwarded-For": self.next_ip()})
-        state_cookie = next(c.value for c in client.cookies.jar if c.name == "aiccrm_manager_state")
-        bad_code = client.get(f"/auth/callback?code=not-a-code&state={state_cookie}", follow_redirects=False)
-        self.assertEqual(bad_code.status_code, 401)
+        # Unknown username gets the same generic rejection.
+        unknown = client.post(
+            "/api/auth/login",
+            json={"username": "no-such-user", "password": MANAGER_PASSWORD},
+            headers={"X-Forwarded-For": self.next_ip()},
+        )
+        self.assertEqual(unknown.status_code, 401)
+        self.assertNotIn("aiccrm_manager_session", self.session_cookies(client))
+        # Invalid request body is rejected.
+        invalid = client.post(
+            "/api/auth/login",
+            content="not-json",
+            headers={"Content-Type": "text/plain", "X-Forwarded-For": self.next_ip()},
+        )
+        self.assertEqual(invalid.status_code, 400)
+        # The removed OIDC callback just redirects to the login page.
+        callback = client.get("/auth/callback?code=abc&state=wrong", follow_redirects=False)
+        self.assertEqual(callback.status_code, 302)
+        self.assertEqual(callback.headers["location"], "/login")
+        self.assertNotIn("aiccrm_manager_session", self.session_cookies(client))
 
     def test_no_session_and_invalid_tokens_rejected(self):
         client = self.client(self.manager_app)
@@ -754,8 +770,8 @@ class AuthenticationFlowTests(AuthTestBase):
         events = self.repo.find_audit(event=EVENT_UNAUTHORIZED_ACCESS)
         self.assertTrue(any("missing_or_invalid_session" in item["detail_json"] for item in events))
 
-    def test_expired_and_wrong_audience_tokens_rejected_and_refresh_rotation(self):
-        # Direct JWT validation rules.
+    def test_expired_and_wrong_audience_tokens_rejected_and_session_expiry(self):
+        # Direct JWT validation helper rules (used by external tooling) stay strict.
         config = build_panel_config("manager", self.env)
         oidc = OIDCClient(config, env=self.env)
         now = int(time.time())
@@ -790,78 +806,74 @@ class AuthenticationFlowTests(AuthTestBase):
         advisor_oidc = OIDCClient(advisor_config, env=self.env)
         with self.assertRaises(OIDCError):
             advisor_oidc.verify_id_token(token)
-        # Expired access token triggers refresh-token rotation, and old refresh reuse fails.
+        # Stored session expiry is enforced server-side.
         client = self.client(self.manager_app)
         self.perform_login(client, "manager-1")
-        with self.engine.begin() as conn:
-            from core.ai_chat_crm_auth import sessions_table
-
-            old_row = conn.execute(select(sessions_table)).mappings().first()
-        old_refresh = _decrypt(old_row["refresh_token_ciphertext"], self.env)
-        old_entry = self.idp.state.access_tokens
-        for token_key in list(old_entry):
-            if old_entry[token_key]["claims"]["sub"] == "manager-1":
-                old_entry[token_key]["expires_at"] = time.time() - 1
-        response = client.get("/api/auth/session")
-        self.assertEqual(response.status_code, 200)
-        with self.engine.begin() as conn:
-            new_row = conn.execute(select(sessions_table)).mappings().first()
-        new_refresh = _decrypt(new_row["refresh_token_ciphertext"], self.env)
-        self.assertNotEqual(old_refresh, new_refresh)
-        # Reusing the rotated-out refresh token is rejected by the provider.
-        reuse = requests.post(
-            self.idp.base + f"/realms/{CRM_REALM}/protocol/openid-connect/token",
-            data={
-                "grant_type": "refresh_token",
-                "refresh_token": old_refresh,
-                "client_id": "advisor24-ai-chat-crm-manager",
-                "client_secret": MANAGER_SECRET,
-            },
-            timeout=10,
-        )
-        self.assertEqual(reuse.status_code, 400)
-        # Stored session expiry is enforced server-side.
         with self.engine.begin() as conn:
             conn.execute(update(sessions_table).values(expires_at=int(time.time()) - 1))
         self.assertEqual(client.get("/api/auth/session").status_code, 401)
+        # Idle expiry is enforced server-side too.
+        client2 = self.client(self.manager_app)
+        self.perform_login(client2, "manager-1")
+        self.assertEqual(client2.get("/api/auth/session").status_code, 200)
+        with self.engine.begin() as conn:
+            conn.execute(update(sessions_table).values(idle_expires_at=int(time.time()) - 1))
+        self.assertEqual(client2.get("/api/auth/session").status_code, 401)
+        # A fresh login replaces the previous session token (old cookie replay fails).
+        client3 = self.client(self.manager_app)
+        self.perform_login(client3, "manager-1")
+        old_cookie = self.session_cookies(client3)["aiccrm_manager_session"]
+        self.perform_login(client3, "manager-1")
+        new_cookie = self.session_cookies(client3)["aiccrm_manager_session"]
+        self.assertNotEqual(old_cookie, new_cookie)
+        replay = self.client(self.manager_app)
+        replay.cookies.set("aiccrm_manager_session", old_cookie)
+        self.assertEqual(replay.get("/api/auth/session").status_code, 401)
 
     def test_invalid_role_and_role_revocation(self):
+        # Accounts of another panel role cannot log in.
         manager = self.client(self.manager_app)
-        result, _ = self.perform_login(manager, "other-role-1", expect_status=403)
-        self.assertEqual(result.status_code, 403)
+        self.perform_login(manager, "advisor-1", expect_status=401)
         self.assertNotIn("aiccrm_manager_session", self.session_cookies(manager))
-        result, _ = self.perform_login(self.client(self.manager_app), "dual-role-1", expect_status=403)
-        self.assertEqual(result.status_code, 403)
-        result, _ = self.perform_login(self.client(self.manager_app), "super-1", expect_status=403)
-        self.assertEqual(result.status_code, 403)
-        # Role removed after login: next request fails closed and revokes sessions.
+        self.perform_login(self.client(self.manager_app), "super-1", expect_status=401)
+        advisor = self.client(self.advisor_app, "orbit-c9.advisor24.ir")
+        self.perform_login(advisor, "manager-2", expect_status=401)
+        self.assertNotIn("aiccrm_advisor_session", self.session_cookies(advisor))
+        self.perform_login(advisor, "super-1", expect_status=401)
+        super_client = self.client(self.superadmin_app, "nexus-k7.advisor24.ir")
+        self.perform_login(super_client, "manager-1", expect_status=401)
+        self.perform_login(super_client, "advisor-1", expect_status=401)
+        # Role changed after login: existing session fails closed.
         client = self.client(self.manager_app)
         self.perform_login(client, "manager-1")
         self.assertEqual(client.get("/api/manager/access-check").status_code, 200)
-        self.idp.state.accounts["manager-1"]["roles"] = ["OTHER_ROLE"]
-        # Force access token to need refresh so the provider issues new role claims.
-        for token_key in list(self.idp.state.access_tokens):
-            if self.idp.state.access_tokens[token_key]["claims"]["sub"] == "manager-1":
-                self.idp.state.access_tokens[token_key]["expires_at"] = time.time() - 1
+        self.accounts_repo.set_role(self.account_id("manager-1"), ROLE_ADVISOR, int(time.time()))
         self.assertEqual(client.get("/api/manager/access-check").status_code, 401)
         self.assertEqual(client.get("/api/auth/session").status_code, 401)
         self.assertTrue(self.repo.find_audit(event=EVENT_SESSION_REVOKED) or self.repo.find_audit(event=EVENT_UNAUTHORIZED_ACCESS))
 
     def test_superadmin_panel_login_and_role_isolation(self):
-        # Phase 10: superadmin panel is live. Unauthenticated API is 401,
-        # a manager/advisor role is rejected (403), MFA-less super is rejected.
         super_client = self.client(self.superadmin_app, "nexus-k7.advisor24.ir")
         self.assertEqual(super_client.get("/api/superadmin/access-check").status_code, 401)
         self.assertEqual(super_client.get("/api/auth/session").status_code, 401)
         fresh = self.client(self.superadmin_app, "nexus-k7.advisor24.ir")
         panel_resp = fresh.get("/panel", follow_redirects=False)
         self.assertIn(panel_resp.status_code, (302, 303))
-        self.perform_login(super_client, "manager-1", expect_status=403)
+        # Manager/advisor accounts cannot log in to the superadmin panel.
+        self.perform_login(super_client, "manager-1", expect_status=401)
         self.assertIn(super_client.get("/api/superadmin/access-check").status_code, (401, 403))
         # Manager has no super-admin route on its own app.
         manager = self.client(self.manager_app)
         self.perform_login(manager, "manager-1")
         self.assertEqual(manager.get("/api/superadmin/access-check").status_code, 404)
+        # Super-admin account logs in and uses only its own panel.
+        super_ok = self.client(self.superadmin_app, "nexus-k7.advisor24.ir")
+        self.perform_login(super_ok, "super-1")
+        session = super_ok.get("/api/auth/session")
+        self.assertEqual(session.status_code, 200)
+        self.assertEqual(session.json()["role"], ROLE_SUPER_ADMIN)
+        self.assertEqual(super_ok.get("/api/superadmin/access-check").status_code, 200)
+        self.perform_login(self.client(self.manager_app), "super-1", expect_status=401)
 
     def test_superadmin_mfa_required(self):
         from core.ai_chat_crm_auth import authorize_panel_role
@@ -934,11 +946,10 @@ class AuthenticationFlowTests(AuthTestBase):
         self.perform_login(client, "manager-1")
         self.assertEqual(client.get("/api/auth/session").status_code, 200)
         # Server-side revocation by subject.
-        from core.ai_chat_crm_auth import AuthService
-
-        config = build_panel_config("manager", self.env)
-        service = AuthService("manager", config, self.repo, OIDCClient(config, env=self.env), env=self.env)
-        count = service.revoke_subject_sessions("manager-1", reason="admin_revoked")
+        service = InternalAuthService(
+            "manager", self.accounts_repo, self.repo,
+            allowed_origins=("https://axis-m4.advisor24.ir",))
+        count = service.revoke_subject_sessions(self.subject("manager-1"), reason="admin_revoked")
         self.assertGreaterEqual(count, 1)
         self.assertEqual(client.get("/api/auth/session").status_code, 401)
         self.assertTrue(self.repo.find_audit(event=EVENT_SESSION_REVOKED))
@@ -946,32 +957,41 @@ class AuthenticationFlowTests(AuthTestBase):
         client2 = self.client(self.manager_app)
         self.perform_login(client2, "manager-1")
         self.assertEqual(client2.get("/api/auth/session").status_code, 200)
-        self.idp.state.accounts["manager-1"]["active"] = False
+        self.accounts_repo.set_enabled(self.account_id("manager-1"), False, int(time.time()))
         self.assertEqual(client2.get("/api/auth/session").status_code, 401)
-        self.assertTrue(self.repo.find_audit(event=EVENT_SESSION_REVOKED))
-        # Logging in with a disabled account is rejected.
+        # Logging in with a disabled account is rejected with the generic error.
         disabled_client = self.client(self.manager_app)
-        result, start = self.perform_login(disabled_client, "manager-1", expect_status=404)
-        self.assertEqual(result.status_code, 404)
-        # Login start still works, but a disabled account cannot complete.
-        self.assertEqual(start.status_code, 302)
+        self.perform_login(disabled_client, "manager-1", expect_status=401)
+        self.assertNotIn("aiccrm_manager_session", self.session_cookies(disabled_client))
 
     def test_failed_login_rate_limit(self):
         client = self.client(self.manager_app)
         ip = "203.0.113.77"
         headers = {"X-Forwarded-For": ip}
         for _ in range(5):
-            client.get("/auth/callback?code=x&state=bad", headers=headers)
-        blocked = client.get("/auth/login", follow_redirects=False, headers=headers)
+            response = client.post(
+                "/api/auth/login",
+                json={"username": "manager1", "password": "wrong-password"},
+                headers=headers,
+            )
+            self.assertEqual(response.status_code, 401)
+        blocked = client.post(
+            "/api/auth/login",
+            json={"username": "manager1", "password": MANAGER_PASSWORD},
+            headers=headers,
+        )
         self.assertEqual(blocked.status_code, 429)
         self.assertTrue(self.repo.login_blocked("manager", ip))
         events = [item for item in self.repo.find_audit(event=EVENT_LOGIN_FAILURE) if item["outcome"] == "blocked"]
         self.assertTrue(events)
         # Another address is unaffected.
-        self.assertEqual(
-            client.get("/auth/login", follow_redirects=False, headers={"X-Forwarded-For": "203.0.113.78"}).status_code,
-            302,
+        other_ip = self.client(self.manager_app)
+        ok = other_ip.post(
+            "/api/auth/login",
+            json={"username": "manager1", "password": MANAGER_PASSWORD},
+            headers={"X-Forwarded-For": "203.0.113.78"},
         )
+        self.assertEqual(ok.status_code, 200)
 
     def test_audit_events_and_no_secrets_in_logs(self):
         stream = io.StringIO()
@@ -982,7 +1002,7 @@ class AuthenticationFlowTests(AuthTestBase):
         root.setLevel(logging.DEBUG)
         try:
             client = self.client(self.manager_app)
-            result, _ = self.perform_login(client, "manager-1")
+            self.perform_login(client, "manager-1")
             csrf = self.session_cookies(client)["aiccrm_manager_csrf"]
             client.post(
                 "/api/auth/logout",
@@ -1017,6 +1037,9 @@ class AuthenticationFlowTests(AuthTestBase):
         audit_text = json.dumps(self.repo.find_audit())
         for forbidden in (
             MANAGER_SECRET,
+            MANAGER_PASSWORD,
+            ADVISOR_PASSWORD,
+            SUPERADMIN_PASSWORD,
             "super-secret-password",
             "rt_secret_value",
             "eyJhbGciOiJSUzI1NiJ9",
@@ -1045,7 +1068,6 @@ class AuthenticationFlowTests(AuthTestBase):
             EVENT_LOGIN_FAILURE,
         ):
             self.assertTrue(self.repo.find_audit(event=event))
-
 
 class AuthorizationContractTests(AuthTestBase):
     def _context(self, subject, role, panel="manager"):

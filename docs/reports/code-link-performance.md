@@ -2,10 +2,10 @@
 
 ## دامنه و علت
 
-مسیر واقعی بررسی‌شده: فرم در [app.js](../apps/web/static/js/app.js)، API ساخت و
-ویرایش در [main.py](../apps/web/main.py)، اسکن worker و آماده‌سازی پایدار در
-[search_link_cache.py](../core/search_link_cache.py)، ورود لینک در
-[share_links.py](../bot/share_links.py)، handler و ارسال‌گر موجود.
+مسیر واقعی بررسی‌شده: فرم در [app.js](../../apps/web/static/js/app.js)، API ساخت و
+ویرایش در [main.py](../../apps/web/main.py)، اسکن worker و آماده‌سازی پایدار در
+[search_link_cache.py](../../core/search_link_cache.py)، ورود لینک در
+[share_links.py](../../bot/share_links.py)، handler و ارسال‌گر موجود.
 
 POST ساخت قبلاً هم API منبع را صدا نمی‌زد؛ بنابراین تبدیل POST همگام به job
 جدید علت اصلاح نیست. عامل‌های مشاهده‌شده:
@@ -86,7 +86,7 @@ POST ساخت قبلاً هم API منبع را صدا نمی‌زد؛ بناب�
 
 با دیتابیس و فایل‌های موقت، بدون تغییر داده یا اسرار واقعی:
 
-- [۱۳ تست لینک کدی](../scripts/smoke_code_link_performance.py): اعتبارسنجی، ساخت
+- [۱۳ تست لینک کدی](../../scripts/smoke_code_link_performance.py): اعتبارسنجی، ساخت
   واقعی HTTP، ترتیب و dedup، hit، retry جزئی، timeout، شکست تصویر، restart،
   جداسازی بات/محیط/نسخه منبع، هم‌زمانی، ویرایش حین درخواست، stale، مسیر واقعی
   handler تا formatter و sender با ۱۳ آگهی در چند batch، قطع وسط مجموعه.

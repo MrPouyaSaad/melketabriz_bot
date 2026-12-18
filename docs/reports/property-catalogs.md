@@ -13,7 +13,7 @@
 
 ## معماری و حفاظت
 
-[سرویس](../core/property_catalog.py) از [موتور مشترک انتخاب](../core/property_selection.py)، اعتبارسنجی فیلتر لینک‌ساز و کلاینت فعلی بله استفاده می‌کند. خروجی جدولی PDF قدیمی و ساخت استوری تغییر نکرده‌اند.
+[سرویس](../../core/property_catalog.py) از [موتور مشترک انتخاب](../../core/property_selection.py)، اعتبارسنجی فیلتر لینک‌ساز و کلاینت فعلی بله استفاده می‌کند. خروجی جدولی PDF قدیمی و ساخت استوری تغییر نکرده‌اند.
 
 فقط دو جدول افزوده می‌شوند: `catalog_settings` و `property_catalogs`. هیچ ستون، رکورد Owner، اشتراک، نگاشت گزارشگر یا کش قبلی ویرایش یا حذف نمی‌شود. draft شامل snapshot انتخاب تأییدشده است؛ درخواست مرورگر اجازهٔ ارسال قیمت یا اطلاعات جعلی ملک به renderer ندارد.
 
@@ -35,7 +35,7 @@
 | `CATALOG_STORAGE_ROOT` | مسیر خصوصی مشترک وب و Worker روی همان سرور |
 | `CATALOG_IMAGE_HOSTS` | فهرست اختیاری CDNهای مورد اعتماد اپراتور، جداشده با ویرگول |
 
-حداکثر ۱۰۰ رکورد کاتالوگ فعال برای هر Tenant؛ سقف ساعتی draft/خروجی برای هر مشتری ۵ و هر Owner برابر ۳۰ است. فاصلهٔ تولید دو PDF یک Tenant حداقل ۱۰ ثانیه است. سقف مشتری Bale مستقل و کوچک باقی می‌ماند. در Linux رندر علاوه بر timeout به ۷۶۸ MiB فضای آدرس و ۹۰ ثانیه CPU محدود است. تعداد Workerهای وب را متناسب با بودجهٔ حافظه انتخاب کنید. جزئیات نسخهٔ دوم در [راهنمای V2](./property-catalog-v2.md) و اصلاح شبکهٔ فعلی در [راهنمای V3](./property-catalog-v3.md) است.
+حداکثر ۱۰۰ رکورد کاتالوگ فعال برای هر Tenant؛ سقف ساعتی draft/خروجی برای هر مشتری ۵ و هر Owner برابر ۳۰ است. فاصلهٔ تولید دو PDF یک Tenant حداقل ۱۰ ثانیه است. سقف مشتری Bale مستقل و کوچک باقی می‌ماند. در Linux رندر علاوه بر timeout به ۷۶۸ MiB فضای آدرس و ۹۰ ثانیه CPU محدود است. تعداد Workerهای وب را متناسب با بودجهٔ حافظه انتخاب کنید. جزئیات نسخهٔ دوم در [راهنمای V2](property-catalog-v2.md) و اصلاح شبکهٔ فعلی در [راهنمای V3](property-catalog-v3.md) است.
 
 ## انتشار (صرفاً راهنما؛ در این فاز اجرا نشده)
 
@@ -94,7 +94,7 @@ python scripts/smoke_property_comparison.py
 
 بررسی‌های تکمیلی پس از تغییر: `smoke_sales_flow`، `smoke_activation_flow` و `smoke_reporter_recipient_api` موفق شدند. کامپایل Python و `git diff --check` موفق بودند. تست مرورگر با دیتابیس موقت و پاسخ API ساختگی، تولید و پیش‌نمایش واقعی PDF را اجرا کرد؛ خطای JavaScript در مسیر ثبت‌شده نبود و اندازه‌های ۳۹۰، ۷۶۸ و ۱۴۴۰ بدون سرریز افقی بررسی شدند. PDF به PNG تبدیل و بصری بازبینی شد.
 
-**محدودیت مهم تأیید انتشار:** بررسی تکمیلی [smoke_security_release](../scripts/smoke_security_release.py) خارج از خط مبنای اولیه، ۱ قبولی و ۵ شکست داشت:
+**محدودیت مهم تأیید انتشار:** بررسی تکمیلی [smoke_security_release](../../scripts/smoke_security_release.py) خارج از خط مبنای اولیه، ۱ قبولی و ۵ شکست داشت:
 
 - فعال‌سازی با هویت گزارشگر: پاسخ ۲۰۰ به‌جای ۴۰۹.
 - فعال‌سازی با هویت ثبت‌شدهٔ قبلی: پاسخ ۲۰۰ به‌جای ۴۰۹.
@@ -102,15 +102,15 @@ python scripts/smoke_property_comparison.py
 - ساخت Tenant بدون CSRF: پاسخ ۴۲۲ به‌جای ۴۰۳.
 - بازیابی runtime: بات‌های دارای اشتراک expired/suspended نیز به launcher ساختگی رسیدند.
 
-این خطاها مخفی یا با تغییر انتظار تست سبز نشده‌اند. AST توابع `activate_bot`، `create_tenant`، مدل `TenantRequest` و کل ماژول [runtime](../core/runtime.py) با `HEAD` مقایسه شد و یکسان بود؛ این مسیرها در فاز ۴ تغییر نکردند. به‌دلیل محدودیت صریح عدم تغییر فروش/اشتراک و قابلیت‌های دیگر، اصلاح آن‌ها در این فاز انجام نشد. در نتیجه، وجود رگرسیون جدید در ۹۱ تست خط مبنا مشاهده نشد، اما **ادعای سبزبودن تمام تست‌های مخزن یا آمادگی بی‌قید انتشار نداریم**. این پنج کنترل نیازمند اصلاح مستقل پیش از تأیید عمومی انتشار هستند.
+این خطاها مخفی یا با تغییر انتظار تست سبز نشده‌اند. AST توابع `activate_bot`، `create_tenant`، مدل `TenantRequest` و کل ماژول [runtime](../../core/runtime.py) با `HEAD` مقایسه شد و یکسان بود؛ این مسیرها در فاز ۴ تغییر نکردند. به‌دلیل محدودیت صریح عدم تغییر فروش/اشتراک و قابلیت‌های دیگر، اصلاح آن‌ها در این فاز انجام نشد. در نتیجه، وجود رگرسیون جدید در ۹۱ تست خط مبنا مشاهده نشد، اما **ادعای سبزبودن تمام تست‌های مخزن یا آمادگی بی‌قید انتشار نداریم**. این پنج کنترل نیازمند اصلاح مستقل پیش از تأیید عمومی انتشار هستند.
 
 یک انتظار تست مقایسه عمداً به‌روز شد: پرچم آزمایشی قابلیت «هنوز پیاده‌سازی‌نشده» از PDF به favorites تغییر کرد، چون PDF اکنون پیاده‌سازی شده است؛ هیچ assertion مقایسه یا کنترل دسترسی حذف نشد.
 
 ## فایل‌های فاز ۴
 
-- Backend: [catalog_config](../core/catalog_config.py)، [catalog_media](../core/catalog_media.py)، [catalog_render](../core/catalog_render.py)، [catalog_select](../core/catalog_select.py)، [property_catalog](../core/property_catalog.py)، [models](../core/models.py)، [feature_flags](../core/feature_flags.py).
-- وب: [catalog_routes](../apps/web/catalog_routes.py)، [main](../apps/web/main.py)، [base](../apps/web/templates/base.html)، [property_catalog template](../apps/web/templates/property_catalog.html)، [CSS](../apps/web/static/css/property-catalog.css)، [JavaScript](../apps/web/static/js/property-catalog.js).
-- بات: [catalog flow](../bot/flows/catalog.py)، [smart_tools](../bot/smart_tools.py)، [handler](../bot/handler.py)، [callbacks](../bot/callbacks.py)، [state](../bot/state.py).
-- عملیات و آزمون: [migration](../scripts/migrate_property_catalogs.py)، [cleanup](../scripts/cleanup_property_catalogs.py)، [catalog tests](../scripts/smoke_property_catalog.py)، [comparison regression](../scripts/smoke_property_comparison.py)، [runtime requirements](../requirements.txt)، [test requirements](../requirements-catalog-tests.txt)، [.gitignore](../.gitignore) برای خروجی خصوصی، همین مستند.
+- Backend: [catalog_config](../../core/catalog_config.py)، [catalog_media](../../core/catalog_media.py)، [catalog_render](../../core/catalog_render.py)، [catalog_select](../../core/catalog_select.py)، [property_catalog](../../core/property_catalog.py)، [models](../../core/models.py)، [feature_flags](../../core/feature_flags.py).
+- وب: [catalog_routes](../../apps/web/catalog_routes.py)، [main](../../apps/web/main.py)، [base](../../apps/web/templates/base.html)، [property_catalog template](../../apps/web/templates/property_catalog.html)، [CSS](../../apps/web/static/css/property-catalog.css)، [JavaScript](../../apps/web/static/js/property-catalog.js).
+- بات: [catalog flow](../../bot/flows/catalog.py)، [smart_tools](../../bot/smart_tools.py)، [handler](../../bot/handler.py)، [callbacks](../../bot/callbacks.py)، [state](../../bot/state.py).
+- عملیات و آزمون: [migration](../../scripts/migrate_property_catalogs.py)، [cleanup](../../scripts/cleanup_property_catalogs.py)، [catalog tests](../../scripts/smoke_property_catalog.py)، [comparison regression](../../scripts/smoke_property_comparison.py)، [runtime requirements](../../requirements.txt)، [test requirements](../../requirements-catalog-tests.txt)، [.gitignore](../../.gitignore) برای خروجی خصوصی، همین مستند.
 
 تغییرات نامرتبطِ ازپیش‌موجود در working tree حفظ شده‌اند؛ موتور فاز ۲، قالب کش، استوری، منوهای قبلی و قرارداد API ملک در این فاز بازنویسی نشدند.

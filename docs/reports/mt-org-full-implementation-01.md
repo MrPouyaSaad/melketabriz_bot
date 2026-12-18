@@ -39,8 +39,8 @@ Generate a placeholder-only realm template:
 .\.venv\Scripts\python.exe -m scripts.org_keycloak_realm C:/sandbox/advisor24-org-realm.json
 ```
 
-Use [environment.example](../deploy/org-sandbox/environment.example) as a guide
-for values injected from outside Git. [compose.yaml](../deploy/org-sandbox/compose.yaml)
+Use [environment.example](../../deploy/org-sandbox/environment.example) as a guide
+for values injected from outside Git. [compose.yaml](../../deploy/org-sandbox/compose.yaml)
 is a sandbox-only Keycloak/Postgres template. Use pinned reviewed images (use
 PostgreSQL 17 with the supplied volume path), exact redirects, dedicated TLS
 and separate OAuth audiences. Configure role-to-subject mappings explicitly;

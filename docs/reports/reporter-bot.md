@@ -10,7 +10,7 @@
 
 ## تحویل اعلان
 
-کد سرویس در [core/reporter.py](../core/reporter.py) است. `deliver_report(tenant_id=..., event_type=..., text=..., idempotency_key=...)` مالک تأییدشدهٔ همان tenant را از `BaleOwnerIdentity` پیدا می‌کند و پیام را با توکن گزارشگر ارسال می‌کند؛ توکن tenant مشتری هرگز در این مسیر خوانده نمی‌شود. مقصد خصوصی گزارشگر (`reporter_chat_id`) جدا از `bale_user_id` هویتی ذخیره می‌شود و فقط پس از `/start` خصوصی از حساب Bale تأییدشده فعال می‌شود.
+کد سرویس در [core/reporter.py](../../core/reporter.py) است. `deliver_report(tenant_id=..., event_type=..., text=..., idempotency_key=...)` مالک تأییدشدهٔ همان tenant را از `BaleOwnerIdentity` پیدا می‌کند و پیام را با توکن گزارشگر ارسال می‌کند؛ توکن tenant مشتری هرگز در این مسیر خوانده نمی‌شود. مقصد خصوصی گزارشگر (`reporter_chat_id`) جدا از `bale_user_id` هویتی ذخیره می‌شود و فقط پس از `/start` خصوصی از حساب Bale تأییدشده فعال می‌شود.
 
 نتیجهٔ هر ارسال در `reporter_delivery_logs` ثبت می‌شود و وضعیت آخرین ارسال، خطا و زمان آن در پنل قابل مشاهده است. `worker.py` فقط runtime tenantهای مرکزی و retry گزارش‌ها را اجرا می‌کند؛ دریافت `/start` و `/stop` با `reporter_worker.py` و سرویس systemd مستقل `advisor24-reporter.service` انجام می‌شود.
 

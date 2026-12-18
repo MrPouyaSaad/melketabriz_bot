@@ -58,12 +58,12 @@
 
 ## فایل‌های تغییرکرده
 
-- [`bot/flows/management.py`](../bot/flows/management.py): صفحهٔ خانه، فهرست/جزئیات entity-first، pagination، RBAC visibility، ویرایش پیام، تنظیمات تفکیک‌شده و مسیرهای سازگار قدیمی.
-- [`core/management_service.py`](../core/management_service.py): اصلاح snapshot برنامه‌های زمان‌بندی‌شده.
-- [`bot/keyboards.py`](../bot/keyboards.py): حذف میان‌برهای تکراری آمار و تنظیمات از reply keyboard اصلی.
-- [`bot/handler.py`](../bot/handler.py): تغییری لازم نشد؛ ورودی‌های قدیمی پیش از fallback مشتری در flow مدیریت هدایت می‌شوند.
-- [`scripts/smoke_management.py`](../scripts/smoke_management.py): به‌روزرسانی assertionهای UI برای برچسب‌های V5.
-- [`scripts/smoke_management_v5.py`](../scripts/smoke_management_v5.py): تست‌های focused برای visibility، حذف shortcut و فهرست واقعی برنامه‌ها.
+- [`bot/flows/management.py`](../../bot/flows/management.py): صفحهٔ خانه، فهرست/جزئیات entity-first، pagination، RBAC visibility، ویرایش پیام، تنظیمات تفکیک‌شده و مسیرهای سازگار قدیمی.
+- [`core/management_service.py`](../../core/management_service.py): اصلاح snapshot برنامه‌های زمان‌بندی‌شده.
+- [`bot/keyboards.py`](../../bot/keyboards.py): حذف میان‌برهای تکراری آمار و تنظیمات از reply keyboard اصلی.
+- [`bot/handler.py`](../../bot/handler.py): تغییری لازم نشد؛ ورودی‌های قدیمی پیش از fallback مشتری در flow مدیریت هدایت می‌شوند.
+- [`scripts/smoke_management.py`](../../scripts/smoke_management.py): به‌روزرسانی assertionهای UI برای برچسب‌های V5.
+- [`scripts/smoke_management_v5.py`](../../scripts/smoke_management_v5.py): تست‌های focused برای visibility، حذف shortcut و فهرست واقعی برنامه‌ها.
 
 ## نتیجهٔ تست
 

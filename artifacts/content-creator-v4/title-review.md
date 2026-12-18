@@ -28,7 +28,7 @@
 
 در تحلیل حداکثر یک اصلاح پاسخ و در تولید نیز حداکثر یک اصلاح پاسخ مجاز است؛ مسیر توضیح یکجا بنابراین یک درخواست تحلیل اضافه دارد. سقف خروجی تحلیل برای متن بلند ۶۰۰۰ توکن است؛ سقف تولید همان ۴۵۰ توکن باقی ماند. هزینهٔ تجمیعی جدید محاسبه نشده و واحد cost اعلامی Provider به دلار فرض نشده است.
 
-شواهد: [آزمون واقعی سرویس](analysis-live.json)، [بازپخش با قواعد نهایی](analysis-replay.json)، [آزمون‌های تحلیل](../../scripts/test_content_creator_analysis.py)، [دستور تحلیل](../../docs/content_creator_analysis.txt)، [راهنمای آموزش](../../docs/content_creator_training.md).
+شواهد: [آزمون واقعی سرویس](analysis-live.json)، [بازپخش با قواعد نهایی](analysis-replay.json)، [آزمون‌های تحلیل](../../scripts/test_content_creator_analysis.py)، [دستور تحلیل](../../docs/reports/content_creator_analysis.txt)، [راهنمای آموزش](../../docs/reports/content_creator_training.md).
 
 نمونهٔ خروجی نهایی بازپخش‌شده:
 
@@ -109,8 +109,8 @@ Runtime Prompt: ۶۶۹ ← 672 توکن با توکنایزر NeMo؛ آموزش 
 ## فایل‌های تغییرکرده
 
 - [core/content_style.py](../../core/content_style.py)
-- [docs/content_creator_training.md](../../docs/content_creator_training.md)
-- [docs/content_creator_runtime_v4.txt](../../docs/content_creator_runtime_v4.txt)
-- [docs/content_creator_runtime_v4.json](../../docs/content_creator_runtime_v4.json)
+- [docs/content_creator_training.md](../../docs/reports/content_creator_training.md)
+- [docs/content_creator_runtime_v4.txt](../../docs/reports/content_creator_runtime_v4.txt)
+- [docs/content_creator_runtime_v4.json](../../docs/reports/content_creator_runtime_v4.json)
 - [scripts/test_content_creator_v4.py](../../scripts/test_content_creator_v4.py)
 - [scripts/verify_content_creator_v4_titles.py](../../scripts/verify_content_creator_v4_titles.py)

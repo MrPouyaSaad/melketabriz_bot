@@ -6,32 +6,32 @@ Implemented locally on 2026-12-01. No production deployment, production environm
 
 The existing web application uses FastAPI, server-rendered Jinja templates, static CSS/JavaScript, and a locally hosted Vazirmatn font. There is no frontend package build required for this feature. The platform uses SQLAlchemy and its own authenticated sessions; the public chat intentionally does not import those models, authentication helpers, bot handlers, property data, or startup initialization.
 
-The existing [AI provider](../core/ai_provider.py) supplies `CHAT_URL`, `MODEL`, `API_KEY_ENV`, and `AIError`. Its synchronous completion implementation and existing content-creator callers are unchanged. The new async adapter reuses that contract and adds an HTTPX transport because cancellable provider streaming cannot safely reuse the synchronous whole-response request function.
+The existing [AI provider](../../core/ai_provider.py) supplies `CHAT_URL`, `MODEL`, `API_KEY_ENV`, and `AIError`. Its synchronous completion implementation and existing content-creator callers are unchanged. The new async adapter reuses that contract and adds an HTTPX transport because cancellable provider streaming cannot safely reuse the synchronous whole-response request function.
 
-The shared router is registered in the [platform application](../apps/web/main.py). The [standalone app](../apps/web/ai_chat_app.py) serves the same router and assets without starting the platform, database initialization, or bots. This is the recommended local verification entry point. Existing platform host/HTTPS middleware continues to apply when the router runs inside the platform.
+The shared router is registered in the [platform application](../../apps/web/main.py). The [standalone app](../../apps/web/ai_chat_app.py) serves the same router and assets without starting the platform, database initialization, or bots. This is the recommended local verification entry point. Existing platform host/HTTPS middleware continues to apply when the router runs inside the platform.
 
 ## Files
 
 Created:
 
-- [Standalone app](../apps/web/ai_chat_app.py)
-- [Public routes](../apps/web/ai_chat_routes.py)
-- [Chat page](../apps/web/templates/ai_chat.html)
-- [Chat styles](../apps/web/static/css/ai-chat.css)
-- [Chat client and safe Markdown renderer](../apps/web/static/js/ai-chat.js)
-- [Async provider adapter and Persian system prompt](../core/ai_chat_provider.py)
-- [Independent session store](../core/ai_chat_store.py)
-- [Backend/protocol tests](../scripts/test_ai_chat.py)
-- [Browser tests](../scripts/test_ai_chat_ui.py)
-- [Opt-in live integration probe](../scripts/probe_ai_chat_live.py)
+- [Standalone app](../../apps/web/ai_chat_app.py)
+- [Public routes](../../apps/web/ai_chat_routes.py)
+- [Chat page](../../apps/web/templates/ai_chat.html)
+- [Chat styles](../../apps/web/static/css/ai-chat.css)
+- [Chat client and safe Markdown renderer](../../apps/web/static/js/ai-chat.js)
+- [Async provider adapter and Persian system prompt](../../core/ai_chat_provider.py)
+- [Independent session store](../../core/ai_chat_store.py)
+- [Backend/protocol tests](../../scripts/test_ai_chat.py)
+- [Browser tests](../../scripts/test_ai_chat_ui.py)
+- [Opt-in live integration probe](../../scripts/probe_ai_chat_live.py)
 - This report.
 
 Modified:
 
-- [Platform application](../apps/web/main.py): import/register the public router only.
-- [Requirements](../requirements.txt): declare `httpx>=0.27.0,<1.0`.
+- [Platform application](../../apps/web/main.py): import/register the public router only.
+- [Requirements](../../requirements.txt): declare `httpx>=0.27.0,<1.0`.
 
-There were pre-existing modified and untracked files in the working tree. They were not part of this implementation. In particular, the reused [AI provider](../core/ai_provider.py) was already untracked when work began; include that existing dependency when packaging the application.
+There were pre-existing modified and untracked files in the working tree. They were not part of this implementation. In particular, the reused [AI provider](../../core/ai_provider.py) was already untracked when work began; include that existing dependency when packaging the application.
 
 ## Routes and data flow
 

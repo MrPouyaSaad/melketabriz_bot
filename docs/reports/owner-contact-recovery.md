@@ -28,7 +28,7 @@ serializer، ستون شماره موجود بود؛ علت اصلی مخفی‌
 
 ## بازیابی امن
 
-[backfill موجود](../core/user_directory.py) توسعه داده شد:
+[backfill موجود](../../core/user_directory.py) توسعه داده شد:
 
 - Lead فقط با شناسهٔ صریح و بدون مغایرت، و عضویت همان کاربر در همان بات، شماره
   خالی را پر می‌کند. نام، شماره و chat_id هرگز کلید تطبیق نیستند.
@@ -41,7 +41,7 @@ serializer، ستون شماره موجود بود؛ علت اصلی مخفی‌
   runtime همان بات و تأیید سوپرادمین نیاز دارد.
 - منبع شماره و audit بازیابی ثبت می‌شود؛ شماره خام وارد audit نمی‌شود.
 - تکرار import و backfill کاربر تکراری نمی‌سازد. مشکل snapshot تکراری کاربر که
-  شماره فقط در ردیف بعدی آن بود نیز در [مهاجرت موجود](../core/migration.py) اصلاح شد.
+  شماره فقط در ردیف بعدی آن بود نیز در [مهاجرت موجود](../../core/migration.py) اصلاح شد.
 
 روی دیتابیس محلی واقعی، اجرای صریح backfill یک شماره را به کاربر مرکزی موجود
 و یک عضویت جدید بات مبدأ متصل کرد: BotUser از ۴۸ به ۴۹ رسید، CentralUser برابر
@@ -88,7 +88,7 @@ serializer، ستون شماره موجود بود؛ علت اصلی مخفی‌
 
 ## آزمون‌های واقعی انجام‌شده
 
-[آزمون متمرکز](../scripts/smoke_owner_contacts.py) در دیتابیس و فایل‌های موقت:
+[آزمون متمرکز](../../scripts/smoke_owner_contacts.py) در دیتابیس و فایل‌های موقت:
 
 ۱. handler واقعی `/start` با transport بله شبیه‌سازی‌شده؛ ثبت user_id و chat_id مستقل.
 ۲. API انتخاب مالک، ذخیره با رقم فارسی، منوی ۷تایی مالک و ۵تایی کاربر عادی.
@@ -145,12 +145,12 @@ PostgreSQL سرور، فرایندهای live و پیام واقعی بله در
 
 ## فایل‌های تغییرکرده
 
-- [user_directory.py](../core/user_directory.py): بازیابی و پرس‌وجوی contacts/owner candidates.
-- [migration.py](../core/migration.py): حفظ شماره در snapshotهای تکراری کاربر.
-- [main.py](../apps/web/main.py): اتصال API و صفحات خصوصی به داده‌های بالا.
-- [bot_detail.html](../apps/web/templates/bot_detail.html)، [owner_identity_form.html](../apps/web/templates/owner_identity_form.html)، [owner-identity.js](../apps/web/static/js/owner-identity.js): انتخاب‌گر مالک.
-- [admin_users.html](../apps/web/templates/admin_users.html)، [admin_user_detail.html](../apps/web/templates/admin_user_detail.html): وضعیت تماس و سرنخ بی‌شناسه.
-- [audit_user_contacts.py](../scripts/audit_user_contacts.py)، [backfill_user_contacts.py](../scripts/backfill_user_contacts.py)، [smoke_owner_contacts.py](../scripts/smoke_owner_contacts.py): تشخیص، بازیابی صریح و تست.
+- [user_directory.py](../../core/user_directory.py): بازیابی و پرس‌وجوی contacts/owner candidates.
+- [migration.py](../../core/migration.py): حفظ شماره در snapshotهای تکراری کاربر.
+- [main.py](../../apps/web/main.py): اتصال API و صفحات خصوصی به داده‌های بالا.
+- [bot_detail.html](../../apps/web/templates/bot_detail.html)، [owner_identity_form.html](../../apps/web/templates/owner_identity_form.html)، [owner-identity.js](../../apps/web/static/js/owner-identity.js): انتخاب‌گر مالک.
+- [admin_users.html](../../apps/web/templates/admin_users.html)، [admin_user_detail.html](../../apps/web/templates/admin_user_detail.html): وضعیت تماس و سرنخ بی‌شناسه.
+- [audit_user_contacts.py](../../scripts/audit_user_contacts.py)، [backfill_user_contacts.py](../../scripts/backfill_user_contacts.py)، [smoke_owner_contacts.py](../../scripts/smoke_owner_contacts.py): تشخیص، بازیابی صریح و تست.
 
 مدل‌ها یا schema تازه، API بازیابی شماره، منوی غیرفعال، تغییر جستجوی ملک، لینک‌ساز،
 بات فروش و منطق پرداخت اضافه/فعال/تغییر داده نشدند.

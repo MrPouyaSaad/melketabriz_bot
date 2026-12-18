@@ -5,7 +5,7 @@
 
 ## نتیجهٔ اصلی
 
-[smoke_analytics_foundation.py](../scripts/smoke_analytics_foundation.py):
+[smoke_analytics_foundation.py](../../scripts/smoke_analytics_foundation.py):
 **۳۱ تست موفق**: ۳۰ از ۳۰ در اجرای کامل با زمان ۲۰۹٫۵۸۹ ثانیه و یک تست
 تکمیلی موفق برای منشأ انقضا، تصویر نسبی و حذف query حساس از مرجع تصویر.
 زمان کل شامل ساخت مکرر schema SQLite، آزمون API پنل و spawn فرایندهای واقعی
@@ -62,7 +62,7 @@ PostgreSQL و اندازهٔ واقعی داده لازم است.
 
 ## دموی vertical slice
 
-[demo_analytics_foundation.py](../scripts/demo_analytics_foundation.py) با
+[demo_analytics_foundation.py](../../scripts/demo_analytics_foundation.py) با
 چهار اجرای واقعی worker و فقط پاسخ ساختگی موفق شد:
 
 - مشاهدهٔ اول: یک snapshot.
@@ -95,7 +95,7 @@ PostgreSQL و اندازهٔ واقعی داده لازم است.
 فاز قبلی نیز، حتی بدون ثبت مسیرهای رادار، ثبت شده است. فایل کاتالوگ و assertion
 آن در این فاز تغییر نکرده‌اند.
 
-پنج شکست تاریخی امنیت/فعال‌سازی که در [گزارش قبلی](./golden-property-radar-report.md)
+پنج شکست تاریخی امنیت/فعال‌سازی که در [گزارش قبلی](golden-property-radar-report.md)
 مستند شده‌اند، در این فاز دوباره اجرا یا اصلاح نشده‌اند و شکست فاز A محسوب
 نشده‌اند. هیچ تست نامرتبطی برای سبزکردن مصنوعی نتیجه تغییر داده نشده است.
 

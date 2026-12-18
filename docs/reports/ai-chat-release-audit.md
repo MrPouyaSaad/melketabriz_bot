@@ -28,7 +28,7 @@ Audit timestamp: 2026-11-30 21:12:22 UTC (2026-12-01 00:42:22 Asia/Tehran).
 - `advisor24-web@production`: `active`.
 - Official controller: `/opt/advisor24/production/tools/release.py`.
 - Configuration: `/etc/advisor24/release.conf`.
-- Official entry point: [publish.ps1](../scripts/publish.ps1), using SSH/SCP, immutable job IDs, systemd deployment jobs, and controller validation.
+- Official entry point: [publish.ps1](../../scripts/publish.ps1), using SSH/SCP, immutable job IDs, systemd deployment jobs, and controller validation.
 - Read-only command executed: `/usr/bin/python3 /opt/advisor24/production/tools/release.py evidence-plan --config /etc/advisor24/release.conf`.
 - Profile: `routine-release`.
 - New release ID, deployment job ID, deployment timestamp, deployed file list and package SHA256: **not applicable; no release was built or submitted**.
@@ -53,7 +53,7 @@ Required correction: a responsible operator must actually verify the five condit
 
 ## Independent release-scope incompatibility
 
-The local official controller's [archive validation](../deploy/release.py) requires a full release: `web_server.py`, `worker.py`, `reporter_worker.py`, `deploy/release.py`, requirements, manifest, and the `core/`, `apps/`, and `bot/` trees. Its deployment path stops configured writers, installs units, and switches the application release. The [builder](../scripts/build_release.ps1) traverses the workspace and is not a chat-only delta builder.
+The local official controller's [archive validation](../../deploy/release.py) requires a full release: `web_server.py`, `worker.py`, `reporter_worker.py`, `deploy/release.py`, requirements, manifest, and the `core/`, `apps/`, and `bot/` trees. Its deployment path stops configured writers, installs units, and switches the application release. The [builder](../../scripts/build_release.ps1) traverses the workspace and is not a chat-only delta builder.
 
 This does not satisfy the requested archive containing only AI Chat and necessary integration files. A full workspace package was deliberately not created. A reviewed official delta-release mechanism, or an explicit revised release scope allowing an unchanged production baseline plus a verified chat-only diff, is needed before packaging. Neither controller behavior nor the user's scope was weakened. Whether the installed remote controller has additional delta support was not established before the gate stopped this audit.
 
@@ -63,45 +63,45 @@ At audit start: **14 tracked modified paths, 19 untracked paths, no deleted path
 
 AI Chat additions (11 untracked paths from the previous implementation):
 
-- [ai_chat_app.py](../apps/web/ai_chat_app.py)
-- [ai_chat_routes.py](../apps/web/ai_chat_routes.py)
-- [ai_chat.html](../apps/web/templates/ai_chat.html)
-- [ai-chat.css](../apps/web/static/css/ai-chat.css)
-- [ai-chat.js](../apps/web/static/js/ai-chat.js)
-- [ai_chat_provider.py](../core/ai_chat_provider.py)
-- [ai_chat_store.py](../core/ai_chat_store.py)
-- [test_ai_chat.py](../scripts/test_ai_chat.py)
-- [test_ai_chat_ui.py](../scripts/test_ai_chat_ui.py)
-- [probe_ai_chat_live.py](../scripts/probe_ai_chat_live.py)
-- [Implementation report](./ai-chat-implementation.md)
+- [ai_chat_app.py](../../apps/web/ai_chat_app.py)
+- [ai_chat_routes.py](../../apps/web/ai_chat_routes.py)
+- [ai_chat.html](../../apps/web/templates/ai_chat.html)
+- [ai-chat.css](../../apps/web/static/css/ai-chat.css)
+- [ai-chat.js](../../apps/web/static/js/ai-chat.js)
+- [ai_chat_provider.py](../../core/ai_chat_provider.py)
+- [ai_chat_store.py](../../core/ai_chat_store.py)
+- [test_ai_chat.py](../../scripts/test_ai_chat.py)
+- [test_ai_chat_ui.py](../../scripts/test_ai_chat_ui.py)
+- [probe_ai_chat_live.py](../../scripts/probe_ai_chat_live.py)
+- [Implementation report](ai-chat-implementation.md)
 
 AI Chat integration changes:
 
-- [main.py](../apps/web/main.py): router import and registration.
-- [requirements.txt](../requirements.txt): HTTPX dependency.
+- [main.py](../../apps/web/main.py): router import and registration.
+- [requirements.txt](../../requirements.txt): HTTPX dependency.
 
 Pre-existing unrelated tracked modifications, excluded from release:
 
-- [Compiled areas cache](../bot/__pycache__/areas.cpython-313.pyc)
-- [Bot management flow](../bot/flows/management.py)
-- [Telegram caption](../melketabriz-telegram-publisher/caption.py)
-- [Telegram main](../melketabriz-telegram-publisher/main.py)
-- [Telegram publisher](../melketabriz-telegram-publisher/publisher.py)
-- [Caption tests](../melketabriz-telegram-publisher/test_caption.py)
-- [Publish guard tests](../melketabriz-telegram-publisher/test_publish_guard.py)
-- [Property publish provider](../property-publish-provider/main.py)
-- [Property MCP](../property_mcp_impl/main.py)
-- [Release builder](../scripts/build_release.ps1)
-- [Management smoke tests](../scripts/smoke_management.py)
-- [Management v5 smoke tests](../scripts/smoke_management_v5.py)
+- [Compiled areas cache](../../bot/__pycache__/areas.cpython-313.pyc)
+- [Bot management flow](../../bot/flows/management.py)
+- [Telegram caption](../../melketabriz-telegram-publisher/caption.py)
+- [Telegram main](../../melketabriz-telegram-publisher/main.py)
+- [Telegram publisher](../../melketabriz-telegram-publisher/publisher.py)
+- [Caption tests](../../melketabriz-telegram-publisher/test_caption.py)
+- [Publish guard tests](../../melketabriz-telegram-publisher/test_publish_guard.py)
+- [Property publish provider](../../property-publish-provider/main.py)
+- [Property MCP](../../property_mcp_impl/main.py)
+- [Release builder](../../scripts/build_release.ps1)
+- [Management smoke tests](../../scripts/smoke_management.py)
+- [Management v5 smoke tests](../../scripts/smoke_management_v5.py)
 
 Other pre-existing untracked paths:
 
 - Four price-caption archive/checksum files: `advisor24-price-caption-20261130.zip`, its `.sha256`, `advisor24-price-caption-20261130-r1.zip`, its `.sha256`.
-- [Existing shared AI provider](../core/ai_provider.py): reused dependency; not newly authored by this audit.
-- [Content creator](../core/content_creator.py)
-- [MCP preview test](../melketabriz-telegram-publisher/test_mcp_preview.py)
-- [Content creator smoke tests](../scripts/smoke_content_creator.py)
+- [Existing shared AI provider](../../core/ai_provider.py): reused dependency; not newly authored by this audit.
+- [Content creator](../../core/content_creator.py)
+- [MCP preview test](../../melketabriz-telegram-publisher/test_mcp_preview.py)
+- [Content creator smoke tests](../../scripts/smoke_content_creator.py)
 
 This audit adds only this report. Runtime test screenshots in ignored local test storage were refreshed.
 

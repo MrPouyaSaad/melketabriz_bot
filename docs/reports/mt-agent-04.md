@@ -53,7 +53,7 @@ With the sandbox TLS certificate/key paths in `$sandboxCert` and `$sandboxKey`:
 
 The loopback paths are `https://127.0.0.1:18443/mcp` and
 `https://127.0.0.1:18444/mcp`. `GET /healthz` is process liveness, not
-readiness or proof of IdP/API connectivity. The [proxy example](../deploy/nginx/org-mcp-sandbox.conf.example)
+readiness or proof of IdP/API connectivity. The [proxy example](../../deploy/nginx/org-mcp-sandbox.conf.example)
 provides HTTPS on both hops, pinned upstream CA and explicit backend DNS SAN,
 edge throttling and bounded request bodies. Render one virtual host per role,
 substitute the real sandbox values and run nginx -t before any activation.

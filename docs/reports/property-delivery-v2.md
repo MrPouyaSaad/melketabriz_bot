@@ -4,7 +4,7 @@
 
 ممیزی روی کد فعال انجام شد؛ تعاریف قدیمیِ shadow شده در آداپتر نیز بررسی شدند، ولی با مسیر فعال اشتباه گرفته نشدند. جستجوی سراسری متدهای `send_photo`، `send_media_group`، `send_message`، `send_document`، `InputMediaPhoto`، formatterها، gallery و سقف عکس انجام شد.
 
-[فرستندهٔ مشترک](../bot/send.py) از قبل وجود داشت، ولی تمرکز کامل نبود: کد، جستجو و پیش‌نمایش استوری از آن استفاده می‌کردند؛ مقایسه مستقیماً عکس می‌فرستاد. سقف دانلود مشترک ۴ بود. یک مسیرِ عکسِ ازپیش‌گرم‌شده می‌توانست ارسال را به همان یک عکس محدود کند. گالری فقط وقتی عکس خلاصه خالی بود بارگیری می‌شد. بعد از شکست آلبوم، تلاش عکس تکی صورت می‌گرفت؛ timeout نیز با رد قطعی تفاوت نداشت. zip عکس‌های موفق با ابتدای گالری می‌توانست file_id را به مرجع اشتباه نسبت دهد. دانلودهای cached و تازه، ترتیب اصلی را حفظ نمی‌کردند. SDK به‌طور پیش‌فرض خطاهای شبکه/سرور را retry می‌کرد.
+[فرستندهٔ مشترک](../../bot/send.py) از قبل وجود داشت، ولی تمرکز کامل نبود: کد، جستجو و پیش‌نمایش استوری از آن استفاده می‌کردند؛ مقایسه مستقیماً عکس می‌فرستاد. سقف دانلود مشترک ۴ بود. یک مسیرِ عکسِ ازپیش‌گرم‌شده می‌توانست ارسال را به همان یک عکس محدود کند. گالری فقط وقتی عکس خلاصه خالی بود بارگیری می‌شد. بعد از شکست آلبوم، تلاش عکس تکی صورت می‌گرفت؛ timeout نیز با رد قطعی تفاوت نداشت. zip عکس‌های موفق با ابتدای گالری می‌توانست file_id را به مرجع اشتباه نسبت دهد. دانلودهای cached و تازه، ترتیب اصلی را حفظ نمی‌کردند. SDK به‌طور پیش‌فرض خطاهای شبکه/سرور را retry می‌کرد.
 
 ## ۲ و ۳. موجودی مسیرها و سقف پیشین
 
@@ -26,7 +26,7 @@
 | استفادهٔ مالک از کد/جستجو/استوری | همان handler/flows | همان سقف مسیر مربوطه | همان مالکیت و context بات | مسیر ارسال مستقل مالک پیدا نشد |
 | پاسخ آزاد مالک به lead، Reporter، اعلان سفارش/تیکت/فعال‌سازی، broadcast ادمین قدیمی | send_text یا send_message/HTTP sendMessage | متن اعلان/پاسخ، نه آگهی ساختاریافته | مخاطب و قواعد اختصاصی | خارج از دامنه؛ هیچ CRM/Reporter بازنویسی نشد |
 
-[انتخاب ملک](../core/property_selection.py) دادهٔ انتخاب‌شده تولید می‌کند؛ هیچ متد ارسال شبکه در آن نیست. صفحهٔ رادار و زیرساخت intelligence نیز فرستندهٔ آگهی مشتری نیستند و تغییر نکردند.
+[انتخاب ملک](../../core/property_selection.py) دادهٔ انتخاب‌شده تولید می‌کند؛ هیچ متد ارسال شبکه در آن نیست. صفحهٔ رادار و زیرساخت intelligence نیز فرستندهٔ آگهی مشتری نیستند و تغییر نکردند.
 
 ## ۴. موتور مشترک جدید
 
@@ -53,17 +53,17 @@ result = await send_property(
 
 ## ۵. فایل‌های این تغییر
 
-- [bot/constants.py](../bot/constants.py): تنها سقف رسانه `MAX_PROPERTY_PHOTOS = 10`، نام قدیمی alias همان مقدار است.
-- [bot/send.py](../bot/send.py): موتور مشترک، admission، transport، caption و نتیجه.
-- [bot/images.py](../bot/images.py): آماده‌سازی ایمن، کش، dedup، raster و محدودیت منابع.
-- [bot/api_client.py](../bot/api_client.py): حفظ metadata تصاویر، API-first gallery، fallback متصل به کد، نسل امن کش گالری. تابع analytics قبلی دست‌نخورده است.
-- [bot/main.py](../bot/main.py): ساخت کلاینت با auto_retry=False و max_retries=0؛ polling تازه‌ای ایجاد نشده است.
-- [bot/flows/code.py](../bot/flows/code.py): چندکد و واگذاری دکمه‌ها به موتور.
-- [bot/flows/story.py](../bot/flows/story.py): واگذاری دکمه‌های پیش‌نمایش به موتور؛ تولید استوری تغییر نکرد.
-- [bot/flows/search.py](../bot/flows/search.py): prefetch فقط مرجع گالری؛ آماده‌سازی از موتور، شمارش نتیجهٔ واقعی.
-- [bot/flows/comparison.py](../bot/flows/comparison.py): حذف send_photo مستقلِ کارت و استفاده از caption اختصاصی در موتور.
-- [scripts/smoke_property_delivery.py](../scripts/smoke_property_delivery.py): تست‌های جدید و سنجش پاسخ‌گویی.
-- [scripts/smoke_code_link_performance.py](../scripts/smoke_code_link_performance.py): mock گالری جدید و منع شبکهٔ requests؛ assertionها تضعیف نشدند.
+- [bot/constants.py](../../bot/constants.py): تنها سقف رسانه `MAX_PROPERTY_PHOTOS = 10`، نام قدیمی alias همان مقدار است.
+- [bot/send.py](../../bot/send.py): موتور مشترک، admission، transport، caption و نتیجه.
+- [bot/images.py](../../bot/images.py): آماده‌سازی ایمن، کش، dedup، raster و محدودیت منابع.
+- [bot/api_client.py](../../bot/api_client.py): حفظ metadata تصاویر، API-first gallery، fallback متصل به کد، نسل امن کش گالری. تابع analytics قبلی دست‌نخورده است.
+- [bot/main.py](../../bot/main.py): ساخت کلاینت با auto_retry=False و max_retries=0؛ polling تازه‌ای ایجاد نشده است.
+- [bot/flows/code.py](../../bot/flows/code.py): چندکد و واگذاری دکمه‌ها به موتور.
+- [bot/flows/story.py](../../bot/flows/story.py): واگذاری دکمه‌های پیش‌نمایش به موتور؛ تولید استوری تغییر نکرد.
+- [bot/flows/search.py](../../bot/flows/search.py): prefetch فقط مرجع گالری؛ آماده‌سازی از موتور، شمارش نتیجهٔ واقعی.
+- [bot/flows/comparison.py](../../bot/flows/comparison.py): حذف send_photo مستقلِ کارت و استفاده از caption اختصاصی در موتور.
+- [scripts/smoke_property_delivery.py](../../scripts/smoke_property_delivery.py): تست‌های جدید و سنجش پاسخ‌گویی.
+- [scripts/smoke_code_link_performance.py](../../scripts/smoke_code_link_performance.py): mock گالری جدید و منع شبکهٔ requests؛ assertionها تضعیف نشدند.
 - همین گزارش.
 
 تغییرات ازقبل‌موجودِ worktree حفظ شدند. migration، dependency جدید، UI تنظیمات تازه، تغییر Golden Radar، intelligence، CRM یا ledger انتشار در این کار وجود ندارد. تست‌ها فایل‌های bytecode محلی را هم بازتولید می‌کنند؛ این‌ها deliverable کد نیستند.
@@ -110,7 +110,7 @@ SDK نصب‌شده `baleRobot 0.1.1` بررسی شد: `send_media_group` آرا
 
 ## ۱۰. مرز دقیق انتشار زمان‌بندی‌شده
 
-[core/publishing.py](../core/publishing.py) تغییر نکرد. هر PublishingDelivery یک payload_text، یک idempotency_key، lease و یک bale_message_id دارد. تبدیل آن به album ده‌پیامی، بدون child-media ledger و ثبت تمام IDها، ایمن نیست. بنابراین این مسیر عمداً همچنان صفر عکس/متنی است، نه «ارسال آلبوم یکپارچه».
+[core/publishing.py](../../core/publishing.py) تغییر نکرد. هر PublishingDelivery یک payload_text، یک idempotency_key، lease و یک bale_message_id دارد. تبدیل آن به album ده‌پیامی، بدون child-media ledger و ثبت تمام IDها، ایمن نیست. بنابراین این مسیر عمداً همچنان صفر عکس/متنی است، نه «ارسال آلبوم یکپارچه».
 
 formatter مشترک از قبل برقرار است. برای مهاجرت آینده باید granularity ثبت پیام‌های آلبوم، نتیجهٔ partial/uncertain، snapshot رسانه و retry/reconciliation ledger طراحی شود؛ سپس می‌تواند از deliver_property_media مشترک استفاده کند. این کار بدون آن تغییر مدل پنهان انجام نشده است. مقصد تأییدشده، feature gate، مالکیت، retries، زمان‌بندی، lease و رفتار ledger فعلی حفظ و تست شدند.
 

@@ -77,14 +77,14 @@
 
 ## فایل‌های تغییرکرده
 
-- [منطق پشتیبان، قفل و reset](../core/reporter_admin.py)
-- [مدیریت مسیرهای وب و دسته‌ها](../apps/web/main.py)
-- [تأیید هویت getMe](../core/bale.py)
-- [نمای گزارشگر، مقصد تأییدشده و جداسازی retry](../core/reporter.py)
-- [intake گزارشگر](../reporter_worker.py) و [هندلر آن](../bot/reporter_handler.py)
-- [فهرست بات‌ها](../apps/web/templates/bots.html)، [مدیریت گزارشگر](../apps/web/templates/admin_reporter.html)، [تب‌های مشترک](../apps/web/templates/partials/bot_categories.html)، [چیدمان مشترک](../apps/web/templates/base.html)
-- [استایل مدیریت](../apps/web/static/css/bot-management.css) و [جاوااسکریپت گزارشگر](../apps/web/static/js/reporter-admin.js)
-- [تست یکپارچه](../scripts/smoke_unified_bot_management.py)، [تست ثبت گزارشگر](../scripts/smoke_reporter_bot.py)، [تست رویدادهای گزارشگر](../scripts/smoke_reporter_events.py)، [تست اعلان فعال‌سازی](../scripts/smoke_activation_notice.py)، [تست مدیریت بات‌ها](../scripts/smoke_admin_bots.py)
+- [منطق پشتیبان، قفل و reset](../../core/reporter_admin.py)
+- [مدیریت مسیرهای وب و دسته‌ها](../../apps/web/main.py)
+- [تأیید هویت getMe](../../core/bale.py)
+- [نمای گزارشگر، مقصد تأییدشده و جداسازی retry](../../core/reporter.py)
+- [intake گزارشگر](../../reporter_worker.py) و [هندلر آن](../../bot/reporter_handler.py)
+- [فهرست بات‌ها](../../apps/web/templates/bots.html)، [مدیریت گزارشگر](../../apps/web/templates/admin_reporter.html)، [تب‌های مشترک](../../apps/web/templates/partials/bot_categories.html)، [چیدمان مشترک](../../apps/web/templates/base.html)
+- [استایل مدیریت](../../apps/web/static/css/bot-management.css) و [جاوااسکریپت گزارشگر](../../apps/web/static/js/reporter-admin.js)
+- [تست یکپارچه](../../scripts/smoke_unified_bot_management.py)، [تست ثبت گزارشگر](../../scripts/smoke_reporter_bot.py)، [تست رویدادهای گزارشگر](../../scripts/smoke_reporter_events.py)، [تست اعلان فعال‌سازی](../../scripts/smoke_activation_notice.py)، [تست مدیریت بات‌ها](../../scripts/smoke_admin_bots.py)
 
 منطق سفارش، پرداخت و اشتراک تغییر نکرده است. جدول `bot_activation_notices` تنها وضعیت
 اعلان فعال‌سازی بات مشاور را ثبت می‌کند تا ارسال یک‌باره و امن در برابر restart

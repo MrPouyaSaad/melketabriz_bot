@@ -21,9 +21,9 @@ The initial provisioning helper wrote escaped newline separators incorrectly. Th
 
 ## Permanent deployment fixes
 
-- [Controller](../deploy/release.py): propagate feature scope to service selection; discover only the web template for AI Chat; validate required files and reject unrelated archive paths; reuse the installed web unit without replacing its settings; stop/start only web for this feature.
-- [Builder](../scripts/build_release.ps1): explicit dependency/template allowlist; correct `WEB_UNIT` to web template mapping; missing runtime dependencies fail the build.
-- [Publisher](../scripts/publish.ps1): mandatory focused feature tests, no SkipTests; local archive validation; backup the installed controller before atomic replacement.
+- [Controller](../../deploy/release.py): propagate feature scope to service selection; discover only the web template for AI Chat; validate required files and reject unrelated archive paths; reuse the installed web unit without replacing its settings; stop/start only web for this feature.
+- [Builder](../../scripts/build_release.ps1): explicit dependency/template allowlist; correct `WEB_UNIT` to web template mapping; missing runtime dependencies fail the build.
+- [Publisher](../../scripts/publish.ps1): mandatory focused feature tests, no SkipTests; local archive validation; backup the installed controller before atomic replacement.
 - Full-release startup starts the configured timer before final runtime health verification. Rollback records/restores the prior affected runtime states before checking health; feature rollback remains web-only.
 - Original deployment and rollback failures are reported together, with bounded secret redaction and enough output length to retain both.
 - Feature releases overlay the actual active production source, register only the chat router, and append an additive dependency file. Existing installed package versions are pinned into a generated production lock file before creating the new environment; `pip check` must pass.
@@ -92,7 +92,7 @@ The release pipeline smoke script and release security/control smoke script also
 | Public browser | Real Persian response displayed; exact response retained after page reload |
 | Mobile/desktop public browser | Widths 390 and 1280: no horizontal overflow; no observed JavaScript page errors |
 
-These live checks were run by [production verification](../scripts/verify_ai_chat_production.py) against the public HTTPS route, without mocking the provider, and through the integrated browser. Observed token latency varies and is not a performance guarantee.
+These live checks were run by [production verification](../../scripts/verify_ai_chat_production.py) against the public HTTPS route, without mocking the provider, and through the integrated browser. Observed token latency varies and is not a performance guarantee.
 
 The chat database resolves to `/opt/advisor24/runtime_data/ai_chat.sqlite3`, outside the release directory, with file mode `0600`. The web unit's installed SHA256 still matches the backup: `2f322b0d0dd14ffb3961376cc76fe663b5b289c575148aa61dabbe9a54837dfa`.
 

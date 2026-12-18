@@ -8,7 +8,7 @@
 
 ## ۲. هویت و مجوزهای جدید
 
-[management_access.py](../core/management_access.py) تنها ارزیاب تفویض دسترسی در پنل جدید و جریان مدیریتی بات است. Actor از نشست معتبر پنل یا فرستندهٔ update دریافت‌شده از polling موجود ساخته می‌شود، نه بدنهٔ درخواست یا callback. نقش و وضعیت حساب از پایگاه داده خوانده می‌شوند.
+[management_access.py](../../core/management_access.py) تنها ارزیاب تفویض دسترسی در پنل جدید و جریان مدیریتی بات است. Actor از نشست معتبر پنل یا فرستندهٔ update دریافت‌شده از polling موجود ساخته می‌شود، نه بدنهٔ درخواست یا callback. نقش و وضعیت حساب از پایگاه داده خوانده می‌شوند.
 
 جدول BotAdministrator یک ارتباط تفویض با Tenant است، نه حساب ورود یا نقش مالک موازی. هر عضویت شناسهٔ کاربر بله، حساب پنل اختیاری، مجوزهای مستقل، وضعیت، نسخه و مالک واگذارکننده دارد. مالکیت عوض شود، تفویض‌های مالک قبلی معتبر نیستند. نگاشت مالک و احراز هویت قبلی حفظ شده‌اند. ادمین‌های اعلان قدیمی خودکار به مدیر تبدیل نشده‌اند.
 
@@ -36,7 +36,7 @@ callbackها دادهٔ قابل اعتماد نیستند: کلید تصادف�
 
 ## ۵. ثبت امن مقصد
 
-[destinations.py](../core/destinations.py) از getMe/getChat/getChatMember SDK نصب‌شدهٔ baleRobot **0.1.1** استفاده می‌کند. آیدی `@username` و لینک دقیق `https://ble.ir/username` نرمال می‌شوند. scheme/host دیگر، query، مسیر دعوت خصوصی و شناسهٔ عددی به‌عنوان ورودی مدیر رد می‌شوند. شناسهٔ عددی فقط از پاسخ API معتبر گرفته می‌شود؛ در گروه خصوصی از chat واقعی update دریافت و دوباره با API تطبیق داده می‌شود. endpoint عمومی برای ثبت arbitrary chat ID وجود ندارد.
+[destinations.py](../../core/destinations.py) از getMe/getChat/getChatMember SDK نصب‌شدهٔ baleRobot **0.1.1** استفاده می‌کند. آیدی `@username` و لینک دقیق `https://ble.ir/username` نرمال می‌شوند. scheme/host دیگر، query، مسیر دعوت خصوصی و شناسهٔ عددی به‌عنوان ورودی مدیر رد می‌شوند. شناسهٔ عددی فقط از پاسخ API معتبر گرفته می‌شود؛ در گروه خصوصی از chat واقعی update دریافت و دوباره با API تطبیق داده می‌شود. endpoint عمومی برای ثبت arbitrary chat ID وجود ندارد.
 
 هویت getMe باید بات باشد و با BaleBotIdentity همان Tenant مطابقت داشته باشد. مقصد باید channel/group/supergroup باشد. پاسخ عضویت باید هویت همان بات را بازگرداند. فقط عضو مدیر/creator با مجوز مثبت ارسال پذیرفته می‌شود؛ فیلد غایب یا خطای API مجوز نیست.
 
@@ -77,13 +77,13 @@ SDK متدهای getChat/getChatMember/getMe را دارد، اما مدل ChatM
 
 ## ۹. داده‌ها و مهاجرت
 
-سه جدول افزایشی جدید: `bot_administrators`، `management_challenges`، `publishing_destination_proofs`. حساب مالک، هویت بله، مقصد، job و دفتر قبلی جایگزین نشده‌اند. [migrate_management.py](../scripts/migrate_management.py) فقط جدول‌های جدید را با checkfirst می‌سازد. قبل از اجرای نسخهٔ تازه در محیطی دیگر، اپراتور باید DATABASE_URL صحیح را انتخاب کند؛ مهاجرت این کار فقط روی DB موقت آزموده شده است. پاک‌سازی دوره‌ای challengeهای منقضی، انتقال کنترل مقصد مشترک و مدیریت چرخهٔ عمر حساب پنل ادمین، follow-up عملیاتی‌اند.
+سه جدول افزایشی جدید: `bot_administrators`، `management_challenges`، `publishing_destination_proofs`. حساب مالک، هویت بله، مقصد، job و دفتر قبلی جایگزین نشده‌اند. [migrate_management.py](../../scripts/migrate_management.py) فقط جدول‌های جدید را با checkfirst می‌سازد. قبل از اجرای نسخهٔ تازه در محیطی دیگر، اپراتور باید DATABASE_URL صحیح را انتخاب کند؛ مهاجرت این کار فقط روی DB موقت آزموده شده است. پاک‌سازی دوره‌ای challengeهای منقضی، انتقال کنترل مقصد مشترک و مدیریت چرخهٔ عمر حساب پنل ادمین، follow-up عملیاتی‌اند.
 
 ## ۱۰. فایل‌های این تغییر
 
-جدید: [management_access.py](../core/management_access.py)، [management.py](../core/management.py)، [management_service.py](../core/management_service.py)، [destinations.py](../core/destinations.py)، [management_routes.py](../apps/web/management_routes.py)، [جریان بات](../bot/flows/management.py)، [قالب پنل](../apps/web/templates/management.html)، [JavaScript پنل](../apps/web/static/js/management.js)، [CSS پنل](../apps/web/static/css/management.css)، مهاجرت و دو اسکریپت آزمون مدیریت.
+جدید: [management_access.py](../../core/management_access.py)، [management.py](../../core/management.py)، [management_service.py](../../core/management_service.py)، [destinations.py](../../core/destinations.py)، [management_routes.py](../../apps/web/management_routes.py)، [جریان بات](../../bot/flows/management.py)، [قالب پنل](../../apps/web/templates/management.html)، [JavaScript پنل](../../apps/web/static/js/management.js)، [CSS پنل](../../apps/web/static/css/management.css)، مهاجرت و دو اسکریپت آزمون مدیریت.
 
-ویرایش محدود: [models.py](../core/models.py)، [publishing.py](../core/publishing.py)، [main.py](../apps/web/main.py)، [publishing_routes.py](../apps/web/publishing_routes.py)، [publishing.html](../apps/web/templates/publishing.html)، [publishing.js](../apps/web/static/js/publishing.js)، [base.html](../apps/web/templates/base.html)، [handler.py](../bot/handler.py)، [keyboards.py](../bot/keyboards.py)، [smoke_publishing.py](../scripts/smoke_publishing.py). تغییر fixture انتشار برای ارائهٔ proof و APIهای mock لازم بود؛ assertionهای دفتر، idempotency و recovery حذف نشدند.
+ویرایش محدود: [models.py](../../core/models.py)، [publishing.py](../../core/publishing.py)، [main.py](../../apps/web/main.py)، [publishing_routes.py](../../apps/web/publishing_routes.py)، [publishing.html](../../apps/web/templates/publishing.html)، [publishing.js](../../apps/web/static/js/publishing.js)، [base.html](../../apps/web/templates/base.html)، [handler.py](../../bot/handler.py)، [keyboards.py](../../bot/keyboards.py)، [smoke_publishing.py](../../scripts/smoke_publishing.py). تغییر fixture انتشار برای ارائهٔ proof و APIهای mock لازم بود؛ assertionهای دفتر، idempotency و recovery حذف نشدند.
 
 ## ۱۱. آزمون‌ها
 
@@ -101,7 +101,7 @@ SQLite موقت، شبکهٔ خارجی مسدود و Bale mock؛ هیچ پیا�
 | smoke_publishing | موفق؛ ترتیب، زمان تهران، تکرار، lease، idempotency و recovery |
 | smoke_publishing_routes | موفق؛ مالک، سوپرادمین و رد دسترسی بین بات‌ها |
 
-آزمون‌های مدیریت شامل هویت درست/نادرست، view-only، تغییر مالک، قطع دسترسی، replay/expiry، CSRF، اتصال پنل، conflict مقصد، نبود/نامشخص بودن مجوز، پاسخ SDK واقعی، خطای 403/404، timeout، عدم claim دفتر هنگام قطع ارتباط و عدم reset مکالمهٔ مشتری‌اند. خطاهای Pylance فایل‌های اصلی، syntax پایتون/Node و whitespace نیز بررسی شدند. تصاویر مرورگر در [management-v2](../artifacts/management-v2/) ذخیره و نمونه‌ها واقعاً دیده شدند.
+آزمون‌های مدیریت شامل هویت درست/نادرست، view-only، تغییر مالک، قطع دسترسی، replay/expiry، CSRF، اتصال پنل، conflict مقصد، نبود/نامشخص بودن مجوز، پاسخ SDK واقعی، خطای 403/404، timeout، عدم claim دفتر هنگام قطع ارتباط و عدم reset مکالمهٔ مشتری‌اند. خطاهای Pylance فایل‌های اصلی، syntax پایتون/Node و whitespace نیز بررسی شدند. تصاویر مرورگر در [management-v2](../../assets/images/reference/management-v2/) ذخیره و نمونه‌ها واقعاً دیده شدند.
 
 در baseline قبلی پنج شکست مستقل smoke_security_release مربوط به activation هویت Reporter، سفارش/اشتراک، تقدم CSRF و restore اشتراک معلق/منقضی ثبت شده بود؛ این حوزه‌ها در این کار بازنویسی نشده‌اند و سلامت کل پروژه ادعا نمی‌شود. اخطار deprecation TestClient/httpx محیط فعلی باقی است.
 

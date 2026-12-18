@@ -369,7 +369,7 @@ Worker تست پس از تغییرات با restart.flag مجدداً بارگذ
 
 ## فایل‌های این مرحله
 
-- آموزش کامل، دستور استخراج‌شده و manifest: [آموزش](../../docs/content_creator_training.md)، [Runtime](../../docs/content_creator_runtime_v2.txt)، [Manifest](../../docs/content_creator_runtime_v2.json).
+- آموزش کامل، دستور استخراج‌شده و manifest: [آموزش](../../docs/reports/content_creator_training.md)، [Runtime](../../docs/reports/content_creator_runtime_v2.txt)، [Manifest](../../docs/reports/content_creator_runtime_v2.json).
 - هسته: [content_creator](../../core/content_creator.py)، [content_runtime](../../core/content_runtime.py)، [content_quality](../../core/content_quality.py)، [content_creation_provider](../../core/content_creation_provider.py)، [content_tokens](../../core/content_tokens.py)، [content_accounting](../../core/content_accounting.py).
 - جریان گفت‌وگو: [content](../../bot/flows/content.py)؛ تغییر این مرحله جلوگیری از انتقال پیش‌نویس ملک قبلی به مشخصات جدید است. اصلاحات lifecycle و delegation مدیریت از کار قبلی حفظ شده‌اند.
 - ابزارها: [compile](../../scripts/compile_content_creator_prompt.py)، [prepare benchmark](../../scripts/prepare_content_creator_benchmark.py)، [benchmark](../../scripts/benchmark_content_creator.py)، [report](../../scripts/report_content_creator_benchmark.py)، [live verification](../../scripts/verify_content_creator_live.py)، [tests](../../scripts/smoke_content_creator.py).

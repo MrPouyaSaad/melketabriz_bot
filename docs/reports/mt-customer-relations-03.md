@@ -35,7 +35,7 @@ ADVISOR24_CENTRAL_REPORTER_ENABLED=1 in that isolated runtime. Launch:
 
     python -m core.central_visit_worker <sandbox.sqlite3>
 
-The [systemd example](../deploy/org-sandbox/central-visit-worker.service.example)
+The [systemd example](../../deploy/org-sandbox/central-visit-worker.service.example)
 is not installed. Stop the worker and remove the enable flag to roll back;
 retain the outbox and Reporter ledgers. Do not clear uncertain states to
 force replay.

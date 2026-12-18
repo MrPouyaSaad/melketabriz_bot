@@ -53,9 +53,9 @@ recorded as provided, not booked or sent. Do not enter real contact data.
    `AI_CHAT_DB_PATH`. Enable `ADVISOR24_DOT_STAGING_TOOLS_ENABLED=1` only
    for the Staging web unit, then switch the release symlink and verify
    `/health`. Keep `/api/internal/org/v1/dot-staging/` private.
-3. Use the existing [gateway](../scripts/org_remote_mcp.py) with
+3. Use the existing [gateway](../../scripts/org_remote_mcp.py) with
    `--dot-staging-tools --role ROLE` and the existing [OAuth resource
-   validation](../scripts/org_mcp_oauth.py). Use a distinct HTTPS hostname
+   validation](../../scripts/org_mcp_oauth.py). Use a distinct HTTPS hostname
    and audience with path `/mcp` for each Staging role, trusted certificates,
    and the existing loopback API on port 8082. The process needs only its
    Staging role token and its Staging OAuth introspection client. Bind each

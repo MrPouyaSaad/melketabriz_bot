@@ -13,7 +13,7 @@ Production، ارسال واقعی بله، Mashavaryar یا scraping استفا
 صف پایدار SQLAlchemy با قفل PostgreSQL و مسیر سازگار SQLite انتخاب شد.
 هیچ وابستگی عمدهٔ جدیدی برای اجرا اضافه نشده است.
 
-بستهٔ [intelligence](../intelligence/) دارای metadata و engine مستقل است.
+بستهٔ [intelligence](../../intelligence/) دارای metadata و engine مستقل است.
 در `core.db.init_db` وارد نشده و دیتابیس آن هنگام شروع بات یا پنل ساخته نمی‌شود.
 فقط چهار مسیر داخلی به پنل اضافه شده‌اند؛ رادار فاز اول، منوی بات، Reporter،
 worker بات و انتشار فاز پنجم بازنویسی نشده‌اند.
@@ -58,7 +58,7 @@ generation تغییر کش و تنظیم TTL در تنظیمات منبع موج
 درون‌فرایندی است، نه محدودکنندهٔ مشترک چند worker.
 
 `fetch_property_by_code` عادی در کش می‌نویسد و ممکن است برای گالری به HTML
-یا Share مراجعه کند. بنابراین این فاز به همان [لایهٔ API](../bot/api_client.py)
+یا Share مراجعه کند. بنابراین این فاز به همان [لایهٔ API](../../bot/api_client.py)
 تابع افزایشی `fetch_analytics_observation` اضافه کرده است: همان endpoint و
 parser فهرست، ولی فقط یک درخواست، پاسخ حداکثر ۵۱۲KiB، timeout اتصال/خواندن
 ۲/۵ ثانیه، بدون redirect، بدون Share، گالری، HTML، cache write یا metric write
@@ -73,8 +73,8 @@ parser فهرست، ولی فقط یک درخواست، پاسخ حداکثر ۵
 خاموشی analytics یا نبودن جدول‌های آن، راه‌اندازی عادی پروژه را متوقف نمی‌کند.
 خطای دیتابیس تحلیل فقط به همان endpoint تحلیلی پاسخ 503 می‌دهد.
 
-ورودی مستقل: [analytics_worker.py](../analytics_worker.py).
-هیچ مسیر پروژه آن را خودکار اجرا نمی‌کند. [واحد systemd اختیاری](../deploy/advisor24-analytics.service)
+ورودی مستقل: [analytics_worker.py](../../analytics_worker.py).
+هیچ مسیر پروژه آن را خودکار اجرا نمی‌کند. [واحد systemd اختیاری](../../deploy/advisor24-analytics.service)
 صرفاً فایل آمادهٔ بررسی است؛ نصب، enable یا start نشده است.
 
 هر فرایند worker یک فرزند قابل توقف برای یک آگهی دارد. گرفتن داده و
@@ -162,7 +162,7 @@ Tenant و fingerprint تنظیم منبع قبل و بعد از پردازش ب�
 دارند. JSON محدود به config whitelist، raw کمینه‌شده، ارزش انعطاف‌پذیر هر
 field و metadata شواهد/نتیجه است؛ کل معماری در یک blob قرار نگرفته است.
 
-[migration](../scripts/migrate_analytics_foundation.py) فقط metadata تحلیل
+[migration](../../scripts/migrate_analytics_foundation.py) فقط metadata تحلیل
 را با `checkfirst` می‌سازد و budget/slotهای غایب را اضافه می‌کند. هیچ جدول
 Golden Radar، Catalog، مشتری یا Reporter را تغییر نمی‌دهد. tenant_id به
 دلیل امکان دیتابیس مستقل، FK به دیتابیس اصلی ندارد؛ در مرز مجوز وب و worker
@@ -260,12 +260,12 @@ superadmin می‌تواند زیرساخت داخلی را حتی با flag خ�
 
 ## ۹. سنجش و آزمون تاب‌آوری
 
-[تست فاز A](../scripts/smoke_analytics_foundation.py) از SQLite موقت، API
+[تست فاز A](../../scripts/smoke_analytics_foundation.py) از SQLite موقت، API
 ساختگی و فرایندهای فرزند واقعی استفاده می‌کند. سنجه‌های چاپ‌شده شامل زمان
 enqueue، حافظهٔ Python برای ۱۰۰ task، RSS فرزند، زمان مرگ فرایند و lookup
 ساختگی هم‌زمان با worker است. این سنجه‌ها محلی‌اند، نه throughput Production.
 
-[دموی کامل و امن](../scripts/demo_analytics_foundation.py) بدون نیاز به هیچ
+[دموی کامل و امن](../../scripts/demo_analytics_foundation.py) بدون نیاز به هیچ
 سرور یا دیتابیس موجود، ثابت می‌کند: مشاهده اول یک snapshot، تکرار همان داده
 همچنان یک snapshot، تغییر قیمت دو snapshot، و واحدهای طبقه اول/چهارم مستقل‌اند.
 
@@ -274,7 +274,7 @@ enqueue، حافظهٔ Python برای ۱۰۰ task، RSS فرزند، زمان �
 & ./.venv/Scripts/python.exe scripts/demo_analytics_foundation.py
 ```
 
-خلاصه نتایج و سنجهٔ اجرای نهایی در [گزارش آزمون](./intelligence-phase-a-tests.md) است.
+خلاصه نتایج و سنجهٔ اجرای نهایی در [گزارش آزمون](intelligence-phase-a-tests.md) است.
 
 ## ۱۰. شکست‌ها و مرز تأیید
 

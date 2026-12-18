@@ -12,7 +12,7 @@ those legacy paths while the grant table is present.
 ## Staging deployment
 
 1. Build and verify a separate Staging release using the established
-   [Staging runbook](../deploy/STAGING_RELEASE.md). Take a verified Staging
+   [Staging runbook](../../deploy/STAGING_RELEASE.md). Take a verified Staging
    PostgreSQL backup and confirm the service and database targets. Do not
    replace the existing release in place.
 2. Use the existing migration ledger. On this environment the migration may
@@ -41,7 +41,7 @@ those legacy paths while the grant table is present.
    replace another binding.
 4. Enable `ADVISOR24_ORG_HIERARCHY_ENABLED=1` only in the Staging web unit.
    Install the updated dedicated Dot Staging vhost from
-   [the example](../deploy/nginx/advisor24-dot-staging.conf.example), preserve the
+   [the example](../../deploy/nginx/advisor24-dot-staging.conf.example), preserve the
    dedicated certificate, and validate `nginx -t` before reload. Switch the
    Staging release atomically and restart only the Staging web service.
 5. Sign in using the CEO test account. Open Organization Management and, if

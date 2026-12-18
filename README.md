@@ -29,12 +29,29 @@ Local URLs:
 Local mode uses only fake test data and blocks real Bale/Telegram messages.
 Details: [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md).
 
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `apps/web/` | FastAPI web apps, routes, templates and non-image static assets |
+| `assets/images/` | Single central location for all repository images |
+| `bot/`, `core/` | Bot handlers and shared domain logic |
+| `scripts/` | Operational tools, migrations helpers, tests and local dev scripts |
+| `deploy/` | systemd units, PostgreSQL migrations, nginx examples and release tooling |
+| `docs/` | Guides, deployment/performance docs, historical reports and design references |
+| `artifacts/` | Test fixtures and historical evidence (not needed to run services) |
+| `runtime_data/` | Git-ignored local runtime data (databases, logs); never committed |
+
+See [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) for the full
+structure and rules.
+
 ## Documentation
 
+- [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) - repository structure, image assets, imports, conventions
 - [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) - local setup, ports, accounts, logs, tests
 - [docs/SERVICE_MAP.md](docs/SERVICE_MAP.md) - production and local services, entry points, dependencies
 - [docs/LOCAL_TROUBLESHOOTING.md](docs/LOCAL_TROUBLESHOOTING.md) - common local errors and fixes
-- [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md) - structure, database/migrations, tests, Git workflow
+- [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md) - database/migrations, tests, Git workflow
 
 ## Repository state
 
@@ -44,6 +61,8 @@ Details: [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md).
   captured in commit `ab7a0e1` on the reference branch)
 - Backups of all refs, worktree patches and archived artifacts:
   `../recovery-backups/20261218-consolidation/`
+- Pre-structure-cleanup backup:
+  `../recovery-backups/20261218-structure-cleanup/`
 
 ## Database
 
@@ -66,6 +85,7 @@ See `docs/deployment/` and `deploy/` for deploy and rollback steps.
 
 ## Legacy
 
-`run.py` starts the legacy admin panel and legacy Bale polling loop. Do not run
-it in production. The new platform entry point is `web_server.py` plus
-`worker.py`; see [docs/SERVICE_MAP.md](docs/SERVICE_MAP.md).
+`run.py` starts the legacy admin panel and legacy Bale polling loop
+(`admin_server.py`, `main_bale_v5.py`). Do not run it in production. The new
+platform entry point is `web_server.py` plus `worker.py`; see
+[docs/SERVICE_MAP.md](docs/SERVICE_MAP.md).

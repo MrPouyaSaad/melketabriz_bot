@@ -1,29 +1,33 @@
-# Safe performance-release plan
+# Advisor24 safe deployment plan
 
-**Plan only.** No production service, database, migration, DNS, Bale message, publishing action or restart was performed for this task.
+**Status: plan only.** This repository review did not access production, run a migration, execute a deployment, restart a service, change DNS, start polling, or send a Bale message. Production topology, data, schema, performance, and release readiness remain unverified. This plan uses `/opt/advisor24/production/current` and the `advisor24-web@production` / `advisor24-worker@production` systemd instances; the old `/opt/advisor24/current` and uninstanced deployment path is retired. The repository's [legacy deploy script](../../deploy/deploy.sh) and [legacy rollback script](../../deploy/rollback.sh) exit as blocked and must not be used.
 
-## Preconditions
+## 1. Establish the baseline and release candidate
 
-1. Freeze a reviewed release commit and dependency manifest. Do not deploy the dirty shared workspace.
-2. Observe the current host with [production-observation-commands.md](production-observation-commands.md), record release path, service states, restarts, resource pressure and fixed `/health` timing.
-3. Verify exclusive ownership of every Bale poller, reporter and scheduler. Do not run duplicate workers.
-4. Rehearse PostgreSQL backup/restore in an isolated database and review schema compatibility. Keep `ADVISOR24_AUTO_SCHEMA=0`.
-5. Run the read-only deployment preflight and review every blocker. `/health` alone does not prove database or worker health.
+- Assign a cutover owner, rollback owner, maintenance window, and reviewed release identifier. Freeze the release contents and dependency manifest. The shared workspace has unrelated uncommitted changes; do not package or deploy its working tree without a separate, reviewed release build.
+- Inventory every current host and process that can poll Bale or run publishing jobs, including Windows, legacy Ubuntu units, the optional reporter, analytics worker, and refresh timer. Record central/external tenant ownership and desired states. Establish which instance, if any, currently owns each bot and scheduler. Follow [production cutover](../deployment/production-cutover.md); do not overlap pollers.
+- Take a private baseline using [production observation commands](production-observation-commands.md). Record UTC window, host, release, unit state/restarts, resource pressure, and fixed-path health time. Compare only like-for-like observations; repository benchmarks in [code-link performance](../reports/code-link-performance.md) are simulated local measurements, not production service-level targets.
+- Inspect release-to-current symlink, shared storage links, service-account access, configured port, Nginx upstream/certificate, and the existing protected production environment **without printing secret values**. Preserve the authorized dry-run policy, runtime allow/deny lists, encryption keys, and data paths from [production template](../../deploy/production.env.example). `/health` alone is insufficient because it does not check PostgreSQL or the worker.
 
-## Candidate change
+## 2. Prove data and rollback safety before any switch
 
-The local candidate only isolates the optional Story Maker renderer: normal bot startup no longer imports it; import creates no artifact directories or network activity; enabled rendering uses `BOT_DATA_DIR` for writable fonts/output. No customer flow, permission, publishing, worker ownership or database schema was changed.
+- Inventory database engine/version, schema and required columns, tenant and verified bot counts, subscription state, scheduled jobs, delivery ledger, private media, catalogs, receipts, per-bot runtime data, and legacy persistent files. Use aggregate counts or private reviewed records; never place customer rows, credentials, launch links, or message text in the deployment report.
+- Back up the production PostgreSQL database and shared files, retain the matching environment/key material under restricted access, and rehearse restore into an isolated database. Verify schema compatibility and representative count/checksum comparisons. Follow [database migration](../deployment/database-migration.md); no SQLite-to-PostgreSQL conversion has been verified. Any missing column or incompatible schema is a blocker until its migration is rehearsed and reviewed.
+- Rehearse the previous release against the candidate schema and matching dependencies. A symlink switch alone does not revert a shared virtual environment or database changes. Prefer a code-only rollback when the older release is compatible. If a database restore is needed, follow [rollback](../deployment/rollback.md): stop all writers first, restore into a new isolated database, and reconcile post-backup jobs and uncertain deliveries before any worker starts.
+- Run the explicit read-only [preflight](../deployment/preflight-report.md) against the reviewed release, production environment, and required peer evidence with a trusted operator. A passing command exit status cannot replace review of every reported block, the service account's access, or the live host inventory. Do not enable automatic schema initialization; `ADVISOR24_AUTO_SCHEMA=0` is the production policy.
 
-## Gated rollout
+## 3. Gated cutover sequence
 
-1. On the inventoried Ubuntu host, stop only the specific old poller/scheduler owners after the cutover owner approves; verify child processes exit.
-2. Install the reviewed release under `/opt/advisor24/production/releases/` and atomically switch `/opt/advisor24/production/current`. Keep env, keys and runtime storage in `/opt/advisor24/production/shared` or the existing protected locations.
-3. Start `advisor24-web@production.service`, check unit state and the fixed local health probe.
-4. Start `advisor24-worker@production.service` only after exclusive ownership is confirmed. Keep reporter/analytics/timers unchanged unless separately approved.
-5. Observe the same bounded metrics as baseline. Do not send a customer test message or publish a property as part of this performance rollout.
+Proceed only when the baseline, backup/restore rehearsal, migration plan, exclusive bot ownership, and rollback path are signed off by the responsible operators. No commands in this section have been executed.
 
-## Rollback
+1. Stop and disable the **specific inventoried** old pollers and schedulers on every host, then verify their child processes exited. Preserve stopped/external tenant states. Do not kill all Python processes or clear ownership locks to force progress.
+2. Install the reviewed release under `/opt/advisor24/production/releases/`, with protected environment and shared storage kept outside the release. Apply only individually reviewed migrations after the writers are stopped and the backup is verified. Switch `/opt/advisor24/production/current` atomically to the reviewed release using the procedure in [production cutover](../deployment/production-cutover.md).
+3. Start `advisor24-web@production` first. Check its unit state and the fixed local `/health` route, then the already configured HTTPS route and static assets without using authenticated or token-bearing URLs. Check schema/DB availability separately through preflight or an approved read-only DB check.
+4. Start `advisor24-worker@production` only after confirming no old poller or scheduler remains. Verify one owner per approved bot, desired running/stopped states, job recovery, and no unexpected sends. Do not enable the reporter, analytics worker, or refresh timer without separate ownership and policy review. Do not run a customer-facing test message as part of this plan.
+5. Observe the agreed window with the same bounded commands and metrics as the baseline. Record restart deltas, web health status/time, host pressure, database aggregate counter deltas if available, and privately reviewed job/ownership status. Enable reboot persistence only after the checks pass and the cutover owner approves it.
 
-If health fails, restarts grow, ownership is duplicated, schema is incompatible or unexpected outbound activity appears, hold the rollout and switch the symlink back to the last reviewed release. Restart only the explicitly inventoried units under operator approval. Do not restore a database merely to undo a code-only change. If a migration was ever applied, use the separately rehearsed database rollback/restore procedure; never run an old release against an incompatible schema.
+## 4. Hold, rollback, and completion criteria
 
-The existing legacy deploy/rollback scripts are gated in this checkout and must not be bypassed. Production readiness remains unproven until the operator completes the observation, backup, schema and ownership gates.
+Hold before worker start if the backup, restore rehearsal, schema, preflight, service-account access, TLS, or old-host shutdown is unverified. Stop the rollout and invoke the reviewed rollback procedure if the web is unhealthy, restarts grow, exclusive bot ownership fails, required jobs are missing, or unexpected delivery activity appears. Do not blindly retry uncertain sends. Keep the old hosts stopped while diagnosing and while any Ubuntu worker runs.
+
+Completion requires a recorded release identifier, approved inventory and backup, preflight evidence, one active owner per intended bot, expected stopped/external states, healthy web and worker instances, stable observation metrics during the agreed window, and a documented rollback owner. These are operator verification gates, not claims that production is already healthy or deployed.

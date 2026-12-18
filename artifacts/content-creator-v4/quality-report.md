@@ -199,10 +199,10 @@
 
 ## فایل‌های V4
 
-- [docs/content_creator_training.md](../../docs/content_creator_training.md)
+- [docs/content_creator_training.md](../../docs/reports/content_creator_training.md)
 - [docs/archive/content_creator_training_v3_2.md](../../docs/archive/content_creator_training_v3_2.md)
-- [docs/content_creator_runtime_v4.txt](../../docs/content_creator_runtime_v4.txt)
-- [docs/content_creator_runtime_v4.json](../../docs/content_creator_runtime_v4.json)
+- [docs/content_creator_runtime_v4.txt](../../docs/reports/content_creator_runtime_v4.txt)
+- [docs/content_creator_runtime_v4.json](../../docs/reports/content_creator_runtime_v4.json)
 - [core/content_creator.py](../../core/content_creator.py)
 - [core/content_property.py](../../core/content_property.py)
 - [core/content_copy.py](../../core/content_copy.py)

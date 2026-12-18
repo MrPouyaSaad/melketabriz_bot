@@ -44,4 +44,4 @@ Final scroll position, height, DOM IDs, new-ID count and separate pending result
 
 Worker stopped; outstanding tasks `0`; slot free `True`. No Playwright browser/driver process was observed after interruption, although graceful browser close could not be verified. Local cleanup process flags are off. Checkpoint and the nine real records remain intact. No offline tests were repeated; Production, SSH, deploy and migrations were untouched.
 
-[JSON report](./report.json) · [Independent SQLite](./collector-test.sqlite3) · [Live log](./live-run.log)
+[JSON report](report.json) · [Independent SQLite](./collector-test.sqlite3) · [Live log](./live-run.log)

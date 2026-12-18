@@ -27,7 +27,7 @@
 | https://map.divar.ir/back/style/prod/style-light-view-port-v1.0.0-abef6830-balad.json | GET | 200 | application/json | Map style: version, sources, layers; no listings |
 | https://map.divar.ir/back/style/prod/sprite/v1.0.0-abef6830/sprite.json | GET | 200 | application/json | Sprite coordinates; no listings |
 
-Actual payloads, methods and statuses for every observed request are in [network.json](./network.json). Full captured JSON bodies are in response-*.json; response schemas are in [report.json](./report.json). No listing endpoint or pagination cursor is asserted.
+Actual payloads, methods and statuses for every observed request are in [network.json](network.json). Full captured JSON bodies are in response-*.json; response schemas are in [report.json](report.json). No listing endpoint or pagination cursor is asserted.
 
 Search-bar payload:
 
@@ -68,4 +68,4 @@ JavaScript rendering produced listing cards. The unchanged Fetcher + DOM parser 
 
 **No separate listing-bearing XHR/fetch response was observed.** The JSON requests above are not listing endpoints. Embedded bootstrap state is plausible, but its exact path and structure are unverified: sanitization removed inline scripts before retaining the response. A second navigation was not performed.
 
-Screenshot: [final-page.png](./final-page.png). DOM captures: [initial](./initial-sanitized.html), [rendered](./final-sanitized.html).
+Screenshot: [final-page.png](../../assets/images/reference/divar-browser-discovery-20261129-192531/final-page.png). DOM captures: [initial](initial-sanitized.html), [rendered](final-sanitized.html).

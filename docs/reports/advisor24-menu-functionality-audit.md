@@ -2,7 +2,7 @@
 
 ## دامنه و روش
 
-این گزارش فقط از کد checkout حاضر استخراج شده است. مسیر dispatch در [bot/handler.py](../bot/handler.py)، ساخت Reply/Inline keyboard در [bot/keyboards.py](../bot/keyboards.py)، callback map در [bot/callbacks.py](../bot/callbacks.py)، و مدیریت مالک/ادمین در [bot/flows/management.py](../bot/flows/management.py) بررسی شد. منطق مجوز از [core/management_access.py](../core/management_access.py) و سرویس مشترک از [core/management_service.py](../core/management_service.py) خوانده شد. هیچ پیام واقعی Bale، deploy، migration یا تغییر سورس در این ممیزی انجام نشد.
+این گزارش فقط از کد checkout حاضر استخراج شده است. مسیر dispatch در [bot/handler.py](../../bot/handler.py)، ساخت Reply/Inline keyboard در [bot/keyboards.py](../../bot/keyboards.py)، callback map در [bot/callbacks.py](../../bot/callbacks.py)، و مدیریت مالک/ادمین در [bot/flows/management.py](../../bot/flows/management.py) بررسی شد. منطق مجوز از [core/management_access.py](../../core/management_access.py) و سرویس مشترک از [core/management_service.py](../../core/management_service.py) خوانده شد. هیچ پیام واقعی Bale، deploy، migration یا تغییر سورس در این ممیزی انجام نشد.
 
 فرمت routing در جدول‌ها چنین است: **برچسب → update/callback → dispatcher → handler → مجوز/شرط → سرویس → پاسخ**.
 
@@ -14,7 +14,7 @@
 | گزینهٔ سطح اول مشروط | `🛠 مدیریت بات` برای مالک/ادمین مجاز |
 | میان‌برهای مالک | `📊 آمار بات` و `⚙️ تنظیمات من`؛ فقط مالک تأییدشده |
 | زیرمنوی مدیریت بات | ۷ ماژول ثابت در `MODULES` |
-| permissionهای واقعی | ۱۸ کلید در [core/management_access.py](../core/management_access.py) |
+| permissionهای واقعی | ۱۸ کلید در [core/management_access.py](../../core/management_access.py) |
 | عمل‌های ایستای فهرست‌شده در جدول routing | ۹۶ ردیف (با گروه‌بندی برخی برچسب‌های هم‌رفتار؛ بدون ردیف‌های تکرارشوندهٔ داده‌محور) |
 | عمل‌های داده‌محور | به تعداد کد/ادمین/مقصد/لینک/job؛ بنابراین سقف ثابتی در source ندارد |
 | قابلیت‌های عمداً مخفی | ۲ smart tool: مقایسه و کاتالوگ PDF |
@@ -51,15 +51,15 @@ admins.manage
 
 | منوی اصلی | زیرمنو | گزینه | کاربر مجاز | مجوز | Handler/مسیر واقعی | وضعیت | توضیحات |
 |---|---|---|---|---|---|---|---|
-| مشتری | ریشه | 📅 درخواست بازدید | مشتری | ندارد | `handle_message` → [bot/flows/visit.py](../bot/flows/visit.py):`start` | ✅ | آغاز انتخاب ملک/کد و lead |
-| مشتری | ریشه | 🔍 با بودجه‌ام چی بخرم؟ | مشتری | ندارد | `handle_message` → [bot/flows/search.py](../bot/flows/search.py):`start_budget_search` | ✅ | wizard جست‌وجوی خرید |
-| مشتری | ریشه | 🔢 جستجو با کد | مشتری | ندارد | `handle_message` → [bot/flows/code.py](../bot/flows/code.py):`handle` | ✅ | کد ۳–۳۲ رقمی؛ dedupe و ارسال مستقل |
-| مشتری | ریشه | 📞 صحبت با مشاور | مشتری | ندارد | `handle_message` → [bot/flows/handoff.py](../bot/flows/handoff.py):`start` | ✅ | دفتر، جلسه رایگان و تماس مستقیم |
+| مشتری | ریشه | 📅 درخواست بازدید | مشتری | ندارد | `handle_message` → [bot/flows/visit.py](../../bot/flows/visit.py):`start` | ✅ | آغاز انتخاب ملک/کد و lead |
+| مشتری | ریشه | 🔍 با بودجه‌ام چی بخرم؟ | مشتری | ندارد | `handle_message` → [bot/flows/search.py](../../bot/flows/search.py):`start_budget_search` | ✅ | wizard جست‌وجوی خرید |
+| مشتری | ریشه | 🔢 جستجو با کد | مشتری | ندارد | `handle_message` → [bot/flows/code.py](../../bot/flows/code.py):`handle` | ✅ | کد ۳–۳۲ رقمی؛ dedupe و ارسال مستقل |
+| مشتری | ریشه | 📞 صحبت با مشاور | مشتری | ندارد | `handle_message` → [bot/flows/handoff.py](../../bot/flows/handoff.py):`start` | ✅ | دفتر، جلسه رایگان و تماس مستقیم |
 | مشتری | ریشه | 🔄 شروع دوباره | همهٔ کاربران خصوصی | ندارد | `handle_message` → reset/start | ✅ | state پاک و main reply |
-| مشتری | ریشه | 🏷️ ثبت ملک برای فروش | مشتری | ندارد | branch مربوط به sale در handler → [bot/flows/sale.py](../bot/flows/sale.py) | ❌ | در allow-list فعلی main menu نیست |
+| مشتری | ریشه | 🏷️ ثبت ملک برای فروش | مشتری | ندارد | branch مربوط به sale در handler → [bot/flows/sale.py](../../bot/flows/sale.py) | ❌ | در allow-list فعلی main menu نیست |
 | مشتری | ریشه | 🧰 ابزارهای هوشمند | مشتری | feature gate | `smart_tools_visible()` | 🔒 | `SMART_TOOLS_MENU_VISIBLE=False`؛ دکمه ساخته نمی‌شود |
-| مشتری | smart | ⚖️ مقایسه دو ملک | مشتری | feature flags | [bot/flows/comparison.py](../bot/flows/comparison.py) و callback gate | 🔒 | source باقی است؛ stale callback پیام عدم دسترسی می‌گیرد |
-| مشتری | smart | 📄 کاتالوگ PDF | مشتری | feature flags | [bot/flows/catalog.py](../bot/flows/catalog.py) و `send_document` | 🔒 | سند PDF است، نه album؛ مستقیم قابل نمایش نیست |
+| مشتری | smart | ⚖️ مقایسه دو ملک | مشتری | feature flags | [bot/flows/comparison.py](../../bot/flows/comparison.py) و callback gate | 🔒 | source باقی است؛ stale callback پیام عدم دسترسی می‌گیرد |
+| مشتری | smart | 📄 کاتالوگ PDF | مشتری | feature flags | [bot/flows/catalog.py](../../bot/flows/catalog.py) و `send_document` | 🔒 | سند PDF است، نه album؛ مستقیم قابل نمایش نیست |
 | مشتری | search | 🛒 خرید | مشتری | ندارد | `handle_wizard` → `ask_ptype` | ✅ | تنها trade فعال در config فعلی |
 | مشتری | search | 🔑 رهن/اجاره | مشتری | ندارد | متن در `TEXTS`؛ mapping فعال ندارد | ❌ | در `trade_kb` جاری نمایش داده نمی‌شود |
 | مشتری | search | 🏢 آپارتمان | مشتری | ندارد | `handle_wizard` → search state | ✅ | ptype فعال |
@@ -81,9 +81,9 @@ admins.manage
 | مشتری | results | 🔍 جستجوی جدید | مشتری | ندارد | `btn_new_search` | ✅ | search reset |
 | مشتری | card | ❤️ خوشم اومد | مشتری | ندارد | callback `like_<code>` | ✅ | ثبت علاقه |
 | مشتری | card | 👎 نه | مشتری | ندارد | callback `dis_<code>` | ✅ | سپس علت dr1–dr4 |
-| مشتری | card | 📸 ساخت استوری | مشتری | `story_builder` | callback `story_<code>` → [bot/flows/story.py](../bot/flows/story.py) | ⚠️ | فقط در صورت feature فعال |
+| مشتری | card | 📸 ساخت استوری | مشتری | `story_builder` | callback `story_<code>` → [bot/flows/story.py](../../bot/flows/story.py) | ⚠️ | فقط در صورت feature فعال |
 | مشتری | card | 📞 تماس مشاور | مشتری | ندارد | callback `adv_<code>` | ✅ | handoff/شماره |
-| مشتری | visit | 📋 از آگهی‌های دیده‌شده | مشتری | ندارد | [bot/flows/visit.py](../bot/flows/visit.py):`start` | ✅ | لیست املاک دیده‌شده |
+| مشتری | visit | 📋 از آگهی‌های دیده‌شده | مشتری | ندارد | [bot/flows/visit.py](../../bot/flows/visit.py):`start` | ✅ | لیست املاک دیده‌شده |
 | مشتری | visit | 🔢 مستقیم با کد | مشتری | ندارد | visit code branch | ✅ | حداکثر ۱۰ کد |
 | مشتری | visit | ⏭ فعلاً نه | مشتری | ندارد | `vskip`/`vm_skip` | ✅ | خروج از visit |
 | مشتری | visit | ✅ تایید انتخاب | مشتری | ندارد | `vm_done` | ✅ | ثبت املاک انتخابی |
@@ -95,10 +95,10 @@ admins.manage
 | مشتری | lead | ✏️ نام دیگه | مشتری | ندارد | name input stage | ✅ | ورود نام جدید |
 | مشتری | lead | ✅ ثبت و ارسال | مشتری | ندارد | lead save/notify admins | ✅ | ارسال درخواست |
 | مشتری | lead | ✏️ ویرایش توضیحات | مشتری | ندارد | note stage | ✅ | برگشت به note |
-| مشتری | handoff | 📍 لوکیشن دفتر | مشتری | ندارد | [bot/flows/handoff.py](../bot/flows/handoff.py):`start` | ✅ | محتوای دفتر |
+| مشتری | handoff | 📍 لوکیشن دفتر | مشتری | ندارد | [bot/flows/handoff.py](../../bot/flows/handoff.py):`start` | ✅ | محتوای دفتر |
 | مشتری | handoff | 🎁 جلسه رایگان مشاوره | مشتری | ندارد | handoff lead | ✅ | phone confirmation |
 | مشتری | handoff | 📞 تماس مستقیم | مشتری | ندارد | direct phone | ✅ | کپی شماره/بازگشت |
-| مدیریت | ریشه | 🛠 مدیریت بات | owner/admin مجاز | حداقل یک module permission | [bot/flows/management.py](../bot/flows/management.py):`handle`/`show` | ✅ | نرمال‌سازی فارسی و ثبت قبل از fallback |
+| مدیریت | ریشه | 🛠 مدیریت بات | owner/admin مجاز | حداقل یک module permission | [bot/flows/management.py](../../bot/flows/management.py):`handle`/`show` | ✅ | نرمال‌سازی فارسی و ثبت قبل از fallback |
 | مدیریت | مدیریت ادمین‌ها | فهرست ادمین‌ها | owner/ادمین مجاز | `admins.view` | `show('admins')` | ✅ | رکورد، status و grants |
 | مدیریت | مدیریت ادمین‌ها | دعوت ادمین | فقط مالک/`admins.manage` | `admins.manage` | `admin.start` → access.invite | ✅ | شناسه Bale و challenge `/accept_admin` |
 | مدیریت | مدیریت ادمین‌ها | تغییر مجوزهای <id> | owner | `admins.manage` | `admin.grants`/`admin.save` | ✅ | `admins.manage` قابل اعطا نیست |
@@ -150,12 +150,12 @@ admins.manage
 
 ## زمان‌بندی V4، entitlement و delivery
 
-- کد: parser مدیریت تا ۱۰۰ کد را برای job می‌پذیرد؛ هسته [core/publishing.py](../core/publishing.py) selection را دوباره از source انجام می‌دهد و `missing`/`invalid` را جدا می‌کند.
+- کد: parser مدیریت تا ۱۰۰ کد را برای job می‌پذیرد؛ هسته [core/publishing.py](../../core/publishing.py) selection را دوباره از source انجام می‌دهد و `missing`/`invalid` را جدا می‌کند.
 - فیلتر: نوع معامله، نوع ملک، مناطق، بازه‌های قیمت/متراژ/اتاق/طبقه/کل طبقات/واحد، ساخت، سند، آسانسور، پارکینگ، انباری، تأسیسات، لوکس، اکازیون، فوری و limit ۱ تا ۱۰۰.
 - لینک: لینک cache شدهٔ Bale با `start=<short_id>`؛ لینک advisor24.ir تولید نمی‌شود.
 - مقصد: فقط رکورد enabled+verified با `can_post` و proof کنترل در job انتخاب می‌شود.
-- `core.publishing.access_reason` اشتراک فعال، feature `scheduled_channel_publishing`، مالکیت tenant و `publishing.create` را در ایجاد/اجرای job بررسی می‌کند. ثبت/verify مقصد در [core/destinations.py](../core/destinations.py) subscription نمی‌خواهد.
-- scheduler durable در `process_due_jobs` ledger تحویل و outcome نامشخص را نگه می‌دارد و property را به sender مشترک [bot/send.py](../bot/send.py) می‌دهد؛ sender برای ۰/۱/۲–۱۰ عکس به‌ترتیب متن/یک photo/یک media group عمل می‌کند.
+- `core.publishing.access_reason` اشتراک فعال، feature `scheduled_channel_publishing`، مالکیت tenant و `publishing.create` را در ایجاد/اجرای job بررسی می‌کند. ثبت/verify مقصد در [core/destinations.py](../../core/destinations.py) subscription نمی‌خواهد.
+- scheduler durable در `process_due_jobs` ledger تحویل و outcome نامشخص را نگه می‌دارد و property را به sender مشترک [bot/send.py](../../bot/send.py) می‌دهد؛ sender برای ۰/۱/۲–۱۰ عکس به‌ترتیب متن/یک photo/یک media group عمل می‌کند.
 
 ## لینک‌ساز: بات در برابر پنل
 
@@ -176,7 +176,7 @@ admins.manage
 ۳. `inspect_destination` هویت بات، نوع chat، عضویت، admin بودن، مجوز ارسال و creator/admin control را بررسی می‌کند.
 ۴. رکورد تا proof کامل `disabled`/`pending` می‌ماند؛ فعال‌سازی بدون verification انجام نمی‌شود.
 ۵. `/connect` فقط برای group/supergroup و challenge یک‌بارمصرف است؛ private channel در source پشتیبانی کامل ندارد.
-۶. در [bot/handler.py](../bot/handler.py)، رویدادهای non-private، service، `new_chat_members` و `left_chat_member` پیش از customer fallback کنار گذاشته می‌شوند؛ event عضویت نباید پیام «دقیق متوجه نشدم» تولید کند.
+۶. در [bot/handler.py](../../bot/handler.py)، رویدادهای non-private، service، `new_chat_members` و `left_chat_member` پیش از customer fallback کنار گذاشته می‌شوند؛ event عضویت نباید پیام «دقیق متوجه نشدم» تولید کند.
 
 ## routing درست و مشکلات اولویت‌دار
 
@@ -202,7 +202,7 @@ admins.manage
 
 ## قابلیت‌های پنهان و stale callback
 
-`SMART_TOOLS_MENU_VISIBLE=False` در [bot/smart_tools.py](../bot/smart_tools.py) باعث می‌شود ابزارها به `main_reply` اضافه نشوند. متن قدیمی `📄 کاتالوگ PDF` یا `⚖️ مقایسه دو ملک` state را پاک و پیام unavailable می‌دهد؛ callbackهای `comparison_` و `catalog_` نیز gate می‌شوند. source و داده حذف نشده‌اند و این دو قابلیت فعال محسوب نمی‌شوند.
+`SMART_TOOLS_MENU_VISIBLE=False` در [bot/smart_tools.py](../../bot/smart_tools.py) باعث می‌شود ابزارها به `main_reply` اضافه نشوند. متن قدیمی `📄 کاتالوگ PDF` یا `⚖️ مقایسه دو ملک` state را پاک و پیام unavailable می‌دهد؛ callbackهای `comparison_` و `catalog_` نیز gate می‌شوند. source و داده حذف نشده‌اند و این دو قابلیت فعال محسوب نمی‌شوند.
 
 ## نقش‌ها و جداسازی مالکیت
 

@@ -34,15 +34,15 @@
 
 ## ۶. تغییرات پایگاه داده و مهاجرت
 
-فقط جدول `panel_sessions` اضافه شد؛ جدول یا دادهٔ قبلی حذف یا بازنویسی نشده است. مهاجرت صریح و تکرارپذیر در [migrate_panel_sessions.py](../scripts/migrate_panel_sessions.py) است. پیش از استفاده در محیط دیگر باید اپراتور DATABASE_URL صحیح را انتخاب و این مهاجرت افزایشی را اجرا کند. در این کار فقط پایگاه‌های موقت استفاده شدند؛ مهاجرت روی Production اجرا نشد.
+فقط جدول `panel_sessions` اضافه شد؛ جدول یا دادهٔ قبلی حذف یا بازنویسی نشده است. مهاجرت صریح و تکرارپذیر در [migrate_panel_sessions.py](../../scripts/migrate_panel_sessions.py) است. پیش از استفاده در محیط دیگر باید اپراتور DATABASE_URL صحیح را انتخاب و این مهاجرت افزایشی را اجرا کند. در این کار فقط پایگاه‌های موقت استفاده شدند؛ مهاجرت روی Production اجرا نشد.
 
 کوکی‌های قدیمی stateless عمداً پذیرفته نمی‌شوند؛ پس از ارتقا ورود دوباره لازم است. رکوردهای منقضی/باطل‌شده فعلاً پاک‌سازی خودکار ندارند؛ افزودن retention عملیاتی آینده بدون تغییر صحت اعتبارسنجی ممکن است.
 
 ## ۷. دامنه و reverse proxy
 
-[panel.env.example](../deploy/panel.env.example) نمونهٔ غیرفعال APP_BASE_URL=`https://advisor24.ir`، allowlist میزبان و پراکسی‌های loopback است. TrustedHost میزبان ناشناس را رد می‌کند. هنگام تنظیم HTTPS، هدایت HTTP مقصد ثابت پنل دارد و HSTS اضافه می‌شود. پارامتر دلخواه next مقصد ورود را عوض نمی‌کند. برنامه به X-Forwarded-Proto خام اعتماد نمی‌کند؛ Uvicorn فقط پراکسی‌های تنظیم‌شده را می‌پذیرد.
+[panel.env.example](../../deploy/panel.env.example) نمونهٔ غیرفعال APP_BASE_URL=`https://advisor24.ir`، allowlist میزبان و پراکسی‌های loopback است. TrustedHost میزبان ناشناس را رد می‌کند. هنگام تنظیم HTTPS، هدایت HTTP مقصد ثابت پنل دارد و HSTS اضافه می‌شود. پارامتر دلخواه next مقصد ورود را عوض نمی‌کند. برنامه به X-Forwarded-Proto خام اعتماد نمی‌کند؛ Uvicorn فقط پراکسی‌های تنظیم‌شده را می‌پذیرد.
 
-[نمونهٔ Nginx](../deploy/nginx/advisor24.conf.example) هدایت HTTPS، مسیر گواهی موجود اپراتور و headerهای پراکسی را نشان می‌دهد؛ فعال نشده است. DNS، nameserver، گواهی، توکن‌ها و فایل محیط واقعی تغییر نکردند. اعتبار TLS زنده، پیکربندی واقعی Nginx و دامنهٔ عمومی خارج از این آزمون محلی‌اند.
+[نمونهٔ Nginx](../../deploy/nginx/advisor24.conf.example) هدایت HTTPS، مسیر گواهی موجود اپراتور و headerهای پراکسی را نشان می‌دهد؛ فعال نشده است. DNS، nameserver، گواهی، توکن‌ها و فایل محیط واقعی تغییر نکردند. اعتبار TLS زنده، پیکربندی واقعی Nginx و دامنهٔ عمومی خارج از این آزمون محلی‌اند.
 
 ## ۸. آزمون‌ها و نتایج
 
@@ -68,7 +68,7 @@
 
 Chromium واقعی headless در عرض‌های ۳۲۰،۳۹۰،۷۶۸،۱۰۲۴،۱۴۴۰،۱۹۲۰ و هر دو تم اجرا شد. هر ترکیب فرم خالی، نام بات بلند، چند کد، لینک بلند، ۱۶ کارت، خطای کد و فیلترها را پوشش داد. عرض سند و کنترل‌ها برای نبود overflow افقی بررسی شد. تصاویر واقعاً بازبینی و مشکلات قابل مشاهده اصلاح شدند؛ صرفاً ادعای responsive CSS نیست.
 
-خروجی‌ها: [تصاویر مرورگر](../artifacts/panel-link-builder-v2/)، نمونهٔ [موبایل تیره](../artifacts/panel-link-builder-v2/320-dark-links.png) و [دسکتاپ روشن](../artifacts/panel-link-builder-v2/1440-light-builder.png).
+خروجی‌ها: [تصاویر مرورگر](../../assets/images/reference/panel-link-builder-v2/)، نمونهٔ [موبایل تیره](../../assets/images/reference/panel-link-builder-v2/320-dark-links.png) و [دسکتاپ روشن](../../assets/images/reference/panel-link-builder-v2/1440-light-builder.png).
 
 بازتولید با Python محیط پروژه:
 
@@ -80,6 +80,6 @@ Chromium واقعی headless در عرض‌های ۳۲۰،۳۹۰،۷۶۸،۱۰۲
 
 ## ۱۰. فایل‌ها و مرز تغییر
 
-فایل‌های اجرایی این کار: [main.py](../apps/web/main.py)، [panel_link_routes.py](../apps/web/panel_link_routes.py)، [app.js](../apps/web/static/js/app.js)، [interface.js](../apps/web/static/js/interface.js)، [link-builder.css](../apps/web/static/css/link-builder.css)، [base.html](../apps/web/templates/base.html)، [link_builder.html](../apps/web/templates/link_builder.html)، [login.html](../apps/web/templates/login.html)، [models.py](../core/models.py)، [security.py](../core/security.py)، [settings.py](../core/settings.py)، [web_server.py](../web_server.py)، دو نمونهٔ تنظیمات دامنه، مهاجرت و اسکریپت‌های آزمون/پیش‌نمایش فوق.
+فایل‌های اجرایی این کار: [main.py](../../apps/web/main.py)، [panel_link_routes.py](../../apps/web/panel_link_routes.py)، [app.js](../../apps/web/static/js/app.js)، [interface.js](../../apps/web/static/js/interface.js)، [link-builder.css](../../apps/web/static/css/link-builder.css)، [base.html](../../apps/web/templates/base.html)، [link_builder.html](../../apps/web/templates/link_builder.html)، [login.html](../../apps/web/templates/login.html)، [models.py](../../core/models.py)، [security.py](../../core/security.py)، [settings.py](../../core/settings.py)، [web_server.py](../../web_server.py)، دو نمونهٔ تنظیمات دامنه، مهاجرت و اسکریپت‌های آزمون/پیش‌نمایش فوق.
 
 تغییرات قبلی worktree حفظ شدند. منطق Golden Radar، intelligence، موتور ارسال ملک، زمان‌بندی انتشار و Reporter بازنویسی نشد. هیچ deployment، پیام واقعی بله، worker زنده، تغییر DNS یا صدور گواهی انجام نشد. پنج نقص امنیتی baseline و آزمون TLS واقعی باید پیش از انتشار عملیاتی جداگانه رسیدگی شوند.

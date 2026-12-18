@@ -8,7 +8,7 @@ changes, contact, messaging or visit assignment.
 
 Use the additive existing organization migration to create
 org_executive_cycles and org_automation_decisions in an isolated database.
-The [example schedule](../deploy/org-sandbox/executive-schedule.example.json)
+The [example schedule](../../deploy/org-sandbox/executive-schedule.example.json)
 uses Tehran wall time and a Monday=0 weekday. Lookback is opt-in, 0–7
 calendar days; previously registered slots are resumed independently of it.
 Each daily/weekly slot has a unique key and a fenced five-minute lease.

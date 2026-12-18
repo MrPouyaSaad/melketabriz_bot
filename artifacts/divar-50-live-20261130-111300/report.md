@@ -54,7 +54,7 @@ Worker: `stopped`؛ صف: `0`؛ slot آزاد: `True`؛ فلگ‌های پردا
 کمترین RAM آزاد: 6197.11 MiB؛ بیشترین CPU نمونه‌برداری‌شده: 94.73٪. توقف اضطراری منابع رخ نداد.
 هیچ Cookie، Header، Token احراز هویت، Payload یا بدنهٔ خام پاسخ ذخیره نشد. مقادیر تمام Queryها پالایش شده‌اند؛ شناسه‌های عمومی آگهی حفظ شده‌اند.
 هر ۱۴۵ تست آفلاین پاس شد: A=13، B=62، C=17، D=19، Renderer=11، Pagination/Resume=13 و محدودیت‌ها/نرمال‌سازی جدید=10.
-[نتایج تست‌ها](./offline-tests.json)
+[نتایج تست‌ها](offline-tests.json)
 
 ## اصلاحات این مرحله
 
@@ -63,6 +63,6 @@ Worker: `stopped`؛ صف: `0`؛ slot آزاد: `True`؛ فلگ‌های پردا
 - [Normalizer](../../divar_collector/normalizer.py) و [Repository](../../divar_collector/repository.py): ذخیرهٔ دادهٔ عمومی کارت در فیلد JSON موجود و قیمت/عنوان نرمال‌شده، با حفظ شواهد جزئیات قبلی و بدون اعلام دریافت جزئیات.
 - [تست‌های جدید](../../scripts/smoke_divar_fifty_limits.py): مهلت کل، ۵۰ رکورد، ۱۲ اسکرول، یک Navigation، توقف منبع و نرمال‌سازی کارت.
 
-[JSON کامل اجرای زنده](./report.json) — [SQLite مستقل](./collector-test.sqlite3)
+[JSON کامل اجرای زنده](report.json) — [SQLite مستقل](./collector-test.sqlite3)
 
 این اجرای محدود ادعای استخراج تمام آگهی‌های دیوار ندارد.

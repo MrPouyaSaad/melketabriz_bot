@@ -52,4 +52,4 @@ The live run used error code browser_error. The later offline correction maps Ch
 - New independent SQLite only; no SSH, production access, deployment or migration runner. Previous working changes preserved.
 - The attached response-073.json is map styling (sources/layers), not listing data.
 
-Evidence: [report.json](./report.json), [independent SQLite](./collector-test.sqlite3).
+Evidence: [report.json](report.json), [independent SQLite](./collector-test.sqlite3).

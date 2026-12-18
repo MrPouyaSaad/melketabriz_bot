@@ -1,6 +1,6 @@
 # درخت کامل منوهای واقعی Advisor24
 
-این سند ممیزی خواندنیِ کد موجود است و هیچ قابلیت جدیدی را فرض نمی‌کند. منبع اصلی رفتار بات، [bot/handler.py](../bot/handler.py)، [bot/keyboards.py](../bot/keyboards.py)، [bot/callbacks.py](../bot/callbacks.py) و جریان‌های زیر [bot/flows/](../bot/flows/) است. منوی مدیریت از [bot/flows/management.py](../bot/flows/management.py) به [core/management_service.py](../core/management_service.py) و سرویس‌های هسته متصل می‌شود.
+این سند ممیزی خواندنیِ کد موجود است و هیچ قابلیت جدیدی را فرض نمی‌کند. منبع اصلی رفتار بات، [bot/handler.py](../../bot/handler.py)، [bot/keyboards.py](../../bot/keyboards.py)، [bot/callbacks.py](../../bot/callbacks.py) و جریان‌های زیر [bot/flows/](../../bot/flows/) است. منوی مدیریت از [bot/flows/management.py](../../bot/flows/management.py) به [core/management_service.py](../../core/management_service.py) و سرویس‌های هسته متصل می‌شود.
 
 ## نشانه‌ها
 
@@ -23,16 +23,16 @@
 │   ├── 🔢 جستجو با کد ✅
 │   ├── 📞 صحبت با مشاور ✅
 │   ├── 🔄 شروع دوباره ✅
-│   ├── 🧰 ابزارهای هوشمند 🔒 (در [bot/smart_tools.py](../bot/smart_tools.py) خاموش؛ در کیبورد نشان داده نمی‌شود)
+│   ├── 🧰 ابزارهای هوشمند 🔒 (در [bot/smart_tools.py](../../bot/smart_tools.py) خاموش؛ در کیبورد نشان داده نمی‌شود)
 │   └── 🛠 مدیریت بات ⚠️ (فقط مالک تأییدشده یا ادمین دارای مجوز)
 ├── میان‌برهای مالک تأییدشده
-│   ├── 📊 آمار بات ✅ (اطلاعات مالک؛ handler مستقیم در [bot/handler.py](../bot/handler.py))
+│   ├── 📊 آمار بات ✅ (اطلاعات مالک؛ handler مستقیم در [bot/handler.py](../../bot/handler.py))
 │   └── ⚙️ تنظیمات من ✅ (نام مشاور، شماره تماس، بازگشت)
 └── شاخهٔ مجزای BOT_PROFILE=sales ⚠️
-    └── منوی فروش اشتراک در [bot/sales_bot.py](../bot/sales_bot.py)، نه منوی Advisor24
+    └── منوی فروش اشتراک در [bot/sales_bot.py](../../bot/sales_bot.py)، نه منوی Advisor24
 ```
 
-در پیکربندی فعلی، [config.json](../config.json) فقط پنج action مشتری را فعال کرده است. گزینهٔ `🏷️ ثبت ملک برای فروش` در متن و flow وجود دارد، اما در allow-list منوی اصلی نیست؛ بنابراین در UI فعلی قابل رسیدن نیست. گزینهٔ اجاره و «هر نوع ملک» نیز در کد متن/کیبورد دارند اما مسیر فعال متناظر ندارند.
+در پیکربندی فعلی، [config.json](../../config.json) فقط پنج action مشتری را فعال کرده است. گزینهٔ `🏷️ ثبت ملک برای فروش` در متن و flow وجود دارد، اما در allow-list منوی اصلی نیست؛ بنابراین در UI فعلی قابل رسیدن نیست. گزینهٔ اجاره و «هر نوع ملک» نیز در کد متن/کیبورد دارند اما مسیر فعال متناظر ندارند.
 
 ## منوی مشتری و تمام شاخه‌های عملیاتی
 
@@ -99,16 +99,16 @@
 │   └── 📞 تماس مشاور → adv_<code>
 │       └── علت نپسندیدن: 💸 گرونه / 📐 کوچیکه / 📍 محله‌ش نه / 🖼 اطلاعاتش کم
 ├── 🏷️ ثبت ملک برای فروش ❌
-│   ├── نوع ملک، اتاق، طبقه، آسانسور/پارکینگ/انباری و خلاصهٔ ثبت در [bot/flows/sale.py](../bot/flows/sale.py)
+│   ├── نوع ملک، اتاق، طبقه، آسانسور/پارکینگ/انباری و خلاصهٔ ثبت در [bot/flows/sale.py](../../bot/flows/sale.py)
 │   └── در منوی فعلی به علت allow-list پیکربندی قابل دسترسی نیست
 └── 🧰 ابزارهای هوشمند 🔒
-    ├── ⚖️ مقایسه دو ملک 🔒 (کد در [bot/flows/comparison.py](../bot/flows/comparison.py)، callbackها با gate مسدود)
-    └── 📄 کاتالوگ PDF 🔒 (کد در [bot/flows/catalog.py](../bot/flows/catalog.py)، سند است نه آلبوم ملک)
+    ├── ⚖️ مقایسه دو ملک 🔒 (کد در [bot/flows/comparison.py](../../bot/flows/comparison.py)، callbackها با gate مسدود)
+    └── 📄 کاتالوگ PDF 🔒 (کد در [bot/flows/catalog.py](../../bot/flows/catalog.py)، سند است نه آلبوم ملک)
 ```
 
 ## مدیریت بات؛ درخت کامل مالک/ادمین
 
-ورودی دقیق: `🛠 مدیریت بات` یا متن نرمال‌شدهٔ `مدیریت بات`. [bot/flows/management.py](../bot/flows/management.py) قبل از fallback مشتری اجرا می‌شود و هر callback با snapshot مجدد مجوز را بررسی می‌کند.
+ورودی دقیق: `🛠 مدیریت بات` یا متن نرمال‌شدهٔ `مدیریت بات`. [bot/flows/management.py](../../bot/flows/management.py) قبل از fallback مشتری اجرا می‌شود و هر callback با snapshot مجدد مجوز را بررسی می‌کند.
 
 ```text
 🛠 مدیریت بات ✅
@@ -249,4 +249,4 @@ superadmin پلتفرم
 - قابلیت‌های smart tools عمداً hidden هستند؛ source و داده حذف نشده‌اند و callback قدیمی پیام «موقتاً در دسترس نیست» می‌گیرد.
 - ارسال زمان‌دار از نظر backend و پنل عملیاتی است، اما فهرست jobهای بات به نقص `publishing_jobs` شرطی است.
 - ثبت مقصد به احراز مالکیت/مدیریت مقصد وابسته است، نه subscription؛ subscription فقط در access واقعی ساخت/اجرای publishing اعمال می‌شود.
-- رویدادهای غیرخصوصیِ گروه/کانال در [bot/handler.py](../bot/handler.py) قبل از customer fallback کنار گذاشته می‌شوند؛ بنابراین پیام fallback عادی نباید برای join event ارسال شود.
+- رویدادهای غیرخصوصیِ گروه/کانال در [bot/handler.py](../../bot/handler.py) قبل از customer fallback کنار گذاشته می‌شوند؛ بنابراین پیام fallback عادی نباید برای join event ارسال شود.

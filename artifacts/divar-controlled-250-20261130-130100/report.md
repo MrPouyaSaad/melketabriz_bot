@@ -49,4 +49,4 @@ main پردازش Python Collector، browser پردازش‌های Chromium و d
 
 هیچ تست آفلاین قبلی تکرار نشد؛ کد اصلی تغییر نکرد. SQLite جدید مستقل بود؛ SSH، Deploy، Migration و تغییر Production انجام نشد. Header، Cookie، Token، Payload یا بدنهٔ خام پاسخ‌ها ذخیره نشد؛ مقادیر Query پالایش شدند. هیچ Endpoint یا Cursor ساخته یا بازپخش نشد.
 
-[JSON کامل با شواهد Network، کارت‌ها و منابع](./report.json) — [SQLite مستقل](./collector-test.sqlite3) — [لاگ اجرا](./live-run.log)
+[JSON کامل با شواهد Network، کارت‌ها و منابع](report.json) — [SQLite مستقل](./collector-test.sqlite3) — [لاگ اجرا](./live-run.log)

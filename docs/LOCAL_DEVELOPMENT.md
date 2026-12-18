@@ -3,6 +3,9 @@
 This guide explains how to run the whole Advisor24 stack on a Windows machine
 with one command, fully isolated from production.
 
+See [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the repository layout and
+[SERVICE_MAP.md](SERVICE_MAP.md) for service entry points.
+
 ## One-command start
 
 Open PowerShell in the repository root and run:
@@ -97,6 +100,17 @@ The local SQLite files live in `runtime_data/`, which is git-ignored.
 - Local seed account credentials.
 
 Do not put real production secrets in `.env.local`.
+
+## Images and static assets
+
+Images are in `assets/images/`. The web apps still serve the same URLs:
+
+- `/static/media/...` and `/static/pwa/...` from `assets/images/web/`
+- `/panel-assets/<panel>/logo.png` and `/panel-assets/<panel>/icons/...` from
+  `assets/images/panels/`
+
+CSS, JS, fonts, manifests and HTML remain in `apps/web/static/` and
+`apps/web/ai_chat_crm_static/`.
 
 ## Logs
 

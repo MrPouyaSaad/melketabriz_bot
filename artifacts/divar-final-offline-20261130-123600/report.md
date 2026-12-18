@@ -41,4 +41,4 @@ Fixture واقعی ۹ کارتی در ۲۰ پنجره، با تغییر style و
 
 **برای تست زنده کنترل‌شده ۲۵۰ آگهی با جزئیات خاموش آماده است؛ فقط آمادگی آفلاین تأیید شده و تست زنده انجام نشده است.** Production، SSH، Deploy و Migration تغییری نکردند.
 
-[JSON نتیجه](./report.json) — [Benchmark قبل](./before.json) — [Benchmark بعد](./after.json) — [ابزار Benchmark](./benchmark.py)
+[JSON نتیجه](report.json) — [Benchmark قبل](before.json) — [Benchmark بعد](after.json) — [ابزار Benchmark](benchmark.py)

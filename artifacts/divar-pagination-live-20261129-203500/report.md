@@ -62,7 +62,7 @@ Worker: `stopped`؛ outstanding_tasks: `0`؛ slot_free: `True`.
 فلگ‌های نهایی پردازش محلی: `{'enabled': 0, 'live_fetch': 0, 'browser': 0}`. Production تغییر نکرد.
 CPU و RAM: `{"before": {"time": 1795972653.901632, "available_ram_mb": 6384.55, "total_ram_mb": 20257.68, "cpu_percent": 64.83}, "after": {"time": 1795972694.281601, "available_ram_mb": 6673.16, "total_ram_mb": 20257.68, "cpu_percent": 30.66}, "min_available_ram_mb": 6221.33, "peak_cpu_percent": 64.83, "cpu_sampling_note": "First monitored one-second interval; final CPU value is the average over the full monitored run.", "last_one_second_cpu_percent": 58.46}`
 
-۱۳۵ تست آفلاین پاس شد: ۱۲۲ تست قبلی و ۱۳ تست Pagination/Resume جدید. [نتایج تست‌ها](./offline-tests.json)
+۱۳۵ تست آفلاین پاس شد: ۱۲۲ تست قبلی و ۱۳ تست Pagination/Resume جدید. [نتایج تست‌ها](offline-tests.json)
 
 ## اصلاحات ضروری
 
@@ -71,6 +71,6 @@ CPU و RAM: `{"before": {"time": 1795972653.901632, "available_ram_mb": 6384.55,
 - [Repository](../../divar_collector/repository.py): اعمال سقف مستقلِ تعداد شناسه‌های Job در همان تراکنش دارای lease؛ مشاهدهٔ تکراری در سقف مجاز است.
 - [تست‌های Pagination](../../scripts/smoke_divar_browser_pagination.py): ۱۳ تست مرتبط و کاملاً آفلاین. Parser بازنویسی نشده است.
 
-[گزارش JSON](./report.json) — [SQLite مستقل](./collector-test.sqlite3)
+[گزارش JSON](report.json) — [SQLite مستقل](./collector-test.sqlite3)
 
 این آزمون ادعای استخراج تمام آگهی‌های دیوار ندارد.

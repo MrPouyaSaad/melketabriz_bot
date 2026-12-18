@@ -59,4 +59,4 @@ Checkpoint، Cache قطعی و SQLite دقیقاً ۱۰۰ شناسه یکسان 
 
 خطاهای اجرای نهایی: `[]`؛ خطاهای Network: `[]`. Worker `stopped`، outstanding=`0`، slot آزاد=`True` و فلگ‌های پردازش محلی صفرند. Production، Migration و Deploy تغییری نکردند.
 
-[JSON کامل](./report.json) — [SQLite مستقل](./collector-test.sqlite3) — [لاگ](./live-run.log)
+[JSON کامل](report.json) — [SQLite مستقل](./collector-test.sqlite3) — [لاگ](./live-run.log)

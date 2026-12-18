@@ -17,7 +17,7 @@ class VisitGroupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chat.sqlite3"
             store = ChatStore(path)
-            migrate(path, target=len(MIGRATIONS) - 1)
+            migrate(path, target=MIGRATIONS.index('013_central_visit_selection_groups.sql'))
             with store.connect() as db:
                 db.execute("INSERT INTO sessions(id,expires,messages) VALUES ('preserved',9999999999,'[]')")
                 self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_visit_groups'").fetchone())
@@ -40,7 +40,7 @@ class VisitGroupTests(unittest.TestCase):
         for purpose in ("advisor_share", "phone_contact", "viewing"):
             self.crm.consent(CENTRAL_WORKSPACE, self.token, purpose, NOTICE, grant=True)
         self.crm.save_needs(self.token, {"transaction":"buy", "budget_min":0, "budget_max":15_000_000_000},
-                            {"contact_method":"chat", "priorities":[]})
+                            {"contact_method":"chat", "priorities":[], "flow_answers":{"selected_path":"buy","timing":"تا یک ماه آینده"}})
         case = self.crm.customer_case(self.token)
         self.conversation_id = case["conversation_id"]
         self.codes = ["913001", "913002", "913003"]
@@ -70,6 +70,9 @@ class VisitGroupTests(unittest.TestCase):
         first = self.crm.confirm_visit_selections(self.token)
         self.assertEqual(first["status"], "pending_assignment")
         self.assertEqual(first["items"], 2)
+        from ai_chat.core.ai_chat_crm_data import CRMData
+        visit = CRMData(None, chat_path=str(self.path)).visits()["items"][0]
+        self.assertEqual(visit["purchase_timing"], "تا یک ماه آینده")
         second = self.crm.confirm_visit_selections(self.token)
         self.assertEqual(second["id"], first["id"])
         self.assertTrue(second["duplicate"])

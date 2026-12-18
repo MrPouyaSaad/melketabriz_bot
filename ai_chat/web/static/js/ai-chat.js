@@ -346,43 +346,44 @@
       .replace(/[^0-9]/g, '');
   }
 
-  function appendCodeLookupForm(choices) {
+  function appendCodeLookupForm(choices, saleField = "") {
     if (!choices) return;
     choices.querySelectorAll('.code-lookup-box').forEach((n) => n.remove());
     const box = el('div', undefined, 'code-lookup-box');
     const input = document.createElement('input');
     input.type = 'text';
-    input.inputMode = 'numeric';
+    input.inputMode = saleField ? 'text' : 'numeric';
+    input.maxLength = saleField ? 400 : 32;
     input.autocomplete = 'off';
     input.dir = 'rtl';
     input.className = 'code-lookup-input';
-    input.placeholder = 'کد آگهی موردنظرت رو وارد کن';
-    input.setAttribute('aria-label', 'کد آگهی موردنظر');
-    const btn = el('button', 'جست‌وجو', 'code-lookup-submit');
+    input.placeholder = saleField || 'کد آگهی موردنظرت رو وارد کن';
+    input.setAttribute('aria-label', saleField || 'کد آگهی موردنظر');
+    const btn = el('button', saleField ? 'ثبت' : 'جست‌وجو', 'code-lookup-submit');
     btn.type = 'button';
     const err = el('p', '', 'code-lookup-error');
     err.setAttribute('role', 'alert');
     const submit = async () => {
       if (busy || btn.disabled) return;
-      const code = normalizeLookupCode(input.value);
-      if (!/^[0-9]{3,32}$/.test(code)) {
-        err.textContent = 'کد آگهی را درست وارد کن؛ کد باید فقط عدد باشد.';
+      const code = saleField ? input.value.trim() : normalizeLookupCode(input.value);
+      if (saleField ? !code : !/^[0-9]{3,32}$/.test(code)) {
+        err.textContent = saleField ? 'لطفاً مقدار را وارد کن.' : 'کد آگهی را درست وارد کن؛ کد باید فقط عدد باشد.';
         input.focus();
         return;
       }
       err.textContent = '';
       btn.disabled = true;
       input.disabled = true;
-      btn.textContent = 'در حال جست‌وجو…';
+      btn.textContent = saleField ? 'در حال ثبت…' : 'در حال جست‌وجو…';
       btn.setAttribute('aria-busy', 'true');
       try {
         await send(code);
       } catch (e) {
-        err.textContent = (e && e.message) || 'جست‌وجو انجام نشد؛ دوباره تلاش کن.';
+        err.textContent = (e && e.message) || 'ارسال انجام نشد؛ دوباره تلاش کن.';
       } finally {
         btn.disabled = false;
         input.disabled = false;
-        btn.textContent = 'جست‌وجو';
+        btn.textContent = saleField ? 'ثبت' : 'جست‌وجو';
         btn.removeAttribute('aria-busy');
       }
     };
@@ -5083,6 +5084,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         choices.append(button);
       });
       if (lookupActive) appendCodeLookupForm(choices);
+      else if (isLastAssistantMessage(message)) {
+        const prompt = String(message.content || '');
+        if (prompt.includes('حدود قیمت مدنظرت')) appendCodeLookupForm(choices, 'مثلاً ۵ میلیارد تومان');
+        if (prompt.includes('متراژ و مشخصات مهم ملک')) appendCodeLookupForm(choices, 'مثلاً ۱۲۰ متر، دو خواب، ساخت ۱۳۹۸، پارکینگ');
+      }
       if (choicesPending(article)) {
         choices.querySelectorAll('.flow-choice').forEach((btn) => {
           btn.style.animation = 'none';

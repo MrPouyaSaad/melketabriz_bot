@@ -1505,14 +1505,8 @@ async def message(request: Request):
                             from ai_chat.core.ai_chat_crm import CRMError
                             answers = next_state.get("collected_answers") or {}
                             transaction = {"buy": "buy", "sell": "sell", "buy_sell": "buy", "rent": "rent", "rent_out": "rent"}.get(next_state.get("selected_path"))
-                            flow_answers = {**answers, "selected_path": next_state.get("selected_path"),
-                                            "conversation_status": next_state.get("conversation_status"),
-                                            "current_step": next_state.get("current_step")}
-                            if next_state.get("selected_path") == "buy_sell":
-                                flow_answers["related_requests"] = {
-                                    "purchase": {"transaction": "buy", "status": "needs_assessment"},
-                                    "sale": {"transaction": "sell", "status": "needs_assessment"},
-                                }
+                            from ai_chat.core.ai_chat_flow import crm_flow_answers, sale_request_payload, prompt_for
+                            flow_answers = crm_flow_answers(next_state)
                             requirements = {"transaction": transaction}
                             for key in ("property_type", "whole_city", "full_mortgage"):
                                 if key in answers:
@@ -1529,6 +1523,21 @@ async def message(request: Request):
                                                             {"contact_method": "chat", "priorities": [], "flow_answers": flow_answers})
                                 except CRMError as exc:
                                     logger.info("scripted intake CRM upsert deferred code=%s", exc.detail.get("code", "unknown"))
+                            if result.get("sale_registered"):
+                                crm = CentralCRM(store())
+                                try:
+                                    for purpose in ("advisor_share", "phone_contact", "viewing"):
+                                        await run_in_threadpool(crm.consent, CENTRAL_WORKSPACE, token, purpose,
+                                                                "melketabriz-visit-v1", grant=True)
+                                    saved = await run_in_threadpool(crm.save_sale_request, token, sale_request_payload(next_state))
+                                    if not saved["qualified"]:
+                                        raise CRMError("contact_required")
+                                except Exception:
+                                    logger.exception("Sale submission failed")
+                                    next_state = flow_state
+                                    text, buttons = prompt_for("sell_timing")
+                                    result = {"text": "ثبت نهایی انجام نشد. اطلاعات تماس را بررسی و دوباره تلاش کن.\n" + text,
+                                              "buttons": buttons + ["بازگشت"]}
                             if result.get("code_lookup"):
                                 code = str(result.get("code") or "").strip()
                                 from apps.web.property_api_routes import _lookup_property, _normalize_code
@@ -1696,7 +1705,7 @@ async def message(request: Request):
                                 elif end_content is not None:
                                     answer["content"] = end_content
                                     answer["buttons"] = ["تغییر بودجه و متراژ", "تغییر منطقه", "درخواست راهنمایی مشاور"]
-                                    if next_state.get("selected_path") == "buy_sell":
+                                    if next_state.get("selected_path") == "buy_sell" and not answers.get("sell_timing"):
                                         answer["buttons"].append("ادامه ثبت فروش")
                                     flow_events.extend((event("delta", {"text": end_content}),
                                                         event("buttons", {"buttons": answer["buttons"]})))

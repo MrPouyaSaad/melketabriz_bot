@@ -183,6 +183,7 @@ const PAGES=[
  ['users','کاربران AI Chat','lucide:user-plus','عملیات'],
  ['conversations','مرکز مکالمات','lucide:messages-square','عملیات'],
  ['demands','تقاضاها','lucide:clipboard-list','عملیات'],
+ ['sales','فایل‌های فروش','lucide:house','عملیات'],
  ['visits','بازدیدها','lucide:calendar-range','عملیات'],
  ['properties','فایل‌های ملکی','lucide:building-2','عملیات'],
  ['tasks','پیگیری‌ها و وظایف','lucide:check-square','عملیات'],
@@ -332,6 +333,7 @@ function openAlertById(id){
 function openAlert(a){
   if(a.related_page==='customers' && a.related_ref){ openCustomer(a.related_ref); return; }
   if(a.related_page==='visits'){ go('visits',{filter:a.id==='visits_pending_assignment'?'pending':'all'}); return; }
+  if(a.related_page==='sales'){ go('sales',{filter:a.id==='sales_pending_assignment'?'pending':'all'}); return; }
   if(a.related_page==='demands'){ go('demands'); return; }
   const target=(a.related_page && PAGES.find(p=>p[0]===a.related_page))?a.related_page:'alerts';
   go(target);
@@ -693,6 +695,70 @@ window.submitVisitResult=async (vid,cid,ownerId)=>{
   let nxt=0; if(ndt){ const t=Date.parse(ndt); if(isNaN(t)){ toast('زمان پیگیری بعدی نامعتبر است.',true); return; } nxt=Math.floor(t/1000); }
   const {r,d}=await api('/api/superadmin/visits/'+encodeURIComponent(vid)+'/result',{method:'POST',body:JSON.stringify({visit_id:vid,customer_id:cid,body,next_followup_at:nxt,owner_id:ownerId||0})});
   if(r.ok){ toast('نتیجه بازدید ثبت شد.'); closeModal(); loadVisits(); } else toast(errText(d,r),true);
+};
+
+/* ---------- sales (seller files from AI Chat) ---------- */
+const SALE_STAGES={
+  submitted:'ثبت اولیه',awaiting_acceptance:'منتظر پذیرش',accepted:'پذیرفته شده',
+  contact_pending:'منتظر تماس',contacted:'تماس گرفته شد',valuation_pending:'منتظر کارشناسی',
+  valuation_done:'کارشناسی شد',legal_pending:'بررسی حقوقی',price_pending:'تعیین قیمت',
+  file_approval:'تأیید فایل',published:'منتشر شد',marketing:'بازاریابی',negotiation:'مذاکره',
+  deal:'معامله شد',seller_cancelled:'انصراف فروشنده',sold_externally:'فروش خارج از مجموعه',suspended:'تعلیق'
+};
+let _sales=[];
+async function loadSales(){
+  const {r,d}=await api('/api/superadmin/sections/sales');
+  if(!r.ok){ $('saleBody').innerHTML=errorBlock('دریافت فایل‌های فروش ناموفق بود',errText(d,r)); return; }
+  if(d.source==='unavailable'||!d.ok){ $('saleBody').innerHTML=stateBlock('error','منبع داده AI Chat در دسترس نیست',''); return; }
+  _sales=d.items||[];
+  if(!_sales.length){ $('saleBody').innerHTML=emptyBlock('هنوز فایل فروشی ثبت نشده است','وقتی فروشنده از طریق گفتگوی AI Chat فایل ثبت کند، اینجا نمایش داده می‌شود.'); return; }
+  const f=state.params.filter||($('saleFilter')||{}).value||'all';
+  if($('saleFilter')) $('saleFilter').value=f;
+  const q=(($('saleQ')||{}).value||'').trim().toLowerCase();
+  let items=_sales;
+  if(f==='pending') items=items.filter(s=>!s.advisor_tenant_id);
+  else if(f==='assigned') items=items.filter(s=>!!s.advisor_tenant_id);
+  else if(f==='buy_sell') items=items.filter(s=>(s.sale||{}).source_path==='buy_sell');
+  if(q) items=items.filter(s=>{const sale=s.sale||{};return ((sale.sell_property_label||'')+' '+(sale.sell_property_type||'')+' '+(sale.sell_area||'')+' '+(sale.sell_specs||'')+' '+String(s.sale_id||'')).toLowerCase().includes(q);});
+  if(!items.length){ $('saleBody').innerHTML=emptyBlock('فایل فروشی با این فیلتر یافت نشد'); return; }
+  $('saleBody').innerHTML=`<div class="note" style="margin-bottom:10px">${fa(items.length)} فایل از ${fa(_sales.length)} فایل فروش</div><div class="cards-grid">${items.map(s=>{
+    const sale=s.sale||{}, buy=s.purchase||{}, both=sale.source_path==='buy_sell';
+    const regions=(buy.area_names||[]).join('، ')||buy.area_name||'';
+    const purchase=[buy.motivation,regions,buy.budget_max&&'تا '+fa(buy.budget_max)+' تومان',buy.timing&&'مهلت خرید '+buy.timing].filter(Boolean).join(' • ');
+    const code='SELL-'+String(s.sale_id||'').slice(0,6).toUpperCase();
+    return `<div class="rec-card" id="sale-${esc(s.sale_id)}"><div class="rec-top"><div><div class="rec-title">${esc(sale.sell_property_label||sale.sell_property_type||'فایل فروش')}</div><div class="rec-sub">${esc(sale.sell_area||'منطقه ثبت نشده')} · ${esc(s.price||'نیازمند کارشناسی قیمت')}</div></div><div class="chips">${badge(both?'خرید و فروش هم‌زمان':'فروش',both?'b-low':'b-p')}${badge(SALE_STAGES[s.workflow_status]||'ثبت اولیه','b-muted')}${s.advisor_tenant_id?badge('تخصیص‌یافته','b-s'):badge('در انتظار تخصیص','b-p')}</div></div>
+    <div class="rec-lines" style="margin-top:8px"><div class="rec-line"><b>شناسه درخواست</b><span dir="ltr">${esc(code)}</span></div><div class="rec-line"><b>زمان ثبت</b><span>${dtFa(s.created_at)}</span></div>${sale.sell_specs?`<div class="rec-line"><b>مشخصات</b><span>${esc(sale.sell_specs)}</span></div>`:''}<div class="rec-line"><b>مهلت فروش</b><span>${esc(sale.sell_timing||'ثبت نشده')}</span></div>${both?`<div class="rec-line"><b>درخواست خرید</b><span>${esc(purchase||'در حال تکمیل')}</span></div>`:''}${s.delivery==='sent'?`<div class="rec-line"><b>گزارش بله</b><span>ارسال شده</span></div>`:''}</div>
+    <div class="rec-foot" style="margin-top:8px"><button class="btn small" type="button" onclick="openSaleAssign('${esc(s.sale_id)}')">${s.advisor_tenant_id?'تغییر مشاور':'تخصیص به مشاور'}</button><button class="btn small ghost" type="button" onclick="openSaleStage('${esc(s.sale_id)}')">ثبت مرحله</button><button class="btn small ghost" type="button" onclick="openCustomer('${esc(s.customer_id)}')">پروفایل مشتری</button></div></div>`;
+  }).join('')}</div>`;
+  if(state.params.highlight){ const el=$('sale-'+state.params.highlight); if(el) el.classList.add('highlight'); }
+}
+LOADERS.sales=loadSales;
+if($('saleQ')) $('saleQ').addEventListener('input',()=>{ clearTimeout(window._st); window._st=setTimeout(loadSales,250); });
+if($('saleFilter')) $('saleFilter').addEventListener('change',()=>{ state.params.filter=$('saleFilter').value; loadSales(); });
+window.openSaleAssign=async sid=>{
+  openModal('تخصیص فایل فروش به مشاور',loadingBlock('در حال دریافت فهرست مشاوران…'));
+  const list=await ensureAdvisors(true);
+  if(!list.length){ $('modalBody').innerHTML=stateBlock('empty','مشاور فعالی ثبت نشده است','ابتدا از بخش «مشاوران» حساب مشاور بسازید.')+`<div class="row"><button class="btn small ghost" type="button" onclick="closeModal()">بستن</button></div>`; return; }
+  const opts=`<select id="saleAdvisor"><option value="">انتخاب مشاور…</option>${list.filter(a=>a.status!=='disabled').map(a=>`<option value="${esc(a.username)}">${esc(a.name)}</option>`).join('')}</select>`;
+  openModal('تخصیص فایل فروش به مشاور',`<label for="saleAdvisor">مشاور مسئول</label>${opts}<div class="row"><button class="btn small" type="button" onclick="submitSaleAssign('${esc(sid)}')">ثبت تخصیص</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">شناسه میزکار (tenant) و پیوند ARM از تنظیمات مشاور خوانده می‌شود. پس از تخصیص، پرونده فروش برای مشاور ارسال می‌شود.</p>`);
+};
+window.submitSaleAssign=async sid=>{
+  const u=($('saleAdvisor')||{}).value||'';
+  if(!u){ toast('مشاور را انتخاب کنید.',true); return; }
+  const prev=_sales.find(x=>String(x.sale_id)===String(sid))||{};
+  const {r,d}=await api('/api/superadmin/sales/'+encodeURIComponent(sid)+'/assign',{method:'POST',body:JSON.stringify({advisor_username:u})});
+  if(r.ok){ toast(prev.advisor_tenant_id?'مسئول فایل فروش تغییر یافت.':'فایل فروش به مشاور تخصیص یافت.'); closeModal(); loadSales(); } else toast(errText(d,r),true);
+};
+window.openSaleStage=sid=>{
+  const s=_sales.find(x=>String(x.sale_id)===String(sid))||{};
+  const opts=Object.entries(SALE_STAGES).map(([k,v])=>`<option value="${k}"${k===s.workflow_status?' selected':''}>${v}</option>`).join('');
+  openModal('ثبت مرحله پیگیری فروش',`<label for="saleStage">مرحله فروش</label><select id="saleStage">${opts}</select><div class="row"><button class="btn small" type="button" onclick="submitSaleStage('${esc(sid)}')">ثبت مرحله</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">مراحل از «ثبت اولیه» تا «معامله شد» پیش می‌روند؛ انصراف فروشنده یا فروش خارج از مجموعه نیز قابل ثبت است.</p>`);
+};
+window.submitSaleStage=async sid=>{
+  const stage=($('saleStage')||{}).value||'';
+  if(!stage){ toast('مرحله را انتخاب کنید.',true); return; }
+  const {r,d}=await api('/api/superadmin/sales/'+encodeURIComponent(sid)+'/stage',{method:'POST',body:JSON.stringify({stage})});
+  if(r.ok){ toast('مرحله فروش ثبت شد.'); closeModal(); loadSales(); } else toast(errText(d,r),true);
 };
 
 /* ---------- properties ---------- */

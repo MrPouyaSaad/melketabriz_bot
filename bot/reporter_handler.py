@@ -12,6 +12,7 @@ from core.reporter import reporter_owner_command
 
 _COMMAND = re.compile(r"^/(start|stop|advisor_add|advisor_list)(?:@[A-Za-z0-9_]+)?$", re.IGNORECASE)
 _VISIT_CALLBACK = re.compile(r"^ai_visit:([0-9a-f]{32}):(choose|advisor|confirm|cancel):(\d+)?$")
+_SALE_CALLBACK = re.compile(r"^ai_sale:([0-9a-f]{32}):(accept|choose|advisor|confirm|cancel):(\d+)?$")
 _ADVISOR_INVITE_CALLBACK = re.compile(r"^aiadv:(accept|decline):([A-Za-z0-9_-]{20,80})$")
 _TEST_CALLBACK = re.compile(r"^ai_chat_test:(\d+):([A-Za-z0-9_-]{20,80})$")
 _ADVISOR_MENU_CALLBACK = re.compile(r"^ai_advisor:(add|list|stats)$")
@@ -64,6 +65,145 @@ def _owner_context(sender_id, expected_reporter_id):
             Tenant.bot_type == "advisor", Tenant.status == "active"
         ).order_by(Tenant.display_name, Tenant.id)).all()
         return owner.id, [(row.id, row.display_name or row.bot_id) for row in advisors]
+
+
+async def _sale_callback(call, client, *, expected_reporter_id):
+    """Inline callbacks of a sale-file report card (accept / assign / cancel)."""
+    data = str(getattr(call, "data", "") or "")
+    match = _SALE_CALLBACK.fullmatch(data)
+    if not match:
+        return False
+    message = getattr(call, "message", None)
+    chat = getattr(message, "chat", None)
+    sender = getattr(call, "from_user", None)
+    context = _owner_context(getattr(sender, "id", None), expected_reporter_id)
+    if not context or chat is None:
+        if client is not None:
+            await client.answer_callback_query(getattr(call, "id", ""), text="مجوز مالک تأیید نشد.")
+        return True
+    owner_id, advisors = context
+    sale_id, action, selected = match.group(1), match.group(2), match.group(3)
+    database = os.getenv("AI_CHAT_DB_PATH", "").strip()
+    if action == "accept":
+        result, error_code = None, None
+        if database:
+            from ai_chat.core.ai_chat_store import ChatStore
+            from core.central_customer import CentralCRM, CRMError
+            try:
+                result = CentralCRM(ChatStore(database)).update_sale_status(sale_id, owner_id, "accepted")
+            except CRMError as exc:
+                error_code = exc.detail.get("code", "error")
+            except ValueError:
+                error_code = "error"
+        if client is not None:
+            if result:
+                await client.answer_callback_query(getattr(call, "id", ""), text="پذیرش ثبت شد؛ پیگیری آغاز شد.")
+                message_id = getattr(message, "message_id", None)
+                if message_id is not None and hasattr(client, "edit_message_text"):
+                    from bot.keyboards import kb
+                    await client.edit_message_text(
+                        getattr(chat, "id"), message_id,
+                        f"✅ درخواست {sale_id[:6].upper()} پذیرفته شد و در حال پیگیری است.",
+                        reply_markup=kb([[{"text": "تخصیص به مشاور", "callback_data": f"ai_sale:{sale_id}:choose"}]]))
+                else:
+                    await client.send_message(getattr(chat, "id"), "پذیرش ثبت شد؛ پیگیری آغاز شد.")
+            else:
+                await client.answer_callback_query(getattr(call, "id", ""), text="این پرونده قابل پذیرش نیست.")
+        return True
+    if action == "choose":
+        from bot.keyboards import kb
+        rows = [[{"text": name, "callback_data": f"ai_sale:{sale_id}:advisor:{advisor_id}"}]
+                for advisor_id, name in advisors]
+        if client is not None:
+            await client.answer_callback_query(getattr(call, "id", ""))
+            await client.send_message(getattr(chat, "id"), "مشاور فعال را انتخاب کنید:", reply_markup=kb(rows))
+        return True
+    if action == "cancel":
+        from bot.keyboards import kb
+        if client is not None:
+            await client.answer_callback_query(getattr(call, "id", ""), text="تخصیص لغو شد.")
+            message_id = getattr(message, "message_id", None)
+            if message_id is not None and hasattr(client, "edit_message_text"):
+                await client.edit_message_text(getattr(chat, "id"), message_id,
+                    f"درخواست فروش {sale_id[:6].upper()} هنوز در انتظار تخصیص مشاور است.",
+                    reply_markup=kb([[{"text": "تخصیص مشاور", "callback_data": f"ai_sale:{sale_id}:choose"}]]))
+        return True
+    advisor_id = int(selected or 0)
+    if not any(item_id == advisor_id for item_id, _ in advisors):
+        if client is not None:
+            await client.answer_callback_query(getattr(call, "id", ""), text="مشاور معتبر نیست.")
+        return True
+    if action == "advisor":
+        from bot.keyboards import kb
+        summary_lines = []
+        if database:
+            try:
+                from ai_chat.core.ai_chat_store import ChatStore
+                from core.central_customer import CentralCRM
+                sale = next((item for item in CentralCRM(ChatStore(database)).sale_requests()
+                             if item.get("id") == sale_id), None)
+                if sale:
+                    details = sale.get("requirements_summary") or {}
+                    summary_lines = [
+                        f"🆔 {sale.get('sale_code', sale_id[:6].upper())}",
+                        f"🏷 نوع ملک: {details.get('sell_property_label') or details.get('sell_property_type') or '—'}",
+                        f"📍 منطقه: {details.get('sell_area') or '—'}",
+                        f"⏱ فوریت فروش: {details.get('sell_timing') or '—'}",
+                    ]
+            except Exception:
+                summary_lines = []
+        if client is not None:
+            await client.answer_callback_query(getattr(call, "id", ""))
+            summary = (f"مشاور انتخاب‌شده: {dict(advisors).get(advisor_id)}\n"
+                       + "\n".join(summary_lines)
+                       + "\nبرای ثبت تخصیص، تأیید کنید.")
+            markup = kb([[{"text": "تأیید تخصیص", "callback_data": f"ai_sale:{sale_id}:confirm:{advisor_id}"}],
+                         [{"text": "لغو", "callback_data": f"ai_sale:{sale_id}:cancel"}]])
+            message_id = getattr(message, "message_id", None)
+            if message_id is not None and hasattr(client, "edit_message_text"):
+                await client.edit_message_text(getattr(chat, "id"), message_id, summary, reply_markup=markup)
+            else:
+                await client.send_message(getattr(chat, "id"), summary, reply_markup=markup)
+        return True
+    from ai_chat.core.ai_chat_store import ChatStore
+    from core.central_customer import CentralCRM, CRMError
+    try:
+        crm = CentralCRM(ChatStore(database))
+        result = crm.assign_sale(sale_id, owner_id, advisor_id)
+    except CRMError:
+        result = None
+        if database:
+            try:
+                with CentralCRM(ChatStore(database)).transaction(write=False) as crm_db:
+                    current = crm_db.execute(
+                        "SELECT status,advisor_tenant_id FROM chat_central_sale_requests WHERE id=?", (sale_id,)
+                    ).fetchone()
+                if current and current[0] == "assigned" and current[1] == advisor_id:
+                    result = {"id": sale_id, "status": "assigned", "advisor_tenant_id": advisor_id, "duplicate": True}
+            except Exception:
+                result = None
+    except ValueError:
+        result = None
+    if client is not None:
+        if result:
+            advisor_name = dict(advisors).get(advisor_id, str(advisor_id))
+            delivered_to_advisor = False
+            if database:
+                from core.reporter import deliver_ai_chat_sale_to_advisor
+                delivered_to_advisor = await deliver_ai_chat_sale_to_advisor(
+                    sale_id=sale_id, advisor_id=advisor_id, database_path=database,
+                    text=f"پرونده فروش {sale_id[:6].upper()}\nمشاور منتخب: {advisor_name}")
+            status_text = (f"تخصیص داده شد به {advisor_name} | "
+                           f"{'تحویل شد' if delivered_to_advisor else 'تحویل نشده'}")
+            message_id = getattr(message, "message_id", None)
+            if message_id is not None and hasattr(client, "edit_message_text"):
+                await client.edit_message_text(getattr(chat, "id"), message_id, status_text)
+                return True
+            await client.answer_callback_query(getattr(call, "id", ""), text="تخصیص ثبت شد.")
+            await client.send_message(getattr(chat, "id"), status_text)
+        else:
+            await client.answer_callback_query(getattr(call, "id", ""), text="پرونده قبلاً تخصیص یافته یا قابل تخصیص نیست.")
+    return True
 
 
 async def _visit_callback(call, client, *, expected_reporter_id):
@@ -360,6 +500,8 @@ async def handle_update(update, client, *, expected_reporter_id: str | None = No
                 return data.get("status") != "ignored"
             finally:
                 access_db.close()
+        if await _sale_callback(callback, client, expected_reporter_id=expected_reporter_id):
+            return True
         return await _visit_callback(callback, client, expected_reporter_id=expected_reporter_id)
     message = getattr(update, "message", None) or update
     text = str(getattr(message, "text", "") or "").strip()

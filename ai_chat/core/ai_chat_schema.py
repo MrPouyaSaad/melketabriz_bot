@@ -11,7 +11,8 @@ MIGRATIONS = ("001_crm.sql", "002_service_ownership.sql", "003_report_outbox.sql
               "009_reporter_delivery_status.sql", "010_visit_report_routes.sql",
               "011_central_chat_contact.sql", "012_central_chat_state.sql",
               "013_central_visit_selection_groups.sql",               "014_chat_history_title.sql", "015_chat_messages.sql",
-              "016_chat_message_recovery.sql", "017_chat_messages_identity_fix.sql")
+              "016_chat_message_recovery.sql", "017_chat_messages_identity_fix.sql",
+              "018_central_sale_requests.sql")
 
 
 def migrate(path, *, target=3):

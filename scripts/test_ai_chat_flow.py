@@ -260,6 +260,15 @@ class FlowTests(unittest.TestCase):
 
     def test_combined_purchase_sale_keeps_two_linked_intents(self):
         state, _ = transition(new_state("conv"), ROUTES["buy_sell"], input_id="bs0")
+        self.assertEqual(state["current_step"], "sell_type")
+        self.assertIn("ملکی", _["text"])
+        for index, answer in enumerate(["آپارتمان", "آبرسان", "۵ میلیارد تومان", "۹۰ متر و پارکینگ", "تا یک ماه آینده"]):
+            if index == 1:
+                state = self.choose_region(state, "آبرسان", "bs-seller-area")
+                continue
+            state, _ = transition(state, answer, input_id=f"bs-seller-{index}")
+        self.assertEqual(state["current_step"], "motivation")
+        self.assertTrue(_["sale_registered"])
         for index, answer in enumerate(["سرمایه‌گذاری", "آپارتمان", "۱۵ میلیارد تومان"]):
             state, _ = transition(state, answer, input_id=f"bs{index+1}")
         state = self.choose_region(state, "ولیعصر", "bs-area")
@@ -268,15 +277,7 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(state["current_step"], "results")
         state, search = transition(state, "جست‌وجوی فایل‌ها", input_id="bs-search")
         self.assertTrue(search["search"])
-        state, next_prompt = transition(state, "ادامه ثبت فروش", input_id="bs-sell")
-        self.assertEqual(state["current_step"], "sell_type")
-        self.assertIn("ملکی", next_prompt["text"])
-        for index, answer in enumerate(["آپارتمان", "آبرسان", "۵ میلیارد تومان", "۹۰ متر و پارکینگ", "تا یک ماه آینده"]):
-            if index == 1:
-                state = self.choose_region(state, "آبرسان", "bs-seller-area")
-                continue
-            state, _ = transition(state, answer, input_id=f"bs-seller-{index}")
-        self.assertEqual(state["current_step"], "complete")
+
 
     def test_seven_results_page_as_three_three_one(self):
         records = list(range(7))

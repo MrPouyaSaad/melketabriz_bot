@@ -1176,5 +1176,97 @@ class AuthorizationContractTests(AuthTestBase):
             )
 
 
+class SuperadminSalesPanelTests(AuthTestBase):
+    """Sale files registered in AI Chat must be visible and assignable in the
+    superadmin panel (isolated SQLite; synthetic accounts only)."""
+
+    def test_superadmin_sales_section_assign_and_stage(self):
+        import sqlite3
+        from unittest.mock import patch
+        from cryptography.fernet import Fernet
+        from fastapi.testclient import TestClient as _TC
+        from ai_chat.web.ai_chat_app import app as chat_app
+        from ai_chat.web import ai_chat_routes as chat_routes
+        from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+        from ai_chat.core.ai_chat_store import ChatStore
+        from ai_chat.core.ai_chat_flow import new_state, transition, sale_request_payload, REGION_CONFIRM
+        from ai_chat.core.ai_chat_crm_data import CRMData
+        from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository
+        from core.central_customer import CentralCRM
+
+        chat_path = self.tmpdir / "chat-sales.sqlite3"
+        store = ChatStore(chat_path)
+        migrate(chat_path, target=len(MIGRATIONS))
+        crm = CentralCRM(store)
+        state = new_state("conv-sa")
+        answers = ["می‌خوام فروش انجام بدم", "آپارتمان مسکونی", "مناطق ممتاز", "رشدیه",
+                   REGION_CONFIRM, "4.5 میلیارد", "۱۲۵ متر دوخوابه", "فوری"]
+        for index, answer in enumerate(answers, 1):
+            state, _ = transition(state, answer, input_id=f"sa{index}")
+        payload = sale_request_payload(state)
+        with patch.object(chat_app.state, "ai_chat_public_owner", lambda row: True, create=True), \
+             patch.object(chat_routes, "store", return_value=store), \
+             patch.object(chat_routes, "AI_CHAT_CONTACT_ENCRYPTION_KEY", Fernet.generate_key().decode()), \
+             patch.object(chat_routes, "AI_CHAT_CONTACT_INDEX_KEY", secrets.token_urlsafe(32)), \
+             patch.dict(os.environ, {"ADVISOR24_CENTRAL_CHAT_ENABLED": "1",
+                                     "AI_CHAT_SCRIPTED_FLOW_ENABLED": "0"}):
+            with _TC(chat_app, headers={"X-AI-Chat": "1"}) as client:
+                client.get("/ai-chat/session")
+                token = client.cookies.get("advisor24_org_chat_session")
+                self.assertEqual(client.post("/ai-chat/contact",
+                                             json={"name": "فروشنده تست", "mobile": "09121230000"}).status_code, 200)
+                for purpose in ("advisor_share", "phone_contact", "viewing"):
+                    self.assertEqual(client.post("/ai-chat/organization/consent",
+                                                 json={"purpose": purpose, "version": "melketabriz-visit-v1",
+                                                       "grant": True}).status_code, 200)
+        sale = crm.save_sale_request(token, payload)
+        self.assertTrue(sale["qualified"])
+
+        env = {**self.env, "AI_CHAT_DB_PATH": str(chat_path)}
+        sa_app = create_app("superadmin", repository=self.repo, env=env)
+        subject = self.subject("advisor-1")
+        AdvisorRepository(self.engine).create({
+            "first_name": "مشاور", "last_name": "فروش", "mobile": "09120000000",
+            "username": "saleadv", "keycloak_subject": subject, "status": "active",
+            "created_by_subject": self.subject("manager-1"),
+            "created_at": 1700000000, "updated_at": 1700000000,
+        })
+        CRMData(self.engine, env=env).link_owner("advisor", subject, 7, 1700000000, arm_tenant_id=11)
+
+        client = self.client(sa_app, "nexus-k7.advisor24.ir")
+        self.perform_login(client, "super-1")
+        csrf = self.session_cookies(client)["aiccrm_superadmin_csrf"]
+        headers = {"X-CSRF-Token": csrf, "Origin": "https://nexus-k7.advisor24.ir"}
+
+        listing = client.get("/api/superadmin/sections/sales")
+        self.assertEqual(listing.status_code, 200, listing.text)
+        items = listing.json()["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["sale_id"], sale["id"])
+        self.assertEqual(items[0]["sale"]["sell_area"], "رشدیه")
+
+        assigned = client.post(f"/api/superadmin/sales/{sale['id']}/assign",
+                               json={"advisor_username": "saleadv"}, headers=headers)
+        self.assertEqual(assigned.status_code, 200, assigned.text)
+        with sqlite3.connect(chat_path) as db:
+            row = db.execute("SELECT status, advisor_tenant_id FROM chat_central_sale_requests WHERE id=?",
+                             (sale["id"],)).fetchone()
+        db.close()
+        self.assertEqual(row, ("assigned", 11))
+        # Repeating the same assignment is idempotent, not an error.
+        again = client.post(f"/api/superadmin/sales/{sale['id']}/assign",
+                            json={"advisor_username": "saleadv"}, headers=headers)
+        self.assertEqual(again.status_code, 200, again.text)
+
+        staged = client.post(f"/api/superadmin/sales/{sale['id']}/stage",
+                             json={"stage": "contacted"}, headers=headers)
+        self.assertEqual(staged.status_code, 200, staged.text)
+        bad = client.post(f"/api/superadmin/sales/{sale['id']}/stage",
+                          json={"stage": "not_a_stage"}, headers=headers)
+        self.assertEqual(bad.status_code, 400)
+        listing = client.get("/api/superadmin/sections/sales")
+        self.assertEqual(listing.json()["items"][0]["workflow_status"], "contacted")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

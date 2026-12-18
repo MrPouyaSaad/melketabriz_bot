@@ -3,6 +3,7 @@ import json
 import hashlib
 import os
 import re
+import sqlite3
 import time
 from uuid import uuid4
 
@@ -84,8 +85,255 @@ def summarize_visit_needs(payload):
     return summary
 
 
+SALE_WORKFLOW_STATUSES = (
+    "submitted",
+    "awaiting_acceptance",
+    "accepted",
+    "contact_pending",
+    "contacted",
+    "valuation_pending",
+    "valuation_done",
+    "legal_pending",
+    "price_pending",
+    "file_approval",
+    "published",
+    "marketing",
+    "negotiation",
+    "deal",
+    "seller_cancelled",
+    "sold_externally",
+    "suspended",
+)
+
+# Persian labels for the seller form categories. Mirrors
+# ai_chat.core.ai_chat_flow.SALE_PROPERTY_LABELS_FA; kept local so the CRM
+# write path never imports the chat flow.
+SALE_PROPERTY_LABELS_FA = {
+    "apartment": "آپارتمان مسکونی",
+    "house": "خانه و حیاط",
+    "land": "زمین مسکونی",
+    "old_property": "ملک کلنگی",
+    "villa_garden": "ویلا و باغ‌ویلا",
+    "shop": "مغازه و تجاری",
+    "office": "اداری و خدماتی",
+    "building": "ساختمان یکجا",
+    "garden_farm": "باغ و زمین کشاورزی",
+    "industrial": "صنعتی و سوله",
+    "presale": "پیش‌فروش و نیمه‌کاره",
+    "other": "سایر املاک",
+}
+# CRM workflow statuses (section 10 of the seller management spec).
+SALE_WORKFLOW_FA = {
+    "submitted": "درخواست فروش ثبت شده",
+    "awaiting_acceptance": "در انتظار پذیرش",
+    "accepted": "پذیرفته شده",
+    "contact_pending": "تماس برقرار نشده",
+    "contacted": "تماس موفق",
+    "valuation_pending": "در انتظار کارشناسی",
+    "valuation_done": "کارشناسی انجام شده",
+    "legal_pending": "در انتظار بررسی حقوقی",
+    "price_pending": "در انتظار توافق قیمت",
+    "file_approval": "در انتظار تأیید فایل",
+    "published": "تأیید و منتشر شده",
+    "marketing": "در حال بازاریابی",
+    "negotiation": "در مرحله مذاکره",
+    "deal": "معامله شده",
+    "seller_cancelled": "انصراف فروشنده",
+    "sold_externally": "فروخته شده خارج از مجموعه",
+    "suspended": "متوقف یا تعلیق شده",
+}
+SALE_REQUIREMENT_KEYS = (
+    "sell_property_type",
+    "sell_property_label",
+    "sell_area",
+    "sell_area_names",
+    "sell_price_min",
+    "sell_price_max",
+    "sell_price_unknown",
+    "sell_price_text",
+    "sell_specs",
+    "sell_specs_list",
+    "sell_timing",
+    "sell_budget_min",
+    "sell_budget_max",
+    "source_path",
+    "flow_conversation_id",
+)
+
+
+def sale_outbox_available(db):
+    return db.execute(
+        """
+        SELECT 1 FROM sqlite_master
+        WHERE type='table' AND name='chat_central_sale_outbox'
+        """
+    ).fetchone() is not None
+
+
+def sale_requests_available(db):
+    return db.execute(
+        """
+        SELECT 1 FROM sqlite_master
+        WHERE type='table' AND name='chat_central_sale_requests'
+        """
+    ).fetchone() is not None
+
+
+def _sale_text(value, limit=500):
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text[:limit] if text else None
+
+
+def _sale_amount(value):
+    if type(value) is int and value >= 0:
+        return value
+    return None
+
+
+def _sale_short_amount(amount):
+    """39,500,000,000 -> «۳۹٫۵ میلیارد تومان» for owner-facing reports."""
+    if not isinstance(amount, (int, float)) or amount <= 0:
+        return ""
+    trillion = amount / 1_000_000_000_000
+    billion = amount / 1_000_000_000
+
+    def _trim(number):
+        return f"{number:.2f}".rstrip("0").rstrip(".").replace(".", "٫")
+
+    if amount >= 1_000_000_000_000:
+        return f"{_trim(trillion)} تریلیون تومان"
+    if amount >= 1_000_000_000:
+        return f"{_trim(billion)} میلیارد تومان"
+    if amount >= 1_000_000:
+        return f"{_trim(amount / 1_000_000)} میلیون تومان"
+    return f"{amount:,} تومان"
+
+
+def format_sale_price_text(payload):
+    """Human readable asking price of a sale request snapshot (or None)."""
+    if not isinstance(payload, dict):
+        return None
+    low = _sale_amount(payload.get("sell_price_min"))
+    high = _sale_amount(payload.get("sell_price_max"))
+    if low is not None and high is not None:
+        if low == high:
+            return _sale_short_amount(low) or None
+        return f"{_sale_short_amount(low)} تا {_sale_short_amount(high)}"
+    if low is not None:
+        return f"از {_sale_short_amount(low)}"
+    if high is not None:
+        return f"تا {_sale_short_amount(high)}"
+    if payload.get("sell_price_unknown"):
+        return payload.get("sell_price_text") or "نیازمند کارشناسی قیمت"
+    budget_low = _sale_amount(payload.get("sell_budget_min"))
+    budget_high = _sale_amount(payload.get("sell_budget_max"))
+    if budget_low is not None and budget_high is not None:
+        return _sale_short_amount(budget_low) if budget_low == budget_high else (
+            f"{_sale_short_amount(budget_low)} تا {_sale_short_amount(budget_high)}")
+    if payload.get("sell_price_text"):
+        return payload.get("sell_price_text")
+    return None
+
+
+def normalize_sale_payload(payload):
+    """Keep only whitelisted, bounded sale-file fields for storage."""
+    if not isinstance(payload, dict):
+        raise CRMError("invalid_requirements")
+    clean = {}
+    property_type = _sale_text(payload.get("sell_property_type"), 64)
+    if not property_type or not re.fullmatch(r"[a-z_]{2,64}", property_type):
+        raise CRMError("invalid_requirements")
+    clean["sell_property_type"] = property_type
+    label = _sale_text(payload.get("sell_property_label"), 120)
+    if label:
+        clean["sell_property_label"] = label
+    area = _sale_text(payload.get("sell_area"), 120)
+    if area:
+        clean["sell_area"] = area
+    names = payload.get("sell_area_names")
+    if isinstance(names, list):
+        names = [_sale_text(name, 80) for name in names]
+        names = [name for name in names if name][:20]
+        if names:
+            clean["sell_area_names"] = names
+    low = _sale_amount(payload.get("sell_price_min"))
+    high = _sale_amount(payload.get("sell_price_max"))
+    if low is not None:
+        clean["sell_price_min"] = low
+    if high is not None:
+        clean["sell_price_max"] = high
+    if payload.get("sell_price_unknown") is True:
+        clean["sell_price_unknown"] = True
+    price_text = _sale_text(payload.get("sell_price_text"), 120)
+    if price_text:
+        clean["sell_price_text"] = price_text
+    specs = _sale_text(payload.get("sell_specs"), 600)
+    if specs:
+        clean["sell_specs"] = specs
+    specs_list = payload.get("sell_specs_list")
+    if isinstance(specs_list, list):
+        specs_list = list({_sale_text(item, 120) for item in specs_list})
+        specs_list = sorted(item for item in specs_list if item)[:12]
+        if specs_list:
+            clean["sell_specs_list"] = specs_list
+    timing = _sale_text(payload.get("sell_timing"), 80)
+    if timing:
+        clean["sell_timing"] = timing
+    budget_low = _sale_amount(payload.get("sell_budget_min"))
+    budget_high = _sale_amount(payload.get("sell_budget_max"))
+    if budget_low is not None:
+        clean["sell_budget_min"] = budget_low
+    if budget_high is not None:
+        clean["sell_budget_max"] = budget_high
+    source = _sale_text(payload.get("source_path"), 32)
+    if source:
+        clean["source_path"] = source
+    conversation = _sale_text(payload.get("flow_conversation_id"), 120)
+    if conversation:
+        clean["flow_conversation_id"] = conversation
+    return clean
+
+
+def summarize_sale_needs(payload):
+    """Minimum privacy-safe sale summary for owner-facing listings."""
+    if not isinstance(payload, dict):
+        return {}
+    return {
+        key: payload[key]
+        for key in SALE_REQUIREMENT_KEYS
+        if key in payload
+    }
+
+
 class CentralCRM(ChatCRM):
     def _conversation(self, db, token, workspace):
+        if workspace != CENTRAL_WORKSPACE or not central_available(db):
+            raise CRMError("conversation_unavailable")
+
+        row = db.execute(
+            """
+            SELECT c.*
+            FROM chat_conversations c
+            JOIN sessions s ON s.id=c.session_id
+            WHERE s.id=? AND s.expires>? AND c.workspace=?
+            """,
+            (
+                self.store.digest(token),
+                time.time(),
+                CENTRAL_WORKSPACE,
+            ),
+        ).fetchone()
+
+        if row is None:
+            raise CRMError("conversation_unavailable")
+
+        return row
+
+    def _conversation_any_owner(self, db, token, workspace):
+        """Like _conversation, but also accepts a conversation whose customer
+        is not linked yet (the session cookie is the only credential there)."""
         if workspace != CENTRAL_WORKSPACE or not central_available(db):
             raise CRMError("conversation_unavailable")
 
@@ -1246,14 +1494,19 @@ class CentralCRM(ChatCRM):
             db.executemany("INSERT INTO chat_central_visit_items VALUES (?,?,?,?,?)", [
                 (visit_id, conversation_id, row[0], row[1], row[2]) for row in selections
             ])
-            case = db.execute("SELECT requirements FROM chat_central_cases WHERE conversation_id=?", (conversation_id,)).fetchone()
+            case = db.execute("SELECT requirements,preferences FROM chat_central_cases WHERE conversation_id=?", (conversation_id,)).fetchone()
             requirements = case[0] if case else "{}"
-            if note:
+            flow = (json.loads(case[1] or "{}").get("flow_answers") or {}) if case else {}
+            timing = flow.get("timing") if flow.get("selected_path") in ("buy", "buy_sell") else None
+            if note or timing:
                 try:
                     parsed = json.loads(requirements)
                 except (TypeError, ValueError):
                     parsed = {}
-                parsed["visit_note"] = note.strip()[:500]
+                if timing:
+                    parsed["purchase_timing"] = timing
+                if note:
+                    parsed["visit_note"] = note.strip()[:500]
                 requirements = json.dumps(parsed, ensure_ascii=False)
             has_route = any(col[1] == "reporter_route" for col in db.execute("PRAGMA table_info(chat_central_visit_outbox)"))
             # Requests originating from the dedicated scripted AI Chat always
@@ -1895,12 +2148,477 @@ class CentralCRM(ChatCRM):
                 "previous_owner_id": previous_owner,
             }
 
-    def owner_contact(
-        self,
-        visit_id,
-        owner_id,
-        encryption_key,
-    ):
+
+    # -- sale requests (sell / buy_sell) ----------------------------------
+    def _sale_placement(self):
+        """Cross-database placement hook: ``{"store": ChatStore, "customer_id": str}``.
+
+        Set on the instance by callers whose platform database is not the AI
+        Chat store (e.g. the reporter bot worker). ``None`` means this CRM's
+        own store holds the conversation.
+        """
+        return getattr(self, "sale_placement", None)
+
+    def save_sale_request(self, token, payload, *, reporter_route="ai_chat"):
+        """Register (idempotent) one sale file for the conversation of this session.
+
+        The sale request, its outbox row and the CRM activity are written in
+        the same transaction. Repeating the call for the same conversation
+        updates the payload and never creates a second request or a second
+        report.
+
+        A conversation whose customer has not completed registration or the
+        consent package is stored as a sale request (pending_assignment) so
+        the panels still see the file, but its outbox row stays parked (the
+        attempt counter is at the maximum) until the customer qualifies; the
+        central registration path re-opens it through
+        :meth:`release_parked_sales`. The result carries ``qualified``.
+        """
+        clean = normalize_sale_payload(payload)
+        if reporter_route not in {"central", "ai_chat"}:
+            raise CRMError("invalid_reporter_route")
+        placement = self._sale_placement()
+        if placement is not None:
+            return self._save_sale_record(placement["store"], placement.get("customer_id"),
+                                          token, clean, reporter_route)
+        return self._save_sale_record(self.store, None, token, clean, reporter_route)
+
+    def _save_sale_record(self, store, forced_customer, token, clean, reporter_route):
+        with store.connect() as own_db:
+            own_db.row_factory = sqlite3.Row
+            own_db.execute("BEGIN IMMEDIATE")
+            return self._write_sale_record(own_db, store, forced_customer, token, clean, reporter_route)
+
+    def _write_sale_record(self, db, store, forced_customer, token, clean, reporter_route):
+        if forced_customer is None:
+            # Same-store mode: conversations created by the public chat may
+            # already have a linked customer, or still be anonymous (the
+            # customer_id column is NULL until the contact step).
+            conversation = self._conversation_any_owner(db, token, CENTRAL_WORKSPACE)
+            customer_id, conversation_id = conversation["customer_id"], conversation["id"]
+        else:
+            customer_id = forced_customer
+            row = db.execute(
+                "SELECT id FROM chat_conversations WHERE workspace=? AND session_id=? ORDER BY created_at DESC LIMIT 1",
+                (CENTRAL_WORKSPACE, store.digest(token)),
+            ).fetchone()
+            conversation_id = row["id"] if row else None
+        if not sale_requests_available(db) or not sale_outbox_available(db):
+            raise CRMError("migration_required")
+        qualified = bool(customer_id) and self._qualified(db, customer_id)
+        snapshot = json.dumps(clean, sort_keys=True, ensure_ascii=False)
+        now = time.time()
+        existing = None
+        if conversation_id:
+            existing = db.execute(
+                "SELECT id, status FROM chat_central_sale_requests WHERE conversation_id=?",
+                (conversation_id,),
+            ).fetchone()
+        if existing:
+            db.execute(
+                "UPDATE chat_central_sale_requests SET requirements=?, customer_id=?, updated_at=? WHERE id=?",
+                (snapshot, customer_id, now, existing["id"]),
+            )
+            db.execute("UPDATE chat_central_sale_outbox SET requirements=? WHERE sale_id=? AND status='pending'",
+                       (snapshot, existing["id"]))
+            if qualified:
+                self._unpark_sale_outbox(db, existing["id"], snapshot, now)
+            return {
+                "id": existing["id"],
+                "status": existing["status"],
+                "registered": True,
+                "duplicate": True,
+                "qualified": qualified,
+            }
+        sale_id = uuid4().hex
+        db.execute(
+            """
+            INSERT INTO chat_central_sale_requests(
+                id, workspace, conversation_id, customer_id, status,
+                advisor_tenant_id, workflow_status, requirements, created_at, updated_at
+            )
+            VALUES (?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                sale_id,
+                CENTRAL_WORKSPACE,
+                conversation_id or ("pending-" + sale_id),
+                customer_id,
+                "pending_assignment",
+                None,
+                "submitted",
+                snapshot,
+                now,
+                now,
+            ),
+        )
+        db.execute(
+            """
+            INSERT INTO chat_central_sale_outbox(
+                sale_id, requirements, status, attempts, next_attempt_at,
+                updated_at, reporter_route, last_error
+            )
+            VALUES (?,?,?,?,?,?,?,?)
+            """,
+            (
+                sale_id,
+                snapshot,
+                "pending",
+                0 if qualified else VISIT_REPORT_MAX_ATTEMPTS,
+                now,
+                now,
+                reporter_route,
+                None if qualified else "sale_not_qualified",
+            ),
+        )
+        self._activity(
+            db,
+            CENTRAL_WORKSPACE,
+            "customer" if qualified else "visitor",
+            "sale_request_submitted",
+            customer=customer_id,
+            conversation=conversation_id,
+            sale_id=sale_id,
+        )
+        return {
+            "id": sale_id,
+            "status": "pending_assignment",
+            "registered": True,
+            "duplicate": False,
+            "qualified": qualified,
+        }
+
+    def _unpark_sale_outbox(self, db, sale_id, snapshot, now):
+        """Re-open a parked sale outbox row once its customer is qualified."""
+        db.execute(
+            """
+            UPDATE chat_central_sale_outbox
+            SET requirements=?,
+                attempts=0,
+                status='pending',
+                next_attempt_at=?,
+                updated_at=?,
+                last_error=NULL
+            WHERE sale_id=?
+              AND attempts>=?
+              AND last_error='sale_not_qualified' AND status<>'sent'
+            """,
+            (snapshot, now, now, sale_id, VISIT_REPORT_MAX_ATTEMPTS),
+        )
+
+    def release_parked_sales(self, customer_id=None):
+        """Unpark sale requests whose customer has since become qualified."""
+        def _release(db):
+            if not sale_requests_available(db) or not sale_outbox_available(db):
+                return 0
+            clause = " AND s.customer_id=?" if customer_id else ""
+            params = (VISIT_REPORT_MAX_ATTEMPTS, customer_id) if customer_id else (VISIT_REPORT_MAX_ATTEMPTS,)
+            rows = db.execute(
+                "SELECT s.id, s.requirements, s.customer_id FROM chat_central_sale_requests s "
+                "JOIN chat_central_sale_outbox o ON o.sale_id=s.id "
+                "WHERE o.attempts>=? AND o.last_error='sale_not_qualified' AND o.status<>'sent'" + clause,
+                params,
+            ).fetchall()
+            released = 0
+            for row in rows:
+                if row["customer_id"] and self._qualified(db, row["customer_id"]):
+                    self._unpark_sale_outbox(db, row["id"], row["requirements"], time.time())
+                    released += 1
+            return released
+
+        placement = self._sale_placement()
+        if placement is None:
+            with self.transaction() as db:
+                if customer_id:
+                    # The anonymous until-now conversation: nothing linked yet.
+                    return 0
+                return _release(db)
+        if customer_id and customer_id != placement.get("customer_id"):
+            return 0
+        with placement["store"].connect() as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN IMMEDIATE")
+            return _release(db)
+
+    def claim_sale_report(self, *, now=None, reporter_route="central"):
+        now = time.time() if now is None else now
+        if reporter_route not in {"central", "ai_chat"}:
+            raise CRMError("invalid_reporter_route")
+        with self.transaction() as db:
+            if not sale_outbox_available(db):
+                return None
+            stale = now - VISIT_REPORT_LEASE_SECONDS
+            db.execute(
+                """
+                UPDATE chat_central_sale_outbox
+                SET status='failed',
+                    last_error='lease_expired_at_limit',
+                    lease_id=NULL,
+                    updated_at=?
+                WHERE status='processing'
+                  AND updated_at<=?
+                  AND attempts>=?
+                """,
+                (now, stale, VISIT_REPORT_MAX_ATTEMPTS),
+            )
+            row = db.execute(
+                """
+                SELECT *
+                FROM chat_central_sale_outbox
+                WHERE reporter_route=?
+                  AND attempts<?
+                  AND (
+                      (
+                          status IN ('pending','failed')
+                          AND next_attempt_at<=?
+                      )
+                      OR (
+                          status='processing'
+                          AND updated_at<=?
+                      )
+                  )
+                ORDER BY next_attempt_at,sale_id
+                LIMIT 1
+                """,
+                (reporter_route, VISIT_REPORT_MAX_ATTEMPTS, now, stale),
+            ).fetchone()
+            if row is None:
+                return None
+            lease = uuid4().hex
+            updated = db.execute(
+                """
+                UPDATE chat_central_sale_outbox
+                SET status='processing',
+                    lease_id=?,
+                    attempts=attempts+1,
+                    last_error=NULL,
+                    updated_at=?
+                WHERE sale_id=?
+                """,
+                (lease, now, row["sale_id"]),
+            ).rowcount
+            if not updated:
+                return None
+            return row["sale_id"], lease
+
+    def finish_sale_report(self, sale_id, lease, sent, *, error="delivery_not_confirmed", now=None):
+        now = time.time() if now is None else now
+        with self.transaction() as db:
+            row = db.execute(
+                """
+                SELECT attempts
+                FROM chat_central_sale_outbox
+                WHERE sale_id=?
+                  AND lease_id=?
+                  AND status='processing'
+                """,
+                (sale_id, lease),
+            ).fetchone()
+            if row is None:
+                raise CRMError("report_lease_lost")
+            status = "sent" if sent else "failed"
+            next_attempt = now if sent else now + report_retry_delay(row["attempts"])
+            db.execute(
+                """
+                UPDATE chat_central_sale_outbox
+                SET status=?,
+                    lease_id=NULL,
+                    next_attempt_at=?,
+                    updated_at=?,
+                    last_error=?
+                WHERE sale_id=?
+                """,
+                (
+                    status,
+                    next_attempt,
+                    now,
+                    None if sent else str(error or "delivery_not_confirmed")[:200],
+                    sale_id,
+                ),
+            )
+
+    def sale_requests(self, include_assignment=False):
+        with self.transaction(write=False) as db:
+            if not central_available(db):
+                raise CRMError("migration_required")
+            if not sale_requests_available(db):
+                raise CRMError("migration_required")
+            has_outbox = sale_outbox_available(db)
+            results = []
+            if has_outbox:
+                rows = db.execute(
+                    """
+                    SELECT
+                        s.id,
+                        s.conversation_id,
+                        s.customer_id,
+                        s.status,
+                        s.advisor_tenant_id,
+                        s.workflow_status,
+                        s.created_at,
+                        s.updated_at,
+                        s.requirements,
+                        o.status AS report_status,
+                        o.attempts AS report_attempts,
+                        o.last_error AS report_last_error
+                    FROM chat_central_sale_requests s
+                    LEFT JOIN chat_central_sale_outbox o ON o.sale_id=s.id
+                    ORDER BY s.created_at DESC
+                    LIMIT 200
+                    """
+                )
+            else:
+                rows = db.execute(
+                    """
+                    SELECT id, conversation_id, customer_id, status, advisor_tenant_id,
+                           workflow_status, created_at, updated_at, requirements,
+                           NULL AS report_status, NULL AS report_attempts,
+                           NULL AS report_last_error
+                    FROM chat_central_sale_requests
+                    ORDER BY created_at DESC
+                    LIMIT 200
+                    """
+                )
+            for row in rows:
+                item = dict(row)
+                if include_assignment:
+                    assignment = db.execute(
+                        "SELECT created_at,owner_id FROM chat_central_sale_assignments WHERE sale_id=?",
+                        (row["id"],),
+                    ).fetchone()
+                    if assignment:
+                        item["assigned_at"] = assignment["created_at"]
+                        item["assigned_by"] = assignment["owner_id"]
+                snapshot = item.pop("requirements", None)
+                customer = item.pop("customer_id", None)
+                item["customer_id"] = customer
+                item["sale_code"] = "SELL-" + str(item["id"] or "")[:6].upper()
+                item["report_retry_exhausted"] = (
+                    item["report_status"] == "failed"
+                    and (item["report_attempts"] or 0) >= VISIT_REPORT_MAX_ATTEMPTS
+                )
+                details = None
+                if snapshot and self._permission(db, customer, "advisor_share"):
+                    try:
+                        details = summarize_sale_needs(json.loads(snapshot))
+                    except (TypeError, ValueError):
+                        details = None
+                item["requirements_summary"] = details
+                results.append(item)
+            return results
+
+    def _sale_row(self, db, sale_id):
+        if not sale_requests_available(db):
+            raise CRMError("migration_required")
+        row = db.execute("SELECT * FROM chat_central_sale_requests WHERE id=?", (sale_id,)).fetchone()
+        if row is None:
+            raise CRMError("sale_not_found")
+        return row
+
+    def assign_sale(self, sale_id, owner_id, advisor_tenant_id):
+        """Caller must authenticate and authorize both platform identities."""
+        with self.transaction() as db:
+            if not central_available(db):
+                raise CRMError("migration_required")
+            row = self._sale_row(db, sale_id)
+            if (
+                row["status"] != "pending_assignment"
+                or not self._qualified(db, row["customer_id"])
+            ):
+                raise CRMError("sale_not_assignable")
+            db.execute(
+                "UPDATE chat_central_sale_requests SET status='assigned', advisor_tenant_id=?, updated_at=? WHERE id=?",
+                (advisor_tenant_id, time.time(), sale_id),
+            )
+            db.execute(
+                "INSERT INTO chat_central_sale_assignments(sale_id,owner_id,advisor_tenant_id,created_at) VALUES (?,?,?,?)",
+                (sale_id, owner_id, advisor_tenant_id, time.time()),
+            )
+            self._activity(
+                db,
+                CENTRAL_WORKSPACE,
+                f"owner:{owner_id}",
+                "sale_assigned",
+                customer=row["customer_id"],
+                sale_id=sale_id,
+                advisor_tenant_id=advisor_tenant_id,
+            )
+            return {
+                "id": sale_id,
+                "status": "assigned",
+                "advisor_tenant_id": advisor_tenant_id,
+            }
+
+    def reassign_sale(self, sale_id, owner_id, advisor_tenant_id):
+        """Move an already-assigned sale request to another advisor."""
+        with self.transaction() as db:
+            if not central_available(db):
+                raise CRMError("migration_required")
+            row = self._sale_row(db, sale_id)
+            if row["status"] != "assigned":
+                raise CRMError("sale_not_assignable")
+            previous = db.execute(
+                "SELECT owner_id FROM chat_central_sale_assignments WHERE sale_id=?",
+                (sale_id,),
+            ).fetchone()
+            previous_owner = previous[0] if previous else None
+            now = time.time()
+            db.execute(
+                "UPDATE chat_central_sale_requests SET advisor_tenant_id=?, updated_at=? WHERE id=?",
+                (advisor_tenant_id, now, sale_id),
+            )
+            if previous is not None:
+                db.execute(
+                    "UPDATE chat_central_sale_assignments SET owner_id=?, advisor_tenant_id=?, created_at=? WHERE sale_id=?",
+                    (owner_id, advisor_tenant_id, now, sale_id),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO chat_central_sale_assignments(sale_id,owner_id,advisor_tenant_id,created_at) VALUES (?,?,?,?)",
+                    (sale_id, owner_id, advisor_tenant_id, now),
+                )
+            self._activity(
+                db,
+                CENTRAL_WORKSPACE,
+                f"owner:{owner_id}",
+                "sale_reassigned",
+                customer=row["customer_id"],
+                sale_id=sale_id,
+                advisor_tenant_id=advisor_tenant_id,
+            )
+            return {
+                "id": sale_id,
+                "status": "assigned",
+                "advisor_tenant_id": advisor_tenant_id,
+                "reassigned": True,
+                "previous_owner_id": previous_owner,
+            }
+
+    def update_sale_status(self, sale_id, owner_id, workflow_status):
+        """Record the follow-up stage of a sale request (section 10 of the spec)."""
+        if workflow_status not in SALE_WORKFLOW_STATUSES:
+            raise CRMError("invalid_sale_status")
+        with self.transaction() as db:
+            if not central_available(db):
+                raise CRMError("migration_required")
+            row = self._sale_row(db, sale_id)
+            now = time.time()
+            db.execute(
+                "UPDATE chat_central_sale_requests SET workflow_status=?, updated_at=? WHERE id=?",
+                (workflow_status, now, sale_id),
+            )
+            self._activity(
+                db,
+                CENTRAL_WORKSPACE,
+                f"owner:{owner_id}",
+                "sale_status_changed",
+                customer=row["customer_id"],
+                sale_id=sale_id,
+                workflow_status=workflow_status,
+            )
+            return {"id": sale_id, "workflow_status": workflow_status, "updated_at": now}
+
+    def owner_contact(self, visit_id, owner_id, encryption_key):
         with self.transaction() as db:
             if not central_available(db):
                 raise CRMError("migration_required")

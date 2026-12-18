@@ -65,7 +65,7 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
         if not visit or not crm._qualified(db, visit["customer_id"]):
             return False
         needs = json.loads(visit["requirements"])
-        crm._requirements(needs)
+        crm._requirements({k: v for k, v in needs.items() if k not in ("purchase_timing", "visit_note")})
         created = datetime.fromtimestamp(visit["created_at"], timezone.utc).isoformat()
         visit_items = []
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -179,7 +179,8 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
     lines.append(f"🏠 *درخواست بازدید جدید* | {status_emoji} {status_fa}")
     lines.append("━━━━━━━━━━━━━━━━━━")
     lines.append(f"👤 *{customer_name}*")
-    lines.append(f"📞 {phone if include_contact else 'ثبت نشده'}")
+    if include_contact:
+        lines.append(f"📞 {phone}")
     if created_text:
         lines.append(f"🕒 ثبت: {created_text}")
     lines.append("")
@@ -189,6 +190,8 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
     lines.append(f"🔖 کد آگهی: {code_text} ({len(visit_items)} فایل)")
     lines.append("")
     lines.append(f"❤️ پسندیده: {liked_text}")
+    if needs.get("purchase_timing"):
+        lines.append(f"مهلت خرید مشتری: {needs['purchase_timing']}")
     lines.append(f"🗓️ زمان بازدید: {preferred}")
     if note_text != "—":
         lines.append(f"📝 توضیحات: {note_text}")
@@ -198,11 +201,11 @@ async def notify_visit_ready(visit_id, *, crm, source_bot_id, sessions, delivery
     lines.append(f"🔖 بازدید: `{visit_id}`")
     lines.append("")
     import os
-    panel_base = os.getenv("AI_CHAT_CRM_REPORTER_ADVISOR_BASE_URL", "https://orbit-c9.advisor24.ir").rstrip("/")
+    panel_base = os.getenv("AI_CHAT_CRM_REPORTER_MANAGER_BASE_URL", "https://axis-m4.advisor24.ir").rstrip("/")
     panel_url = f"{panel_base}/panel#visits"
     lines.append("دکمه‌های پیشنهادی:")
     lines.append(f"🔗 مشاهده در پنل → {panel_url}")
-    if phone and phone not in ("ثبت نشده", ""):
+    if include_contact and phone and phone not in ("ثبت نشده", ""):
         lines.append(f"📞 تماس با مشتری → tel:{phone}")
     if code_text and code_text != "—":
         first_code = codes[0] if codes else code_text
@@ -223,4 +226,145 @@ async def notify_ai_chat_visit_ready(visit_id, *, crm, source_bot_id, sessions):
 
     return await notify_visit_ready(
         visit_id, crm=crm, source_bot_id=source_bot_id, sessions=sessions,
+        delivery=dedicated_delivery, include_contact=True)
+
+
+async def notify_sale_ready(sale_id, *, crm, source_bot_id, sessions, delivery, include_contact=True):
+    """Send one validated sale file request to the verified owner as a chat card.
+
+    The card follows the "درخواست فروش ملک" message type: summary lines plus
+    inline buttons (accept & start follow-up / open conversation / open sale
+    file / assign to an advisor). Contact data is decrypted only here, in the
+    private delivery path, and only for a qualified customer.
+    """
+    from datetime import datetime, timezone, timedelta
+    import json
+    import os
+    from cryptography.fernet import Fernet, InvalidToken
+    from core.central_customer import (
+        SALE_PROPERTY_LABELS_FA, SALE_WORKFLOW_FA, format_sale_price_text,
+        sale_outbox_available, sale_requests_available,
+    )
+
+    if not source_bot_id:
+        return False
+    with sessions() as db:
+        org = db.get(Organization, ORG_ID)
+        owner = db.get(Owner, org.owner_id) if org and org.owner_id else None
+        tenant = db.scalar(select(Tenant).where(Tenant.bot_id == source_bot_id))
+        if (not owner or not owner.is_active or owner.role != "owner" or not tenant
+                or tenant.owner_id != owner.id or tenant.bot_type != "advisor"):
+            return False
+        owner_id, tenant_id = owner.id, tenant.id
+    with crm.transaction(write=False) as db:
+        if not sale_outbox_available(db) or not sale_requests_available(db):
+            return False
+        sale = db.execute("""
+            SELECT s.customer_id, s.conversation_id, s.status, s.workflow_status,
+                   s.created_at, s.advisor_tenant_id, o.requirements
+            FROM chat_central_sale_requests s
+            JOIN chat_central_sale_outbox o ON o.sale_id=s.id
+            WHERE s.id=?
+        """, (sale_id,)).fetchone()
+        if not sale or not crm._qualified(db, sale["customer_id"]):
+            return False
+        needs = json.loads(sale["requirements"] or "{}")
+        if not isinstance(needs, dict):
+            needs = {}
+        table_names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        customer_name = "ثبت نشده"
+        phone = "ثبت نشده"
+        name_key = os.getenv("AI_CHAT_CONTACT_ENCRYPTION_KEY", "").strip()
+        if name_key and "chat_customer_intake" in table_names:
+            name_row = db.execute(
+                "SELECT name_ciphertext FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
+                ("org:melketabriz", sale["customer_id"]),
+            ).fetchone()
+            if name_row and name_row[0]:
+                try:
+                    customer_name = Fernet(name_key.encode()).decrypt(name_row[0].encode()).decode()
+                except (ValueError, InvalidToken):
+                    customer_name = "ثبت نشده"
+        contact_key = (os.getenv("ADVISOR24_CENTRAL_CONTACT_KEY", "").strip()
+                       or name_key)
+        if contact_key and "chat_identities" in table_names:
+            identity = db.execute(
+                "SELECT contact_ciphertext FROM chat_identities WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
+                ("org:melketabriz", sale["customer_id"]),
+            ).fetchone()
+            if identity and identity[0]:
+                try:
+                    phone = Fernet(contact_key.encode()).decrypt(identity[0].encode()).decode()
+                except (ValueError, InvalidToken):
+                    phone = "ثبت نشده"
+    sale_code = "SELL-" + str(sale_id)[:6].upper()
+    property_label = (needs.get("sell_property_label")
+                      or SALE_PROPERTY_LABELS_FA.get(needs.get("sell_property_type", ""), "ثبت نشده"))
+    area_text = needs.get("sell_area") or "ثبت نشده"
+    price_text = format_sale_price_text(needs) or "ثبت نشده"
+    timing_text = needs.get("sell_timing") or "ثبت نشده"
+    specs_text = needs.get("sell_specs") or "—"
+    workflow_text = SALE_WORKFLOW_FA.get(sale["workflow_status"] or "submitted", "درخواست فروش ثبت شده")
+    try:
+        created_dt = datetime.fromtimestamp(sale["created_at"], timezone.utc).astimezone(timezone(timedelta(hours=3, minutes=30)))
+        created_text = created_dt.strftime("%Y/%m/%d %H:%M")
+    except Exception:
+        created_text = None
+    panel_base = os.getenv("AI_CHAT_CRM_REPORTER_MANAGER_BASE_URL", "https://axis-m4.advisor24.ir").rstrip("/")
+    panel_url = f"{panel_base}/panel#sales"
+    lines = [
+        f"🏠 *درخواست فروش ملک* | ⏳ {workflow_text}",
+        "━━━━━━━━━━━━━━━━━━",
+        "خرید و فروش هم‌زمان" if needs.get("source_path") == "buy_sell" else "فقط فروش",
+        f"🆔 شناسه درخواست: {sale_code}",
+        f"👤 *{customer_name}*",
+        f"📞 {phone if include_contact else 'ثبت نشده'}",
+        f"💰 قیمت مدنظر: *{price_text}*",
+        f"⏱ فوریت فروش: {timing_text}",
+        f"🏷 نوع ملک: {property_label}",
+        f"📍 منطقه: {area_text}",
+        "📝 مشخصات: " + specs_text,
+    ]
+    if created_text:
+        lines.append(f"🕒 ثبت: {created_text}")
+    lines += [
+        "",
+        "━━━━━━━━━━━━━━━━━━",
+        f"💬 گفت‌وگو: `{sale['conversation_id']}`",
+        f"📌 وضعیت: {workflow_text}",
+        "منبع: گفت‌وگوی هوشمند",
+        "",
+        "دکمه‌های پیشنهادی:",
+        f"🔗 مشاهده پرونده → {panel_url}",
+    ]
+    if include_contact and phone and phone not in ("ثبت نشده", ""):
+        lines.append(f"📞 تماس با مشتری → tel:{phone}")
+    text = "\n".join(lines)
+    callback_action = "accept" if (sale["workflow_status"] or "submitted") in {"submitted", "awaiting_acceptance", "contact_pending"} else "choose"
+    rows = []
+    if callback_action == "accept":
+        rows.append([{"text": "پذیرش و شروع پیگیری", "callback_data": f"ai_sale:{sale_id}:accept"}])
+    rows.append([
+        {"text": "مشاهده گفت‌وگو", "url": f"{panel_base}/panel#conversations"},
+        {"text": "مشاهده پرونده", "url": panel_url},
+    ])
+    rows.append([{"text": "تخصیص به مشاور" if sale["status"] != "assigned" else "تغییر مشاور",
+                  "callback_data": f"ai_sale:{sale_id}:choose"}])
+    reply_markup = {"inline_keyboard": rows}
+    return await delivery(tenant_id=tenant_id, expected_owner_id=owner_id,
+                          event_type="org.sale.ready", text=text,
+                          reply_markup=reply_markup,
+                          idempotency_key=f"org-sale-ready:{sale_id}")
+
+
+async def notify_ai_chat_sale_ready(sale_id, *, crm, source_bot_id, sessions):
+    """Render one sale file request through the dedicated AI Chat reporter only."""
+    from core.reporter import deliver_ai_chat_sale_report
+
+    async def dedicated_delivery(**kwargs):
+        return await deliver_ai_chat_sale_report(
+            sale_id=sale_id, text=kwargs["text"], reply_markup=kwargs.get("reply_markup"))
+
+    return await notify_sale_ready(
+        sale_id, crm=crm, source_bot_id=source_bot_id, sessions=sessions,
         delivery=dedicated_delivery, include_contact=True)

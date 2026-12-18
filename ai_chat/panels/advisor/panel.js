@@ -14,7 +14,7 @@ const PAGES=[
  ['customers','مشتریان من','lucide:users','اصلی',true],
  ['conversations','مکالمات AI','lucide:messages-square','اصلی',false],
  ['demands','تقاضاها','lucide:clipboard-list','عملیات',false],
- ['visits','بازدیدها','lucide:calendar-range','عملیات',true],
+ ['sales','فایل‌های فروش','lucide:house','عملیات',true],['visits','بازدیدها','lucide:calendar-range','عملیات',true],
  ['tasks','وظایف و پیگیری','lucide:check-square','عملیات',true],
  ['ads','آگهی‌ها','lucide:building-2','ابزار',false],
  ['report','گزارش من','lucide:pie-chart','ابزار',false],
@@ -55,7 +55,7 @@ async function loadDashboard(){
  $('ovNotes').innerHTML=(d.recent_notes||[]).length?d.recent_notes.map(noteRow).join(''):empty('هنوز یادداشتی ثبت نشده است.','از بخش «وظایف و پیگیری» اولین یادداشت یا نتیجه تماس را ثبت کنید.');
  if(!vd||vd.failed)return;
  const vitems=(vd&&vd.items)||[];
- $('ovVisits').innerHTML=vitems.length?vitems.slice(0,8).map(v=>`<div class="note-row"><span class="badge b-p">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#A1A1AA">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div style="font-size:12px;color:#A1A1AA;margin-top:4px">زمان هماهنگ‌شده: ${dtFa(v.scheduled_at)}${v.manager_note? ' · توضیحات مدیر: '+esc(v.manager_note):''}</div><div class="row" style="margin-top:6px"><button class="btn small" onclick="go('visits')">مشاهده جزئیات</button></div></div>`).join(''):empty('درخواست بازدیدی ثبت نشده است.','درخواست‌های ارجاع‌شده به شما اینجا دیده می‌شوند.');
+ $('ovVisits').innerHTML=vitems.length?vitems.slice(0,8).map(v=>`<div class="note-row"><span class="badge b-p">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#A1A1AA">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div>مهلت خرید مشتری: ${esc(v.purchase_timing||'ثبت نشده')}</div><div style="font-size:12px;color:#A1A1AA;margin-top:4px">زمان هماهنگ‌شده: ${dtFa(v.scheduled_at)}${v.manager_note? ' · توضیحات مدیر: '+esc(v.manager_note):''}</div><div class="row" style="margin-top:6px"><button class="btn small" onclick="go('visits')">مشاهده جزئیات</button></div></div>`).join(''):empty('درخواست بازدیدی ثبت نشده است.','درخواست‌های ارجاع‌شده به شما اینجا دیده می‌شوند.');
 }
 LOADERS.dashboard=loadDashboard;
 /* ---------- phase 9: my notifications center (own rows only) ---------- */
@@ -79,7 +79,7 @@ async function openMyCustomer(cid){
  if(!r.ok||!d.ok){el.innerHTML=empty('پروفایل مشتری اختصاص‌یافته در دسترس نیست.');return}
  const p=d.profile||{};
  const demands=(p.demand_requests||[]).map(x=>`<div class="note-row"><b>تقاضا</b> <span style="color:#71717A">${dtFa(x.created_at)}</span><div style="margin-top:6px;font-size:13px">${esc(reqText(x.requirements))}</div><div style="font-size:12px;color:#71717A;margin-top:4px">فایل مناسب: ${x.has_matching_files?fa((x.suggested_codes||[]).length)+' فایل':'— ندارد'}</div></div>`).join('')||empty('تقاضایی برای این مشتری ثبت نشده است.');
- const visits=(p.visits||[]).map(v=>`<div class="note-row"><b>درخواست بازدید</b> <span class="badge">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#71717A">${dtFa(v.created_at)}</span><div style="margin-top:4px" dir="ltr">${esc(v.property_code||'')}</div></div>`).join('')||empty('درخواست بازدیدی ثبت نشده است.');
+ const visits=(p.visits||[]).map(v=>`<div class="note-row"><b>درخواست بازدید</b> <span class="badge">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#71717A">${dtFa(v.created_at)}</span><div style="margin-top:4px" dir="ltr">${esc(v.property_code||'')}</div><div>مهلت خرید مشتری: ${esc(v.purchase_timing||'ثبت نشده')}</div></div>`).join('')||empty('درخواست بازدیدی ثبت نشده است.');
  const ads=p.suggested_ads||{};
  const adsHtml=`<div class="note-row"><b>آگهی‌های معرفی‌شده</b><div dir="ltr" style="margin-top:4px">${(ads.suggested||[]).map(a=>esc(a.code)).join('، ')||'—'}</div></div><div class="note-row"><b>آگهی‌های مشاهده‌شده</b><div dir="ltr" style="margin-top:4px">${(ads.seen||[]).map(a=>esc(a.code)+' ('+dtFa(a.at)+')').join('، ')||'—'}</div></div><div class="note-row"><b>آگهی‌های پسندیده‌شده</b><div dir="ltr" style="margin-top:4px">${(ads.liked||[]).map(a=>esc(a.code)).join('، ')||'—'}</div></div>`;
  el.innerHTML=`<div class="note-row"><button class="btn small ghost" onclick="LOADERS.customers()">بازگشت به فهرست</button> <b>مشتری من</b> <span dir="ltr">${esc(p.customer_id)}</span> <span class="badge ${p.phone_verified?'b-s':'b-f'}">موبایل تأییدشده: ${p.phone_verified?'بله':'خیر'}</span></div>${demands}<h3>آگهی‌ها</h3>${adsHtml}<h3>درخواست‌های بازدید</h3>${visits}${outcomeForm(p.customer_id)}${shareForm(p.customer_id)}`;
@@ -101,7 +101,8 @@ async function loadMyDemands(){const el=$('list-demands'); const {d}=await api('
  el.innerHTML=items.length?items.map(row).join(''):empty(d.source==='unavailable'?'منبع تقاضاها در دسترس نیست.':'تقاضای فعالی برای مشتریان من ثبت نشده است.');}
 LOADERS.demands=loadMyDemands;
 async function loadMyVisits(){const el=$('list-visits'); const {d}=await api('/api/advisor/sections/visits'); if(!d||d.failed)return; const items=filterRows('visits',d.items||[]);
- el.innerHTML=items.length?items.map(v=>`<div class="note-row"><span class="badge">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#71717A">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div style="font-size:12px;color:#71717A;margin-top:4px">زمان هماهنگ‌شده: ${dtFa(v.scheduled_at)}</div>${visitResultForm(v.customer_id||'')}</div>`).join(''):empty(d.source==='unavailable'?'منبع بازدیدها در دسترس نیست.':'درخواست بازدیدی برای مشتریان من ثبت نشده است.');}
+ el.innerHTML=items.length?items.map(v=>`<div class="note-row"><span class="badge">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#71717A">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div>مهلت خرید مشتری: ${esc(v.purchase_timing||'ثبت نشده')}</div><div style="font-size:12px;color:#71717A;margin-top:4px">زمان هماهنگ‌شده: ${dtFa(v.scheduled_at)}</div>${visitResultForm(v.customer_id||'')}</div>`).join(''):empty(d.source==='unavailable'?'منبع بازدیدها در دسترس نیست.':'درخواست بازدیدی برای مشتریان من ثبت نشده است.');}
+LOADERS.sales=()=>loadSales('advisor');
 LOADERS.visits=loadMyVisits;
 async function loadMyConvs(){const el=$('list-conversations'); const {d}=await api('/api/advisor/sections/conversations'); if(!d||d.failed)return; const items=filterRows('conversations',d.items||[]);
  el.innerHTML=items.length?items.map(c=>`<div class="note-row"><span dir="ltr">${esc(shortId(c.conversation_id))}</span> <span style="color:#71717A">${dtFa(c.created_at)}</span><div style="font-size:12px;color:#71717A;margin-top:4px">مشتری: <span dir="ltr">${esc(shortId(c.customer_id))}</span></div><div class="row" style="margin-top:6px"><button class="btn small" onclick="openMyConv('${esc(c.conversation_id)}')">تاریخچه مکالمه</button></div></div>`).join(''):empty(d.source==='unavailable'?'منبع مکالمات در دسترس نیست.':'مکالمه‌ای برای مشتریان من ثبت نشده است.');}

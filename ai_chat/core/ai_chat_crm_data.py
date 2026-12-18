@@ -567,12 +567,18 @@ class CRMData:
                                              "SELECT summary_json FROM chat_central_visit_items "
                                              "WHERE visit_id=? ORDER BY selected_at,property_code",
                                              (r["visit_id"],))]}
+        timing = {}
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='chat_central_visit_outbox'").fetchone():
+            timing = {r[0]: _loads(r[1], {}).get("purchase_timing") for r in db.execute(
+                "SELECT o.visit_id,o.requirements FROM chat_central_visit_outbox o "
+                "JOIN chat_central_visits v ON v.id=o.visit_id WHERE v.customer_id=?", (customer_id,))}
         for r in db.execute(
                 "SELECT id,conversation_id,property_code,status,advisor_tenant_id,created_at "
                 "FROM chat_central_visits WHERE workspace=? AND customer_id=? ORDER BY created_at DESC",
                 (_WS, customer_id)):
             g = groups.get(r["id"])
             out.append({
+                "purchase_timing": timing.get(r["id"]),
                 "visit_id": r["id"], "conversation_id": r["conversation_id"],
                 "property_code": r["property_code"], "status": r["status"],
                 "request_status": (g["status"] if g else r["status"]),
@@ -630,6 +636,42 @@ class CRMData:
             items.sort(key=lambda x: x["updated_at"] or 0, reverse=True)
             return {"ok": True, "source": "ai_chat", "items": items,
                     "without_files": [i for i in items if not i["has_matching_files"]]}
+        finally:
+            db.close()
+
+    def sale_requests(self, subject=None):
+        from core.central_customer import format_sale_price_text
+        link = self.arm_link_for("advisor", subject) if subject else None
+        tenant = link.get("arm_tenant_id") if link else None
+        if subject is not None and not tenant:
+            return {"ok": True, "items": []}
+        db = self._connect()
+        try:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='chat_central_sale_requests'").fetchone():
+                return {"ok": False, "source": "unavailable", "items": []}
+            items = []
+            for row in db.execute("""
+                SELECT s.id,s.customer_id,s.created_at,s.advisor_tenant_id,s.workflow_status,
+                       s.requirements,c.preferences,o.status AS delivery
+                FROM chat_central_sale_requests s
+                JOIN chat_consents a ON a.customer_id=s.customer_id AND a.workspace=s.workspace
+                    AND a.purpose='advisor_share' AND a.notice_version='melketabriz-visit-v1'
+                    AND a.withdrawn_at IS NULL
+                LEFT JOIN chat_central_cases c ON c.conversation_id=s.conversation_id
+                LEFT JOIN chat_central_sale_outbox o ON o.sale_id=s.id
+                WHERE s.workspace=? AND (? IS NULL OR s.advisor_tenant_id=?)
+                GROUP BY s.id ORDER BY s.created_at DESC
+            """, (_WS, tenant, tenant)):
+                item = dict(row)
+                item["sale_id"] = item.pop("id")
+                needs = _loads(item.pop("requirements"), {})
+                flow = _loads(item.pop("preferences"), {}).get("flow_answers") or {}
+                item["sale"] = needs
+                item["price"] = format_sale_price_text(needs)
+                if needs.get("source_path") == "buy_sell" and flow.get("selected_path") == "buy_sell":
+                    item["purchase"] = {k: flow.get(k) for k in ("property_type","area_name","area_names","budget_max","timing","motivation")}
+                items.append(item)
+            return {"ok": True, "items": items}
         finally:
             db.close()
 

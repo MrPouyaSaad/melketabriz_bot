@@ -122,6 +122,7 @@ FEATURE_RELEASE_MODULES = {
             "ai_chat/core/ai_chat_migrations/015_chat_messages.sql",
             "ai_chat/core/ai_chat_migrations/016_chat_message_recovery.sql",
             "ai_chat/core/ai_chat_migrations/017_chat_messages_identity_fix.sql",
+            "ai_chat/core/ai_chat_migrations/018_central_sale_requests.sql",
             "ai_chat/web/__init__.py",
             "ai_chat/web/ai_chat_app.py",
             "ai_chat/web/ai_chat_management.py",

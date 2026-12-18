@@ -62,6 +62,8 @@ KIND_LABELS = {
     "nofile_demand": "تقاضای بدون فایل مناسب",
     "overdue_followup": "پیگیری عقب‌افتاده",
     "visit_result": "نتیجه بازدید",
+    "new_sale": "درخواست فروش جدید",
+    "sale_assigned": "تخصیص درخواست فروش",
     "daily_report": "گزارش روزانه",
 }
 KINDS = tuple(KIND_LABELS)
@@ -312,6 +314,17 @@ def notify_visit_assigned(engine, advisor_subject: str, advisor_bale_id: str = "
                    section="visits", now=now)
 
 
+def notify_sale_assigned(engine, advisor_subject: str, advisor_bale_id: str = "",
+                         sale_id: str = "", now: int = 0) -> dict:
+    _bid = _confirmed_bale_id(engine, "advisor", advisor_subject) or advisor_bale_id
+    return enqueue(engine, kind="sale_assigned",
+                   dedupe_key="sale_assigned:%s:%s" % (sale_id, _hash(advisor_subject)[:16]),
+                   panel="advisor", subject=advisor_subject, bale_user_id=_bid,
+                   title="درخواست فروش به شما اختصاص داده شد",
+                   body="درخواست فروش فایل جدیدی به شما اختصاص داده شد. جزئیات در پنل شماست.",
+                   section="sales", now=now)
+
+
 def notify_visit_result(engine, now: int, note_id: int) -> dict:
     return enqueue(engine, kind="visit_result",
                    dedupe_key="visit_result:%s" % note_id,
@@ -330,7 +343,7 @@ def scan_events(engine, env, now: int, data=None, advisor_rows=None) -> dict:
     dicts (subject/username/bale_user_id) from AdvisorRepository.
     """
     ensure_schema(engine)
-    created = {"new_visit": 0, "nofile_demand": 0, "overdue_followup": 0, "daily_report": 0}
+    created = {"new_visit": 0, "nofile_demand": 0, "overdue_followup": 0, "new_sale": 0, "daily_report": 0}
     if data is None:
         return {"ok": True, "created": created}
     advisors = list(advisor_rows or [])
@@ -350,6 +363,21 @@ def scan_events(engine, env, now: int, data=None, advisor_rows=None) -> dict:
                     section="visits", now=now)
         if r.get("id") and not r.get("duplicate"):
             created["new_visit"] += 1
+
+    # New sale file requests (last 7 days so a first scan does not flood).
+    try:
+        sales = data.sale_requests().get("items", [])
+    except Exception:
+        sales = []
+    for sale in sales:
+        if (sale.get("created_at") or 0) < now - SCAN_WINDOW_SECONDS:
+            continue
+        r = enqueue(engine, kind="new_sale", dedupe_key="new_sale:%s" % sale.get("sale_id"),
+                    panel="manager", title="درخواست فروش جدید",
+                    body="فروشنده‌ای فایل فروش جدیدی ثبت کرده است. بررسی و تخصیص مشاور لازم است.",
+                    section="sales", now=now)
+        if r.get("id") and not r.get("duplicate"):
+            created["new_sale"] += 1
 
     # Demands without a matching file (one aggregate per day).
     try:
@@ -388,9 +416,10 @@ def scan_events(engine, env, now: int, data=None, advisor_rows=None) -> dict:
     if _past_daily_time(now, daily_time(engine, env)):
         try:
             rep = data.report()
-            body_m = ("مشتری یکتا: %s · تقاضا: %s · تقاضای بدون فایل: %s · بازدید امروز: %s"
+            body_m = ("مشتری یکتا: %s · تقاضا: %s · تقاضای بدون فایل: %s · بازدید امروز: %s · فروش امروز: %s"
                       % (rep.get("customers", 0), rep.get("demands", 0),
-                         rep.get("without_files", 0), rep.get("visits_today", 0)))
+                         rep.get("without_files", 0), rep.get("visits_today", 0),
+                         rep.get("sales_today", 0)))
             r = enqueue(engine, kind="daily_report", dedupe_key="daily_report:manager:%s" % _today_key(now),
                         panel="manager", title="گزارش روزانه عملکرد مجموعه", body=body_m,
                         section="reports", now=now)
@@ -401,8 +430,9 @@ def scan_events(engine, env, now: int, data=None, advisor_rows=None) -> dict:
                     my = data.report(subject=subj)
                 except Exception:
                     continue
-                body_a = ("مشتری اختصاص‌یافته: %s · تقاضا: %s · بازدید: %s"
-                          % (my.get("customers", 0), my.get("demands", 0), my.get("visits_total", 0)))
+                body_a = ("مشتری اختصاص‌یافته: %s · تقاضا: %s · بازدید: %s · فروش: %s"
+                          % (my.get("customers", 0), my.get("demands", 0), my.get("visits_total", 0),
+                             my.get("sales_total", 0)))
                 r = enqueue(engine, kind="daily_report",
                             dedupe_key="daily_report:advisor:%s:%s" % (_hash(subj)[:16], _today_key(now)),
                             panel="advisor", subject=subj, bale_user_id=_confirmed_bale_id(engine, "advisor", subj),

@@ -655,7 +655,7 @@ form.onsubmit=async e=>{{
                 counts["due_tasks"] = AdvisorWorkRepository(_eng).manager_followups(subjects, due_at=int(clock()))
             return {"ok": True, **counts, "recent_advisors": recent, "source": source}
 
-        _SECTIONS = {"conversations", "customers", "demands", "visits", "tasks", "ads", "campaigns", "reports", "ai"}
+        _SECTIONS = {"conversations", "customers", "demands", "sales", "visits", "tasks", "ads", "campaigns", "reports", "ai"}
 
         def _data():
             from ai_chat.core.ai_chat_crm_data import CRMData as _CD
@@ -676,6 +676,8 @@ form.onsubmit=async e=>{{
                 return data.customers(q=q)
             if name == "demands":
                 return data.demands()
+            if name == "sales":
+                return data.sale_requests()
             if name == "visits":
                 return data.visits()
             if name == "conversations":
@@ -744,6 +746,54 @@ form.onsubmit=async e=>{{
                 return {"ok": True, **result}
             except _DE as exc:
                 _raise_data(exc)
+
+        @app.post("/api/manager/sales/{sale_id}/assign")
+        async def manager_assign_sale(sale_id: str, request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "cases.refer"):
+                raise AuthError(403, "insufficient permission")
+            body = await _manager_json(request)
+            target = arepo.get_by_username(str(body.get("advisor_username") or ""))
+            if target is None or target.get("status") == "disabled" or not target.get("keycloak_subject") or target.get("created_by_subject") != context.subject:
+                raise AuthError(400, "advisor not found")
+            data = _data()
+            _link = data.arm_link_for("advisor", target["keycloak_subject"])
+            arm_owner = _link["arm_owner_id"] if _link else None
+            if arm_owner is None:
+                raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است. ابتدا در مدیریت مشاور، پیوند ARM را تکمیل کنید.")
+            tenant = _link.get("arm_tenant_id")
+            if not tenant:
+                raise AuthError(400, "شناسه میزکار مشاور ثبت نشده است.")
+            from ai_chat.core.ai_chat_store import ChatStore
+            from core.central_customer import CentralCRM
+            from ai_chat.core.ai_chat_crm import CRMError
+            crm = CentralCRM(ChatStore(data.db_path()))
+            try:
+                with crm.transaction(write=False) as db:
+                    row = crm._sale_row(db, sale_id)
+                assign = crm.reassign_sale if row["status"] == "assigned" else crm.assign_sale
+                if row["advisor_tenant_id"] != tenant:
+                    assign(sale_id, arm_owner, tenant)
+            except CRMError:
+                raise AuthError(409, "امکان تخصیص این فایل وجود ندارد.") from None
+            data.assign_customer(row["customer_id"], target["keycloak_subject"], target["username"], context.username, int(clock()))
+            _reporter_notify("sale_assigned", advisor_subject=target["keycloak_subject"],
+                             advisor_bale_id=target.get("bale_user_id") or "", sale_id=sale_id)
+            await _reporter_flush()
+            return {"ok": True}
+
+        @app.post("/api/manager/sales/{sale_id}/stage")
+        async def manager_sale_stage(sale_id: str, request: Request, context: SessionContext = Depends(csrf_session)):
+            if not can(context, "cases.refer"):
+                raise AuthError(403, "insufficient permission")
+            from ai_chat.core.ai_chat_store import ChatStore
+            from core.central_customer import CentralCRM
+            from ai_chat.core.ai_chat_crm import CRMError
+            body = await _manager_json(request)
+            try:
+                return CentralCRM(ChatStore(_data().db_path())).update_sale_status(
+                    sale_id, context.subject, body.get("stage"))
+            except CRMError:
+                raise AuthError(400, "مرحله یا فایل نامعتبر است.") from None
 
         @app.post("/api/manager/visits/{visit_id}/assign")
         async def manager_assign_visit(visit_id: str, request: Request, context: SessionContext = Depends(csrf_session)):
@@ -955,6 +1005,9 @@ form.onsubmit=async e=>{{
                 _now = int(clock())
                 if kind == "customer_assigned":
                     _nca(_eng, **kw, now=_now)
+                elif kind == "sale_assigned":
+                    from ai_chat.core.ai_chat_crm_reporter import notify_sale_assigned
+                    notify_sale_assigned(_eng, **kw, now=_now)
                 elif kind == "visit_assigned":
                     _nva(_eng, **kw, now=_now)
                 elif kind == "visit_result":
@@ -1252,7 +1305,7 @@ form.onsubmit=async e=>{{
                         counts[_k] = _ov.get(_k)
             return {"ok": True, **counts, "recent_notes": recent, "upcoming": upcoming, "source": source}
 
-        _ADV_SECTIONS = {"customers", "conversations", "demands", "visits", "ads", "report"}
+        _ADV_SECTIONS = {"customers", "conversations", "demands", "sales", "visits", "ads", "report"}
 
         def _adv_data():
             from ai_chat.core.ai_chat_crm_data import CRMData as _CD
@@ -1271,6 +1324,8 @@ form.onsubmit=async e=>{{
                 return data.conversations(subject=subj, q=q)
             if name == "demands":
                 return data.demands(subject=subj)
+            if name == "sales":
+                return data.sale_requests(subject=subj)
             if name == "visits":
                 return data.visits(subject=subj)
             if name == "ads":
@@ -2407,7 +2462,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                           "username": m.get("username") or "", "enabled": bool(m.get("enabled", True))} for m in managers],
         }
 
-    _SA_SECTIONS = {"customers", "demands", "visits", "conversations", "campaigns",
+    _SA_SECTIONS = {"customers", "demands", "sales", "visits", "conversations", "campaigns",
                     "properties", "followups", "alerts"}
 
     @app.get("/api/superadmin/sections/{name}")
@@ -2420,6 +2475,8 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                 raise AuthError(403, "insufficient permission")
             from ai_chat.core.ai_chat_crm_campaigns import CampaignService as _CS
             return _CS(_eng(), environment).list()
+        if name == "sales":
+            return _cc_data().sale_requests()
         snap = _cc_snap(request)
         if snap.get("source") != "ai_chat":
             return {"ok": True, "source": snap.get("source"), "items": []}
@@ -2837,6 +2894,85 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         _event(request, context, "security_settings_changed",
                {"action": "visit_reassigned" if _reassign else "visit_assigned",
                 "advisor": adv["username"]})
+        return {"ok": True, **result}
+
+    @app.post("/api/superadmin/sales/{sale_id}/assign")
+    async def superadmin_assign_sale(sale_id: str, request: Request,
+                                     context: SessionContext = _D(csrf_session)):
+        if not _can(context, "cases.refer"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        adv = _sa_advisor(str(body.get("advisor_username") or ""))
+        data = _cc_data()
+        _link = data.arm_link_for("advisor", adv["keycloak_subject"])
+        arm_owner = _link["arm_owner_id"] if _link else None
+        if arm_owner is None:
+            raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است. ابتدا در مدیریت مشاور، پیوند ARM را تکمیل کنید.")
+        arm_tenant = _link.get("arm_tenant_id")
+        if not arm_tenant or arm_tenant <= 0:
+            raise AuthError(400, "برای این مشاور شناسه میزکار (tenant) ثبت نشده است. در مدیریت مشاور، پیوند ARM را با شناسه میزکار تکمیل کنید.")
+        from ai_chat.core.ai_chat_store import ChatStore as _CS
+        from core.central_customer import CentralCRM as _CC
+        from ai_chat.core.ai_chat_crm import CRMError as _CE
+        import sqlite3 as _sq
+        _crm = _CC(_CS(data.db_path()))
+        _db = _sq.connect("file:%s?mode=ro" % data.db_path().replace(chr(92), "/"), uri=True)
+        try:
+            _row = _db.execute("SELECT customer_id, status, advisor_tenant_id FROM chat_central_sale_requests WHERE id=?", (sale_id,)).fetchone()
+        finally:
+            _db.close()
+        if _row is None:
+            raise AuthError(404, "sale not found")
+        _reassign = str(_row[1]) == "assigned"
+        try:
+            if _reassign:
+                if _row[2] == arm_tenant:
+                    result = {"id": sale_id, "status": "assigned", "advisor_tenant_id": arm_tenant, "duplicate": True}
+                else:
+                    result = _crm.reassign_sale(sale_id, arm_owner, arm_tenant)
+            else:
+                result = _crm.assign_sale(sale_id, arm_owner, arm_tenant)
+        except _CE as exc:
+            raise AuthError(400, str(exc)) from None
+        from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
+        try:
+            data.assign_customer(str(_row[0]), adv["keycloak_subject"], adv["username"],
+                                 context.username, int(clock()))
+        except _DE as exc:
+            _cc_raise(exc)
+        try:
+            data.record_assignment("sale", sale_id, adv["keycloak_subject"], adv["username"],
+                                   context.username, "reassign" if _reassign else "assign", int(clock()))
+        except Exception:
+            pass
+        try:
+            from ai_chat.core.ai_chat_crm_reporter import notify_sale_assigned as _nsa, flush_pending as _FP
+            _nsa(_eng(), advisor_subject=adv["keycloak_subject"],
+                 advisor_bale_id=adv.get("bale_user_id") or "", sale_id=sale_id, now=int(clock()))
+            await _FP(_eng(), environment, int(clock()))
+        except Exception:
+            pass
+        _event(request, context, "security_settings_changed",
+               {"action": "sale_reassigned" if _reassign else "sale_assigned",
+                "advisor": adv["username"]})
+        return {"ok": True, **result}
+
+    @app.post("/api/superadmin/sales/{sale_id}/stage")
+    async def superadmin_sale_stage(sale_id: str, request: Request,
+                                    context: SessionContext = _D(csrf_session)):
+        if not _can(context, "cases.refer"):
+            raise AuthError(403, "insufficient permission")
+        body = await _body(request)
+        from ai_chat.core.ai_chat_store import ChatStore as _CS
+        from core.central_customer import CentralCRM as _CC
+        from ai_chat.core.ai_chat_crm import CRMError as _CE
+        try:
+            result = _CC(_CS(_cc_data().db_path())).update_sale_status(
+                sale_id, context.subject, body.get("stage"))
+        except _CE:
+            raise AuthError(400, "مرحله یا فایل نامعتبر است.") from None
+        _event(request, context, "security_settings_changed",
+               {"action": "sale_stage_changed", "stage": str(body.get("stage") or "")})
         return {"ok": True, **result}
 
     @app.post("/api/superadmin/visits/{visit_id}/complete")

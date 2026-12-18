@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timezone, timedelta
 import os
 import hashlib
@@ -847,6 +848,12 @@ async def deliver_ai_chat_visit_to_advisor(*, visit_id: str, advisor_id: int,
             if not current:
                 return False
             tables={row[0] for row in crm_db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            timing_line = ""
+            if "chat_central_visit_outbox" in tables:
+                snapshot = crm_db.execute("SELECT requirements FROM chat_central_visit_outbox WHERE visit_id=?", (visit_id,)).fetchone()
+                timing = json.loads(snapshot[0] or "{}").get("purchase_timing") if snapshot else None
+                if timing:
+                    timing_line = f"مهلت خرید مشتری: {timing}\n"
             if "chat_central_visit_items" in tables:
                 items=[json.loads(row[0]) for row in crm_db.execute(
                     "SELECT summary_json FROM chat_central_visit_items WHERE visit_id=? ORDER BY selected_at,property_code",(visit_id,)).fetchall()]
@@ -862,9 +869,10 @@ async def deliver_ai_chat_visit_to_advisor(*, visit_id: str, advisor_id: int,
         return False
     with session_scope() as db:
         reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
-        advisor = db.scalar(select(AIChatAdvisor).where(
-            AIChatAdvisor.id == advisor_id, AIChatAdvisor.status == "verified",
-            AIChatAdvisor.bale_chat_id.is_not(None)))
+        advisors = db.scalars(select(AIChatAdvisor).where(
+            AIChatAdvisor.tenant_id == advisor_id, AIChatAdvisor.organization_id == "melketabriz",
+            AIChatAdvisor.status == "verified", AIChatAdvisor.bale_chat_id.is_not(None)).limit(2)).all()
+        advisor = advisors[0] if len(advisors) == 1 else None
         if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
                 or not reporter.token_ciphertext or not advisor or not current
                 or current[0] != "assigned" or current[1] != advisor.tenant_id):
@@ -884,7 +892,7 @@ async def deliver_ai_chat_visit_to_advisor(*, visit_id: str, advisor_id: int,
                f"{item.get('space_text') or item.get('space') or 'متراژ ثبت نشده'} — {item.get('price_text') or item.get('price') or 'قیمت ثبت نشده'}"
                for index,item in enumerate(items,1)]
         text=("سلام 🌷\n\nیک درخواست بازدید جدید از طرف ملک تبریز به شما تخصیص داده شد.\n\n"
-              f"مشتری: {customer_name}\nشماره تماس مجاز: {phone}\n\nفایل‌های مورد درخواست:\n"+"\n".join(lines)+"\n\nلطفاً برای هماهنگی بازدید اقدام کنید. 🤝")
+              f"{timing_line}مشتری: {customer_name}\nشماره تماس مجاز: {phone}\n\nفایل‌های مورد درخواست:\n"+"\n".join(lines)+"\n\nلطفاً برای هماهنگی بازدید اقدام کنید. 🤝")
         key = f"ai-chat-visit-advisor:{visit_id}:{advisor_id}"
         previous = db.scalar(select(ReporterDeliveryLog).where(ReporterDeliveryLog.idempotency_key == key))
         if previous and previous.status == "delivered":
@@ -896,6 +904,247 @@ async def deliver_ai_chat_visit_to_advisor(*, visit_id: str, advisor_id: int,
         if previous is None:
             previous = ReporterDeliveryLog(reporter_id=reporter.id, tenant_id=advisor.tenant_id,
                 bale_owner_id=advisor.bale_user_id, event_type="ai_chat.visit.advisor",
+                status="sending", payload_text=text, attempts=1, idempotency_key=key)
+            db.add(previous)
+        else:
+            previous.status, previous.payload_text = "sending", text
+            previous.attempts = (previous.attempts or 0) + 1
+        db.flush()
+        log_id, destination = previous.id, advisor.bale_chat_id
+    client = None
+    try:
+        client = default_client_factory(token)
+        await client.send_message(destination, text)
+    except Exception:
+        with session_scope() as db:
+            row = db.get(ReporterDeliveryLog, log_id)
+            if row:
+                row.status, row.error = "failed", "advisor_delivery_failed"
+        return False
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+    with session_scope() as db:
+        row = db.get(ReporterDeliveryLog, log_id)
+        if row:
+            row.status, row.delivered_at = "delivered", utcnow()
+    return True
+
+
+async def deliver_ai_chat_sale_report(*, sale_id: str, text: str, reply_markup=None) -> bool:
+    """Deliver a sale-file report only through the dedicated AI Chat reporter.
+
+    Mirrors :func:`deliver_ai_chat_visit_report`: the assistant/central reporter
+    is never a fallback, every verified private admin gets their own
+    idempotency record (so a sale report is sent once per admin), and a revoked
+    destination is rechecked before I/O.
+    """
+    if os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED", "").lower() not in {"1", "true", "yes", "on"}:
+        return False
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        if reporter is not None:
+            from . import reporter_control as _rc
+            if not _rc.report_type_enabled(db, reporter, "ai_chat.sale.ready"):
+                return False
+        admins = db.scalars(select(AIChatReporterAdmin).where(
+            AIChatReporterAdmin.reporter_id == (reporter.id if reporter else -1),
+            AIChatReporterAdmin.status == "verified",
+            AIChatReporterAdmin.bale_chat_id.is_not(None),
+        ).order_by(AIChatReporterAdmin.id)).all()
+        if reporter is not None:
+            try:
+                from . import reporter_control as _rc2
+                allowed = _rc2.allowed_admin_bale_ids(db, reporter, "ai_chat.sale.ready")
+                if allowed is not None:
+                    admins = [row for row in admins if str(row.bale_user_id or "") in allowed]
+            except Exception:
+                pass
+        if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
+                or not reporter.token_ciphertext or not admins):
+            record_log(
+                level="WARNING", category="reporter.delivery", bot_id="__reporter__",
+                message="ai_chat sale delivery skipped: ai_chat reporter bot or verified admin not configured",
+            )
+            return False
+        try:
+            token = decrypt_ai_chat_reporter_token(reporter.token_ciphertext)
+        except Exception:
+            return False
+        reporter_id = reporter.id
+        work = []
+        for admin in admins:
+            key = f"ai-chat-sale:{sale_id}:admin:{admin.id}"
+            previous = db.scalar(select(ReporterDeliveryLog).where(ReporterDeliveryLog.idempotency_key == key))
+            if previous and previous.status == "delivered":
+                continue
+            if previous is None:
+                previous = ReporterDeliveryLog(reporter_id=reporter.id, tenant_id=None,
+                    bale_owner_id=admin.bale_user_id, event_type="ai_chat.sale.ready",
+                    status="sending", payload_text=text, attempts=1, idempotency_key=key)
+                db.add(previous)
+            else:
+                previous.status, previous.payload_text = "sending", text
+                previous.attempts = (previous.attempts or 0) + 1
+            work.append((previous, admin.bale_chat_id))
+        admin_by_destination = {admin.bale_chat_id: admin.id for admin in admins}
+        db.flush()
+        work = [(previous.id, destination) for previous, destination in work]
+    if not work:
+        return True
+    sent = False
+    client = None
+    try:
+        client = default_client_factory(token)
+        for log_id, destination in work:
+            with session_scope() as db:
+                row = db.get(AIChatReporterAdmin, admin_by_destination.get(destination, -1))
+                if not row or row.status != "verified" or row.bale_chat_id != destination:
+                    continue
+            try:
+                await client.send_message(destination, text, reply_markup=reply_markup)
+            except Exception:
+                if log_id:
+                    with session_scope() as db:
+                        log = db.get(ReporterDeliveryLog, log_id)
+                        if log:
+                            log.status, log.error = "failed", "delivery_failed"
+                continue
+            if log_id:
+                with session_scope() as db:
+                    log = db.get(ReporterDeliveryLog, log_id)
+                    if log:
+                        log.status, log.delivered_at = "delivered", utcnow()
+                    reporter_row = db.get(ReporterBot, reporter_id)
+                    if reporter_row:
+                        reporter_row.last_delivery_status = "delivered"
+                        reporter_row.last_delivery_at = utcnow()
+                        reporter_row.last_contact_at = utcnow()
+                        reporter_row.last_error = ""
+                    try:
+                        legacy_id = admin_by_destination.get(destination)
+                        legacy_admin = db.get(AIChatReporterAdmin, legacy_id) if legacy_id else None
+                        if legacy_admin:
+                            admin_row = db.scalar(select(ReporterAdmin).where(
+                                ReporterAdmin.reporter_id == reporter_id,
+                                ReporterAdmin.bale_user_id == str(legacy_admin.bale_user_id),
+                            ))
+                            if admin_row:
+                                admin_row.last_success_at = utcnow()
+                                admin_row.last_error = None
+                    except Exception:
+                        pass
+            sent = True
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+    return sent
+
+
+async def deliver_ai_chat_sale_to_advisor(*, sale_id: str, advisor_id: int,
+                                          database_path: str, text: str = "") -> bool:
+    """Deliver one already-assigned sale file to the selected verified advisor only."""
+    if os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED", "").lower() not in {"1", "true", "yes", "on"}:
+        return False
+    import sqlite3
+    try:
+        with sqlite3.connect(database_path) as crm_db:
+            crm_db.row_factory = sqlite3.Row
+            current = crm_db.execute(
+                "SELECT status, advisor_tenant_id, customer_id, conversation_id, workflow_status, requirements "
+                "FROM chat_central_sale_requests WHERE id=?", (sale_id,)
+            ).fetchone()
+            if not current:
+                return False
+            tables = {row[0] for row in crm_db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            intake = crm_db.execute("SELECT name_ciphertext FROM chat_customer_intake WHERE workspace=? AND customer_id=?",
+                                    ("org:melketabriz", current["customer_id"])).fetchone() if "chat_customer_intake" in tables else None
+            phone_row = crm_db.execute("SELECT contact_ciphertext FROM chat_identities WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
+                                       ("org:melketabriz", current["customer_id"])).fetchone() if "chat_identities" in tables else None
+            phone_consent = bool(crm_db.execute("SELECT 1 FROM chat_consents WHERE workspace=? AND customer_id=? AND purpose='phone_contact' AND withdrawn_at IS NULL",
+                                                ("org:melketabriz", current["customer_id"])).fetchone()) if "chat_consents" in tables else False
+    except Exception:
+        return False
+    try:
+        needs = json.loads(current["requirements"] or "{}")
+    except (TypeError, ValueError):
+        needs = {}
+    with session_scope() as db:
+        reporter = db.scalar(select(ReporterBot).where(ReporterBot.singleton_key == "ai_chat"))
+        advisors = db.scalars(select(AIChatAdvisor).where(
+            AIChatAdvisor.tenant_id == advisor_id, AIChatAdvisor.organization_id == "melketabriz",
+            AIChatAdvisor.status == "verified", AIChatAdvisor.bale_chat_id.is_not(None)).limit(2)).all()
+        advisor = advisors[0] if len(advisors) == 1 else None
+        if (not reporter or reporter.status != "active" or reporter.connection_status != "verified"
+                or not reporter.token_ciphertext or not advisor or not current
+                or current[0] != "assigned" or current[1] != advisor.tenant_id):
+            return False
+        from . import reporter_control
+        if not reporter_control.report_type_enabled(db, reporter, "ai_chat.sale.advisor"):
+            return False
+        from cryptography.fernet import Fernet, InvalidToken
+        customer_name = "ثبت نشده"
+        name_key = os.getenv("AI_CHAT_CONTACT_ENCRYPTION_KEY", "").strip()
+        if intake and intake[0] and name_key:
+            try:
+                customer_name = Fernet(name_key.encode()).decrypt(intake[0].encode()).decode()
+            except (ValueError, InvalidToken):
+                pass
+        phone = "ثبت نشده"
+        contact_key = (os.getenv("ADVISOR24_CENTRAL_CONTACT_KEY", "").strip()
+                       or os.getenv("AI_CHAT_CONTACT_ENCRYPTION_KEY", "").strip())
+        if phone_consent and phone_row and phone_row[0] and contact_key:
+            try:
+                phone = Fernet(contact_key.encode()).decrypt(phone_row[0].encode()).decode()
+            except (ValueError, InvalidToken):
+                pass
+        from .central_customer import SALE_PROPERTY_LABELS_FA, SALE_WORKFLOW_FA
+        from .central_customer import format_sale_price_text
+        property_label = (needs.get("sell_property_label")
+                          or SALE_PROPERTY_LABELS_FA.get(needs.get("sell_property_type", ""), "ثبت نشده"))
+        area_text = needs.get("sell_area") or "ثبت نشده"
+        price_text = format_sale_price_text(needs) or "ثبت نشده"
+        timing = needs.get("sell_timing") or "ثبت نشده"
+        specs = needs.get("sell_specs") or "ثبت نشده"
+        code = "SELL-" + str(sale_id)[:6].upper()
+        workflow_text = SALE_WORKFLOW_FA.get(current["workflow_status"] or "submitted", "درخواست فروش ثبت شده")
+        lines = [
+            "سلام 🌷",
+            "",
+            "یک درخواست فروش جدید از طرف ملک تبریز به شما تخصیص داده شد.",
+            "",
+            f"🆔 شناسه درخواست: {code}",
+            f"🏷 نوع ملک: {property_label}",
+            f"📍 منطقه: {area_text}",
+            f"💰 قیمت مدنظر: {price_text}",
+            "خرید و فروش هم‌زمان" if needs.get("source_path") == "buy_sell" else "فقط فروش",
+            f"⏱ فوریت فروش: {timing}",
+            f"📝 توضیحات: {specs}",
+            f"📌 وضعیت: {workflow_text}",
+            "",
+            f"👤 نام فروشنده: {customer_name}",
+            f"📞 شماره تماس مجاز: {phone}",
+            "",
+            "لطفاً برای پیگیری و هماهنگی با فروشنده اقدام کنید. 🤝",
+        ]
+        text = "\n".join(lines)
+        key = f"ai-chat-sale-advisor:{sale_id}:{advisor_id}"
+        previous = db.scalar(select(ReporterDeliveryLog).where(ReporterDeliveryLog.idempotency_key == key))
+        if previous and previous.status == "delivered":
+            return True
+        try:
+            token = decrypt_ai_chat_reporter_token(reporter.token_ciphertext)
+        except Exception:
+            return False
+        if previous is None:
+            previous = ReporterDeliveryLog(reporter_id=reporter.id, tenant_id=advisor.tenant_id,
+                bale_owner_id=advisor.bale_user_id, event_type="ai_chat.sale.advisor",
                 status="sending", payload_text=text, attempts=1, idempotency_key=key)
             db.add(previous)
         else:

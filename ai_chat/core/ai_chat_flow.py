@@ -34,6 +34,32 @@ PROPERTY_TYPES = {
     "آپارتمان": "apartment", "خانه ویلایی": "house", "زمین و کلنگی": "land",
     "تجاری و اداری": "commercial", "سایر موارد": "other",
 }
+# Seller-facing file categories (section 1 of the comprehensive seller
+# management spec). Values stay inside the canonical PROPERTY_TYPES set so
+# every downstream consumer (cards, campaigns, reports) keeps one vocabulary.
+SELL_PROPERTY_TYPES = {
+    "آپارتمان مسکونی": "apartment",
+    "خانه و حیاط": "house",
+    "زمین مسکونی": "land",
+    "ملک کلنگی": "old_property",
+    "ویلا و باغ‌ویلا": "villa_garden",
+    "مغازه و تجاری": "shop",
+    "اداری و خدماتی": "office",
+    "ساختمان یکجا": "building",
+    "باغ و زمین کشاورزی": "garden_farm",
+    "صنعتی و سوله": "industrial",
+    "پیش‌فروش و نیمه‌کاره": "presale",
+    "سایر املاک": "other",
+}
+# The twelve seller form categories as (persisted type -> Persian label). Kept
+# next to the option map so panels and the reporter bot render the same words.
+SALE_PROPERTY_LABELS_FA = {code: label for label, code in SELL_PROPERTY_TYPES.items()}
+# Accepted seller answers: the twelve seller labels plus the older buyer
+# vocabulary, each mapped to its persisted type code.
+SELL_TYPE_OPTIONS = {label: code for label, code in SELL_PROPERTY_TYPES.items()}
+SELL_TYPE_OPTIONS.update(PROPERTY_TYPES)
+# code -> Persian label (used when building the persisted sale request).
+SELL_PROPERTY_LABELS = dict(SALE_PROPERTY_LABELS_FA)
 PURCHASE = ["motivation", "property_type", "budget", "area", "timing", "results"]
 REGION_CATEGORIES = {
     "مناطق ممتاز": ["الهی‌پرست", "ولیعصر", "ائل‌گلی", "فردوس", "۳۵ متری سینا", "رشدیه"],
@@ -222,11 +248,11 @@ PROMPTS = {
     "budget": ("عالیه! 🤍\nحالا بگو حدوداً چقدر برای خرید در نظر گرفتی؟ مثلاً: ۱۰ میلیارد تومان", ["هنوز مشخص نیست"]),
     "area": ("حالا از کدام دسته مناطق تبریز انتخاب می‌کنی؟ می‌توانی از چند دسته، چند منطقه انتخاب کنی.", list(REGION_CATEGORIES) + [REGION_NO_LIMIT]),
     "timing": ("یه سؤال کوچیک دیگه! 🌷\nبرای خرید چه زمانی رو در نظر گرفتی؟", ["هرچه زودتر", "تا یک ماه آینده", "تا سه ماه آینده", "فعلاً دارم بررسی می‌کنم"]),
-    "sell_type": ("چه ملکی رو برای فروش در نظر داری؟", list(PROPERTY_TYPES)),
+    "sell_type": ("چه ملکی رو برای فروش در نظر داری؟", list(SELL_PROPERTY_TYPES)),
     "sell_area": ("ملک در کدام منطقه یا محله است؟", list(REGION_CATEGORIES) + [REGION_NO_LIMIT]),
-    "sell_price": ("حدود قیمت مدنظرت چقدر است؟ مبلغ را با تومان یا واحد میلیارد/میلیون بگو.", []),
-    "sell_specs": ("متراژ و مشخصات مهم ملک را بگو.", []),
-    "sell_timing": ("چه زمانی برای فروش در نظر داری؟", ["هرچه زودتر", "تا یک ماه آینده", "تا سه ماه آینده"]),
+    "sell_price": ("حدود قیمت مدنظرت چقدر است؟ مبلغ را با تومان یا واحد میلیارد/میلیون بگو.", ["هنوز مشخص نیست", "کارشناسی می‌خواهم"]),
+    "sell_specs": ("متراژ و مشخصات مهم ملک را بگو؛ مثلاً متراژ، تعداد خواب، سال ساخت، پارکینگ، انباری و آسانسور.", ["نمی‌دانم"]),
+    "sell_timing": ("چه زمانی برای فروش در نظر داری؟ با انتخاب زمان، ثبت فایل، اشتراک اطلاعات و شماره با مشاور، تماس تلفنی و هماهنگی بازدید را تأیید می‌کنی.", ["هرچه زودتر", "تا یک ماه آینده", "تا سه ماه آینده", "عجله‌ای ندارم"]),
     "rent_budget": ("حداکثر اجاره ماهانه یا مبلغ رهن مدنظرت چقدر است؟", ["رهن کامل", "هنوز مشخص نیست"]),
     "rent_specs": ("متراژ، تعداد اتاق و امکانات ضروری را بگو.", []),
     "rent_timing": ("از چه زمانی برای اجاره نیاز داری؟", ["هرچه زودتر", "تا یک ماه آینده", "تا سه ماه آینده"]),
@@ -238,7 +264,7 @@ PROMPTS = {
 }
 PATH_STEPS = {
     "buy": PURCHASE,
-    "buy_sell": PURCHASE[:-1] + ["results", "sell_type", "sell_area", "sell_price", "sell_specs", "sell_timing", "complete"],
+    "buy_sell": ["sell_type", "sell_area", "sell_price", "sell_specs", "sell_timing"] + PURCHASE,
     "sell": ["sell_type", "sell_area", "sell_price", "sell_specs", "sell_timing", "complete"],
     "rent": ["property_type", "area", "rent_budget", "rent_specs", "rent_timing", "results"],
     "rent_out": ["owner_rent", "owner_area", "owner_specs", "owner_price", "owner_timing", "complete"],
@@ -334,6 +360,11 @@ def prompt_for(step):
         return ("خیلی ممنون از اطلاعاتت. 🤍\nمشخصاتت ثبت شد تا همکاران ملک تبریز برای بررسی و ادامه کار راهنماییت کنن. 🤝", ["درخواست راهنمایی مشاور"])
     return PROMPTS[step]
 
+SALE_SUBMITTED_TEXT = (
+    "اطلاعات فایل فروشت ثبت شد. ✅\n"
+    "درخواست فروش در صف بررسی کارشناس ملک تبریز قرار گرفت. 🤝"
+)
+
 def take_result_batch(results, cursor):
     """Return at most three unseen-in-sequence records and the next stable offset."""
     rows = list(results or [])
@@ -352,8 +383,77 @@ def crm_flow_answers(state):
             "purchase": {"transaction": "buy", "status": "needs_assessment",
                           **{key: answers[key] for key in ("motivation", "property_type", "budget_min", "budget_max", "area_min", "area_max", "area_name", "area_names", "timing") if key in answers}},
             "sale": {"transaction": "sell", "status": "needs_assessment",
-                     **{key: answers[key] for key in ("sell_property_type", "sell_area", "sell_price_min", "sell_price_max", "sell_specs", "sell_timing") if key in answers}},
+                     **{key: answers[key] for key in ("sell_property_type", "sell_property_label", "sell_area", "sell_area_names", "sell_price_min", "sell_price_max", "sell_price_unknown", "sell_price_text", "sell_specs", "sell_timing") if key in answers}},
         }
+    return payload
+
+
+def _sale_spec_tokens(text):
+    """Light-weight spec hints extracted from the free-text specs answer."""
+    hints = []
+    low = _digits(text or "").lower()
+    if "متر" in low and "متراژ" not in hints:
+        hints.append("متراژ")
+    if "خواب" in low:
+        hints.append("اتاق خواب")
+    if "پارکینگ" in low:
+        hints.append("پارکینگ")
+    if "انباری" in low:
+        hints.append("انباری")
+    if "آسانسور" in low or "اسانسور" in low:
+        hints.append("آسانسور")
+    if "حیاط" in low or "باغ" in low:
+        hints.append("حیاط")
+    if "بازسازی" in low or "نوساز" in low:
+        hints.append("وضعیت بازسازی")
+    return hints[:8]
+
+
+def sale_request_payload(state):
+    """Return the sale-file payload for a completed sell / buy_sell flow, or None.
+
+    Only answers collected for the sale part are used. For buy_sell the buyer
+    timing already lives under ``timing``; the seller timing stays under
+    ``sell_timing`` so the two intents never overwrite each other.
+    """
+    state = state or {}
+    path = state.get("selected_path")
+    answers = state.get("collected_answers") or {}
+    if path not in {"sell", "buy_sell"}:
+        return None
+    # The dedicated sell path registers the file as soon as its questions are
+    # answered; buy_sell registers it when the combined flow completes.
+    if path == "sell" and state.get("current_step") not in {"sell_timing", "complete"}:
+        return None
+    if not answers.get("sell_timing"):
+        return None
+    property_type = answers.get("sell_property_type")
+    if not property_type:
+        return None
+    specs = answers.get("sell_specs") or ""
+    payload = {
+        "sell_property_type": property_type,
+        "sell_property_label": answers.get("sell_property_label") or SELL_PROPERTY_LABELS.get(property_type) or property_type,
+        "sell_area": answers.get("sell_area"),
+        "sell_area_names": list(answers.get("sell_area_names") or []),
+        "sell_specs": specs,
+        "sell_specs_list": _sale_spec_tokens(specs),
+        "sell_timing": answers.get("sell_timing"),
+        "source_path": path,
+        "flow_conversation_id": state.get("conversation_id"),
+    }
+    if answers.get("sell_price_unknown"):
+        payload["sell_price_unknown"] = True
+        payload["sell_price_text"] = answers.get("sell_price_text") or "هنوز مشخص نیست"
+    else:
+        if answers.get("sell_price_min") is not None:
+            payload["sell_price_min"] = answers["sell_price_min"]
+        if answers.get("sell_price_max") is not None:
+            payload["sell_price_max"] = answers["sell_price_max"]
+    if path == "buy_sell":
+        for key in ("budget_min", "budget_max"):
+            if key in answers:
+                payload["sell_budget" + key[len("budget"):]] = answers[key]
     return payload
 
 def _parse_answer(step, answer):
@@ -377,7 +477,7 @@ def _parse_answer(step, answer):
             result.update(area_parsed or {})
             return result
         return area_parsed
-    if step in {"budget", "rent_budget", "sell_price", "owner_price"}:
+    if step in {"rent_budget", "owner_price"}:
         if step == "rent_budget" and text == "رهن کامل": return {"full_mortgage": True}
         parsed = parse_money(text)
         if parsed is None: return None
@@ -387,27 +487,54 @@ def _parse_answer(step, answer):
             parsed = {"budget_min": 0, "budget_max": parsed["budget_max"]}
         return ({"unknown": True} if parsed.get("unknown") else
                 {f"{prefix}_min": parsed["budget_min"], f"{prefix}_max": parsed["budget_max"]})
-    if step in {"property_type", "sell_type", "owner_rent"}:
+    if step == "sell_type":
+        if text not in SELL_TYPE_OPTIONS:
+            return None
+        return {"sell_property_type": SELL_TYPE_OPTIONS[text],
+                "sell_property_label": text}
+    if step in {"property_type", "owner_rent"}:
         if text not in PROPERTY_TYPES:
             return None
-        field = {"property_type": "property_type", "sell_type": "sell_property_type", "owner_rent": "owner_property_type"}[step]
+        field = {"property_type": "property_type", "owner_rent": "owner_property_type"}[step]
         return {field: PROPERTY_TYPES[text]}
-    if step in {"area", "sell_area", "owner_area"}:
+    if step == "sell_area":
+        if text in {"فرقی نمی‌کنه، خودت پیشنهاد بده", "هر منطقه‌ای"}:
+            return {"sell_area": REGION_NO_LIMIT, "sell_area_names": []}
+        if len(text) < 2 or len(text) > 80: return None
+        areas = [part.strip() for part in re.split(r"[,،؛]", text) if part.strip()]
+        if len(areas) > 10: areas = areas[:10]
+        if len(areas) > 1:
+            return {"sell_area": "، ".join(areas), "sell_area_names": areas}
+        return {"sell_area": text}
+    if step in {"area", "owner_area"}:
         if text in {"فرقی نمی‌کنه، خودت پیشنهاد بده", "هر منطقه‌ای"}:
             return {"whole_city": True} if step == "area" else {"sell_area" if step == "sell_area" else "owner_area": text}
         if len(text) < 2 or len(text) > 80: return None
         areas = [part.strip() for part in re.split(r"[,،؛]", text) if part.strip()]
-        if step == "sell_area": return {"sell_area": text}
         if step == "owner_area": return {"owner_area": text}
         if len(areas) > 1:
             return {"area_names": list(dict.fromkeys(areas[:10]))}
         return {"area_name": text}
-    if step in {"rent_specs", "sell_specs", "owner_specs"}:
+    if step == "sell_price":
+        if text == "کارشناسی می‌خواهم":
+            return {"sell_price_unknown": True, "sell_price_text": "نیازمند کارشناسی قیمت"}
+        parsed = parse_money(text)
+        if parsed is None: return None
+        if parsed.get("unknown"):
+            return {"sell_price_unknown": True, "sell_price_text": "هنوز مشخص نیست"}
+        return {"sell_price_min": parsed["budget_min"], "sell_price_max": parsed["budget_max"]}
+    if step == "sell_specs":
+        if len(text) > 500: return None
+        return {"sell_specs": text}
+    if step in {"rent_specs", "owner_specs"}:
         if len(text) > 500: return None
         return {step: text}
-    if step in {"timing", "rent_timing", "sell_timing", "owner_timing"}:
+    if step == "sell_timing":
         options = PROMPTS[step][1]
-        return {"timing": text} if text in options or (len(text) <= 80 and len(text) >= 2) else None
+        return {"sell_timing": text} if text in options or text == "فوری" else None
+    if step in {"timing", "rent_timing", "owner_timing"}:
+        options = PROMPTS[step][1]
+        return {"timing": text} if text in options or text == "فوری" else None
     if step == "motivation":
         return {"motivation": text} if text in PROMPTS[step][1] else None
     return None
@@ -461,6 +588,10 @@ def _advance_after_area(state, answer, input_id):
     state["area_selection"] = []
     next_step = state["current_step"]
     text, buttons = prompt_for(next_step)
+    if next_step == "complete" and state.get("selected_path") == "sell":
+        state["conversation_status"] = "completed"
+        return state, {"text": SALE_SUBMITTED_TEXT, "buttons": ["درخواست راهنمایی مشاور"],
+                       "delay_ms": 1000, "done": True, "sale_registered": True}
     return state, {"text": "مناطق انتخاب‌شده ثبت شد: " + ("، ".join(names) if names else "بدون محدودیت منطقه") + "\n\n" + text,
                    "buttons": buttons + (["بازگشت"] if next_step not in {"route", "complete"} else []), "delay_ms": 1000}
 
@@ -641,6 +772,20 @@ def transition(previous, answer, *, input_id=None, action=None):
             state["search_filters"].pop("area_names", None)
         state["collected_answers"].update(parsed)
         state["search_filters"].update(parsed)
+        if step == "sell_timing" and state.get("selected_path") == "buy_sell":
+            state.update(current_step="motivation", last_input_id=input_id, last_activity=time.time(),
+                         revision=state["revision"] + 1)
+            text, buttons = prompt_for("motivation")
+            return state, {"text": "فایل فروش ثبت شد. حالا مشخصات خریدت رو بگو.\n" + text,
+                           "buttons": buttons, "sale_registered": True}
+        if step == "sell_timing" and state.get("selected_path") == "sell":
+            state["current_step"] = "complete"
+            state["conversation_status"] = "completed"
+            state["last_input_id"] = input_id
+            state["last_activity"] = time.time()
+            state["revision"] += 1
+            return state, {"text": SALE_SUBMITTED_TEXT, "buttons": ["درخواست راهنمایی مشاور"],
+                           "delay_ms": 1000, "done": True, "sale_registered": True}
         if state.pop("budget_edit_direct", None) and step in {"budget", "rent_specs"}:
             state["current_step"] = "results"
             state["last_input_id"] = input_id
@@ -660,6 +805,9 @@ def transition(previous, answer, *, input_id=None, action=None):
     step = state["current_step"]
     if step == "complete":
         state["conversation_status"] = "completed"
+    if step == "complete" and state.get("selected_path") == "buy_sell" and state.get("collected_answers", {}).get("sell_property_type"):
+        return state, {"text": SALE_SUBMITTED_TEXT, "buttons": ["درخواست راهنمایی مشاور"],
+                       "delay_ms": 1000, "done": True, "sale_registered": True}
     text, buttons = prompt_for(step)
     return state, {"text": text, "buttons": buttons + (["بازگشت"] if step not in {"route", "complete"} else []), "delay_ms": 1000,
                    "done": step == "complete"}

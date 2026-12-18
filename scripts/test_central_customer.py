@@ -14,7 +14,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from ai_chat.web import ai_chat_routes as chat, central_customer_routes as routes, org_core_routes, org_executive_routes
+from ai_chat.web import ai_chat_routes as chat
+from apps.web import central_customer_routes as routes, org_core_routes, org_executive_routes
 from ai_chat.core.ai_chat_crm import ChatCRM
 from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
 from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore

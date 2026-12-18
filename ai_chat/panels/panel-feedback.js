@@ -190,3 +190,60 @@ function bindPanelControls() {
     if (!$('page-'+next)?.classList.contains('active')) go(next);
   });
 }
+
+const saleStages = {
+  submitted:'ثبت اولیه', awaiting_acceptance:'منتظر پذیرش', accepted:'پذیرفته شده',
+  contact_pending:'منتظر تماس', contacted:'تماس گرفته شد', valuation_pending:'منتظر کارشناسی',
+  valuation_done:'کارشناسی شد', legal_pending:'بررسی حقوقی', price_pending:'تعیین قیمت',
+  file_approval:'تأیید فایل', published:'منتشر شد', marketing:'بازاریابی', negotiation:'مذاکره',
+  deal:'معامله شد', seller_cancelled:'انصراف فروشنده', sold_externally:'فروش خارج از مجموعه', suspended:'تعلیق'
+};
+
+async function loadSales(role) {
+  const list = $('list-sales');
+  const {d} = await api('/api/'+role+'/sections/sales');
+  if (!d || d.failed) return;
+  if (!d.ok) { list.innerHTML = empty('دریافت فایل‌ها انجام نشد.'); return; }
+  list.innerHTML = d.items.length ? '' : empty('هنوز فایل فروشی ثبت نشده است.');
+  for (const item of d.items) {
+    const card = document.createElement('article');
+    card.className = 'note-row';
+    card.style.cssText = 'overflow-wrap:anywhere;line-height:2';
+    const sale = item.sale, buy = item.purchase || {};
+    const both = sale.source_path === 'buy_sell';
+    const regions = (buy.area_names || []).join('، ') || buy.area_name;
+    const purchase = [buy.motivation, regions, buy.budget_max && 'تا '+fa(buy.budget_max)+' تومان',
+                      buy.timing && 'مهلت خرید '+buy.timing].filter(Boolean).join(' • ');
+    card.innerHTML = `<span class="badge b-p">${both?'خرید و فروش هم‌زمان':'فروش'}</span>
+      <b dir="ltr">SELL-${esc(item.sale_id.slice(0,6).toUpperCase())}</b> · ${dtFa(item.created_at)}
+      <div><b>${esc(sale.sell_property_label || sale.sell_property_type)}</b> · ${esc(sale.sell_area)} · ${esc(item.price || 'نیازمند کارشناسی')}</div>
+      <div>${esc(sale.sell_specs)}</div><div>مهلت فروش: ${esc(sale.sell_timing)}</div>
+      ${both ? '<div>خرید: '+esc(purchase || 'در حال تکمیل')+'</div>' : ''}
+      <div>مرحله: ${esc(saleStages[item.workflow_status] || 'ثبت اولیه')} · ${item.advisor_tenant_id?'تخصیص یافته':'منتظر تخصیص'}</div>`;
+    if (role === 'manager') {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const assign = document.createElement('button');
+      assign.className = 'btn small';
+      assign.textContent = item.advisor_tenant_id ? 'تغییر مشاور' : 'تخصیص مشاور';
+      assign.onclick = () => openAssignSale(item.sale_id);
+      const stage = document.createElement('select');
+      stage.setAttribute('aria-label','مرحله فروش');
+      for (const [k,v] of Object.entries(saleStages)) stage.add(new Option(v,k,false,k===item.workflow_status));
+      const save = document.createElement('button');
+      save.className = 'btn small ghost';
+      save.textContent = 'ثبت مرحله';
+      save.onclick = async () => {
+        save.disabled = true;
+        try {
+          const {r} = await api('/api/manager/sales/'+encodeURIComponent(item.sale_id)+'/stage',
+            {method:'POST',body:JSON.stringify({stage:stage.value})});
+          if (r.ok) { toast('مرحله فروش ثبت شد.'); await LOADERS.sales(); }
+        } finally { save.disabled = false; }
+      };
+      row.append(assign, stage, save);
+      card.append(row);
+    }
+    list.append(card);
+  }
+}

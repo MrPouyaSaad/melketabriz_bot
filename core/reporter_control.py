@@ -36,6 +36,8 @@ REPORT_TYPES = {
     "ai_chat": [
         ("ai_chat.visit.ready", "گزارش بازدید AI Chat"),
         ("ai_chat.visit.advisor", "ارسال بازدید به مشاور"),
+        ("ai_chat.sale.ready", "گزارش درخواست فروش AI Chat"),
+        ("ai_chat.sale.advisor", "ارسال فروش به مشاور"),
         ("scheduled.report", "گزارش زمان‌بندی‌شده"),
     ],
 }

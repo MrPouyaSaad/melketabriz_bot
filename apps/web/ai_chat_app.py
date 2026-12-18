@@ -10,4 +10,9 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 app = FastAPI(title="Advisor24 AI Chat", docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(router)
 app.include_router(central_public)
+_WEB_IMAGES_ROOT = Path(__file__).resolve().parents[2] / "assets" / "images" / "web"
+if (_WEB_IMAGES_ROOT / "media").is_dir():
+    app.mount("/static/media", StaticFiles(directory=str(_WEB_IMAGES_ROOT / "media")), name="static-media")
+if (_WEB_IMAGES_ROOT / "pwa").is_dir():
+    app.mount("/static/pwa", StaticFiles(directory=str(_WEB_IMAGES_ROOT / "pwa")), name="static-pwa")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")

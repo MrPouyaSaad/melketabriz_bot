@@ -61,7 +61,13 @@ if not APP_BASE_URL.startswith("https://"):
     _trusted_hosts += ["127.0.0.1", "localhost", "testserver"]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=_trusted_hosts, www_redirect=False)
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
-app.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent / "static")), name="static")
+_STATIC_ROOT = Path(__file__).resolve().parent / "static"
+_WEB_IMAGES_ROOT = Path(__file__).resolve().parents[2] / "assets" / "images" / "web"
+if (_WEB_IMAGES_ROOT / "media").is_dir():
+    app.mount("/static/media", StaticFiles(directory=str(_WEB_IMAGES_ROOT / "media")), name="static-media")
+if (_WEB_IMAGES_ROOT / "pwa").is_dir():
+    app.mount("/static/pwa", StaticFiles(directory=str(_WEB_IMAGES_ROOT / "pwa")), name="static-pwa")
+app.mount("/static", StaticFiles(directory=str(_STATIC_ROOT)), name="static")
 
 
 @app.exception_handler(RequestValidationError)

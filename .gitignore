@@ -29,7 +29,7 @@ uploads/
 stories/
 apps/web/private_media/
 downloaded_images/
-images/
+/images/
 
 # ==================== Python / tooling ====================
 .venv/

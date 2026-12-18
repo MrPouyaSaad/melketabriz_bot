@@ -269,6 +269,26 @@ def create_app(
 
     _static = Path(__file__).with_name("ai_chat_crm_static")
     if _static.is_dir():
+        _panel_images = Path(__file__).resolve().parents[2] / "assets" / "images" / "panels"
+        for _panel_name in ("manager", "advisor", "superadmin"):
+            _icons_dir = _panel_images / _panel_name / "icons"
+            if _icons_dir.is_dir():
+                app.mount(
+                    f"/panel-assets/{_panel_name}/icons",
+                    StaticFiles(directory=str(_icons_dir)),
+                    name=f"crm-panel-{_panel_name}-icons",
+                )
+
+        @app.get("/panel-assets/{panel_name}/logo.png", include_in_schema=False)
+        def panel_logo(panel_name: str):
+            from fastapi import HTTPException as _HE
+            if panel_name not in ("manager", "advisor", "superadmin"):
+                raise _HE(404, "not found")
+            logo_path = _panel_images / panel_name / "logo.png"
+            if not logo_path.is_file():
+                raise _HE(404, "not found")
+            return FileResponse(logo_path, media_type="image/png")
+
         app.mount("/panel-assets", StaticFiles(directory=str(_static)), name="crm-panel-assets")
         _cfg = {
             PANEL_MANAGER: ("پنل مدیر", "مدیر", "#0D47A1", "rgba(37,99,235,.35)"),

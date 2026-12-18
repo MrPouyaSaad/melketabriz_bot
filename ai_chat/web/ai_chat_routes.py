@@ -177,7 +177,13 @@ async def service_context(request):
     # The root public URL is the central AI Chat. Tenant-specific spaces still
     # use /ai-chat/s/<public_key> and keep their existing ownership checks.
     path = request.url.path
-    is_public_root = path == "/ai-chat" or (
+    # Smart-link short URL /ai-chat/s/<story_link_id> is served by the
+    # central chat too. Owned public links use a 32-char lowercase hex key
+    # on the same prefix and must keep their ownership checks.
+    story_short = re.fullmatch(r"/ai-chat/s/([A-Za-z0-9_-]{10,64})/?", path)
+    if story_short and re.fullmatch(r"[a-f0-9]{32}", story_short.group(1)):
+        story_short = None
+    is_public_root = path == "/ai-chat" or story_short is not None or (
         path.startswith("/ai-chat/")
         and not path.startswith("/ai-chat/s/")
         and not path.startswith("/ai-chat/organization")
@@ -234,13 +240,16 @@ async def session(request, workspace, cookie):
 @router.get("/ai-chat/s/{public_key}", include_in_schema=False)
 @router.get("/ai-chat", include_in_schema=False)
 async def page(request: Request):
+    story_key = re.fullmatch(r"/ai-chat/s/([A-Za-z0-9_-]{10,64})/?", request.url.path)
+    if story_key and not re.fullmatch(r"[a-f0-9]{32}", story_key.group(1)):
+        return await story_link_page(request, story_key.group(1))
     await service_context(request)
     response = FileResponse(
         ROOT / "templates" / "ai_chat.html",
         headers={
             **HEADERS,
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self' 'sha256-gsdAgJvXZVnu/YKSlXKjLQJME6nntIl1LShLlSU0j2s='; style-src 'self'; font-src 'self'; media-src 'self'; "
+                "default-src 'none'; script-src 'self' 'sha256-JbHrOcHr9PdhRcqha9v4t0XICcr5NXCFuk81URXREv0='; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; "
                 "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),
@@ -979,7 +988,7 @@ async def shared_ad_page(request: Request, property_code: str):
         headers={
             **HEADERS,
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self' 'sha256-gsdAgJvXZVnu/YKSlXKjLQJME6nntIl1LShLlSU0j2s='; style-src 'self'; font-src 'self'; media-src 'self'; "
+                "default-src 'none'; script-src 'self' 'sha256-JbHrOcHr9PdhRcqha9v4t0XICcr5NXCFuk81URXREv0='; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; "
                 "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),
@@ -2092,7 +2101,7 @@ async def story_link_page(request: Request, link_id: str):
         headers={
             **HEADERS,
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self' 'sha256-gsdAgJvXZVnu/YKSlXKjLQJME6nntIl1LShLlSU0j2s='; style-src 'self'; font-src 'self'; media-src 'self'; "
+                "default-src 'none'; script-src 'self' 'sha256-JbHrOcHr9PdhRcqha9v4t0XICcr5NXCFuk81URXREv0='; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; "
                 "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),

@@ -305,7 +305,7 @@ class UnifiedBackendTests(unittest.TestCase):
         self.assertIn("appendCodeLookupForm", js)
         self.assertIn("isCodeLookupPrompt", js)
         self.assertIn("code-lookup-input", css)
-        self.assertIn("ahmadi-v2-70", html)
+        self.assertIn("ahmadi-v2-71", html)
         self.assertNotIn("ahmadi-v2-65", html)
         self.assertIn("api('activity')", js)
         self.assertIn("history-new-chat-card", css)

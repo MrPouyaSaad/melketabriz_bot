@@ -6468,3 +6468,335 @@ main::-webkit-scrollbar-track { background: transparent; }
 }
 /* Campaign cards already provide next and return controls. */
 .chat-v2:has(#messages [data-id^="campaign-"]) #to-bottom { display: none !important; }
+
+/* =========================================================
+   V2.71: استوری/لینک هوشمند هم‌رنگ تم، توست خوانا، لودر با خطا،
+   رفع پرش اسکرول دکمهٔ «رفتن به آخرین پیام» و منوی کارت
+   ========================================================= */
+
+/* --- توست پیام‌ها (قبلاً notice فقط برای screen-reader بود و خطاها دیده نمی‌شد) --- */
+.chat-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 10px);
+  z-index: 60;
+  max-width: min(92vw, 420px);
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--key, #202020);
+  color: var(--ink, #fff);
+  border: 1px solid color-mix(in srgb, var(--text, #fff) 14%, transparent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .28);
+  font-size: 13px;
+  line-height: 1.7;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .22s ease, transform .22s ease;
+}
+.chat-toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) {
+  .chat-toast { transition: none; }
+}
+
+/* --- منوی کارت آگهی: رنگ تم به‌جای جعبهٔ تیرهٔ ثابت --- */
+.chat-v2 .card-action-menu {
+  top: 46px;
+  right: 10px;
+  min-width: 150px;
+  padding: 6px;
+  gap: 2px;
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .24);
+  z-index: 9;
+}
+.chat-v2 .card-action-menu-item {
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 9px 12px;
+  border-radius: 10px;
+  transition: background .16s ease, transform .12s ease;
+}
+.chat-v2 .card-action-menu-item:hover,
+.chat-v2 .card-action-menu-item:focus-visible {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.chat-v2 .card-action-menu-item:active { transform: scale(.985); }
+
+/* --- لودر صفحه: خطا و تلاش دوباره + مرکز عمودی کامل --- */
+.chat-v2 .page-loader { min-height: 100%; }
+.chat-v2 .page-loader.is-error .page-loader-bar { display: none; }
+.chat-v2 .page-loader.is-error .page-loader-mark { animation: none; }
+.chat-v2 .page-loader.is-error p { color: var(--text); max-width: 320px; font-size: 14px; line-height: 1.9; }
+.chat-v2 .page-loader-retry {
+  min-height: 42px;
+  padding: 8px 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--key);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chat-v2 .page-loader-retry:active { transform: scale(.98); }
+
+/* --- رفع پرش اسکرول: وقتی فقط دکمهٔ «رفتن به آخرین پیام» نمایش دارد،
+       ناحیهٔ composer در جریان چیدمان نباشد تا با ظاهر/محو شدنش
+       ارتفاع ناحیهٔ اسکرول و موقعیت پیام‌ها جابه‌جا نشود --- */
+.chat-v2 .composer-area:not(:has(#stop:not([hidden]))):has(#to-bottom:not([hidden])) {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  z-index: 6;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  background: none;
+}
+.chat-v2 .composer-area:not(:has(#stop:not([hidden]))):has(#to-bottom:not([hidden])) #to-bottom {
+  top: auto;
+  bottom: 6px;
+  left: 12px;
+}
+
+/* --- دیالوگ کد استوری --- */
+.chat-v2 .story-otp-row { display: flex; flex-direction: column; gap: 8px; }
+.chat-v2 .story-otp-row[hidden] { display: none !important; }
+.chat-v2 .story-auth-lead { margin: 0; font-size: 12.5px; line-height: 1.9; opacity: .8; }
+.chat-v2 .story-auth-phone { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: .4px; }
+.chat-v2 .story-auth-status { margin: 0; min-height: 18px; font-size: 12px; line-height: 1.8; }
+.chat-v2 #story-auth-dialog :is(#story-resend, #story-auth-close) { cursor: pointer; }
+
+/* --- پیش‌نمایش استوری (جایگزین جعبهٔ سفید با استایل درون‌خطی) --- */
+.story-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, .62);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  overflow: auto;
+  animation: storyOverlayIn .2s ease both;
+}
+@keyframes storyOverlayIn { from { opacity: 0; } to { opacity: 1; } }
+.story-preview-card {
+  width: min(100%, 430px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 24px;
+  background: var(--paper);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .4);
+  animation: storyCardIn .24s cubic-bezier(.22, .9, .3, 1.1) both;
+}
+@keyframes storyCardIn {
+  from { opacity: 0; transform: translateY(14px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+.story-preview-title { margin: 0; font-size: 17px; font-weight: 800; }
+.story-preview-subtitle { margin: 0; font-size: 12.5px; line-height: 1.9; color: color-mix(in srgb, var(--text) 64%, transparent); }
+.story-preview-image {
+  display: block;
+  width: 100%;
+  max-height: 40dvh;
+  object-fit: contain;
+  border-radius: 14px;
+  background: #0b0b0c;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.story-preview-image[hidden] { display: none !important; }
+.story-preview-view { display: flex; flex-direction: column; gap: 10px; }
+.story-preview-view[hidden] { display: none !important; }
+.story-preview-actions { display: flex; flex-direction: column; gap: 8px; }
+.story-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform .12s ease, opacity .18s ease, background .18s ease;
+}
+.story-preview-btn:active:not(:disabled) { transform: scale(.985); }
+.story-preview-btn:disabled { opacity: .6; cursor: wait; }
+.story-preview-btn.is-primary { background: var(--key); color: var(--ink); border-color: transparent; }
+.story-preview-btn.is-secondary { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.story-preview-btn.is-ghost { background: transparent; }
+.story-preview-btn:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
+.story-preview-result { font-size: 12.5px; line-height: 1.8; color: #e05252; }
+.story-preview-result:empty { display: none; }
+.story-preview-result.is-success {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text);
+}
+.story-link-done-label { font-size: 12.5px; font-weight: 700; }
+.story-link-output-row { display: flex; gap: 8px; align-items: stretch; }
+.story-link-output {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  direction: ltr;
+  text-align: left;
+}
+.story-link-copy { flex: none; min-height: 42px; padding-inline: 16px; }
+.story-preview-section-title { margin: 0; font-size: 15px; font-weight: 700; }
+.story-preview-status { margin: 0; min-height: 18px; font-size: 12px; line-height: 1.8; color: #e05252; }
+.story-preview-status:empty { display: none; }
+.story-similar-add { display: flex; gap: 8px; }
+.story-similar-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.story-similar-input:focus { border-color: var(--key); box-shadow: 0 0 0 3px color-mix(in srgb, var(--key) 18%, transparent); }
+.story-similar-add-btn { flex: none; min-height: 44px; padding-inline: 18px; }
+.story-similar-counter { font-size: 12px; color: color-mix(in srgb, var(--text) 64%, transparent); }
+.story-similar-list { display: flex; flex-direction: column; gap: 8px; }
+.story-similar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.story-similar-thumb {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--secondary);
+}
+.story-similar-info { flex: 1; min-width: 0; font-size: 12px; line-height: 1.7; }
+.story-similar-info b { display: block; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.story-similar-info span { display: block; color: color-mix(in srgb, var(--text) 62%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.story-similar-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.story-similar-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.story-similar-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.story-similar-btn:disabled { opacity: .35; cursor: default; }
+.story-similar-btn.is-danger { color: #e05252; border-color: color-mix(in srgb, #e05252 40%, transparent); }
+.story-similar-btn.is-remove { width: auto; padding-inline: 10px; font-size: 12px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .story-preview-overlay, .story-preview-card { animation: none; }
+  .story-preview-btn, .story-similar-btn { transition: none; }
+}
+
+/* --- دکمه‌های اقدام صفحهٔ لینک هوشمند (جایگزین استایل درون‌خطی) --- */
+.chat-v2 .story-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0 2px;
+  max-width: 506px;
+}
+.chat-v2 .story-action-btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 18px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-align: center;
+  cursor: pointer;
+  transition: transform .12s ease, opacity .18s ease, background .18s ease;
+}
+.chat-v2 .story-action-btn.is-primary { background: var(--key); color: var(--ink); border-color: transparent; }
+.chat-v2 .story-action-btn.is-secondary { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.chat-v2 .story-action-btn:hover:not(:disabled) { opacity: .88; }
+.chat-v2 .story-action-btn:active:not(:disabled) { transform: scale(.985); }
+.chat-v2 .story-action-btn:disabled { opacity: .6; cursor: default; }
+.chat-v2 .story-action-btn:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
+
+/* Smart-link messages have their own follow-up buttons; the generic
+   answer actions ("پاسخ ناتمام" / retry / copy) make no sense there. */
+.chat-v2 #messages .message:is([data-id^="story-link-"],[data-id^="story-follow-"],[data-id^="story-expired-"],[data-id^="story-similar-"],[data-id^="story-error-"]) :is(.actions,.message-actions) {
+  display: none !important;
+}
+
+/* Deep-link pages start at the top of the scroll area; keep their first
+   message clear of the fixed header button and the safe area. */
+.chat-v2 #messages:has(> .message:is([data-id^="story-"],[data-id^="shared-ad-"])) {
+  padding-top: calc(env(safe-area-inset-top) + 60px);
+}
+.chat-v2 #messages .message:is([data-id^="story-"],[data-id^="shared-ad-"]) {
+  scroll-margin-top: calc(env(safe-area-inset-top) + 64px);
+}
+.chat-v2 #messages .message[data-id^="story-link-"] .property-card {
+  scroll-margin-top: calc(env(safe-area-inset-top) + 60px);
+}
+
+/* html2canvas paints negative z-index children behind the parent's own
+   background, which dropped the listing photo from the generated story.
+   While capturing, lift the photo above the card background with positive
+   z-index values (gradient overlay, then text, stay on top). */
+.property-card.story-capturing .property-card-media img { z-index: 0; }
+.property-card.story-capturing .property-card-media::before { z-index: 1; }
+.property-card.story-capturing .property-card-media > :not(img) { position: relative; z-index: 2; }

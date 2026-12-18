@@ -142,6 +142,8 @@
     retry.textContent = data.status === 'error' ? 'بررسی دوباره دسترسی استوری' : 'فعال‌سازی استوری و لینک هوشمند';
     if (data.status === 'needs_bale_connect') {
       $('profile-status').textContent = 'برای دریافت کد، اتصال بله را از طریق مدیر تکمیل کنید.';
+    } else if (data.status === 'verification_required') {
+      $('profile-status').textContent = 'برای فعال‌سازی استوری و لینک هوشمند، کد تأیید بله را وارد کنید.';
     } else {
       $('profile-status').textContent = allowed ? 'استوری و لینک هوشمند فعال است.' : '';
     }
@@ -612,13 +614,40 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     }
   };
 
+  let toastEl = null;
+  let toastTimer = 0;
+  const hideToast = () => {
+    if (toastTimer) { window.clearTimeout(toastTimer); toastTimer = 0; }
+    if (toastEl) toastEl.classList.remove('is-visible');
+  };
+  const showToast = (text) => {
+    if (!toastEl) {
+      toastEl = el('div', undefined, 'chat-toast');
+      toastEl.setAttribute('role', 'status');
+      toastEl.setAttribute('aria-live', 'polite');
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = text;
+    toastEl.classList.add('is-visible');
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      if (toastEl) toastEl.classList.remove('is-visible');
+      toastTimer = 0;
+    }, 3200);
+  };
+
   const notice = (text) => {
     announce(text);
+    const value = String(text || '').trim();
+    if (!value) { hideToast(); return; }
+    if (toastEl && toastEl.classList.contains('is-visible') && toastEl.textContent === value) return;
+    showToast(value);
   };
 
   const mainMenuRow = document.querySelector('.main-menu-row');
   const pageLoader = $('page-loader');
   let loaderHidden = false;
+  let deepLinkPending = false;
   const syncMainMenuVisibility = () => {
     const hasUserStep = messages.some((m) => m.role === 'user');
     const row = mainMenuRow;
@@ -629,10 +658,37 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     if (appEl) appEl.classList.toggle('has-user-step', hasUserStep);
   };
   const hidePageLoader = () => {
-    if (loaderHidden || !pageLoader) return;
+    if (loaderHidden || !pageLoader || deepLinkPending) return;
     loaderHidden = true;
     pageLoader.classList.add('is-done');
-    window.setTimeout(() => pageLoader.remove(), 450);
+    window.setTimeout(() => { if (pageLoader.isConnected) pageLoader.remove(); }, 450);
+  };
+  const finishDeepLink = () => {
+    deepLinkPending = false;
+    hidePageLoader();
+  };
+  const resetPageLoader = () => {
+    if (loaderHidden || !pageLoader) return;
+    pageLoader.classList.remove('is-error');
+    const label = pageLoader.querySelector('p');
+    if (label) label.textContent = 'در حال آماده‌سازی گفت‌وگو…';
+    const retry = pageLoader.querySelector('.page-loader-retry');
+    if (retry) retry.remove();
+  };
+  const showPageLoaderError = (message) => {
+    if (loaderHidden || !pageLoader) return;
+    pageLoader.classList.add('is-error');
+    const label = pageLoader.querySelector('p');
+    if (label) label.textContent = message || 'ارتباط برقرار نشد؛ دوباره تلاش کنید.';
+    if (!pageLoader.querySelector('.page-loader-retry')) {
+      const retry = el('button', 'تلاش دوباره', 'page-loader-retry');
+      retry.type = 'button';
+      retry.addEventListener('click', () => {
+        resetPageLoader();
+        void load();
+      });
+      pageLoader.appendChild(retry);
+    }
   };
 
   const el = (tag, text, className) => {
@@ -1046,11 +1102,13 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     if (!last) { bottom(); return; }
     const target = last.querySelector('.flow-choice, .region-selector, .budget-range-selector, .property-card') || last;
     const areaRect = area.getBoundingClientRect();
-    const headerEl = area.querySelector('.header');
-    const headerH = headerEl ? headerEl.getBoundingClientRect().height : 0;
-    const dockH = (document.querySelector('.tabbar')?.getBoundingClientRect().height || 64) + 16;
+    const headerActions = document.querySelector('.header-actions');
+    const headerH = headerActions && getComputedStyle(headerActions).display !== 'none'
+      ? Math.max(0, headerActions.getBoundingClientRect().bottom - areaRect.top) + 8
+      : 0;
     const top = target.getBoundingClientRect().top - areaRect.top + area.scrollTop;
-    area.scrollTop = Math.max(0, top - headerH - 12 - dockH);
+    const maxScroll = Math.max(0, area.scrollHeight - area.clientHeight);
+    area.scrollTop = Math.min(maxScroll, Math.max(0, top - headerH - 12));
     if (toBottomButton) toBottomButton.hidden = atChatBottom();
   }
 
@@ -3143,17 +3201,59 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     });
   }
 
+  // html2canvas 1.4.1 cannot parse CSS Color 4 `color(srgb ...)` values,
+  // which is what Chrome computes for every `color-mix()` rule inside the
+  // card. Walk the cloned subtree and pin the resolved colors as legacy
+  // rgb()/rgba() inline values before html2canvas reads computed styles.
+  function normalizeCaptureColors(clonedDoc, root) {
+    const win = clonedDoc.defaultView || window;
+    const colorRe = /color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)/gi;
+    const convert = (value) => value.replace(colorRe, (match, r, g, b, alphaRaw) => {
+      const to255 = (v) => Math.max(0, Math.min(255, Math.round(parseFloat(v) * 255)));
+      let alpha = 1;
+      if (alphaRaw !== undefined) alpha = alphaRaw.endsWith('%') ? parseFloat(alphaRaw) / 100 : parseFloat(alphaRaw);
+      return alpha >= 1
+        ? 'rgb(' + to255(r) + ', ' + to255(g) + ', ' + to255(b) + ')'
+        : 'rgba(' + to255(r) + ', ' + to255(g) + ', ' + to255(b) + ', ' + Number(alpha.toFixed(3)) + ')';
+    });
+    const nodes = [root, ...root.querySelectorAll('*')];
+    for (const node of nodes) {
+      if (!node || !node.style) continue;
+      let computed;
+      try { computed = win.getComputedStyle(node); } catch (e) { continue; }
+      if (!computed) continue;
+      const patch = [];
+      for (let index = 0; index < computed.length; index += 1) {
+        const prop = computed[index];
+        const value = computed.getPropertyValue(prop);
+        if (!value || !/color\(/i.test(value)) continue;
+        const converted = convert(value);
+        if (converted !== value) patch.push([prop, converted]);
+      }
+      for (const [prop, value] of patch) {
+        try { node.style.setProperty(prop, value, 'important'); } catch (e) { /* ignore */ }
+      }
+    }
+  }
+
   async function createStory(card, cardEl) {
     const authorized = await ensureStoryAuth();
     if (!authorized) return;
     const element = (cardEl?.isConnected && cardEl) || (card && card.code ? document.querySelector('.property-card[data-card-code="' + String(card.code) + '"]') : null);
     if (!element) { notice('کارت آگهی در دسترس نیست.'); return; }
     element.classList.add('story-capturing');
+    notice('در حال ساخت استوری…');
     let captured = null;
     try {
       if (typeof html2canvas !== 'function') { throw new Error('html2canvas missing'); }
-      captured = await html2canvas(element, {scale: 2, useCORS: true, allowTaint: true, backgroundColor: null});
+      captured = await html2canvas(element, {
+        scale: 2, useCORS: true, allowTaint: true, backgroundColor: null,
+        onclone: (clonedDoc, clonedElement) => {
+          normalizeCaptureColors(clonedDoc, clonedElement || clonedDoc.body);
+        }
+      });
     } catch (error) {
+      console.warn('story capture failed', error);
       element.classList.remove('story-capturing');
       notice('ساخت استوری ناموفق بود.');
       try { await api('story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'failure'})}); } catch (e) { /* ignore */ }
@@ -3172,6 +3272,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       ctx.drawImage(captured, (1080 - w) / 2, (1920 - h) / 2, w, h);
       const dataUrl = out.toDataURL('image/png');
       try { await api('story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'success'})}); } catch (e) { /* ignore */ }
+      hideToast();
       showStoryPreview(card, dataUrl);
     } catch (error) {
       notice('ساخت استوری ناموفق بود.');
@@ -3179,40 +3280,111 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   }
 
   function showStoryPreview(card, dataUrl) {
-    const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
-    const box = document.createElement('div');
-    box.style.cssText = 'background:#fff;border-radius:12px;max-width:420px;width:100%;padding:16px;max-height:90vh;overflow:auto;';
+    const overlay = el('div', undefined, 'story-preview-overlay');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'story-preview-title');
+    const box = el('div', undefined, 'story-preview-card');
+    const title = el('h2', 'استوری آماده شد', 'story-preview-title');
+    title.id = 'story-preview-title';
+    const subtitle = el('p', 'تصویر استوری را ذخیره کنید یا برای همین فایل لینک هوشمند بسازید.', 'story-preview-subtitle');
+    box.append(title, subtitle);
     const img = document.createElement('img');
     img.src = dataUrl;
-    img.style.cssText = 'width:100%;border-radius:8px;display:block;margin-bottom:12px;';
+    img.alt = 'پیش‌نمایش تصویر استوری';
+    img.className = 'story-preview-image';
     box.appendChild(img);
+
+    const mainView = el('div', undefined, 'story-preview-view');
     const download = document.createElement('a');
     download.href = dataUrl;
     download.download = 'story-' + String(card && card.code || 'card') + '.png';
+    download.className = 'story-preview-btn is-ghost story-preview-download';
     download.textContent = 'دریافت تصویر';
-    download.style.cssText = 'display:inline-block;margin-bottom:12px;padding:8px 12px;border:1px solid #ccc;border-radius:8px;text-decoration:none;';
-    box.appendChild(download);
-    const normalBtn = document.createElement('button');
-    normalBtn.textContent = 'ساخت لینک معمولی';
-    normalBtn.style.cssText = 'display:block;width:100%;margin-bottom:8px;padding:10px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
-    box.appendChild(normalBtn);
-    const similarBtn = document.createElement('button');
-    similarBtn.textContent = 'ساخت لینک همراه فایل‌های مشابه';
-    similarBtn.style.cssText = 'display:block;width:100%;margin-bottom:8px;padding:10px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
-    box.appendChild(similarBtn);
-    const result = document.createElement('div');
-    result.style.cssText = 'margin-top:12px;';
-    box.appendChild(result);
-    const close = document.createElement('button');
-    close.textContent = 'بستن';
-    close.style.cssText = 'display:block;width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;margin-top:8px;';
-    close.onclick = () => overlay.remove();
+    const actions = el('div', undefined, 'story-preview-actions');
+    const normalBtn = el('button', 'ساخت لینک معمولی', 'story-preview-btn is-primary');
+    normalBtn.type = 'button';
+    const similarBtn = el('button', 'ساخت لینک همراه فایل‌های مشابه', 'story-preview-btn is-secondary');
+    similarBtn.type = 'button';
+    actions.append(normalBtn, similarBtn);
+    const result = el('div', undefined, 'story-preview-result');
+    result.setAttribute('role', 'status');
+    mainView.append(download, actions, result);
+    box.appendChild(mainView);
+
+    const similarView = el('div', undefined, 'story-preview-view story-preview-similar');
+    similarView.hidden = true;
+    const similarTitle = el('h3', 'انتخاب فایل‌های مشابه', 'story-preview-section-title');
+    const similarHint = el('p', 'کد آگهی را وارد کنید؛ حداکثر ۲۰ فایل. ترتیب نمایش همان ترتیب این فهرست است.', 'story-preview-subtitle');
+    const addRow = el('div', undefined, 'story-similar-add');
+    const input = document.createElement('input');
+    input.className = 'story-similar-input';
+    input.placeholder = 'کد آگهی';
+    input.inputMode = 'numeric';
+    input.setAttribute('aria-label', 'کد آگهی مشابه');
+    const addBtn = el('button', 'افزودن', 'story-preview-btn is-primary story-similar-add-btn');
+    addBtn.type = 'button';
+    addRow.append(input, addBtn);
+    const counter = el('div', undefined, 'story-similar-counter');
+    const similarList = el('div', undefined, 'story-similar-list');
+    const status = el('p', undefined, 'story-preview-status');
+    status.setAttribute('role', 'alert');
+    const similarResult = el('div', undefined, 'story-preview-result');
+    similarResult.setAttribute('role', 'status');
+    const similarActions = el('div', undefined, 'story-preview-actions');
+    const createBtn = el('button', 'ساخت لینک', 'story-preview-btn is-primary');
+    createBtn.type = 'button';
+    const back = el('button', 'بازگشت', 'story-preview-btn is-ghost');
+    back.type = 'button';
+    similarActions.append(createBtn, back);
+    similarView.append(similarTitle, similarHint, addRow, counter, similarList, status, similarResult, similarActions);
+    box.appendChild(similarView);
+
+    const close = el('button', 'بستن', 'story-preview-btn is-ghost story-preview-close');
+    close.type = 'button';
     box.appendChild(close);
     overlay.appendChild(box);
-    document.body.appendChild(overlay);
 
-    async function createLink(linkType, similarCodes) {
+    const onKey = (event) => { if (event.key === 'Escape') closeOverlay(); };
+    const closeOverlay = () => {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+    };
+    close.onclick = closeOverlay;
+    overlay.addEventListener('click', (event) => { if (event.target === overlay) closeOverlay(); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(overlay);
+    close.focus({preventScroll: true});
+
+    function renderLinkResult(container, url) {
+      container.replaceChildren();
+      container.classList.add('is-success');
+      const label = el('span', 'لینک هوشمند ساخته شد', 'story-link-done-label');
+      const row = el('div', undefined, 'story-link-output-row');
+      const linkInput = document.createElement('input');
+      linkInput.className = 'story-link-output';
+      linkInput.value = url;
+      linkInput.readOnly = true;
+      linkInput.dir = 'ltr';
+      linkInput.setAttribute('aria-label', 'لینک هوشمند');
+      const copy = el('button', 'کپی لینک', 'story-preview-btn is-primary story-link-copy');
+      copy.type = 'button';
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+        } catch (e) {
+          linkInput.select();
+          try { document.execCommand('copy'); } catch (_) { /* ignore */ }
+        }
+        copy.textContent = 'کپی شد ✓';
+        notice('لینک کپی شد.');
+        window.setTimeout(() => { if (copy.isConnected) copy.textContent = 'کپی لینک'; }, 1800);
+      };
+      row.append(linkInput, copy);
+      container.append(label, row);
+    }
+
+    async function createLink(linkType, similarCodes, container) {
       try {
         const response = await api('story-links', {
           method: 'POST', credentials: 'same-origin',
@@ -3220,111 +3392,119 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           body: JSON.stringify({primary_code: String(card && card.code || ''), link_type: linkType, similar_codes: similarCodes || []})
         });
         const data = await response.json();
-        if (!response.ok) { result.textContent = (data && data.detail) || 'خطا'; return; }
-        const url = location.origin + data.url;
-        result.innerHTML = '';
-        const input = document.createElement('input');
-        input.value = url; input.readOnly = true; input.style.cssText = 'width:100%;padding:8px;margin-bottom:8px;';
-        result.appendChild(input);
-        const copy = document.createElement('button');
-        copy.textContent = 'کپی لینک';
-        copy.style.cssText = 'padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
-        copy.onclick = () => { try { navigator.clipboard.writeText(url); notice('لینک کپی شد.'); } catch (e) { notice('کپی نشد.'); } };
-        result.appendChild(copy);
-      } catch (e) { result.textContent = 'خطا در ارتباط'; }
+        if (!response.ok) { container.textContent = (data && data.detail) || 'خطا در ساخت لینک'; return false; }
+        renderLinkResult(container, location.origin + data.url);
+        return true;
+      } catch (e) { container.textContent = 'خطا در ارتباط'; return false; }
     }
 
-    normalBtn.onclick = () => createLink('normal', []);
+    normalBtn.onclick = async () => {
+      if (normalBtn.disabled) return;
+      normalBtn.disabled = true;
+      normalBtn.textContent = 'در حال ساخت لینک…';
+      result.classList.remove('is-success');
+      result.textContent = '';
+      try { await createLink('normal', [], result); }
+      finally { normalBtn.disabled = false; normalBtn.textContent = 'ساخت لینک معمولی'; }
+    };
 
     similarBtn.onclick = () => {
-      // show similar builder
-      box.innerHTML = '';
-      box.appendChild(img);
-      const title = document.createElement('div');
-      title.textContent = 'فایل‌های مشابه';
-      title.style.cssText = 'font-weight:bold;margin-bottom:8px;';
-      box.appendChild(title);
-      const input = document.createElement('input');
-      input.placeholder = 'کد آگهی';
-      input.style.cssText = 'width:70%;padding:8px;margin-left:4px;';
-      box.appendChild(input);
-      const counter = document.createElement('div');
-      counter.style.cssText = 'margin:8px 0;font-size:12px;';
-      box.appendChild(counter);
-      const addBtn = document.createElement('button');
-      addBtn.textContent = 'افزودن';
-      addBtn.style.cssText = 'padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
-      box.appendChild(addBtn);
-      const list = document.createElement('div');
-      list.style.cssText = 'margin:12px 0;';
-      box.appendChild(list);
-      const createBtn = document.createElement('button');
-      createBtn.textContent = 'ساخت لینک';
-      createBtn.style.cssText = 'display:block;width:100%;padding:10px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;margin-top:8px;';
-      box.appendChild(createBtn);
-      box.appendChild(result);
-      const back = document.createElement('button');
-      back.textContent = 'بازگشت';
-      back.style.cssText = 'display:block;width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;margin-top:8px;';
-      back.onclick = () => overlay.remove();
-      box.appendChild(back);
+      mainView.hidden = true;
+      similarView.hidden = false;
+      img.hidden = true;
+      status.textContent = '';
+      input.focus();
+    };
+    back.onclick = () => {
+      similarView.hidden = true;
+      mainView.hidden = false;
+      img.hidden = false;
+    };
 
-      const selected = []; // {code, card}
-      function updateCounter() {
-        counter.textContent = selected.length + ' آگهی از ۲۰ آگهی';
-      }
-      function renderList() {
-        list.innerHTML = '';
-        selected.forEach((item, idx) => {
-          const row = document.createElement('div');
-          row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:8px;border:1px solid #eee;border-radius:8px;';
+    const selected = []; // {code, card}
+    function updateCounter() {
+      counter.textContent = faNum(selected.length) + ' فایل از ۲۰ فایل';
+    }
+    function renderList() {
+      similarList.replaceChildren();
+      selected.forEach((item, idx) => {
+        const row = el('div', undefined, 'story-similar-row');
+        const image = item.card && (item.card.image || (Array.isArray(item.card.images) && item.card.images[0]));
+        if (image) {
           const thumb = document.createElement('img');
-          thumb.src = (item.card && item.card.image) || '';
-          thumb.style.cssText = 'width:48px;height:48px;object-fit:cover;border-radius:6px;';
+          thumb.src = image;
+          thumb.alt = '';
+          thumb.className = 'story-similar-thumb';
           row.appendChild(thumb);
-          const info = document.createElement('div');
-          info.style.cssText = 'flex:1;font-size:12px;';
-          info.textContent = (item.card && (item.card.title || '')) + ' | ' + (item.card && item.card.code) + ' | ' + (item.card && item.card.price) + ' | ' + (item.card && item.card.space);
-          row.appendChild(info);
-          const up = document.createElement('button');
-          up.textContent = '↑';
-          up.style.cssText = 'padding:4px 8px;border:0;border-radius:6px;background:#555;color:#fff;cursor:pointer;';
-          up.onclick = () => { if (idx > 0) { const t = selected[idx-1]; selected[idx-1] = selected[idx]; selected[idx] = t; renderList(); } };
-          row.appendChild(up);
-          const down = document.createElement('button');
-          down.textContent = '↓';
-          down.style.cssText = 'padding:4px 8px;border:0;border-radius:6px;background:#555;color:#fff;cursor:pointer;';
-          down.onclick = () => { if (idx < selected.length-1) { const t = selected[idx+1]; selected[idx+1] = selected[idx]; selected[idx] = t; renderList(); } };
-          row.appendChild(down);
-          const remove = document.createElement('button');
-          remove.textContent = 'حذف';
-          remove.style.cssText = 'padding:4px 8px;border:0;border-radius:6px;background:#c00;color:#fff;cursor:pointer;';
-          remove.onclick = () => { selected.splice(idx, 1); renderList(); };
-          row.appendChild(remove);
-          list.appendChild(row);
-        });
-        updateCounter();
+        }
+        const info = el('div', undefined, 'story-similar-info');
+        const name = el('b', (item.card && (item.card.title || displayPropertyTitle(item.card))) || ('کد ' + item.code));
+        const meta = el('span', [item.code, cardPriceText(item.card), item.card && item.card.space].filter(Boolean).join(' · '));
+        info.append(name, meta);
+        row.appendChild(info);
+        const controls = el('div', undefined, 'story-similar-actions');
+        const up = el('button', '↑', 'story-similar-btn');
+        up.type = 'button';
+        up.disabled = idx === 0;
+        up.title = 'انتقال به بالا';
+        up.setAttribute('aria-label', 'انتقال به بالا');
+        up.onclick = () => { if (idx > 0) { const t = selected[idx - 1]; selected[idx - 1] = selected[idx]; selected[idx] = t; renderList(); } };
+        const down = el('button', '↓', 'story-similar-btn');
+        down.type = 'button';
+        down.disabled = idx === selected.length - 1;
+        down.title = 'انتقال به پایین';
+        down.setAttribute('aria-label', 'انتقال به پایین');
+        down.onclick = () => { if (idx < selected.length - 1) { const t = selected[idx + 1]; selected[idx + 1] = selected[idx]; selected[idx] = t; renderList(); } };
+        const remove = el('button', 'حذف', 'story-similar-btn is-danger is-remove');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', 'حذف ' + item.code);
+        remove.onclick = () => { selected.splice(idx, 1); renderList(); };
+        controls.append(up, down, remove);
+        row.appendChild(controls);
+        similarList.appendChild(row);
+      });
+      updateCounter();
+    }
+    renderList();
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); addBtn.click(); }
+    });
+    addBtn.onclick = async () => {
+      if (addBtn.disabled) return;
+      if (selected.length >= 20) { status.textContent = 'حداکثر ۲۰ فایل مشابه مجاز است.'; return; }
+      const code = normalizeLookupCode(input.value);
+      if (!/^[0-9]{1,32}$/.test(code)) { status.textContent = 'کد آگهی نامعتبر است.'; return; }
+      if (code === String(card && card.code)) { status.textContent = 'کد اصلی پذیرفته نمی‌شود.'; return; }
+      if (selected.some(x => x.code === code)) { status.textContent = 'این کد قبلاً اضافه شده است.'; return; }
+      status.textContent = '';
+      addBtn.disabled = true;
+      addBtn.textContent = 'در حال بررسی…';
+      try {
+        const response = await api('shared/' + encodeURIComponent(code));
+        if (!response.ok) { status.textContent = 'آگهی نامعتبر یا منقضی است.'; return; }
+        const payload = await response.json();
+        if (!payload || payload.publication_state === 'unpublished') { status.textContent = 'آگهی نامعتبر یا منقضی است.'; return; }
+        selected.push({code, card: payload});
+        input.value = '';
+        renderList();
+        input.focus();
+      } catch (e) {
+        status.textContent = 'خطا در ارتباط؛ دوباره تلاش کنید.';
+      } finally {
+        addBtn.disabled = false;
+        addBtn.textContent = 'افزودن';
       }
-      addBtn.onclick = async () => {
-        if (selected.length >= 20) { notice('حداکثر ۲۰ آگهی مجاز است.'); return; }
-        const code = String(input.value || '').trim().replace(/[۰-۹]/g, d => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, d => String.fromCharCode(d.charCodeAt(0) - 1584));
-        if (!/^[0-9]{1,32}$/.test(code)) { notice('کد نامعتبر است.'); return; }
-        if (code === String(card && card.code)) { notice('کد اصلی پذیرفته نمی‌شود.'); return; }
-        if (selected.some(x => x.code === code)) { notice('کد تکراری است.'); return; }
-        try {
-          const response = await fetch('/ai-chat/shared/' + encodeURIComponent(code), {credentials: 'same-origin'});
-          if (!response.ok) { notice('آگهی نامعتبر یا منقضی است.'); return; }
-          const payload = await response.json();
-          if (!payload || payload.publication_state === 'unpublished') { notice('آگهی نامعتبر یا منقضی است.'); return; }
-          selected.push({code, card: payload});
-          input.value = '';
-          renderList();
-        } catch (e) { notice('خطا در ارتباط'); }
-      };
-      createBtn.onclick = () => {
-        if (!selected.length) { notice('حداقل یک فایل مشابه لازم است.'); return; }
-        createLink('similar', selected.map(x => x.code));
-      };
+    };
+    createBtn.onclick = async () => {
+      if (createBtn.disabled) return;
+      if (!selected.length) { status.textContent = 'حداقل یک فایل مشابه لازم است.'; return; }
+      status.textContent = '';
+      similarResult.classList.remove('is-success');
+      similarResult.textContent = '';
+      createBtn.disabled = true;
+      createBtn.textContent = 'در حال ساخت لینک…';
+      try { await createLink('similar', selected.map(x => x.code), similarResult); }
+      finally { createBtn.disabled = false; createBtn.textContent = 'ساخت لینک'; }
     };
   }
 
@@ -3339,7 +3519,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   function storyLinkFromLocation() {
     const fromPath = location.pathname.match(/\/s\/([A-Za-z0-9_-]{10,64})\/?$/);
-    if (fromPath) return fromPath[1];
+    // 32-char lowercase hex is an owned public link (/ai-chat/s/<public_key>),
+    // not a story smart link.
+    if (fromPath && !/^[a-f0-9]{32}$/.test(fromPath[1])) return fromPath[1];
     try {
       const q = new URLSearchParams(location.search).get('story');
       return q && /^[A-Za-z0-9_-]{10,64}$/.test(q) ? q : '';
@@ -3431,7 +3613,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   async function openSharedAd(code) {
     const clean = String(code || '').trim();
-    if (!/^[0-9]{1,32}$/.test(clean)) return;
+    if (!/^[0-9]{1,32}$/.test(clean)) { finishDeepLink(); return; }
     try {
       const response = await api(`shared/${encodeURIComponent(clean)}`);
       const card = await response.json();
@@ -3451,20 +3633,21 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       list.append(node);
       nodes.set(message.id, node);
       render(message);
-      hidePageLoader();
-      await adoptSharedCard(card);
+      finishDeepLink();
+      void adoptSharedCard(card);
       window.requestAnimationFrame(() => {
         const item = node.querySelector('.property-card');
         if (item) item.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
       });
     } catch (error) {
       notice(error.message || 'این آگهی در دسترس نیست.');
+      finishDeepLink();
     }
   }
 
   async function openCampaign(id) {
     const clean = String(id || '').trim();
-    if (!/^[A-Za-z0-9_-]{6,40}$/.test(clean)) return;
+    if (!/^[A-Za-z0-9_-]{6,40}$/.test(clean)) { finishDeepLink(); return; }
     try {
       notice('در حال دریافت فایل‌های کمپین…');
       const response = await api(`c/${encodeURIComponent(clean)}/data`);
@@ -3495,48 +3678,106 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       follow = false;
       sync({messages: [message], contact_required: contactRequired, flow_enabled: scriptedFlowEnabled});
       area.scrollTop = 0;
-      hidePageLoader();
+      finishDeepLink();
     } catch (error) {
       notice(error.message || 'فایل‌های کمپین در دسترس نیست.');
+      finishDeepLink();
     }
+  }
+
+  function storyActionButton(label, variant, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'story-action-btn' + (variant === 'primary' ? ' is-primary' : ' is-secondary');
+    button.textContent = label;
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  function storyAssistantNode(message) {
+    const node = el('article', undefined, 'message assistant');
+    node.dataset.id = message.id;
+    const author = el('div', undefined, 'author');
+    author.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
+    node.append(author, el('div', undefined, 'content'));
+    list.append(node);
+    nodes.set(message.id, node);
+    return node;
+  }
+
+  function showStoryLinkError(id, text) {
+    messages = [];
+    list.replaceChildren();
+    nodes.clear();
+    const message = {id: 'story-error-' + id, role: 'assistant', content: text || 'این لینک در دسترس نیست.', _storyLinkError: true};
+    messages = [message];
+    const node = storyAssistantNode(message);
+    render(message);
+    const content = node.querySelector('.content');
+    const actions = el('div', undefined, 'story-actions');
+    actions.append(storyActionButton('شروع گفت‌وگو', 'primary', () => {
+      if (contactRequired) openContactDialog(); else send('جستجو');
+    }));
+    content.appendChild(actions);
+    message._actions = actions;
+    follow = true;
+    if (area) area.scrollTop = 0;
+    finishDeepLink();
   }
 
   async function openStoryLink(id) {
     const clean = String(id || '').trim();
-    if (!/^[A-Za-z0-9_-]{10,64}$/.test(clean)) return;
+    if (!/^[A-Za-z0-9_-]{10,64}$/.test(clean)) { finishDeepLink(); return; }
     try {
       const response = await api('story-links/' + encodeURIComponent(clean));
       const data = await response.json();
       if (!data) throw new Error('لینک معتبر نیست.');
       if (data.expired && !data.card) {
         const similarCodes = Array.isArray(data.similar_codes) ? data.similar_codes : [];
-        const follow = {id: 'story-expired-' + clean, role: 'assistant', content: 'این ملک در حال حاضر در دسترس نیست، اما می‌تونم برای پیدا کردن خونه‌ای مشابه کمکت کنم.', _storyLink: true};
-        messages = [follow]; list.replaceChildren(); nodes.clear();
-        const node = el('article', undefined, 'message assistant'); node.dataset.id = follow.id;
-        const author = el('div', undefined, 'author'); author.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
-        node.append(author, el('div', undefined, 'content')); list.append(node); nodes.set(follow.id, node); render(follow); hidePageLoader();
+        const expiredMessage = {id: 'story-expired-' + clean, role: 'assistant', content: 'این ملک در حال حاضر در دسترس نیست، اما می‌تونم برای پیدا کردن خونه‌ای مشابه کمکت کنم.', _storyLink: true};
+        messages = [expiredMessage];
+        list.replaceChildren();
+        nodes.clear();
+        const node = storyAssistantNode(expiredMessage);
+        render(expiredMessage);
         const content = node.querySelector('.content');
+        const actions = el('div', undefined, 'story-actions');
         if (similarCodes.length) {
-          const b = document.createElement('button'); b.textContent = 'مشاهده فایل‌های مشابه'; b.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
-          b.onclick = async () => {
+          const similarBtn = storyActionButton('مشاهده فایل‌های مشابه', 'primary', async () => {
+            if (similarBtn.disabled) return;
             if (!(await ensureContactForSimilar(data.primary_code))) return;
+            similarBtn.disabled = true;
+            similarBtn.textContent = 'در حال دریافت…';
+            let added = 0;
             for (const code of similarCodes) {
               try {
-                const r = await api('shared/' + encodeURIComponent(code)); const card = await r.json();
+                const r = await api('shared/' + encodeURIComponent(code));
+                const card = await r.json();
                 if (card && card.code && card.publication_state !== 'unpublished') {
                   const m = {id: 'story-similar-' + clean + '-' + code, role: 'assistant', content: '', cards: [card], _storySimilar: true};
-                  messages.push(m); const n = el('article', undefined, 'message assistant'); n.dataset.id = m.id;
-                  const a = el('div', undefined, 'author'); a.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
-                  n.append(a, el('div', undefined, 'content')); list.append(n); nodes.set(m.id, n); render(m);
+                  messages.push(m);
+                  const n = storyAssistantNode(m);
+                  render(m);
+                  added += 1;
                 }
               } catch (e) { /* ignore */ }
             }
-          };
-          content.appendChild(b);
+            if (added) {
+              const firstSimilar = list.querySelector('.message[data-id^="story-similar-"]');
+              if (firstSimilar) firstSimilar.scrollIntoView({block: 'start', behavior: reduced.matches ? 'instant' : 'smooth'});
+            }
+            similarBtn.textContent = added ? 'فایل‌های مشابه نمایش داده شد' : 'فایل مشابهی در دسترس نیست';
+          });
+          actions.appendChild(similarBtn);
         }
-        const b2 = document.createElement('button'); b2.textContent = 'شروع جست‌وجوی ملک'; b2.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
-        b2.onclick = () => { if (contactRequired) openContactDialog(); else send('جستجو'); };
-        content.appendChild(b2);
+        actions.appendChild(storyActionButton('شروع جست‌وجوی ملک', similarCodes.length ? 'secondary' : 'primary', () => {
+          if (contactRequired) openContactDialog(); else send('جستجو');
+        }));
+        content.appendChild(actions);
+        expiredMessage._actions = actions;
+        follow = true;
+        if (area) area.scrollTop = 0;
+        finishDeepLink();
         return;
       }
       storyLinkId = clean;
@@ -3553,35 +3794,36 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       list.append(node);
       nodes.set(message.id, node);
       render(message);
-      hidePageLoader();
-      await adoptSharedCard(data.card);
+      void adoptSharedCard(data.card);
       const followId = 'story-follow-' + clean;
       const followText = data.link_type === 'similar'
         ? 'چند تا خونه مشابه این مورد هم برات در نظر گرفتیم که شاید بیشتر به سلیقه‌ات بخوره. دوست داری اون‌ها رو هم ببینی؟'
         : 'این خونه به چیزی که دنبالش هستی نزدیکه؟';
-      const follow = {id: followId, role: 'assistant', content: followText, _storyLink: true};
-      messages.push(follow);
+      const followMessage = {id: followId, role: 'assistant', content: followText, _storyLink: true};
+      messages.push(followMessage);
       const node2 = el('article', undefined, 'message assistant');
-      node2.dataset.id = follow.id;
+      node2.dataset.id = followMessage.id;
       const author2 = el('div', undefined, 'author');
       author2.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
       node2.append(author2, el('div', undefined, 'content'));
       list.append(node2);
-      nodes.set(follow.id, node2);
-      render(follow);
+      nodes.set(followMessage.id, node2);
+      render(followMessage);
       const content = node2.querySelector('.content');
+      const actions = el('div', undefined, 'story-actions');
       if (data.link_type === 'similar') {
-        const b1 = document.createElement('button');
-        b1.textContent = 'بله، فایل‌های مشابه رو ببینم';
-        b1.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
-        b1.onclick = async () => {
+        const similarBtn = storyActionButton('بله، فایل‌های مشابه رو ببینم', 'primary', async () => {
+          if (similarBtn.disabled) return;
           if (!(await ensureContactForSimilar(data.primary_code))) return;
-          let freshCodes = data.similar_codes || [];
+          similarBtn.disabled = true;
+          similarBtn.textContent = 'در حال دریافت…';
+          let freshCodes = Array.isArray(data.similar_codes) ? data.similar_codes : [];
           try {
             const r = await api('story-links/' + encodeURIComponent(clean));
             const fresh = await r.json();
             if (fresh && Array.isArray(fresh.similar_codes)) freshCodes = fresh.similar_codes;
           } catch (e) { /* ignore */ }
+          let added = 0;
           for (const code of freshCodes) {
             try {
               const r = await api('shared/' + encodeURIComponent(code));
@@ -3589,47 +3831,48 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
               if (card && card.code) {
                 const m = {id: 'story-similar-' + clean + '-' + code, role: 'assistant', content: '', cards: [card], _storySimilar: true};
                 messages.push(m);
-                const n = el('article', undefined, 'message assistant');
-                n.dataset.id = m.id;
-                const a = el('div', undefined, 'author');
-                a.append(el('span', 'م', 'mini-mark'), el('span', 'دستیار مهندس احمدی'));
-                n.append(a, el('div', undefined, 'content'));
-                list.append(n);
-                nodes.set(m.id, n);
+                const n = storyAssistantNode(m);
                 render(m);
+                added += 1;
               }
             } catch (e) { /* ignore */ }
           }
-        };
-        content.appendChild(b1);
-        const b2 = document.createElement('button');
-        b2.textContent = 'می‌خوام جست‌وجوی خودم رو انجام بدم';
-        b2.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
-        b2.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'send', text:'جستجو'}); openContactDialog(); } else send('جستجو'); };
-        content.appendChild(b2);
+          if (added) {
+            const firstSimilar = list.querySelector('.message[data-id^="story-similar-"]');
+            if (firstSimilar) firstSimilar.scrollIntoView({block: 'start', behavior: reduced.matches ? 'instant' : 'smooth'});
+          }
+          similarBtn.textContent = added ? 'فایل‌های مشابه نمایش داده شد' : 'فایل مشابهی در دسترس نیست';
+        });
+        actions.append(
+          similarBtn,
+          storyActionButton('می‌خوام جست‌وجوی خودم رو انجام بدم', 'secondary', () => {
+            if (contactRequired) { savePendingStoryAction({type: 'send', text: 'جستجو'}); openContactDialog(); } else send('جستجو');
+          })
+        );
       } else {
-        const visitBtn = document.createElement('button');
-        visitBtn.textContent = 'می‌خوام بازدید کنم';
-        visitBtn.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer;';
-        visitBtn.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'visit', code: String(card && card.code || '')}); openContactDialog(); } else openVisitDialog(card); };
-        content.appendChild(visitBtn);
-        const otherBtn = document.createElement('button');
-        otherBtn.textContent = 'دوست دارم خونه‌های دیگه‌ای هم ببینم';
-        otherBtn.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
-        otherBtn.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'send', text:'دوست دارم خونه‌های دیگه‌ای هم ببینم'}); openContactDialog(); } else send('دوست دارم خونه‌های دیگه‌ای هم ببینم'); };
-        content.appendChild(otherBtn);
-        const diffBtn = document.createElement('button');
-        diffBtn.textContent = 'دنبال یه خونه متفاوت هستم';
-        diffBtn.style.cssText = 'display:block;margin:8px 0;padding:8px 12px;border:0;border-radius:8px;background:#555;color:#fff;cursor:pointer;';
-        diffBtn.onclick = () => { if (contactRequired) { savePendingStoryAction({type:'send', text:'دنبال یه خونه متفاوت هستم'}); openContactDialog(); } else send('دنبال یه خونه متفاوت هستم'); };
-        content.appendChild(diffBtn);
+        const card = data.card;
+        actions.append(
+          storyActionButton('می‌خوام بازدید کنم', 'primary', () => {
+            if (contactRequired) { savePendingStoryAction({type: 'visit', code: String(card && card.code || '')}); openContactDialog(); } else openVisitDialog(card);
+          }),
+          storyActionButton('دوست دارم خونه‌های دیگه‌ای هم ببینم', 'secondary', () => {
+            if (contactRequired) { savePendingStoryAction({type: 'send', text: 'دوست دارم خونه‌های دیگه‌ای هم ببینم'}); openContactDialog(); } else send('دوست دارم خونه‌های دیگه‌ای هم ببینم');
+          }),
+          storyActionButton('دنبال یه خونه متفاوت هستم', 'secondary', () => {
+            if (contactRequired) { savePendingStoryAction({type: 'send', text: 'دنبال یه خونه متفاوت هستم'}); openContactDialog(); } else send('دنبال یه خونه متفاوت هستم');
+          })
+        );
       }
+      content.appendChild(actions);
+      followMessage._actions = actions;
+      follow = true;
+      finishDeepLink();
       window.requestAnimationFrame(() => {
         const item = node.querySelector('.property-card');
-        if (item) item.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
+        if (item) item.scrollIntoView({block: 'start', behavior: reduced.matches ? 'instant' : 'smooth'});
       });
     } catch (error) {
-      notice(error.message || 'این لینک در دسترس نیست.');
+      showStoryLinkError(clean, error.message || 'این لینک در دسترس نیست.');
     }
   }
 
@@ -4852,6 +5095,18 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       if (budgetBox && !(message.role === 'assistant' && isBudgetMessage(message))) budgetBox.remove();
     }
 
+    // Smart-link follow-up actions live inside .content, but a re-render
+    // (e.g. story access refresh) reconciles .content from markdown and
+    // would drop them. Re-attach the same node so buttons never vanish.
+    if (message._actions) {
+      const contentEl = article.querySelector('.content');
+      if (contentEl && message._actions.parentElement !== contentEl) {
+        contentEl.querySelectorAll('.story-actions').forEach((node) => {
+          if (node !== message._actions) node.remove();
+        });
+        contentEl.appendChild(message._actions);
+      }
+    }
   }
 
   /* ---------------------------------------------------------
@@ -4952,20 +5207,30 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
      --------------------------------------------------------- */
 
   async function api(path, options = {}) {
-    const basePath = location.pathname.replace(/\/$/, '').replace(/\/a\/[^/]+$/, '');
+    const pathname = location.pathname.replace(/\/$/, '');
+    const storyShort = pathname.match(/\/s\/([A-Za-z0-9_-]{10,64})$/);
+    const basePath = storyShort && !/^[a-f0-9]{32}$/.test(storyShort[1])
+      ? pathname.replace(/\/s\/[A-Za-z0-9_-]{10,64}$/, '')
+      : pathname.replace(/\/a\/[^/]+$/, '');
 
-    const response = await fetch(
-      `${basePath}/${path}`,
-      {
-        ...options,
-        headers: {
-          ...headers,
-          ...(options.headers || {})
-        },
-        cache: 'no-store',
-        credentials: 'same-origin'
-      }
-    );
+    let response;
+    try {
+      response = await fetch(
+        `${basePath}/${path}`,
+        {
+          ...options,
+          headers: {
+            ...headers,
+            ...(options.headers || {})
+          },
+          cache: 'no-store',
+          credentials: 'same-origin'
+        }
+      );
+    } catch (error) {
+      if (error && error.name === 'AbortError') throw error;
+      throw new Error('ارتباط برقرار نشد؛ اتصال را بررسی کنید و دوباره تلاش کنید.');
+    }
 
     if (!response.ok) {
       let message =
@@ -5006,10 +5271,16 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   async function load() {
     window.clearTimeout(poll);
+    resetPageLoader();
 
     try {
       const response = await api('session');
       const state = await response.json();
+      // Deep links (story link / shared ad / campaign) replace the whole
+      // conversation with their own content. Rendering the session history
+      // behind the loader would flash an unrelated chat before the link
+      // content arrives.
+      if (deepLinkPending) state.messages = [];
 
       sync(state);
       void refreshStoryAccess(true, true).then(() => { if (!contactRequired) void resumePendingStoryAction(); });
@@ -5037,7 +5308,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         }
       }
     } catch (error) {
-      notice(error.message);
+      const message = error.message || 'ارتباط برقرار نشد؛ دوباره تلاش کنید.';
+      if (!loaderHidden && pageLoader) showPageLoaderError(message);
+      else notice(message);
 
       poll = window.setTimeout(
         load,
@@ -6176,12 +6449,17 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   loadPendingStoryAction();
   resizeInput();
+  const bootSharedCode = sharedCodeFromLocation();
+  const bootCampaignCode = campaignCodeFromLocation();
+  const bootStoryCode = storyLinkFromLocation();
+  deepLinkPending = Boolean(bootSharedCode || bootCampaignCode || bootStoryCode);
+  document.addEventListener('click', (event) => {
+    if (event.target && event.target.closest && event.target.closest('.card-action-menu, .card-menu-btn')) return;
+    document.querySelectorAll('.card-action-menu').forEach((menu) => { menu.hidden = true; });
+  });
   load().finally(() => {
-    const sharedCode = sharedCodeFromLocation();
-    const campaignCode = campaignCodeFromLocation();
-    const storyCode = storyLinkFromLocation();
-    if (sharedCode) void openSharedAd(sharedCode);
-    else if (campaignCode) void openCampaign(campaignCode);
-    else if (storyCode) void openStoryLink(storyCode);
+    if (bootSharedCode) void openSharedAd(bootSharedCode);
+    else if (bootCampaignCode) void openCampaign(bootCampaignCode);
+    else if (bootStoryCode) void openStoryLink(bootStoryCode);
   });
 })();

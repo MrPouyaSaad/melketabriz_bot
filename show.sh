@@ -1,1 +1,0 @@
-python3 -c 'import json; d=json.load(open("/tmp/resp.json")); print(list(d.keys())); print("images:", d.get("images"))'

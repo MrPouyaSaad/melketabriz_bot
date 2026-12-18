@@ -110,7 +110,7 @@ async def _visit_callback(call, client, *, expected_reporter_id):
         database = os.getenv("AI_CHAT_DB_PATH", "").strip()
         if database:
             try:
-                from core.ai_chat_store import ChatStore
+                from ai_chat.core.ai_chat_store import ChatStore
                 from core.central_customer import CentralCRM
                 visit = next((item for item in CentralCRM(ChatStore(database)).visits()
                               if item.get("id") == visit_id), None)
@@ -132,7 +132,7 @@ async def _visit_callback(call, client, *, expected_reporter_id):
             else:
                 await client.send_message(getattr(chat,"id"),summary,reply_markup=markup)
         return True
-    from core.ai_chat_store import ChatStore
+    from ai_chat.core.ai_chat_store import ChatStore
     from core.central_customer import CentralCRM, CRMError
     database = os.getenv("AI_CHAT_DB_PATH", "").strip()
     try:
@@ -231,7 +231,7 @@ async def _advisor_menu_callback(call, client, *, expected_reporter_id):
                 state_rows.append(f"{row.id}: {row.display_name} ({state})")
             text = "فهرست مشاوران:\n" + ("\n".join(state_rows) or "موردی ثبت نشده است.")
         elif match.group(1) == "stats" and admin:
-            from core.ai_chat_store import ChatStore
+            from ai_chat.core.ai_chat_store import ChatStore
             from core.central_customer import CentralCRM
             database = os.getenv("AI_CHAT_DB_PATH", "").strip()
             try:
@@ -278,7 +278,7 @@ async def _advisor_invite_callback(call, client, *, expected_reporter_id):
         return True
     from core.db import session_scope
     from core.models import AIChatAdvisor, AIChatReporterAdmin, ReporterBot
-    from core.ai_chat_advisors import decline_advisor_invite, redeem_advisor_invite
+    from ai_chat.core.ai_chat_advisors import decline_advisor_invite, redeem_advisor_invite
     action, raw_token = match.group(1), match.group(2)
     outcome = "invalid"
     advisor = None
@@ -337,14 +337,14 @@ async def handle_update(update, client, *, expected_reporter_id: str | None = No
             return True
         access_db = _open_reporter_access_db()
         if access_db is not None:
-            from core.ai_chat_reporter_access import handle_simulated_callback
+            from ai_chat.core.ai_chat_reporter_access import handle_simulated_callback
             try:
                 sender = getattr(getattr(callback, "from_user", None), "id", "")
                 assigner = None
                 delivery_checker = None
                 central_path = os.getenv("AI_CHAT_DB_PATH", "").strip()
                 if central_path:
-                    from core.ai_chat_store import ChatStore
+                    from ai_chat.core.ai_chat_store import ChatStore
                     from core.central_customer import CentralCRM
                     central_crm = CentralCRM(ChatStore(central_path))
                     assigner = central_crm.assign
@@ -410,7 +410,7 @@ async def handle_update(update, client, *, expected_reporter_id: str | None = No
             return True
     if expected_reporter_id:
         from core.db import session_scope
-        from core.ai_chat_advisors import advisor_invite_preview, create_advisor_invite
+        from ai_chat.core.ai_chat_advisors import advisor_invite_preview, create_advisor_invite
         from core.models import AIChatAdvisor, AIChatReporterAdmin, Owner, ReporterBot
         with session_scope() as db:
             dedicated = db.scalar(select(ReporterBot).where(
@@ -424,9 +424,9 @@ async def handle_update(update, client, *, expected_reporter_id: str | None = No
                     # CRM account one-time link: capture the real Bale ids
                     # from this update, then send username + password link.
                     import time as _t7
-                    from core.ai_chat_crm_bale_link import (confirm_link as _cl7,
+                    from ai_chat.core.ai_chat_crm_bale_link import (confirm_link as _cl7,
                         confirmation_message as _cm7)
-                    from core.ai_chat_crm_reporter import panel_link as _plink7
+                    from ai_chat.core.ai_chat_crm_reporter import panel_link as _plink7
                     _msg7 = "لینک اتصال نامعتبر، منقضی یا قبلاً مصرف شده است."
                     try:
                         _row7 = _cl7(_engine7(), raw_token=start_arg[6:],
@@ -454,7 +454,7 @@ async def handle_update(update, client, *, expected_reporter_id: str | None = No
                 if match.group(1).lower() == "start" and start_arg.startswith("story_"):
                     import time as _t7s
                     try:
-                        from core.ai_chat_story_access import confirm_bale_link as _csl
+                        from ai_chat.core.ai_chat_story_access import confirm_bale_link as _csl
                         _phone = _csl(_engine7(), raw_token=start_arg[6:],
                                       bale_user_id=sender_id,
                                       bale_chat_id=str(getattr(chat, "id", "")),

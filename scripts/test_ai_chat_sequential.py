@@ -16,14 +16,14 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from core.ai_chat_flow import (NEXT_PROPERTY_LABEL, SEQUENTIAL_EXHAUSTED_TEXT,
+from ai_chat.core.ai_chat_flow import (NEXT_PROPERTY_LABEL, SEQUENTIAL_EXHAUSTED_TEXT,
                                new_state, parse_area_range, parse_money,
                                text_allowed_for_action, transition)
-from core.ai_chat_schema import MIGRATIONS, migrate
-from core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore
 from core.central_customer import CentralCRM
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes
 
 PAGE_1 = [{"code": str(100 + i), "title": f"Property {i}", "price": 2_000_000_000,
            "price_text": "۲ میلیارد تومان", "space": 100,
@@ -79,7 +79,7 @@ class SequentialDeliveryTests(unittest.TestCase):
                              secrets.token_urlsafe(32)),
                 patch("apps.web.central_conversation.central_answer",
                       side_effect=AssertionError("LLM path called")),
-                patch("core.ai_chat_provider.stream_answer",
+                patch("ai_chat.core.ai_chat_provider.stream_answer",
                       side_effect=AssertionError("LLM path called")),
                 patch("apps.web.central_conversation.scripted_search_page",
                       side_effect=fake_search),

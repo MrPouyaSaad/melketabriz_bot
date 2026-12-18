@@ -207,14 +207,14 @@ additive migration files and their checksums remain unchanged.
    only that file with `ChatStore`, then apply the central migrations:
 
    ```sh
-   python -c "import os; from core.ai_chat_store import ChatStore; ChatStore(os.environ['AI_CHAT_DB_PATH'])"
-   python -m core.ai_chat_schema "$AI_CHAT_DB_PATH" --central
+   python -c "import os; from ai_chat.core.ai_chat_store import ChatStore; ChatStore(os.environ['AI_CHAT_DB_PATH'])"
+   python -m ai_chat.core.ai_chat_schema "$AI_CHAT_DB_PATH" --central
    ```
 
    `--central` advances the dedicated AI Chat schema through migration 006;
    the default target is 003 and is not sufficient for central visit delivery.
    For an existing DB, first inspect a quiesced backup with
-   `python -m core.ai_chat_schema <backup-path> --inspect`.
+   `python -m ai_chat.core.ai_chat_schema <backup-path> --inspect`.
 6. Run `python -m scripts.test_staging_postgres_bootstrap` and
    `python -m scripts.staging_smoke` before deploying the application. These
    verify baseline idempotency/schema guards, validate registered migrations

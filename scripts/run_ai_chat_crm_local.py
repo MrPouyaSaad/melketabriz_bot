@@ -25,9 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import uvicorn
 from sqlalchemy import create_engine
 
-from core.ai_chat_crm_auth import AuthRepository
-from core.ai_chat_crm_accounts import AccountRepository, ensure_superadmin
-from apps.web.ai_chat_crm_auth_app import create_app
+from ai_chat.core.ai_chat_crm_auth import AuthRepository
+from ai_chat.core.ai_chat_crm_accounts import AccountRepository, ensure_superadmin
+from ai_chat.web.ai_chat_crm_auth_app import create_app
 
 MANAGER_PORT = 8085
 ADVISOR_PORT = 8086

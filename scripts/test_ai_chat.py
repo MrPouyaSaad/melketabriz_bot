@@ -12,10 +12,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import httpx
 from fastapi.testclient import TestClient
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes as routes
-from core import ai_chat_provider as provider
-from core.ai_chat_store import ChatStore, ChatConflict, ChatLimit
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes as routes
+from ai_chat.core import ai_chat_provider as provider
+from ai_chat.core.ai_chat_store import ChatStore, ChatConflict, ChatLimit
 from core.ai_provider import AIError
 
 
@@ -29,8 +29,8 @@ class RouteTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.store = ChatStore(Path(self.temp.name) / "chat.sqlite3")
-        from core.ai_chat_schema import migrate
-        from core.ai_chat_crm import ChatCRM
+        from ai_chat.core.ai_chat_schema import migrate
+        from ai_chat.core.ai_chat_crm import ChatCRM
         migrate(self.store.path)
         service = ChatCRM(self.store).configure_service(11, 'fixture', '1100', 1, 'fixture', enabled=True, link_enabled=True)
         self.workspace = service['id']

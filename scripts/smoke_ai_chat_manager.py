@@ -4,9 +4,9 @@ import sqlite3
 import tempfile
 import time
 from cryptography.fernet import Fernet
-from core.ai_chat_schema import MIGRATIONS, migrate
-from core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
-from core.ai_chat_manager import list_conversations, conversation_detail, demand_without_files
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_manager import list_conversations, conversation_detail, demand_without_files
 
 path = tempfile.mktemp(suffix=".sqlite3")
 store = ChatStore(path)

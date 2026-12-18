@@ -33,7 +33,8 @@ Details: [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md).
 
 | Path | Purpose |
 |---|---|
-| `apps/web/` | FastAPI web apps, routes, templates and non-image static assets |
+| `ai_chat/` | Complete AI Chat folder: `web/` app and static files, `core/` logic and migrations, `panels/` advisor/manager/superadmin panels |
+| `apps/web/` | Main platform FastAPI app, routes, templates and static assets |
 | `assets/images/` | Single central location for all repository images |
 | `bot/`, `core/` | Bot handlers and shared domain logic |
 | `scripts/` | Operational tools, migrations helpers, tests and local dev scripts |

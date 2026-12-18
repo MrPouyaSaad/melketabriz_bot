@@ -37,7 +37,7 @@ def main() -> int:
     # Import the real reporter modules to keep them covered without any polling.
     import bot.reporter_handler  # noqa: F401
     import core.reporter  # noqa: F401
-    import core.ai_chat_visit_worker  # noqa: F401
+    import ai_chat.core.ai_chat_visit_worker  # noqa: F401
     import core.org_reporting  # noqa: F401
 
     stop = False

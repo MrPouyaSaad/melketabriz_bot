@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core.ai_chat_reporter_access import (add_pending_advisor, add_visit_reports,
+from ai_chat.core.ai_chat_reporter_access import (add_pending_advisor, add_visit_reports,
     assign_advisor_once, connect_advisor, install_test_schema, simulated_assignment_buttons,
     simulated_update_admin_messages, simulate_advisor_delivery, grant_second_admin)
 

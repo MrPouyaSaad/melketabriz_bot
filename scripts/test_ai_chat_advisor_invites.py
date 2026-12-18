@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from core.ai_chat_advisors import (advisor_invite_preview, create_advisor_invite,
+from ai_chat.core.ai_chat_advisors import (advisor_invite_preview, create_advisor_invite,
                                    decline_advisor_invite, redeem_advisor_invite)
 from core.models import AIChatAdvisor, AIChatAdvisorInvite, Owner, Tenant
 

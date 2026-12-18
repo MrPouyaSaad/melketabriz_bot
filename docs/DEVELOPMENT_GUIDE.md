@@ -4,7 +4,8 @@
 
 | Path | Purpose |
 |---|---|
-| `apps/web/` | FastAPI web applications: main platform (`main.py`), public AI Chat (`ai_chat_app.py`), AI Chat CRM panels (`ai_chat_crm_auth_app.py`), routes, templates, non-image static assets |
+| `ai_chat/` | Complete AI Chat subsystem: `web/` apps, routes, templates and static files; `core/` logic and migrations; `panels/` advisor, manager and superadmin panels |
+| `apps/web/` | Main platform FastAPI web application (`main.py`), routes, templates and static assets |
 | `assets/images/` | Central location for all repository images (`web/`, `panels/`, `reference/`) |
 | `core/` | Domain logic: DB models and engine (`db.py`, `models.py`), security, AI Chat store/schema/CRM/campaigns/story access, reporter, org, publishing, runtime supervisor, settings |
 | `bot/` | Bale/Telegram bot handlers, flows, keyboards, reporter handler |
@@ -39,7 +40,7 @@ service entry points.
   `core.db.init_db()` creates/validates the schema when `ADVISOR24_AUTO_SCHEMA=1`
   (local default); production deploy uses explicit validation.
 - AI Chat store: SQLite-compatible at `AI_CHAT_DB_PATH`; migrations are defined
-  in `core/ai_chat_schema.py` with SQL files in `core/ai_chat_migrations/`.
+  in `ai_chat/core/ai_chat_schema.py` with SQL files in `ai_chat/core/ai_chat_migrations/`.
   Apply with `scripts/local_seed.py` (local) or the existing deploy flow.
 - Production PostgreSQL migrations: `deploy/migrations/*.sql`, applied only by
   `deploy/migrate.py` on the server with explicit approval.
@@ -51,8 +52,8 @@ service entry points.
 - Put every repository image under `assets/images/`.
 - Public web image URLs stay `/static/media/...`, `/static/pwa/...` and
   `/panel-assets/<panel>/...`; the web apps map those URLs to `assets/images/`.
-- CSS, JS, fonts, manifests and HTML stay in `apps/web/static/` and
-  `apps/web/ai_chat_crm_static/`.
+- CSS, JS, fonts, manifests and HTML stay in `apps/web/static/`,
+  `ai_chat/web/static/`, `ai_chat/web/templates/` and `ai_chat/panels/`.
 - If a scoped feature release needs an image, add its new path to
   `deploy/release.py` and `scripts/build_release.ps1`.
 

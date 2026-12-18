@@ -44,9 +44,9 @@ os.environ.setdefault('AI_CHAT_CONTACT_ENCRYPTION_KEY', _Fernet.generate_key().d
 os.environ.setdefault('AI_CHAT_CONTACT_INDEX_KEY', 'test-index-key-0123456789abcdef')
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes as routes
-from core.ai_chat_store import ChatStore
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes as routes
+from ai_chat.core.ai_chat_store import ChatStore
 from core.ai_provider import AIError
 
 MARKDOWN = '''## راهنمای خرید
@@ -91,7 +91,7 @@ class BrowserTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         cls.store = ChatStore(Path(cls.temp.name) / 'chat.sqlite3')
-        from core.ai_chat_schema import MIGRATIONS, migrate
+        from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
         migrate(cls.store.path, target=len(MIGRATIONS))
         cls.store_patch = patch.object(routes, 'store', return_value=cls.store)
         cls.provider_patch = patch.object(routes, 'stream_answer', fixture)
@@ -168,8 +168,8 @@ class BrowserTests(unittest.TestCase):
         expect(self.page.locator('#stop')).to_be_hidden(timeout=15000)
 
     def test_owned_public_link_streams_through_its_own_api(self):
-        from core.ai_chat_crm import ChatCRM
-        from core.ai_chat_schema import migrate
+        from ai_chat.core.ai_chat_crm import ChatCRM
+        from ai_chat.core.ai_chat_schema import migrate
 
         directory_obj = tempfile.TemporaryDirectory()
         scoped = ChatStore(Path(directory_obj.name) / "owned.sqlite3")

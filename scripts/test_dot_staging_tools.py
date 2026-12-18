@@ -14,8 +14,8 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from apps.web.dot_staging_routes import router
-from core.ai_chat_schema import migrate
-from core.ai_chat_store import ChatStore
+from ai_chat.core.ai_chat_schema import migrate
+from ai_chat.core.ai_chat_store import ChatStore
 from core.central_customer import CentralCRM
 from core.org_core import Role
 from scripts.org_remote_mcp import build_app

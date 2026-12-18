@@ -7,8 +7,8 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
-from core.ai_chat_schema import MIGRATIONS, migrate
-from core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore
 from core.central_customer import CentralCRM, NOTICE
 
 

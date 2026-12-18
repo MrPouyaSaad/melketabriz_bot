@@ -391,7 +391,7 @@ class ChatCRM:
         )
 
     def _conversation(self, db, token, workspace):
-        from core.ai_chat_store import CENTRAL_WORKSPACE, central_available
+        from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE, central_available
 
         if workspace == CENTRAL_WORKSPACE:
             if not central_available(db):

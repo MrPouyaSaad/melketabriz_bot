@@ -10,8 +10,8 @@ import sys
 
 from sqlalchemy import inspect
 
-from core.ai_chat_crm_advisors import ADVISOR_TABLES, _metadata as _advisor_metadata
-from core.ai_chat_crm_auth import AUTH_TABLES, _metadata
+from ai_chat.core.ai_chat_crm_advisors import ADVISOR_TABLES, _metadata as _advisor_metadata
+from ai_chat.core.ai_chat_crm_auth import AUTH_TABLES, _metadata
 from core.db import engine
 
 

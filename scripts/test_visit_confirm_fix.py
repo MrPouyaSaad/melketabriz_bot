@@ -20,11 +20,11 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes as routes
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes as routes
 from apps.web import central_customer_routes as customer_routes
-from core.ai_chat_schema import MIGRATIONS, migrate
-from core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
 from core.central_customer import CentralCRM
 
 CODE = "60787"
@@ -196,7 +196,7 @@ class VisitConfirmFixTests(unittest.TestCase):
 
     def test_frontend_does_not_confirm_from_stale_request_status(self):
         js = Path(__file__).resolve().parents[1].joinpath(
-            "apps/web/static/js/ai-chat.js").read_text(encoding="utf-8-sig")
+            "ai_chat/web/static/js/ai-chat.js").read_text(encoding="utf-8-sig")
         start = js.index("async function confirmVisitRequest")
         end = js.index("function showConfirmedVisit", start)
         block = js[start:end]

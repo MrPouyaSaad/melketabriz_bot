@@ -10,12 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
-from apps.web import ai_chat_routes as chat
+from ai_chat.web import ai_chat_routes as chat
 from apps.web.org_core_routes import principal
 from core import staging_phone
-from core.ai_chat_crm import CRMError, conversation_requirements, search_requirements
-from core.ai_chat_store import CENTRAL_WORKSPACE
-from core.ai_chat_manager import conversation_detail, demand_without_files, list_conversations
+from ai_chat.core.ai_chat_crm import CRMError, conversation_requirements, search_requirements
+from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_manager import conversation_detail, demand_without_files, list_conversations
 from core.area_source import area_options_for_bot, normalize_area_name
 from core.central_customer import CentralCRM, NOTICE, NOTICE_TEXT
 from core.db import session_scope
@@ -361,7 +361,7 @@ def request_visit(payload: Visit, token: str = Depends(customer_session)):
             chat._campaign_short_id(request.query_params.get("c", "")) or \
             chat._campaign_short_id(request.query_params.get("campaign", ""))
         if campaign_id:
-            from core.ai_chat_crm_campaigns import CampaignService
+            from ai_chat.core.ai_chat_crm_campaigns import CampaignService
             from core.db import engine as panel_engine
             visitor_token = request.cookies.get(chat.VISITOR_COOKIE, "")
             CampaignService(panel_engine, env=os.environ).record_event(
@@ -437,7 +437,7 @@ def confirm_visit_selections(token: str = Depends(customer_session), body: Confi
     try:
         campaign_id = chat._campaign_short_id(request.cookies.get(chat.CAMPAIGN_COOKIE, "")) or             chat._campaign_short_id(request.query_params.get("c", "")) or             chat._campaign_short_id(request.query_params.get("campaign", ""))
         if campaign_id:
-            from core.ai_chat_crm_campaigns import CampaignService
+            from ai_chat.core.ai_chat_crm_campaigns import CampaignService
             from core.db import engine as panel_engine
             visitor_token = request.cookies.get(chat.VISITOR_COOKIE, "")
             CampaignService(panel_engine, env=os.environ).record_event(

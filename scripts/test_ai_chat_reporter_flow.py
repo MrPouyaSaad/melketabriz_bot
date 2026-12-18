@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from bot import reporter_handler
-from core.ai_chat_crm import CRMError
+from ai_chat.core.ai_chat_crm import CRMError
 
 
 class Messenger:

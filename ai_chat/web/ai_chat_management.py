@@ -10,11 +10,11 @@ from cryptography.fernet import InvalidToken
 from fastapi import Depends, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from apps.web import ai_chat_routes
-from core.ai_chat_crm import ChatCRM, CRMError
-from core.ai_chat_integrations import dedicated_assistants, owns_service
+from ai_chat.web import ai_chat_routes
+from ai_chat.core.ai_chat_crm import ChatCRM, CRMError
+from ai_chat.core.ai_chat_integrations import dedicated_assistants, owns_service
 from core.models import Tenant
-from core.ai_chat_dashboard import (archive_coverage_start, archive_messages, daily_review,
+from ai_chat.core.ai_chat_dashboard import (archive_coverage_start, archive_messages, daily_review,
                                     ensure_review_tables, owner_cases, owner_dashboard)
 
 

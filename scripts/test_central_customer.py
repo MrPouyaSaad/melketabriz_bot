@@ -14,10 +14,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from apps.web import ai_chat_routes as chat, central_customer_routes as routes, org_core_routes, org_executive_routes
-from core.ai_chat_crm import ChatCRM
-from core.ai_chat_schema import MIGRATIONS, migrate
-from core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore
+from ai_chat.web import ai_chat_routes as chat, central_customer_routes as routes, org_core_routes, org_executive_routes
+from ai_chat.core.ai_chat_crm import ChatCRM
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore
 from core.central_customer import CentralCRM, NOTICE
 from core.central_phone_provider import PhoneVerificationProvider
 from core.models import Owner, Tenant
@@ -107,7 +107,7 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
             index_key=os.environ["ADVISOR24_CENTRAL_CONTACT_INDEX_KEY"].encode())
 
     def register_public_chat_name_only(self):
-        from core.ai_chat_store import ChatStore
+        from ai_chat.core.ai_chat_store import ChatStore
         token = self.client.cookies.get("advisor24_org_chat_session")
         customer_id = self.store.central_customer_id(token)
         conversation_id = self.store.central_conversation_id(token)
@@ -130,7 +130,7 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         self.assertEqual(self.public("POST", "phone-proof", json={"proof": "synthetic-proof"}).status_code, 200)
 
     def test_visit_selection_group_routes_persist_remove_and_confirm_once(self):
-        from core.ai_chat_schema import MIGRATIONS, migrate
+        from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
         migrate(self.store.path, target=len(MIGRATIONS))
         session = self.public("GET", "session")
         self.assertEqual(session.status_code, 200, session.text)
@@ -182,7 +182,7 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         visit_id = first.json()["id"]
         with self.store.connect() as db:
             self.assertEqual(db.execute("SELECT reporter_route FROM chat_central_visit_outbox WHERE visit_id=?",(visit_id,)).fetchone()[0], "ai_chat")
-        from core import ai_chat_visit_worker
+        from ai_chat.core import ai_chat_visit_worker
         delivered = []
         async def dedicated_delivery(request_id, **_kwargs):
             delivered.append(request_id)
@@ -377,7 +377,7 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         asyncio.run(check())
 
     def test_conversation_to_reporter_retry_and_assignment(self):
-        from core.ai_chat_reporting import process_due_reports
+        from ai_chat.core.ai_chat_reporting import process_due_reports
 
         self.assertEqual(self.public("GET", "session").status_code, 200)
         case_id = self.public("GET", "intake").json()["conversation_id"]
@@ -614,7 +614,7 @@ class CentralCustomerTests(OrgCoreFixture, unittest.TestCase):
         asyncio.run(verify_mcp())
 
     def test_worker_bounds_attempts_and_fences_expired_lease(self):
-        from core.ai_chat_crm import CRMError
+        from ai_chat.core.ai_chat_crm import CRMError
         from core.central_customer import VISIT_REPORT_MAX_ATTEMPTS
 
         visit = self._queue_worker_visit()

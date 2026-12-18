@@ -40,7 +40,7 @@ Options:
 | Service | URL | Entry point |
 |---|---|---|
 | Main Web / Admin panel | http://127.0.0.1:8080 | `web_server.py` |
-| AI Chat (also served by Main Web) | http://127.0.0.1:8081/ai-chat | `apps.web.ai_chat_app:app` |
+| AI Chat (also served by Main Web) | http://127.0.0.1:8081/ai-chat | `ai_chat.web.ai_chat_app:app` |
 | AI Chat CRM Superadmin | http://localhost:8087 | `deploy/run_ai_chat_crm_panel.py superadmin` |
 | AI Chat CRM Manager | http://localhost:8085 | `deploy/run_ai_chat_crm_panel.py manager` |
 | AI Chat CRM Advisor | http://localhost:8086 | `deploy/run_ai_chat_crm_panel.py advisor` |
@@ -109,8 +109,8 @@ Images are in `assets/images/`. The web apps still serve the same URLs:
 - `/panel-assets/<panel>/logo.png` and `/panel-assets/<panel>/icons/...` from
   `assets/images/panels/`
 
-CSS, JS, fonts, manifests and HTML remain in `apps/web/static/` and
-`apps/web/ai_chat_crm_static/`.
+CSS, JS, fonts, manifests and HTML remain in `apps/web/static/`,
+`ai_chat/web/static/`, `ai_chat/web/templates/` and `ai_chat/panels/`.
 
 ## Logs
 
@@ -137,7 +137,7 @@ Get-Content .\runtime_data\local_dev\logs\web.err.log -Wait -Tail 50
 
 - Platform schema: created/updated by `core.db.init_db()` (`core/models.py`)
   when `ADVISOR24_AUTO_SCHEMA=1`.
-- AI Chat schema: `core/ai_chat_schema.py` migrations (applied by
+- AI Chat schema: `ai_chat/core/ai_chat_schema.py` migrations (applied by
   `scripts/local_seed.py` on every start, idempotent).
 - Local SQLite upgrade helper: `scripts/migrate_local_sqlite.py`.
 - Production PostgreSQL migrations live in `deploy/migrations/` and are applied

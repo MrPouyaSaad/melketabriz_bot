@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from apps.web import central_conversation as conversation
-from core.ai_chat_crm import merge_requirements
+from ai_chat.core.ai_chat_crm import merge_requirements
 
 
 class FakeCRM:

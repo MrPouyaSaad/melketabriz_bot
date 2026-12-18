@@ -16,7 +16,7 @@ from core.models import (AIChatReporterAdmin, Owner, ReporterBot,
 
 class VisitWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_disabled_delivery_never_claims_or_sends(self):
-        from core import ai_chat_visit_worker as worker
+        from ai_chat.core import ai_chat_visit_worker as worker
         with patch.dict(os.environ, {"ADVISOR24_AI_CHAT_REPORTER_ENABLED": "0"}), patch.object(worker, 'notify_ai_chat_visit_ready', new_callable=AsyncMock) as send:
             from unittest.mock import Mock
             crm = Mock()
@@ -29,7 +29,7 @@ class VisitWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
             sessions.assert_not_called()
             client.assert_not_called()
     async def test_worker_recovers_and_waits_for_shutdown(self):
-        from core import ai_chat_visit_worker as worker
+        from ai_chat.core import ai_chat_visit_worker as worker
         stop = asyncio.Event()
         calls = []
         async def process(*args, **kwargs):
@@ -43,7 +43,7 @@ class VisitWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('fixture-private-detail', '\n'.join(logs.output))
 
     async def test_already_stopped_worker_does_not_claim_or_send(self):
-        from core import ai_chat_visit_worker as worker
+        from ai_chat.core import ai_chat_visit_worker as worker
         stop = asyncio.Event(); stop.set()
         with patch.object(worker, 'process_visits', new_callable=AsyncMock) as process:
             await worker.supervise(object(), source_bot_id='fixture-source', stopping=stop)

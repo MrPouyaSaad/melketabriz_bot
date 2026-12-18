@@ -8,10 +8,10 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 
 from bot.reporter_handler import handle_update
-from core.ai_chat_reporter_access import (add_pending_advisor, add_visit_reports,
+from ai_chat.core.ai_chat_reporter_access import (add_pending_advisor, add_visit_reports,
     connect_advisor, grant_second_admin, install_test_schema, list_advisors)
-from core.ai_chat_schema import migrate
-from core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore
+from ai_chat.core.ai_chat_schema import migrate
+from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE, ChatStore
 from core.central_customer import NOTICE
 
 

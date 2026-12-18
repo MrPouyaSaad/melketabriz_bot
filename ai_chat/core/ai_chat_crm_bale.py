@@ -29,7 +29,7 @@ async def send_invite_via_bale(bale_user_id: str, username: str, activation_link
             # dedicated token is missing we fail closed (return False).
             token = ""
             try:
-                from core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
+                from ai_chat.core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
                 from core.db import session_scope as _sc2
                 with _sc2() as _sdb2:
                     token = (_rrt(e, _sdb2) or "").strip()

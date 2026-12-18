@@ -46,11 +46,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
 
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes as routes
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes as routes
 from apps.web import central_customer_routes as cc_routes
-from core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
-from core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
 
 OUT = Path('.ui-work/ai-chat-cards')
 OUT.mkdir(parents=True, exist_ok=True)
@@ -231,7 +231,7 @@ def main():
         patch.object(routes, 'stream_answer', stub),
         patch.object(routes, '_load_property_details_sync',
                      lambda code: {'specifications': dict(DETAILS_SPECS), 'status': 'found'} and
-                     __import__('apps.web.ai_chat_routes', fromlist=['_public_property_details'])
+                     __import__('ai_chat.web.ai_chat_routes', fromlist=['_public_property_details'])
                      ._public_property_details(code, dict(DETAILS_SPECS))),
         patch.object(cc_routes, 'lookup_filing_property', fake_visit_lookup),
     ]

@@ -22,9 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import uvicorn
 from playwright.sync_api import sync_playwright
 
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes as routes
-from core.ai_chat_store import ChatStore
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes as routes
+from ai_chat.core.ai_chat_store import ChatStore
 
 OUT = Path('.ui-work/ai-chat-theme')
 OUT.mkdir(parents=True, exist_ok=True)
@@ -54,7 +54,7 @@ def check(label, ok, detail=''):
 def main():
     tmp = tempfile.TemporaryDirectory()
     store = ChatStore(Path(tmp.name) / 'chat.sqlite3')
-    from core.ai_chat_schema import MIGRATIONS, migrate
+    from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
     migrate(store.path, target=len(MIGRATIONS))
     store_patch = patch.object(routes, 'store', return_value=store)
     provider_patch = patch.object(routes, 'stream_answer', fixture)

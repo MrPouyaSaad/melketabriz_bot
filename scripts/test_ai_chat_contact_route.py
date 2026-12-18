@@ -8,10 +8,10 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes as routes
-from core.ai_chat_schema import MIGRATIONS, migrate
-from core.ai_chat_store import ChatStore
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes as routes
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import ChatStore
 
 
 class ContactRouteTests(unittest.TestCase):

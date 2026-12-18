@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from apps.web.central_customer_routes import invoke
 from apps.web.org_core_routes import machine_visible, principal
-from core.ai_chat_store import ChatStore
+from ai_chat.core.ai_chat_store import ChatStore
 from core.dot_staging import (
     DotStagingCRM, FilingStagingSearch, PROPERTIES, SOURCE, StagingSearch, StagingVisit,
     filing_fixture, search,

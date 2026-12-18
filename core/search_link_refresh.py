@@ -381,7 +381,7 @@ def run_refresh(*, bot_id: str | None = None, scheduled_date: str | None = None)
         # Active AI Chat CRM campaigns use the same Link Builder cache and the
         # same nightly run/lease; campaigns refresh after saved links.
         try:
-            from core.ai_chat_crm_campaigns import refresh_due_campaigns
+            from ai_chat.core.ai_chat_crm_campaigns import refresh_due_campaigns
             campaign_refreshed, campaign_failed, campaign_errors = refresh_due_campaigns(
                 heartbeat=lambda: _heartbeat(token))
             refreshed += int(campaign_refreshed or 0)

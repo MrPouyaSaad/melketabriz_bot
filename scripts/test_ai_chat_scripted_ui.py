@@ -18,10 +18,10 @@ from unittest.mock import patch
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes
-from core.ai_chat_schema import MIGRATIONS, migrate
-from core.ai_chat_store import ChatStore
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import ChatStore
 
 
 class ScriptedBrowserAcceptance(unittest.TestCase):
@@ -40,7 +40,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
         cls.index_patch = patch.object(ai_chat_routes, "AI_CHAT_CONTACT_INDEX_KEY", "i" * 40)
         cls.crypto_patch.start(); cls.index_patch.start()
         cls.no_llm = [patch("apps.web.central_conversation.central_answer", side_effect=AssertionError("scripted UI called LLM")),
-                      patch("core.ai_chat_provider.stream_answer", side_effect=AssertionError("scripted UI called LLM"))]
+                      patch("ai_chat.core.ai_chat_provider.stream_answer", side_effect=AssertionError("scripted UI called LLM"))]
         for item in cls.no_llm: item.start()
         cls.cards = [{"code": str(810000 + i), "title": f"Fixture property {i}", "price": 1000000000,
                       "price_text":"۱ میلیارد تومان", "space": 90, "space_text":"۹۰ متر", "area_name": "ولیعصر",
@@ -55,7 +55,7 @@ class ScriptedBrowserAcceptance(unittest.TestCase):
             sent = set(map(str, state.get("sent_property_ids") or []))
             remaining = [card for card in cls.cards if str(card["code"]) not in sent]
             if remaining:
-                from core.ai_chat_store import CENTRAL_WORKSPACE
+                from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE
                 from core.central_customer import CentralCRM
                 store_.record_property_cards(token, CENTRAL_WORKSPACE, remaining)
                 crm = CentralCRM(store_)

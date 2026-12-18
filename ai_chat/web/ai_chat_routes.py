@@ -21,8 +21,8 @@ from starlette.concurrency import run_in_threadpool
 from cryptography.fernet import Fernet
 from core.settings import AI_CHAT_CONTACT_ENCRYPTION_KEY, AI_CHAT_CONTACT_INDEX_KEY
 
-from core.ai_chat_provider import AIError, stream_answer
-from core.ai_chat_store import (
+from ai_chat.core.ai_chat_provider import AIError, stream_answer
+from ai_chat.core.ai_chat_store import (
     CENTRAL_WORKSPACE,
     ChatConflict,
     ChatLimit,
@@ -30,7 +30,7 @@ from core.ai_chat_store import (
     TTL,
     central_available,
 )
-from core.ai_chat_flow import (NEXT_PROPERTY_LABEL, SEQUENTIAL_EXHAUSTED_TEXT,
+from ai_chat.core.ai_chat_flow import (NEXT_PROPERTY_LABEL, SEQUENTIAL_EXHAUSTED_TEXT,
                                apply_budget_draft, apply_region_draft, budget_range_payload,
                                input_mode_for_step, new_state, region_selector_payload,
                                take_result_batch, text_allowed_for_action, transition)
@@ -209,7 +209,7 @@ async def service_context(request):
         raise HTTPException(404, "AI Chat unavailable")
 
     def lookup():
-        from core.ai_chat_crm import ChatCRM, CRMError
+        from ai_chat.core.ai_chat_crm import ChatCRM, CRMError
 
         try:
             service = ChatCRM(store()).public_service(key)
@@ -293,7 +293,7 @@ async def campaign_list_public(request: Request):
     await service_context(request)
     await limit(request, "campaign-list", 120, 60)
     try:
-        from core.ai_chat_crm_campaigns import CampaignService
+        from ai_chat.core.ai_chat_crm_campaigns import CampaignService
         from core.db import engine as panel_engine
         service = CampaignService(panel_engine, env=os.environ)
         items = await run_in_threadpool(service.public_list)
@@ -314,7 +314,7 @@ async def campaign_public_data(request: Request, short_id: str):
     visitor = request.cookies.get(VISITOR_COOKIE, "")
     if len(visitor) != 43:
         visitor = secrets.token_urlsafe(32)
-    from core.ai_chat_crm_campaigns import CampaignService
+    from ai_chat.core.ai_chat_crm_campaigns import CampaignService
     try:
         from core.db import engine as panel_engine
         service = CampaignService(panel_engine, env=os.environ)
@@ -350,7 +350,7 @@ async def campaign_event(request: Request, short_id: str):
         visitor = secrets.token_urlsafe(32)
     token = request.cookies.get(COOKIE, "") or request.cookies.get("advisor24_org_chat_session", "")
     try:
-        from core.ai_chat_crm_campaigns import CampaignService
+        from ai_chat.core.ai_chat_crm_campaigns import CampaignService
         from core.db import engine as panel_engine
         service = CampaignService(panel_engine, env=os.environ)
         await run_in_threadpool(service.record_event, clean_id, event_type,
@@ -373,7 +373,7 @@ async def campaign_public_start(request: Request, short_id: str):
     if len(visitor) != 43:
         visitor = secrets.token_urlsafe(32)
     try:
-        from core.ai_chat_crm_campaigns import CampaignService
+        from ai_chat.core.ai_chat_crm_campaigns import CampaignService
         from core.db import engine as panel_engine
         service = CampaignService(panel_engine, env=os.environ)
         await run_in_threadpool(service.record_event, clean_id, "chat_entry",
@@ -414,7 +414,7 @@ async def get_session(request: Request):
         request.query_params.get("campaign", "")) or _campaign_short_id(request.query_params.get("c", ""))
     if campaign_id and len(token) == 43:
         try:
-            from core.ai_chat_crm_campaigns import CampaignService
+            from ai_chat.core.ai_chat_crm_campaigns import CampaignService
             from core.db import engine as panel_engine
             await run_in_threadpool(
                 CampaignService(panel_engine, env=os.environ).record_event,
@@ -683,7 +683,7 @@ async def register_contact(request: Request):
             raise ValueError
     except (ValueError, TypeError):
         raise HTTPException(422, "نام یا شمارهٔ موبایل معتبر نیست.") from None
-    from core.ai_chat_crm import CRMError
+    from ai_chat.core.ai_chat_crm import CRMError
     try:
         result = await db_call("register_contact", token, workspace, name, mobile,
                                encryption_key=AI_CHAT_CONTACT_ENCRYPTION_KEY.encode(),
@@ -841,7 +841,7 @@ async def like_organization_card(request: Request, property_code: str):
         request.query_params.get("c", "")) or _campaign_short_id(request.query_params.get("campaign", ""))
     if campaign_id and result.get("liked"):
         try:
-            from core.ai_chat_crm_campaigns import CampaignService
+            from ai_chat.core.ai_chat_crm_campaigns import CampaignService
             from core.db import engine as panel_engine
             await run_in_threadpool(
                 CampaignService(panel_engine, env=os.environ).record_event,
@@ -1058,7 +1058,7 @@ async def adopt_shared_property(request: Request, property_code: str):
         raise HTTPException(409, "نوع معاملهٔ این آگهی مشخص نیست.")
     await db_call("record_property_cards", token, workspace, [card])
     try:
-        from core.ai_chat_crm import CRMError
+        from ai_chat.core.ai_chat_crm import CRMError
         from core.central_customer import CentralCRM
         crm = CentralCRM(store())
         await run_in_threadpool(lambda: crm.adopt_shared_property(token, property_code, transaction))
@@ -1483,7 +1483,7 @@ async def message(request: Request):
                             # Save the deterministic intake snapshot to the existing central CRM case.
                             # This is an upsert keyed by conversation_id; it does not create or assign a lead.
                             from core.central_customer import CentralCRM
-                            from core.ai_chat_crm import CRMError
+                            from ai_chat.core.ai_chat_crm import CRMError
                             answers = next_state.get("collected_answers") or {}
                             transaction = {"buy": "buy", "sell": "sell", "buy_sell": "buy", "rent": "rent", "rent_out": "rent"}.get(next_state.get("selected_path"))
                             flow_answers = {**answers, "selected_path": next_state.get("selected_path"),
@@ -1761,7 +1761,7 @@ def _story_engine():
 def _story_sa_bot_username():
     try:
         from core.db import session_scope as _sc
-        from core.ai_chat_crm_bale_link import reporter_bot_username as _rbu
+        from ai_chat.core.ai_chat_crm_bale_link import reporter_bot_username as _rbu
         with _sc() as _db:
             return _rbu(_db)
     except Exception:
@@ -1772,7 +1772,7 @@ def _story_sa_bot_username():
 async def story_access(request: Request):
     check_origin(request)
     await limit(request, "story-access", 120, 60)
-    from core.ai_chat_story_access import ensure_schema, session_validate
+    from ai_chat.core.ai_chat_story_access import ensure_schema, session_validate
     eng = _story_engine()
     await run_in_threadpool(ensure_schema, eng)
     phone_q = str(request.query_params.get("phone") or "").strip()
@@ -1786,7 +1786,7 @@ async def story_access(request: Request):
                                  "expires_at": sess["expires_at"]}, headers=HEADERS)
     # optional phone status
     if phone_q:
-        from core.ai_chat_story_access import normalize_phone, allowlist_get
+        from ai_chat.core.ai_chat_story_access import normalize_phone, allowlist_get
         phone = normalize_phone(phone_q)
         if not phone:
             return JSONResponse({"status": "invalid_phone"}, headers=HEADERS)
@@ -1806,7 +1806,7 @@ async def story_access_me(request: Request):
     """Story-access eligibility for the mobile registered in the current AI Chat session."""
     check_origin(request)
     await limit(request, "story-access-me", 120, 60)
-    from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, session_validate
+    from ai_chat.core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, session_validate
     eng = _story_engine()
     await run_in_threadpool(ensure_schema, eng)
     workspace, _, cookie = await service_context(request)
@@ -1862,19 +1862,19 @@ async def story_otp_request(request: Request):
     except Exception:
         data = {}
     phone_raw = str((data or {}).get("phone") or "")
-    from core.ai_chat_story_access import normalize_phone, allowlist_get, otp_request_allowed, otp_create
+    from ai_chat.core.ai_chat_story_access import normalize_phone, allowlist_get, otp_request_allowed, otp_create
     phone = normalize_phone(phone_raw)
     if not phone:
         raise HTTPException(422, "شمارهٔ موبایل معتبر نیست.")
     eng = _story_engine()
-    from core.ai_chat_story_access import ensure_schema
+    from ai_chat.core.ai_chat_story_access import ensure_schema
     await run_in_threadpool(ensure_schema, eng)
     row = await run_in_threadpool(allowlist_get, eng, phone)
     if row is None or not bool(row.get("enabled")):
         raise HTTPException(403, "این شماره مجاز نیست.")
     if str(row.get("connection_status") or "") != "connected" or not row.get("bale_user_id"):
         # create bale connect link
-        from core.ai_chat_story_access import create_bale_link
+        from ai_chat.core.ai_chat_story_access import create_bale_link
         bot = _story_sa_bot_username()
         raw, url = await run_in_threadpool(create_bale_link, eng, phone, int(time.time()), 24*60*60, bot)
         return JSONResponse({"status": "needs_bale_connect", "phone": phone,
@@ -1893,7 +1893,7 @@ async def story_otp_request(request: Request):
             token = None
             try:
                 from core.db import session_scope as _sc
-                from core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
+                from ai_chat.core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
                 with _sc() as _db:
                     token = _rrt(None, _db)
             except Exception:
@@ -1932,12 +1932,12 @@ async def story_otp_verify(request: Request):
         data = {}
     phone = str((data or {}).get("phone") or "")
     code = str((data or {}).get("code") or "")
-    from core.ai_chat_story_access import normalize_phone, otp_verify
+    from ai_chat.core.ai_chat_story_access import normalize_phone, otp_verify
     phone_n = normalize_phone(phone)
     if not phone_n:
         raise HTTPException(422, "شمارهٔ موبایل معتبر نیست.")
     eng = _story_engine()
-    from core.ai_chat_story_access import ensure_schema
+    from ai_chat.core.ai_chat_story_access import ensure_schema
     await run_in_threadpool(ensure_schema, eng)
     raw = await run_in_threadpool(otp_verify, eng, phone_n, code, ip, int(time.time()))
     if not raw:
@@ -1955,7 +1955,7 @@ async def story_session_logout(request: Request):
     check_origin(request)
     token = request.cookies.get(STORY_SESSION_COOKIE, "")
     eng = _story_engine()
-    from core.ai_chat_story_access import ensure_schema, session_logout
+    from ai_chat.core.ai_chat_story_access import ensure_schema, session_logout
     await run_in_threadpool(ensure_schema, eng)
     await run_in_threadpool(session_logout, eng, token)
     response = JSONResponse({"ok": True}, headers=HEADERS)
@@ -1970,7 +1970,7 @@ async def story_event(request: Request):
     ip = request.client.host if request.client else "unknown"
     token = request.cookies.get(STORY_SESSION_COOKIE, "")
     eng = _story_engine()
-    from core.ai_chat_story_access import ensure_schema, session_validate, record_event
+    from ai_chat.core.ai_chat_story_access import ensure_schema, session_validate, record_event
     await run_in_threadpool(ensure_schema, eng)
     now = int(time.time())
     sess = await run_in_threadpool(session_validate, eng, token, now)
@@ -2021,7 +2021,7 @@ async def story_link_create(request: Request):
     if link_type == "similar" and not similar_codes:
         raise HTTPException(422, "حداقل یک فایل مشابه لازم است.")
     # auth
-    from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, session_validate
+    from ai_chat.core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, session_validate
     eng = _story_engine()
     await run_in_threadpool(ensure_schema, eng)
     token = request.cookies.get(STORY_SESSION_COOKIE, "")
@@ -2037,7 +2037,7 @@ async def story_link_create(request: Request):
     if str(srow.get("connection_status") or "") != "connected" or not srow.get("bale_user_id"):
         raise HTTPException(403, "دسترسی استوری لازم است.")
     creator_id = str(sess.get("bale_user_id") or phone)
-    from core.ai_chat_story_links import create_link
+    from ai_chat.core.ai_chat_story_links import create_link
     link_id = await run_in_threadpool(create_link, eng, creator_id, primary_code, link_type, similar_codes)
     return JSONResponse({"ok": True, "link_id": link_id, "url": "/ai-chat/s/" + link_id}, headers=HEADERS)
 
@@ -2071,7 +2071,7 @@ async def story_link_data(request: Request, link_id: str):
         raise HTTPException(404, "AI Chat unavailable")
     if not re.fullmatch(r"[A-Za-z0-9_-]{10,64}", link_id):
         raise HTTPException(422, "لینک معتبر نیست.")
-    from core.ai_chat_story_links import get_link
+    from ai_chat.core.ai_chat_story_links import get_link
     from core.db import engine as _e
     link = await run_in_threadpool(get_link, _e, link_id)
     if not link or link.get("status") != "active":

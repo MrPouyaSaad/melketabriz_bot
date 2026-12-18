@@ -1,7 +1,7 @@
 ﻿"""Local-only tests for the deterministic central AI Chat flow and migration.
 
 Sequential-delivery note (2026-12-13, SEQUENTIAL_DELIVERY_ENABLED=True in
-apps/web/ai_chat_routes.py): the 6→4→2 pyramid is temporarily bypassed in
+ai_chat/web/ai_chat_routes.py): the 6→4→2 pyramid is temporarily bypassed in
 the route, so the two pyramid-dependent tests below assert the sequential
 contract instead (one card per click, «مشاهده فایل بعدی ←», exact exhausted
 message, frozen rec_stage). The pyramid algorithm itself (core/recommendation,
@@ -23,15 +23,15 @@ from concurrent.futures import ThreadPoolExecutor
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from core.ai_chat_flow import (BUDGET_RANGE_CONFIRM, MAIN_MENU_BUTTONS, NEXT_PROPERTY_LABEL, PATH_STEPS, REGION_BACK, REGION_CATEGORIES, REGION_CONFIRM,
+from ai_chat.core.ai_chat_flow import (BUDGET_RANGE_CONFIRM, MAIN_MENU_BUTTONS, NEXT_PROPERTY_LABEL, PATH_STEPS, REGION_BACK, REGION_CATEGORIES, REGION_CONFIRM,
                                REGION_NO_LIMIT, ROUTES, apply_budget_draft, apply_region_draft,
                                budget_range_payload, canonical_region_names,
                                new_state, region_display_names, region_selector_payload,
                                take_result_batch, transition)
-from core.ai_chat_schema import migrate
-from core.ai_chat_store import ChatStore
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes
+from ai_chat.core.ai_chat_schema import migrate
+from ai_chat.core.ai_chat_store import ChatStore
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes
 
 
 class FlowTests(unittest.TestCase):
@@ -292,7 +292,7 @@ class FlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "crm.sqlite3"
             store = ChatStore(path)
-            migrate(path, target=len(__import__('core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
+            migrate(path, target=len(__import__('ai_chat.core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
             crm = CentralCRM(store)
             for index, route in enumerate(ROUTES):
                 token = store.create("org:melketabriz", f"visitor-{index}")
@@ -314,7 +314,7 @@ class FlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chat.sqlite3"
             store = ChatStore(path)
-            migrations = __import__('core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS
+            migrations = __import__('ai_chat.core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS
             migrate(path, target=int(next(name.split("_", 1)[0] for name in migrations if name.startswith("012_"))) - 1)
             self.assertFalse(store.central_flow_ready())
             legacy_token = store.create("org:melketabriz", "pre-flow-visitor")
@@ -325,7 +325,7 @@ class FlowTests(unittest.TestCase):
                     patch.object(ai_chat_routes, "AI_CHAT_CONTACT_ENCRYPTION_KEY", Fernet.generate_key().decode()), \
                     patch.object(ai_chat_routes, "AI_CHAT_CONTACT_INDEX_KEY", secrets.token_urlsafe(32)), \
                     patch("apps.web.central_conversation.central_answer", side_effect=AssertionError("LLM path called")), \
-                    patch("core.ai_chat_provider.stream_answer", side_effect=AssertionError("LLM path called")):
+                    patch("ai_chat.core.ai_chat_provider.stream_answer", side_effect=AssertionError("LLM path called")):
                 with TestClient(app, headers={"X-AI-Chat": "1"}) as client:
                     self.assertEqual(client.get("/ai-chat/session").json()["flow_enabled"], True)
                     contact = client.post("/ai-chat/contact", json={"name": "کاربر آزمایشی", "mobile": "09123456789"})
@@ -352,17 +352,17 @@ class FlowTests(unittest.TestCase):
     def test_new_central_session_autostarts_one_unified_intro_message_once(self):
         from cryptography.fernet import Fernet
         from fastapi.testclient import TestClient
-        from apps.web import ai_chat_routes
+        from ai_chat.web import ai_chat_routes
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chat.sqlite3"
             store = ChatStore(path)
-            migrate(path, target=len(__import__('core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
+            migrate(path, target=len(__import__('ai_chat.core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
             env = patch.dict(os.environ, {"ADVISOR24_CENTRAL_CHAT_ENABLED":"1", "AI_CHAT_SCRIPTED_FLOW_ENABLED":"1"})
             with env, patch.object(ai_chat_routes, "store", return_value=store), \
                     patch.object(ai_chat_routes, "AI_CHAT_CONTACT_ENCRYPTION_KEY", Fernet.generate_key().decode()), \
                     patch.object(ai_chat_routes, "AI_CHAT_CONTACT_INDEX_KEY", secrets.token_urlsafe(32)), \
                     patch("apps.web.central_conversation.central_answer", side_effect=AssertionError("LLM must not run")), \
-                    patch("core.ai_chat_provider.stream_answer", side_effect=AssertionError("LLM must not run")):
+                    patch("ai_chat.core.ai_chat_provider.stream_answer", side_effect=AssertionError("LLM must not run")):
                 with TestClient(app, headers={"X-AI-Chat":"1"}) as client:
                     first = client.get("/ai-chat/session").json()
                     self.assertEqual(len(first["messages"]), 1)
@@ -381,7 +381,7 @@ class FlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chat.sqlite3"
             store = ChatStore(path)
-            migrate(path, target=len(__import__('core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
+            migrate(path, target=len(__import__('ai_chat.core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
             token = store.create("org:melketabriz", "parallel-intro")
             with ThreadPoolExecutor(max_workers=6) as pool:
                 pending = list(pool.map(lambda _: store.advance_scripted_intro(token), range(6)))
@@ -394,7 +394,7 @@ class FlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chat.sqlite3"
             store = ChatStore(path)
-            migrate(path, target=len(__import__('core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
+            migrate(path, target=len(__import__('ai_chat.core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
             env = patch.dict(os.environ, {"ADVISOR24_CENTRAL_CHAT_ENABLED": "1", "AI_CHAT_SCRIPTED_FLOW_ENABLED": "1"})
             cards = [{"code": str(i), "title": f"Property {i}", "images": [], "display_text": f"Home {i}"} for i in range(1, 8)]
             with env, patch.object(ai_chat_routes, "store", return_value=store), \
@@ -451,7 +451,7 @@ class FlowTests(unittest.TestCase):
     def test_like_reranks_next_batch_token_retry_and_unlike(self):
         from cryptography.fernet import Fernet
         from fastapi.testclient import TestClient
-        from apps.web import ai_chat_routes
+        from ai_chat.web import ai_chat_routes
         def feat(code, area, price, space, rooms, floor=2, build="نوساز", doc="سند تک‌برگ"):
             return {"code": str(code), "title": f"Property {code}", "area_name": area,
                     "price": price, "space": space, "rooms": rooms, "floor": floor,
@@ -478,7 +478,7 @@ class FlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chat.sqlite3"
             store = ChatStore(path)
-            migrate(path, target=len(__import__('core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
+            migrate(path, target=len(__import__('ai_chat.core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
             env = patch.dict(os.environ, {"ADVISOR24_CENTRAL_CHAT_ENABLED": "1", "AI_CHAT_SCRIPTED_FLOW_ENABLED": "1"})
             with env, patch.object(ai_chat_routes, "store", return_value=store), \
                     patch.object(ai_chat_routes, "AI_CHAT_CONTACT_ENCRYPTION_KEY", Fernet.generate_key().decode()), \
@@ -602,7 +602,7 @@ class FlowTests(unittest.TestCase):
                 db.execute("INSERT INTO sessions(id,expires,messages) VALUES (?,?,?)", (legacy_id, time.time() + 3600, '[{"id":"old","role":"user","content":"preserve"}]'))
             with store.connect() as db:
                 self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='central_chat_state'").fetchone())
-            migrate(path, target=len(__import__('core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
+            migrate(path, target=len(__import__('ai_chat.core.ai_chat_schema', fromlist=['MIGRATIONS']).MIGRATIONS))
             self.assertTrue(store.central_flow_ready())
             with store.connect() as db:
                 self.assertEqual(db.execute("SELECT messages FROM sessions WHERE id=?", (legacy_id,)).fetchone()[0], '[{"id":"old","role":"user","content":"preserve"}]')

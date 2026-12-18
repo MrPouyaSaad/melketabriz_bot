@@ -16,11 +16,11 @@ if not os.environ.get("AI_CHAT_CONTACT_ENCRYPTION_KEY"):
 
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes as routes
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes as routes
 from apps.web import central_customer_routes as customer_routes
-from core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
-from core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
 
 PROBLEMS = []
 OUT = Path(".ui-work/ai-chat-history")

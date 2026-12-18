@@ -9,9 +9,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from core.ai_chat_crm import CRMError
-from core.ai_chat_provider import AIError, stream_answer
-from core.ai_chat_prompt import SYSTEM_PROMPT
+from ai_chat.core.ai_chat_crm import CRMError
+from ai_chat.core.ai_chat_provider import AIError, stream_answer
+from ai_chat.core.ai_chat_prompt import SYSTEM_PROMPT
 from core.area_source import (
     AreaSourceError,
     area_options_for_bot,
@@ -20,7 +20,7 @@ from core.area_source import (
 )
 from core.central_customer import CentralCRM
 from core.filing_review import lookup_filing_property
-from core.ai_chat_store import CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE
 
 
 def _first_value(*values):

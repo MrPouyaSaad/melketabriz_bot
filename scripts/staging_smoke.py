@@ -5,8 +5,8 @@ import tempfile
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from core.ai_chat_schema import MIGRATIONS, migrate as migrate_ai_chat
-from core.ai_chat_store import ChatStore, central_available
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate as migrate_ai_chat
+from ai_chat.core.ai_chat_store import ChatStore, central_available
 from core.models import Owner
 from core.org_core import ORG_ID, Organization, migrate_org_core
 from deploy.migrate import migration_files, validate_file

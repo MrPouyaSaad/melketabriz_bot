@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from core.ai_chat_crm_auth import (
+from ai_chat.core.ai_chat_crm_auth import (
     PANEL_ADVISOR,
     PANEL_MANAGER,
     PANEL_SUPERADMIN,

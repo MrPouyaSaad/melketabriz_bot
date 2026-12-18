@@ -181,7 +181,7 @@ class TestLookupAcceptsListSource(unittest.TestCase):
 
 class TestPublicCardsGate(unittest.TestCase):
     def test_public_cards_preserve_display_dto_and_sanitize(self):
-        from apps.web.ai_chat_routes import public_cards
+        from ai_chat.web.ai_chat_routes import public_cards
         card = {
             "code": "61934", "title": "آپارتمان", "secret_internal": "نباید منتشر شود",
             "details": [

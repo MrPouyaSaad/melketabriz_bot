@@ -111,7 +111,7 @@ from property_mcp_impl.descriptions import add_description_fields, fetch_descrip
 if _synthetic_search_enabled():
     from mcp.types import ToolAnnotations
     from core.dot_staging import FilingStagingSearch, search
-    from core.ai_chat_crm import CRMError
+    from ai_chat.core.ai_chat_crm import CRMError
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def search_properties(query: FilingStagingSearch | None = None) -> dict:

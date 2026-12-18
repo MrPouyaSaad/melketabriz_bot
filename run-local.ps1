@@ -278,7 +278,7 @@ try {
         -Port $WebPort -HealthUrl "http://127.0.0.1:$WebPort/health" | Out-Null
 
     Start-CheckedHttpService -Label 'AI Chat' -Name 'ai_chat' `
-        -Arguments @('-m', 'uvicorn', 'apps.web.ai_chat_app:app', '--host', '127.0.0.1', '--port', "$AiChatPort", '--log-level', 'warning') `
+        -Arguments @('-m', 'uvicorn', 'ai_chat.web.ai_chat_app:app', '--host', '127.0.0.1', '--port', "$AiChatPort", '--log-level', 'warning') `
         -Port $AiChatPort -HealthUrl "http://127.0.0.1:$AiChatPort/ai-chat" | Out-Null
 
     Start-CheckedHttpService -Label 'CRM Manager' -Name 'crm_manager' `

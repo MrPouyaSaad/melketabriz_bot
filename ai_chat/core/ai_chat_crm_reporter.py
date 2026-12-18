@@ -130,7 +130,7 @@ def daily_time(engine, env) -> str:
 def _confirmed_bale_id(engine, panel: str, subject: str = "") -> str:
     """Confirmed Bale id only; manual/pending ids never receive notices."""
     try:
-        from core.ai_chat_crm_bale_link import confirmed_bale_id, ensure_schema as _lens
+        from ai_chat.core.ai_chat_crm_bale_link import confirmed_bale_id, ensure_schema as _lens
         _lens(engine)
         return confirmed_bale_id(engine, panel=panel, subject=subject or "")
     except Exception:
@@ -143,7 +143,7 @@ def manager_bale_ids(env, engine=None) -> list[str]:
     out = [x.strip() for x in raw.split(",") if x.strip()]
     if engine is not None:
         try:
-            from core.ai_chat_crm_bale_link import ensure_schema as _les, links_table as _lt
+            from ai_chat.core.ai_chat_crm_bale_link import ensure_schema as _les, links_table as _lt
             from sqlalchemy import select as _sel, and_ as _and
             _les(engine)
             with engine.begin() as _conn:
@@ -168,7 +168,7 @@ def reporter_token(env, engine=None) -> str:
     # row (registered in the main Advisor24 panel). Never the central bot.
     if engine is not None:
         try:
-            from core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
+            from ai_chat.core.ai_chat_crm_bale_link import resolve_reporter_token as _rrt
             from core.db import session_scope as _sc
             with _sc() as _sdb:
                 return _rrt(env, _sdb) or ""
@@ -366,7 +366,7 @@ def scan_events(engine, env, now: int, data=None, advisor_rows=None) -> dict:
 
     # Overdue follow-ups per advisor (own rows only ever reach that advisor).
     try:
-        from core.ai_chat_crm_advisor_work import AdvisorWorkRepository
+        from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository
         work = AdvisorWorkRepository(engine)
         for subj, adv in by_subject.items():
             mine = work.list_notes(subj)
@@ -463,7 +463,7 @@ async def flush_pending(engine, env, now: int, sender=None, limit: int = 20) -> 
             # Confirmed-only: deliver only if the stored id is a confirmed
             # link for some account (checked by membership below).
             try:
-                from core.ai_chat_crm_bale_link import ensure_schema as _le2, links_table as _lt2
+                from ai_chat.core.ai_chat_crm_bale_link import ensure_schema as _le2, links_table as _lt2
                 _le2(engine)
                 with engine.begin() as _c2:
                     _hit = _c2.execute(select(_lt2.c.id).where(and_(

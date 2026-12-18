@@ -3,9 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.ai_chat_dashboard import owner_dashboard
-from core.ai_chat_schema import migrate
-from core.ai_chat_store import ChatStore
+from ai_chat.core.ai_chat_dashboard import owner_dashboard
+from ai_chat.core.ai_chat_schema import migrate
+from ai_chat.core.ai_chat_store import ChatStore
 
 
 class DashboardTests(unittest.TestCase):

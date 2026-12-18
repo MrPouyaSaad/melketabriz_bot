@@ -44,11 +44,11 @@ from core.reporter import deliver_report, reporter_view
 from core import reporter_control as rc
 from core.reporter_admin import backup_reporter_database, known_reporter_fixture_ids, lock_central_reporter, reset_central_reporter
 from core.security import decrypt_ai_chat_reporter_token, decrypt_token, encrypt_ai_chat_reporter_token, encrypt_token, hash_password, issue_csrf, issue_session, read_session, revoke_session, verify_csrf, verify_password
-from core.ai_chat_advisors import approve_advisor
+from ai_chat.core.ai_chat_advisors import approve_advisor
 from core.settings import ADMIN_LOGIN_PATH, APP_BASE_URL, AUTO_SCHEMA, CSRF_COOKIE, LOCAL_MINIAPP_MOCKS, MINIAPP_BASE_URL, SESSION_COOKIE, SESSION_TTL_SECONDS, REMEMBER_SESSION_TTL_SECONDS
 from core.tenant_dimensions import normalize_tenant_dimensions
 from bot.areas import AREAS_GROUPS
-from apps.web.ai_chat_routes import router as ai_chat_router
+from ai_chat.web.ai_chat_routes import router as ai_chat_router
 
 app = FastAPI(title="Advisor24 platform")
 app.include_router(ai_chat_router)
@@ -61,7 +61,28 @@ if not APP_BASE_URL.startswith("https://"):
     _trusted_hosts += ["127.0.0.1", "localhost", "testserver"]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=_trusted_hosts, www_redirect=False)
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
+_AI_CHAT_TEMPLATES_ROOT = Path(__file__).resolve().parents[2] / "ai_chat" / "web" / "templates"
+if str(_AI_CHAT_TEMPLATES_ROOT) not in [str(p) for p in TEMPLATES.env.loader.searchpath]:
+    TEMPLATES.env.loader.searchpath.append(str(_AI_CHAT_TEMPLATES_ROOT))
 _STATIC_ROOT = Path(__file__).resolve().parent / "static"
+_AI_CHAT_STATIC_ROOT = Path(__file__).resolve().parents[2] / "ai_chat" / "web" / "static"
+
+
+def _ai_chat_asset_route(rel: str, media_type: str):
+    def _serve_ai_chat_asset() -> FileResponse:
+        return FileResponse(_AI_CHAT_STATIC_ROOT / rel, media_type=media_type)
+    return _serve_ai_chat_asset
+
+
+for _asset_rel, _media_type in (
+    ("css/ai-chat.css", "text/css"),
+    ("css/campaign-public.css", "text/css"),
+    ("js/ai-chat.js", "text/javascript"),
+    ("js/campaign-public.js", "text/javascript"),
+    ("js/html2canvas.min.js", "text/javascript"),
+):
+    app.add_api_route(f"/static/{_asset_rel}", _ai_chat_asset_route(_asset_rel, _media_type),
+                      methods=["GET"], include_in_schema=False)
 _WEB_IMAGES_ROOT = Path(__file__).resolve().parents[2] / "assets" / "images" / "web"
 if (_WEB_IMAGES_ROOT / "media").is_dir():
     app.mount("/static/media", StaticFiles(directory=str(_WEB_IMAGES_ROOT / "media")), name="static-media")
@@ -5025,7 +5046,7 @@ app.include_router(org_executive_routes.owner_router(_catalog_sys.modules[__name
 from .divar_admin_routes import register_divar_admin_routes
 register_divar_admin_routes(app, _catalog_sys.modules[__name__])
 
-from .ai_chat_management import register_ai_chat_management
+from ai_chat.web.ai_chat_management import register_ai_chat_management
 register_ai_chat_management(app, _catalog_sys.modules[__name__])
 
 from . import central_customer_routes

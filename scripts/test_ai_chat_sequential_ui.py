@@ -45,10 +45,10 @@ if not os.environ.get("AI_CHAT_CONTACT_ENCRYPTION_KEY"):
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
 
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes as routes
-from core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
-from core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes as routes
+from ai_chat.core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
 from core.central_customer import CentralCRM
 
 OUT = Path(".ui-work/ai-chat-sequential")
@@ -166,7 +166,7 @@ def main():
         patch.object(routes, "store", return_value=store),
         patch("apps.web.central_conversation.central_answer",
               side_effect=AssertionError("scripted UI called LLM")),
-        patch("core.ai_chat_provider.stream_answer",
+        patch("ai_chat.core.ai_chat_provider.stream_answer",
               side_effect=AssertionError("scripted UI called LLM")),
         patch("apps.web.central_conversation.scripted_search_page", side_effect=fake_search),
         patch("apps.web.central_customer_routes.lookup_filing_property",

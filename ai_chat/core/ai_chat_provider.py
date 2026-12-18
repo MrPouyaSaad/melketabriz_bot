@@ -7,7 +7,7 @@ import os
 import httpx
 
 from core.ai_provider import API_KEY_ENV, CHAT_URL, AIError
-from core.ai_chat_prompt import SYSTEM_PROMPT as VERSIONED_SYSTEM_PROMPT
+from ai_chat.core.ai_chat_prompt import SYSTEM_PROMPT as VERSIONED_SYSTEM_PROMPT
 
 
 _configured_model = os.getenv("AI_CHAT_MODEL", "gpt-6-luna").strip()

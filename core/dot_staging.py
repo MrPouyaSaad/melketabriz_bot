@@ -7,8 +7,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from core.ai_chat_crm import CRMError
-from core.ai_chat_store import CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_crm import CRMError
+from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE
 from core.central_customer import CentralCRM
 
 

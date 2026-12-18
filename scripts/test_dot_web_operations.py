@@ -13,8 +13,8 @@ from sqlalchemy import insert, select, update
 
 from scripts import test_org_hierarchy
 from apps.web import dot_console, dot_operations
-from core.ai_chat_schema import migrate
-from core.ai_chat_store import ChatStore
+from ai_chat.core.ai_chat_schema import migrate
+from ai_chat.core.ai_chat_store import ChatStore
 from core.models import AdminAudit, Tenant
 from core.org_core import Mission, MissionContract, MissionEvent, ORG_ID
 from core.org_hierarchy import members, mission_access

@@ -14,12 +14,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from apps.web import ai_chat_routes as routes
-from apps.web.ai_chat_management import register_ai_chat_management
-from core.ai_chat_crm import BUDGET_MICROS, ChatCRM, CRMError
-from core.ai_chat_integrations import search_inventory
-from core.ai_chat_schema import migrate
-from core.ai_chat_store import ChatStore
+from ai_chat.web import ai_chat_routes as routes
+from ai_chat.web.ai_chat_management import register_ai_chat_management
+from ai_chat.core.ai_chat_crm import BUDGET_MICROS, ChatCRM, CRMError
+from ai_chat.core.ai_chat_integrations import search_inventory
+from ai_chat.core.ai_chat_schema import migrate
+from ai_chat.core.ai_chat_store import ChatStore
 from core.models import BaleBotIdentity, Owner, Tenant
 
 

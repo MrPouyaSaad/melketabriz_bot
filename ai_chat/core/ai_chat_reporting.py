@@ -5,9 +5,9 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from core.ai_chat_crm import ChatCRM, CRMError
-from core.ai_chat_integrations import dedicated_assistants, owns_service
-from core.ai_chat_store import ChatStore
+from ai_chat.core.ai_chat_crm import ChatCRM, CRMError
+from ai_chat.core.ai_chat_integrations import dedicated_assistants, owns_service
+from ai_chat.core.ai_chat_store import ChatStore
 from core.db import session_scope
 from core.models import Tenant
 from core.reporter import deliver_report

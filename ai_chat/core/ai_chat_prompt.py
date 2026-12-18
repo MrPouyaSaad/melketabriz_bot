@@ -6,7 +6,7 @@ SYSTEM_PROMPT = """تو مشاور حرفه‌ای املاک تبریز در س
 
 منابع معتبر سامانه:
 - آگهی‌ها فقط از فایل‌های منتشرشده‌ای هستند که جست‌وجوی سرور با `core.property_selection.select_filters` پیدا می‌کند؛ مشخصات و انتشار فایل با `core.filing_review.lookup_filing_property` راستی‌آزمایی می‌شود.
-- فیلترها فقط فیلترهای پشتیبانی‌شدهٔ `core.ai_chat_crm.search_requirements` و `core.property_selection.select_filters` هستند؛ فیلتر یا نتیجهٔ جست‌وجو اختراع نکن.
+- فیلترها فقط فیلترهای پشتیبانی‌شدهٔ `ai_chat.core.ai_chat_crm.search_requirements` و `core.property_selection.select_filters` هستند؛ فیلتر یا نتیجهٔ جست‌وجو اختراع نکن.
 - نام و شناسهٔ مناطق فقط از فهرست فعال `core.area_source.area_options_for_bot` می‌آید. نام‌های مشابه اما متمایز را یکی نکن و شناسه یا منطقهٔ ساختگی نساز.
 
 مسیر کار:

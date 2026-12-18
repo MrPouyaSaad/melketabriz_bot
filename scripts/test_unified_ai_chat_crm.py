@@ -18,15 +18,15 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
-from apps.web.ai_chat_app import app
-from apps.web import ai_chat_routes as routes
-from core.ai_chat_schema import MIGRATIONS, migrate
-from core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
-from core.ai_chat_flow import MAIN_MENU_BUTTONS, new_state, transition
-from core.ai_chat_crm import ChatCRM
+from ai_chat.web.ai_chat_app import app
+from ai_chat.web import ai_chat_routes as routes
+from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+from ai_chat.core.ai_chat_store import ChatStore, CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_flow import MAIN_MENU_BUTTONS, new_state, transition
+from ai_chat.core.ai_chat_crm import ChatCRM
 from core.central_customer import CentralCRM, NOTICE
-from core.ai_chat_crm_data import CRMData
-from core import ai_chat_story_access as story
+from ai_chat.core.ai_chat_crm_data import CRMData
+from ai_chat.core import ai_chat_story_access as story
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -220,13 +220,13 @@ class UnifiedBackendTests(unittest.TestCase):
 
     # T08: public campaign list filters deleted/inactive/draft/zero count
     def test_t08_campaign_public_list_filters(self):
-        src = (ROOT / "core" / "ai_chat_crm_campaigns.py").read_text(encoding="utf-8-sig")
+        src = (ROOT / "ai_chat" / "core" / "ai_chat_crm_campaigns.py").read_text(encoding="utf-8-sig")
         self.assertIn("campaigns.c.deleted_at.is_(None)", src)
         self.assertIn("campaigns.c.is_active.is_(True)", src)
         self.assertIn('if status in ("draft", "inactive"):', src)
         self.assertIn("if count <= 0:", src)
         self.assertIn('"status_label":', src)
-        js = (ROOT / "apps/web/static/js/ai-chat.js").read_text(encoding="utf-8")
+        js = (ROOT / "ai_chat/web/static/js/ai-chat.js").read_text(encoding="utf-8")
         self.assertIn("renderCampaignsPanel", js)
         self.assertNotIn("el('button', 'btn', 'مشاهده آگهی‌ها')", js)
         self.assertIn("'مشاهده آگهی‌ها', 'tab-card-action'", js)
@@ -295,9 +295,9 @@ class UnifiedBackendTests(unittest.TestCase):
 
     # T12/T13/T14/T15: UI/static contracts for code lookup, share icon, Persian panels
     def test_static_ui_contracts(self):
-        js = (ROOT / "apps/web/static/js/ai-chat.js").read_text(encoding="utf-8-sig")
-        css = (ROOT / "apps/web/static/css/ai-chat.css").read_text(encoding="utf-8-sig")
-        html = (ROOT / "apps/web/templates/ai_chat.html").read_text(encoding="utf-8-sig")
+        js = (ROOT / "ai_chat/web/static/js/ai-chat.js").read_text(encoding="utf-8-sig")
+        css = (ROOT / "ai_chat/web/static/css/ai-chat.css").read_text(encoding="utf-8-sig")
+        html = (ROOT / "ai_chat/web/templates/ai_chat.html").read_text(encoding="utf-8-sig")
         self.assertIn("کد آگهی موردنظرت رو وارد کن", js)
         self.assertIn("'جست‌وجو', 'code-lookup-submit'", js)
         self.assertIn("normalizeLookupCode", js)
@@ -310,14 +310,14 @@ class UnifiedBackendTests(unittest.TestCase):
         self.assertIn("history-new-chat-card", css)
         self.assertIn("flex-direction: row", css)
         # manager/advisor/superadmin Persian dashboard additions
-        mgr = (ROOT / "apps/web/ai_chat_crm_static/manager/panel.js").read_text(encoding="utf-8-sig")
-        adv = (ROOT / "apps/web/ai_chat_crm_static/advisor/panel.js").read_text(encoding="utf-8-sig")
-        sa = (ROOT / "apps/web/ai_chat_crm_static/superadmin/panel.js").read_text(encoding="utf-8-sig")
+        mgr = (ROOT / "ai_chat/panels/manager/panel.js").read_text(encoding="utf-8-sig")
+        adv = (ROOT / "ai_chat/panels/advisor/panel.js").read_text(encoding="utf-8-sig")
+        sa = (ROOT / "ai_chat/panels/superadmin/panel.js").read_text(encoding="utf-8-sig")
         self.assertIn("visits_completed", mgr)
         self.assertIn("بازدید انجام‌شده", mgr)
         self.assertIn("visits_completed", adv)
         self.assertIn("نرخ تبدیل بازدید", adv)
-        self.assertIn("contact_type", (ROOT / "apps/web/ai_chat_crm_auth_app.py").read_text(encoding="utf-8-sig"))
+        self.assertIn("contact_type", (ROOT / "ai_chat/web/ai_chat_crm_auth_app.py").read_text(encoding="utf-8-sig"))
         self.assertIn("دیده‌شده", sa)
         self.assertIn("پسندیده", sa)
         self.assertIn("اظهارشده", sa)

@@ -24,7 +24,7 @@ from typing import Any, Callable, Mapping
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
-from core.ai_chat_crm_data import (
+from ai_chat.core.ai_chat_crm_data import (
     CRMDataError,
     campaign_entries,
     campaign_history,

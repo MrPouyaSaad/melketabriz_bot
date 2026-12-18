@@ -1,6 +1,6 @@
 """Conversation-state input locking (Phase: Conversation State Management).
 
-The scripted flow machine (``core.ai_chat_flow.transition``) remains the single
+The scripted flow machine (``ai_chat.core.ai_chat_flow.transition``) remains the single
 source of truth. These tests pin the additive input-mode layer on top of it:
 - free-text steps (budget/specs/timing) stay free;
 - action-only steps (route/motivation/type/area/results/complete) only accept
@@ -10,7 +10,7 @@ source of truth. These tests pin the additive input-mode layer on top of it:
 """
 import unittest
 
-from core.ai_chat_flow import (
+from ai_chat.core.ai_chat_flow import (
     INPUT_MODE_ACTION_ONLY, INPUT_MODE_FREE, input_mode_for_step,
     text_allowed_for_action, transition,
 )

@@ -36,7 +36,7 @@ import time
 
 from sqlalchemy import Boolean, Column, Integer, MetaData, String, Table, Text, and_, inspect, select, text as sql_text
 
-from core.ai_chat_store import CENTRAL_WORKSPACE
+from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE
 
 _metadata = MetaData()
 owner_links = Table(
@@ -148,7 +148,7 @@ def ai_chat_db_path(env=None) -> str:
     configured = str(env.get("AI_CHAT_DB_PATH") or "").strip()
     if configured:
         return configured
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     return os.path.join(repo_root, "runtime_data", "ai_chat.sqlite3")
 
 
@@ -169,7 +169,7 @@ def _loads(value, default=None):
 
 
 # Fields from a saved demand that may be sent to the public property search.
-# Mirrors SEARCH_REQUIREMENTS in core.ai_chat_crm (kept local so this module
+# Mirrors SEARCH_REQUIREMENTS in ai_chat.core.ai_chat_crm (kept local so this module
 # never imports the write-path CRM on a read).
 _SEARCH_FIELDS = {
     "transaction", "property_type", "area_ids", "budget_min", "budget_max",
@@ -902,9 +902,9 @@ class CRMData:
     # -- share / suggest (suggestion writes reuse CentralCRM.suggest) -----
     def suggest_ads(self, conversation_id: str, codes: list[str], updated_at) -> dict:
         """Reuse the existing suggestion writer (version-bound)."""
-        from core.ai_chat_store import ChatStore
+        from ai_chat.core.ai_chat_store import ChatStore
         from core.central_customer import CentralCRM
-        from core.ai_chat_crm import CRMError
+        from ai_chat.core.ai_chat_crm import CRMError
         crm = CentralCRM(ChatStore(self.db_path()))
         try:
             result = crm.suggest(conversation_id, updated_at, codes)
@@ -1037,7 +1037,7 @@ class CRMData:
         base = str(self.env.get("AI_CHAT_PUBLIC_BASE_URL") or "").strip().rstrip("/")
         if not base:
             base = "https://advisor24.ir/ai-chat"
-        # Patch URL built by apps/web/ai_chat_routes.py page route: /ai-chat?c=<slug>
+        # Patch URL built by ai_chat/web/ai_chat_routes.py page route: /ai-chat?c=<slug>
         # (the page itself is unchanged; the slug is carried for analytics
         # / future attribution and the public flow ignores unknown params.)
         return base + "?c=" + slug
@@ -1349,7 +1349,7 @@ def cc_directory(data, db, customer_ids, allow_phone_view=False) -> dict:
 def cc_staff_directory(data) -> dict:
     out = {}
     try:
-        from core.ai_chat_crm_advisors import AdvisorRepository
+        from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository
         for a in AdvisorRepository(data.engine).list(""):
             nm = (str(a.get("first_name") or "") + " " + str(a.get("last_name") or "")).strip()
             out[str(a.get("username") or "")] = {
@@ -1368,7 +1368,7 @@ def cc_advisor_arm_map(data) -> dict:
     """ARM owner id -> advisor display name (for visit assignments)."""
     out = {}
     try:
-        from core.ai_chat_crm_advisors import AdvisorRepository
+        from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository
         for a in AdvisorRepository(data.engine).list(""):
             subj = a.get("keycloak_subject") or ""
             if not subj:
@@ -1388,7 +1388,7 @@ def cc_all_notes(data) -> list:
         return []
     try:
         from sqlalchemy import select as _sel
-        from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR, notes_table as _nt
+        from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR, notes_table as _nt
         _WR(data.engine).ensure_schema()
         with data.engine.begin() as conn:
             rows = conn.execute(_sel(_nt).order_by(_nt.c.id.desc()).limit(2000)).mappings().all()

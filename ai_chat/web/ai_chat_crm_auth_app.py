@@ -1,7 +1,7 @@
 """Independent ASGI applications for the AI Chat CRM panels.
 
 Each panel logs in with its own username + password (internal accounts in
-``core.ai_chat_crm_accounts``); there is no external identity provider and
+``ai_chat.core.ai_chat_crm_accounts``); there is no external identity provider and
 no redirect to any auth host. Sessions are server-side rows with a
 host-only HttpOnly cookie plus a CSRF cookie.
 """
@@ -18,11 +18,11 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from core.ai_chat_crm_accounts import (
+from ai_chat.core.ai_chat_crm_accounts import (
     AccountRepository,
     InternalAuthService,
 )
-from core.ai_chat_crm_auth import (
+from ai_chat.core.ai_chat_crm_auth import (
     EVENT_UNAUTHORIZED_ACCESS,
     _hash,
     PANEL_ADVISOR,
@@ -33,7 +33,7 @@ from core.ai_chat_crm_auth import (
     AuthRepository,
     SessionContext,
 )
-from core.ai_chat_crm_authorization import ROLE_PERMISSIONS, can
+from ai_chat.core.ai_chat_crm_authorization import ROLE_PERMISSIONS, can
 
 _SECURITY_HEADERS = {
     "Cache-Control": "no-store",
@@ -252,7 +252,7 @@ def create_app(
     _cookie_secure = str(environment.get("BOT_ENVIRONMENT", "")).strip().lower() != "test"
 
     def _service_session_ttl() -> int:
-        from core.ai_chat_crm_auth import SESSION_TTL_SECONDS
+        from ai_chat.core.ai_chat_crm_auth import SESSION_TTL_SECONDS
 
         return int(app.state.crm_session_ttl or SESSION_TTL_SECONDS)
 
@@ -267,7 +267,7 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
 
-    _static = Path(__file__).with_name("ai_chat_crm_static")
+    _static = Path(__file__).resolve().parents[1] / "panels"
     if _static.is_dir():
         _panel_images = Path(__file__).resolve().parents[2] / "assets" / "images" / "panels"
         for _panel_name in ("manager", "advisor", "superadmin"):
@@ -396,7 +396,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                     status_code=400, headers={"Cache-Control": "no-store"})
                 _set_session_cookies(response, result)
                 return response
-            from core.ai_chat_crm_auth import SessionContext as _SC
+            from ai_chat.core.ai_chat_crm_auth import SessionContext as _SC
 
             _ctx = _SC(session_hash=_hash(result["session_token"]), panel=panel,
                        subject=result["subject"], username=result["username"],
@@ -466,11 +466,11 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         return response
 
     if panel == PANEL_MANAGER:
-        from core.ai_chat_crm_advisors import (AdvisorRepository, check_invite_contract,
+        from ai_chat.core.ai_chat_crm_advisors import (AdvisorRepository, check_invite_contract,
             generate_username, invite_link, make_invite, validate_advisor_input)
-        from core.ai_chat_crm_authorization import require_role_assignment
-        from core.ai_chat_crm_accounts import generate_password as _gen_pwd
-        from core.ai_chat_crm_auth import ROLE_ADVISOR
+        from ai_chat.core.ai_chat_crm_authorization import require_role_assignment
+        from ai_chat.core.ai_chat_crm_accounts import generate_password as _gen_pwd
+        from ai_chat.core.ai_chat_crm_auth import ROLE_ADVISOR
         import hashlib as _hl
 
         if getattr(app.state, "crm_advisor_repo", None) is None:
@@ -488,7 +488,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             # activation (password-set) invite is sent by the bot AFTER the
             # link is confirmed; until then no Bale message is forced.
             from core.db import session_scope as _scope
-            from core.ai_chat_crm_bale_link import (  # noqa: F401
+            from ai_chat.core.ai_chat_crm_bale_link import (  # noqa: F401
                 create_link as _create_bale_link, resolve_reporter_token as _resolve_tok,
                 reporter_bot_username as _bot_user)
             now = int(clock())
@@ -540,11 +540,11 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 current_session(request)
             except AuthError:
                 return RedirectResponse("/login", status_code=302)
-            return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "manager" / "panel.html")
+            return FileResponse(Path(__file__).resolve().parents[1] / "panels" / "manager" / "panel.html")
 
         @app.get("/api/manager/overview")
         def manager_overview(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
-            from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
             _eng = getattr(repository, "engine", None)
             counts = {"customers": 0, "demands": 0, "visits_today": 0,
                       "open_conversations": 0, "due_tasks": 0, "active_advisors": 0}
@@ -555,14 +555,14 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 _all = _repo.list("")
                 counts["active_advisors"] = sum(1 for a in _all if a["status"] == "active")
                 recent = _all[:5]
-                from core.ai_chat_crm_data import CRMData as _CD
+                from ai_chat.core.ai_chat_crm_data import CRMData as _CD
                 _ov = _CD(_eng, environment).overview()
                 source = _ov.get("source", "unavailable")
                 for _k, _v in _ov.items():
                     if _k not in {"ok", "source"}:
                         counts[_k] = _v
                 # Due follow-ups across every advisor (manager scope).
-                from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+                from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
                 _wr = _WR(_eng)
                 _now = int(clock())
                 _due = 0
@@ -577,7 +577,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         _SECTIONS = {"conversations", "customers", "demands", "visits", "tasks", "ads", "campaigns", "reports", "ai"}
 
         def _data():
-            from core.ai_chat_crm_data import CRMData as _CD
+            from ai_chat.core.ai_chat_crm_data import CRMData as _CD
             _eng = getattr(repository, "engine", None)
             return _CD(_eng, environment)
 
@@ -606,7 +606,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             if name == "campaigns":
                 if not can(context, "campaigns.manage"):
                     raise AuthError(403, "insufficient permission")
-                from core.ai_chat_crm_campaigns import CampaignService as _CS
+                from ai_chat.core.ai_chat_crm_campaigns import CampaignService as _CS
                 return _CS(getattr(repository, "engine", None), environment).list()
             if name == "reports":
                 return data.report()
@@ -616,7 +616,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         @app.get("/api/manager/customers/{customer_id}")
         def manager_customer_detail(customer_id: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
-            from core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 return _data().customer_profile(customer_id)
             except _DE as exc:
@@ -624,7 +624,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         @app.get("/api/manager/conversations/{conversation_id}")
         def manager_conversation_detail(conversation_id: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
-            from core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 return _data().conversation_detail(conversation_id)
             except _DE as exc:
@@ -644,7 +644,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             target = arepo.get_by_username(str(body.get("advisor_username") or ""))
             if target is None or not target.get("keycloak_subject") or target.get("created_by_subject") != context.subject:
                 raise AuthError(400, "advisor not found")
-            from core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 result = _data().assign_customer(customer_id, target["keycloak_subject"], target["username"], context.username, int(clock()))
                 try:
@@ -680,9 +680,9 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 arm_tenant = _link.get("arm_tenant_id")
             if not arm_tenant or arm_tenant <= 0:
                 raise AuthError(400, "برای این مشاور شناسه میزکار (tenant) ثبت نشده است. در مدیریت مشاور، پیوند ARM را با شناسه میزکار تکمیل کنید.")
-            from core.ai_chat_store import ChatStore as _CS
+            from ai_chat.core.ai_chat_store import ChatStore as _CS
             from core.central_customer import CentralCRM as _CC
-            from core.ai_chat_crm import CRMError as _CE
+            from ai_chat.core.ai_chat_crm import CRMError as _CE
             try:
                 result = _CC(_CS(data.db_path())).assign(visit_id, arm_owner, arm_tenant)
             except _CE as exc:
@@ -696,7 +696,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             finally:
                 _db.close()
             if _row:
-                from core.ai_chat_crm_data import CRMDataError as _DE
+                from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
                 try:
                     data.assign_customer(_row[0], target["keycloak_subject"], target["username"], context.username, int(clock()))
                 except _DE as exc:
@@ -721,9 +721,9 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 raise AuthError(400, "invalid owner_id") from None
             if arm_owner <= 0:
                 raise AuthError(400, "owner_id is required")
-            from core.ai_chat_store import ChatStore as _CS
+            from ai_chat.core.ai_chat_store import ChatStore as _CS
             from core.central_customer import CentralCRM as _CC
-            from core.ai_chat_crm import CRMError as _CE
+            from ai_chat.core.ai_chat_crm import CRMError as _CE
             try:
                 result = _CC(_CS(data.db_path())).complete_visit(visit_id, arm_owner)
                 return {"ok": True, **result}
@@ -737,7 +737,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             if not current.get("keycloak_subject"):
                 raise AuthError(404, "advisor not found")
             body = await _manager_json(request)
-            from core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 result = _data().link_owner("advisor", current["keycloak_subject"], body.get("arm_owner_id"),
                                             int(clock()), arm_tenant_id=body.get("arm_tenant_id"))
@@ -747,7 +747,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         # -- AI Chat CRM campaigns (Link Builder filters + atomic cache) ----
         def _campaign_service():
-            from core.ai_chat_crm_campaigns import CampaignService as _CS
+            from ai_chat.core.ai_chat_crm_campaigns import CampaignService as _CS
             eng = getattr(repository, "engine", None)
             if eng is None:
                 raise AuthError(503, "سرویس کمپین در دسترس نیست.")
@@ -759,7 +759,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             return {"subject": ctx.subject, "username": ctx.username, "name": name}
 
         def _campaign_call(fn, *args, **kwargs):
-            from core.ai_chat_crm_campaigns import CampaignError as _CE
+            from ai_chat.core.ai_chat_crm_campaigns import CampaignError as _CE
             try:
                 return fn(*args, **kwargs)
             except _CE as exc:
@@ -838,7 +838,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             kind = str(body.get("kind") or "")
             if kind not in ("call", "visit", "negotiation", "deal"):
                 raise AuthError(400, "invalid outcome kind")
-            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR2
+            from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR2
             _eng = getattr(repository, "engine", None)
             if _eng is None or arepo is None:
                 raise AuthError(503, "Service unavailable")
@@ -860,7 +860,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         def _reporter_notify(kind: str, **kw) -> None:
             """Phase 09 hook: record a CRM-reporter notification. Never raises."""
             try:
-                from core.ai_chat_crm_reporter import notify_customer_assigned as _nca, notify_visit_assigned as _nva, notify_visit_result as _nvr
+                from ai_chat.core.ai_chat_crm_reporter import notify_customer_assigned as _nca, notify_visit_assigned as _nva, notify_visit_result as _nvr
                 _eng = getattr(repository, "engine", None)
                 if _eng is None:
                     return
@@ -876,7 +876,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         async def _reporter_flush() -> None:
             try:
-                from core.ai_chat_crm_reporter import flush_pending as _FP
+                from ai_chat.core.ai_chat_crm_reporter import flush_pending as _FP
                 _eng = getattr(repository, "engine", None)
                 if _eng is not None:
                     await _FP(_eng, environment, int(clock()))
@@ -885,8 +885,8 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         def _reporter_scan() -> None:
             try:
-                from core.ai_chat_crm_reporter import scan_events as _SE
-                from core.ai_chat_crm_data import CRMData as _CD2
+                from ai_chat.core.ai_chat_crm_reporter import scan_events as _SE
+                from ai_chat.core.ai_chat_crm_data import CRMData as _CD2
                 _eng = getattr(repository, "engine", None)
                 if _eng is None:
                     return
@@ -898,7 +898,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         @app.get("/api/manager/notifications")
         def manager_notifications(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
             _reporter_scan()
-            from core.ai_chat_crm_reporter import list_notifications as _LN
+            from ai_chat.core.ai_chat_crm_reporter import list_notifications as _LN
             _eng = getattr(repository, "engine", None)
             if _eng is None:
                 return {"ok": True, "items": [], "unread": 0, "panel": PANEL_MANAGER}
@@ -908,7 +908,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         async def manager_notifications_read_all(request: Request, context: SessionContext = Depends(csrf_session)):
             if not can(context, "panel.manager.access"):
                 raise AuthError(403, "insufficient permission")
-            from core.ai_chat_crm_reporter import mark_all_read as _MAR
+            from ai_chat.core.ai_chat_crm_reporter import mark_all_read as _MAR
             _eng = getattr(repository, "engine", None)
             n = _MAR(_eng, PANEL_MANAGER, None, int(clock())) if _eng is not None else 0
             return {"ok": True, "updated": n}
@@ -917,7 +917,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         async def manager_notification_read(notification_id: int, request: Request, context: SessionContext = Depends(csrf_session)):
             if not can(context, "panel.manager.access"):
                 raise AuthError(403, "insufficient permission")
-            from core.ai_chat_crm_reporter import mark_read as _MR
+            from ai_chat.core.ai_chat_crm_reporter import mark_read as _MR
             _eng = getattr(repository, "engine", None)
             ok = _MR(_eng, PANEL_MANAGER, None, notification_id, int(clock())) if _eng is not None else False
             if not ok:
@@ -926,7 +926,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         @app.get("/api/manager/reporter/settings")
         def manager_reporter_settings(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
-            from core.ai_chat_crm_reporter import get_settings as _GS
+            from ai_chat.core.ai_chat_crm_reporter import get_settings as _GS
             _eng = getattr(repository, "engine", None)
             if _eng is None:
                 raise AuthError(503, "Service unavailable")
@@ -937,7 +937,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             if not can(context, "advisors.manage"):
                 raise AuthError(403, "insufficient permission")
             body = await _manager_json(request)
-            from core.ai_chat_crm_reporter import update_settings as _US
+            from ai_chat.core.ai_chat_crm_reporter import update_settings as _US
             _eng = getattr(repository, "engine", None)
             if _eng is None:
                 raise AuthError(503, "Service unavailable")
@@ -951,7 +951,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             if not can(context, "advisors.manage"):
                 raise AuthError(403, "insufficient permission")
             _reporter_scan()
-            from core.ai_chat_crm_reporter import flush_pending as _FP2
+            from ai_chat.core.ai_chat_crm_reporter import flush_pending as _FP2
             _eng = getattr(repository, "engine", None)
             if _eng is None:
                 raise AuthError(503, "Service unavailable")
@@ -972,11 +972,11 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         @app.get("/advisors", include_in_schema=False, dependencies=[Depends(current_session)])
         def advisors_page():
-            return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "manager" / "advisors.html")
+            return FileResponse(Path(__file__).resolve().parents[1] / "panels" / "manager" / "advisors.html")
 
         @app.get("/api/manager/advisors")
         def list_advisors(request: Request, q: str = "", context: SessionContext = Depends(permission_dependency("advisors.manage"))):
-            from core.ai_chat_crm_bale_link import public_link as _plink
+            from ai_chat.core.ai_chat_crm_bale_link import public_link as _plink
             items = [a for a in _mgr(request, context).list(q)
                      if a.get("created_by_subject") == context.subject]
             now = int(clock())
@@ -1097,7 +1097,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         async def revoke_advisor_bale_link(request: Request, advisor_id: int, context: SessionContext = Depends(csrf_session)):
             repo = _mgr(request, context)
             current = _own_advisor(request, context, advisor_id)
-            from core.ai_chat_crm_bale_link import revoke_link as _revoke
+            from ai_chat.core.ai_chat_crm_bale_link import revoke_link as _revoke
             _revoke(arepo.engine, panel="advisor", subject=current.get("keycloak_subject") or "", now=int(clock()))
             return {**repo.get(advisor_id), "bale_link_revoked": True}
 
@@ -1125,10 +1125,10 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 current_session(request)
             except AuthError:
                 return RedirectResponse("/login", status_code=302)
-            return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "advisor" / "panel.html")
+            return FileResponse(Path(__file__).resolve().parents[1] / "panels" / "advisor" / "panel.html")
 
         def _work(request: Request):
-            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
             _eng = getattr(request.app.state.crm_repository, "engine", None)
             if _eng is None:
                 raise AuthError(503, "Service unavailable")
@@ -1136,7 +1136,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         @app.get("/api/advisor/overview")
         def advisor_overview(context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
-            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
             counts = {"assigned_customers": 0, "open_conversations": 0, "upcoming_visits": 0,
                       "active_demands": 0, "due_followups": 0, "my_notes": 0}
             recent: list = []
@@ -1150,7 +1150,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 counts["due_followups"] = sum(1 for n in _mine if n["next_followup_at"] and n["next_followup_at"] <= int(clock()))
                 recent = _mine[:5]
                 upcoming = _repo.upcoming_followups(context.subject, now=int(clock()))[:5]
-                from core.ai_chat_crm_data import CRMData as _CD
+                from ai_chat.core.ai_chat_crm_data import CRMData as _CD
                 _ov = _CD(_eng, environment).overview(subject=context.subject)
                 source = _ov.get("source", "unavailable")
                 counts["assigned_customers"] = _ov.get("customers", 0)
@@ -1168,7 +1168,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         _ADV_SECTIONS = {"customers", "conversations", "demands", "visits", "ads", "report"}
 
         def _adv_data():
-            from core.ai_chat_crm_data import CRMData as _CD
+            from ai_chat.core.ai_chat_crm_data import CRMData as _CD
             _eng = getattr(repository, "engine", None)
             return _CD(_eng, environment)
 
@@ -1194,7 +1194,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         @app.get("/api/advisor/customers/{customer_id}")
         def advisor_customer_detail(customer_id: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
-            from core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 return _adv_data().customer_profile(customer_id, subject=context.subject)
             except _DE as exc:
@@ -1203,7 +1203,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         @app.get("/api/advisor/conversations/{conversation_id}")
         def advisor_conversation_detail(conversation_id: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
-            from core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 return _adv_data().conversation_detail(conversation_id, subject=context.subject)
             except _DE as exc:
@@ -1234,7 +1234,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 }, int(clock()))
                 if kind == "visit":
                     try:
-                        from core.ai_chat_crm_reporter import notify_visit_result as _nvr2, flush_pending as _FP3
+                        from ai_chat.core.ai_chat_crm_reporter import notify_visit_result as _nvr2, flush_pending as _FP3
                         _nvr2(_eng, now=int(clock()), note_id=note["id"])
                         await _FP3(_eng, environment, int(clock()))
                     except Exception:
@@ -1251,7 +1251,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 body = await request.json()
             except Exception:
                 raise AuthError(400, "invalid request") from None
-            from core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 result = _adv_data().share_ad(str(body.get("customer_id") or ""), str(body.get("property_code") or ""), context.subject, str(body.get("note") or ""), int(clock()))
                 return {"ok": True, **result}
@@ -1267,7 +1267,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 body = await request.json()
             except Exception:
                 raise AuthError(400, "invalid request") from None
-            from core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 result = _adv_data().suggest_ads(str(body.get("conversation_id") or ""), list(body.get("codes") or []), body.get("updated_at"))
                 return {"ok": True, **result}
@@ -1278,15 +1278,15 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         @app.get("/api/advisor/notifications")
         def advisor_notifications(context: SessionContext = Depends(permission_dependency("panel.advisor.access"))):
             try:
-                from core.ai_chat_crm_reporter import scan_events as _SE2
-                from core.ai_chat_crm_data import CRMData as _CD3
-                from core.ai_chat_crm_advisors import AdvisorRepository as _AR2
+                from ai_chat.core.ai_chat_crm_reporter import scan_events as _SE2
+                from ai_chat.core.ai_chat_crm_data import CRMData as _CD3
+                from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR2
                 _eng = getattr(repository, "engine", None)
                 if _eng is not None:
                     _SE2(_eng, environment, int(clock()), data=_CD3(_eng, environment), advisor_rows=_AR2(_eng).list(""))
             except Exception:
                 pass
-            from core.ai_chat_crm_reporter import list_notifications as _LN2
+            from ai_chat.core.ai_chat_crm_reporter import list_notifications as _LN2
             _eng = getattr(repository, "engine", None)
             if _eng is None:
                 return {"ok": True, "items": [], "unread": 0, "panel": PANEL_ADVISOR}
@@ -1296,7 +1296,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         async def advisor_notifications_read_all(request: Request, context: SessionContext = Depends(csrf_session)):
             if not can(context, "panel.advisor.access"):
                 raise AuthError(403, "insufficient permission")
-            from core.ai_chat_crm_reporter import mark_all_read as _MAR2
+            from ai_chat.core.ai_chat_crm_reporter import mark_all_read as _MAR2
             _eng = getattr(repository, "engine", None)
             n = _MAR2(_eng, PANEL_ADVISOR, context.subject, int(clock())) if _eng is not None else 0
             return {"ok": True, "updated": n}
@@ -1305,7 +1305,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
         async def advisor_notification_read(notification_id: int, request: Request, context: SessionContext = Depends(csrf_session)):
             if not can(context, "panel.advisor.access"):
                 raise AuthError(403, "insufficient permission")
-            from core.ai_chat_crm_reporter import mark_read as _MR2
+            from ai_chat.core.ai_chat_crm_reporter import mark_read as _MR2
             _eng = getattr(repository, "engine", None)
             ok = _MR2(_eng, PANEL_ADVISOR, context.subject, notification_id, int(clock())) if _eng is not None else False
             if not ok:
@@ -1317,7 +1317,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             return {"ok": True, "items": _work_for(context).list_notes(context.subject)}
 
         def _work_for(context: SessionContext):
-            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
             _eng = getattr(repository, "engine", None)
             if _eng is None:
                 raise AuthError(503, "Service unavailable")
@@ -1337,7 +1337,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
                 raise AuthError(400, str(exc)) from None
             if note.get("kind") == "visit_result":
                 try:
-                    from core.ai_chat_crm_reporter import notify_visit_result as _nvr3, flush_pending as _FP4
+                    from ai_chat.core.ai_chat_crm_reporter import notify_visit_result as _nvr3, flush_pending as _FP4
                     _eng2 = getattr(repository, "engine", None)
                     if _eng2 is not None:
                         _nvr3(_eng2, now=int(clock()), note_id=note["id"])
@@ -1348,7 +1348,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         @app.get("/api/advisor/profile")
         def advisor_profile(context: SessionContext = Depends(permission_dependency("panel.advisor.access"))):
-            from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
             profile = {"username": context.username, "subject": context.subject,
                        "first_name": "", "last_name": "", "mobile": "", "status": ""}
             _eng = getattr(repository, "engine", None)
@@ -1371,7 +1371,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
 
         @app.get("/activate", include_in_schema=False)
         def activate_page():
-            return FileResponse(Path(__file__).with_name("ai_chat_crm_static") / "advisor" / "activate.html")
+            return FileResponse(Path(__file__).resolve().parents[1] / "panels" / "advisor" / "activate.html")
 
         @app.post("/api/advisor/activate")
         async def activate_advisor(request: Request):
@@ -1381,7 +1381,7 @@ if(r.ok)location.href='/panel';else document.getElementById('lm').textContent=jj
             # Bale invite links now carry no password and are handled by
             # /api/auth/login with must-change.
             import hashlib as _h2
-            from core.ai_chat_crm_advisors import AdvisorRepository
+            from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository
             _eng = getattr(request.app.state.crm_repository, "engine", None)
             if _eng is None:
                 raise AuthError(503, "Service unavailable")
@@ -1439,21 +1439,21 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     from fastapi import Depends as _D
     from fastapi.responses import FileResponse as _FR
     from sqlalchemy import func, select
-    from core.ai_chat_crm_auth import (
+    from ai_chat.core.ai_chat_crm_auth import (
         ROLE_ADVISOR as _RA, ROLE_MANAGER as _RM, ROLE_SUPER_ADMIN as _RSA,
         sessions_table as _sessions, audit_table as _audit,
     )
-    from core.ai_chat_crm_authorization import ROLE_PERMISSIONS as _RP, can as _can
-    from core.ai_chat_crm_accounts import generate_password as _gen_pwd_sa
-    from core.ai_chat_crm_superadmin import (
+    from ai_chat.core.ai_chat_crm_authorization import ROLE_PERMISSIONS as _RP, can as _can
+    from ai_chat.core.ai_chat_crm_accounts import generate_password as _gen_pwd_sa
+    from ai_chat.core.ai_chat_crm_superadmin import (
         MODULES as _MODULES, config_health as _config_health,
         crm_settings as _crm_settings, module_enabled as _module_enabled,
         modules_state as _modules_state, set_module as _set_module,
         set_setting as _set_setting, update_crm_settings as _update_crm,
     )
-    import core.ai_chat_crm_reporter as _reporter
+    import ai_chat.core.ai_chat_crm_reporter as _reporter
 
-    _static_root = Path(__file__).with_name("ai_chat_crm_static")
+    _static_root = Path(__file__).resolve().parents[1] / "panels"
     _engine = getattr(repository, "engine", None)
 
     def _perm(permission: str):
@@ -1580,7 +1580,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             pending_notif = failed_notif = 0
         advisors_total = 0
         try:
-            from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
             advisors_total = len(_AR(eng).list())
         except Exception:  # noqa: BLE001
             advisors_total = 0
@@ -1603,7 +1603,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     def superadmin_managers(request: Request, q: str = "", context: SessionContext = _perm("accounts.manager.create")):
         items = _users(request, q, _RM)
         try:
-            from core.ai_chat_crm_bale_link import public_link as _plinkM
+            from ai_chat.core.ai_chat_crm_bale_link import public_link as _plinkM
             now = int(clock())
             for _it in items:
                 _it["bale_link"] = _plinkM(_eng(), panel="manager", subject=str(_it.get("subject") or ""), now=now)
@@ -1636,7 +1636,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         _link_text = ""
         try:
             from core.db import session_scope as _scope3
-            from core.ai_chat_crm_bale_link import (create_link as _cl3,
+            from ai_chat.core.ai_chat_crm_bale_link import (create_link as _cl3,
                 last_link_text as _lt3, reporter_bot_username as _bu3,
                 resolve_reporter_token as _rt3)
             with _scope3() as _sdb3:
@@ -1663,7 +1663,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         _link_text = ""
         try:
             from core.db import session_scope as _scope4
-            from core.ai_chat_crm_bale_link import (create_link as _cl4,
+            from ai_chat.core.ai_chat_crm_bale_link import (create_link as _cl4,
                 last_link_text as _lt4, reporter_bot_username as _bu4,
                 resolve_reporter_token as _rt4)
             _uname = ""
@@ -1691,7 +1691,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     async def superadmin_manager_bale_revoke(user_id: str, request: Request, context: SessionContext = _D(csrf_session)):
         if not _can(context, "accounts.manager.create"):
             raise AuthError(403, "insufficient permission")
-        from core.ai_chat_crm_bale_link import revoke_link as _revoke5
+        from ai_chat.core.ai_chat_crm_bale_link import revoke_link as _revoke5
         _revoke5(_eng(), panel="manager", subject=user_id, now=int(clock()))
         _event(request, context, "manager_bale_link_revoked",
                {"target_role": _RM, "user_id": user_id})
@@ -1699,7 +1699,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
 
     # -- Super-admin advisor management (global scope) -------------------
     def _sa_arepo():
-        from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+        from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
         if _engine() is None:
             raise AuthError(503, "Service unavailable")
         r = getattr(app.state, "crm_advisor_repo", None)
@@ -1710,9 +1710,9 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
 
     async def _sa_send_invite(request, advisor):
         from core.db import session_scope as _scope
-        from core.ai_chat_crm_bale_link import (create_link as _create_bale_link,
+        from ai_chat.core.ai_chat_crm_bale_link import (create_link as _create_bale_link,
             reporter_bot_username as _bot_user, resolve_reporter_token as _resolve_tok)
-        from core.ai_chat_crm_advisors import make_invite as _make_invite, check_invite_contract as _check_ic
+        from ai_chat.core.ai_chat_crm_advisors import make_invite as _make_invite, check_invite_contract as _check_ic
         now = int(clock())
         subject = advisor.get("keycloak_subject") or ""
         arepo = _sa_arepo()
@@ -1745,7 +1745,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     @app.get("/api/superadmin/advisors")
     def superadmin_list_advisors(request: Request, q: str = "",
                                  context: SessionContext = _perm("advisors.manage")):
-        from core.ai_chat_crm_bale_link import public_link as _plink
+        from ai_chat.core.ai_chat_crm_bale_link import public_link as _plink
         arepo = _sa_arepo()
         items = arepo.list(q)
         now = int(clock())
@@ -1758,7 +1758,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     async def superadmin_create_advisor(request: Request, context: SessionContext = _D(csrf_session)):
         if not _can(context, "advisors.manage"):
             raise AuthError(403, "insufficient permission")
-        from core.ai_chat_crm_advisors import (validate_advisor_input as _vai,
+        from ai_chat.core.ai_chat_crm_advisors import (validate_advisor_input as _vai,
             generate_username as _gu)
         data = await _body(request)
         # Optional manager selection.
@@ -1803,7 +1803,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                                        context: SessionContext = _D(csrf_session)):
         if not _can(context, "advisors.manage"):
             raise AuthError(403, "insufficient permission")
-        from core.ai_chat_crm_advisors import validate_advisor_input as _vai
+        from ai_chat.core.ai_chat_crm_advisors import validate_advisor_input as _vai
         arepo = _sa_arepo()
         current = arepo.get(advisor_id)
         if not current:
@@ -1890,7 +1890,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         current = arepo.get(advisor_id)
         if not current:
             raise AuthError(404, "advisor not found")
-        from core.ai_chat_crm_bale_link import revoke_link as _revoke
+        from ai_chat.core.ai_chat_crm_bale_link import revoke_link as _revoke
         _revoke(arepo.engine, panel="advisor", subject=current.get("keycloak_subject") or "", now=int(clock()))
         return {**arepo.get(advisor_id), "bale_link_revoked": True}
 
@@ -1935,7 +1935,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         if not current or not current.get("keycloak_subject"):
             raise AuthError(404, "advisor not found")
         body = await _body(request)
-        from core.ai_chat_crm_data import CRMDataError as _DE
+        from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
         data = _cc_data()
         try:
             result = data.link_owner("advisor", current["keycloak_subject"],
@@ -1999,7 +1999,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     def superadmin_advisors(request: Request, q: str = "", context: SessionContext = _perm("accounts.advisor.read")):
         eng = _eng()
         try:
-            from core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
             items = _AR(eng).list(q)
         except Exception:
             items = []
@@ -2088,7 +2088,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         # confirmed recipients per panel (no manual ids)
         recips = {"manager": 0, "advisor": 0}
         try:
-            from core.ai_chat_crm_bale_link import ensure_schema as _lensR, links_table as _ltR
+            from ai_chat.core.ai_chat_crm_bale_link import ensure_schema as _lensR, links_table as _ltR
             _lensR(eng)
             with eng.begin() as conn:
                 for panel_name, total in conn.execute(select(_ltR.c.account_panel, func.count()).where(
@@ -2145,7 +2145,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         except Exception:
             checks["panel_database"] = False
         try:
-            from core.ai_chat_crm_data import CRMData as _CD
+            from ai_chat.core.ai_chat_crm_data import CRMData as _CD
             checks["ai_chat_database"] = _CD(eng, env=environment).overview().get("source") != "unavailable"
         except Exception:
             checks["ai_chat_database"] = False
@@ -2179,7 +2179,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         eng = _eng()
         now = int(clock())
         try:
-            from core.ai_chat_crm_data import CRMData as _CD
+            from ai_chat.core.ai_chat_crm_data import CRMData as _CD
             report = _CD(eng, env=environment).report()
         except Exception:
             report = {"source": "unavailable"}
@@ -2194,11 +2194,11 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
 
     # ---- Superadmin command-center data endpoints (whole company) ----
     def _cc_data():
-        from core.ai_chat_crm_data import CRMData as _CD
+        from ai_chat.core.ai_chat_crm_data import CRMData as _CD
         return _CD(_eng(), env=environment)
 
     def _cc_snap(request):
-        from core.ai_chat_crm_data import cc_snapshot
+        from ai_chat.core.ai_chat_crm_data import cc_snapshot
         return cc_snapshot(_cc_data(), request.query_params.get("range", "all"),
                            request.query_params.get("from", ""), request.query_params.get("to", ""),
                            now=float(clock()))
@@ -2248,7 +2248,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         if name == "campaigns":
             if not _can(context, "campaigns.manage"):
                 raise AuthError(403, "insufficient permission")
-            from core.ai_chat_crm_campaigns import CampaignService as _CS
+            from ai_chat.core.ai_chat_crm_campaigns import CampaignService as _CS
             return _CS(_engine, environment).list()
         snap = _cc_snap(request)
         if snap.get("source") != "ai_chat":
@@ -2270,7 +2270,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
 
     @app.get("/api/superadmin/customers/{customer_id}")
     def superadmin_customer_detail(customer_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
-        from core.ai_chat_crm_data import cc_customer_detail, CRMDataError as _DE
+        from ai_chat.core.ai_chat_crm_data import cc_customer_detail, CRMDataError as _DE
         try:
             return cc_customer_detail(_cc_data(), customer_id)
         except _DE as exc:
@@ -2279,7 +2279,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     @app.get("/api/superadmin/users")
     def superadmin_users(request: Request, q: str = "",
                          context: SessionContext = _perm("superadmin.dashboard.read")):
-        from core.ai_chat_crm_data import _WS, cc_directory
+        from ai_chat.core.ai_chat_crm_data import _WS, cc_directory
         data = _cc_data()
         db = data._connect()
         try:
@@ -2448,7 +2448,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
 
     @app.get("/api/superadmin/users/{user_id}")
     def superadmin_user_detail(user_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
-        from core.ai_chat_crm_data import cc_customer_detail, CRMDataError as _DE, _WS, cc_directory
+        from ai_chat.core.ai_chat_crm_data import cc_customer_detail, CRMDataError as _DE, _WS, cc_directory
         try:
             return cc_customer_detail(_cc_data(), user_id)
         except _DE:
@@ -2491,7 +2491,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
 
     @app.get("/api/superadmin/conversations/{conversation_id}")
     def superadmin_conversation_detail(conversation_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
-        from core.ai_chat_crm_data import cc_conversation_detail, CRMDataError as _DE
+        from ai_chat.core.ai_chat_crm_data import cc_conversation_detail, CRMDataError as _DE
         try:
             return cc_conversation_detail(_cc_data(), conversation_id)
         except _DE as exc:
@@ -2516,7 +2516,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                 **(snap.get("analytics") or {})}
 
     def _sa_advisor(username: str):
-        from core.ai_chat_crm_advisors import AdvisorRepository
+        from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository
         adv = AdvisorRepository(_eng()).get_by_username(str(username or "").strip())
         if not adv or not adv.get("keycloak_subject"):
             raise AuthError(400, "مشاور انتخاب‌شده یافت نشد.")
@@ -2532,7 +2532,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         data = await _body(request)
         adv = _sa_advisor(str(data.get("advisor_username") or ""))
         from sqlalchemy import delete as _del
-        from core.ai_chat_crm_data import CRMDataError as _DE, customer_assignments as _ca
+        from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE, customer_assignments as _ca
         try:
             with _eng().begin() as conn:
                 conn.execute(_del(_ca).where(_ca.c.customer_id == customer_id))
@@ -2564,7 +2564,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         except (TypeError, ValueError):
             nxt = 0
         try:
-            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
             note = _WR(_eng()).create_note("superadmin:" + context.subject, {
                 "kind": kind, "customer_ref": customer_id,
                 "body": str(data.get("body") or "").strip(), "next_followup_at": nxt,
@@ -2597,9 +2597,9 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             arm_tenant = _link.get("arm_tenant_id")
         if not arm_tenant or arm_tenant <= 0:
             raise AuthError(400, "برای این مشاور شناسه میزکار (tenant) ثبت نشده است. در مدیریت مشاور، پیوند ARM را با شناسه میزکار تکمیل کنید.")
-        from core.ai_chat_store import ChatStore as _CS
+        from ai_chat.core.ai_chat_store import ChatStore as _CS
         from core.central_customer import CentralCRM as _CC
-        from core.ai_chat_crm import CRMError as _CE
+        from ai_chat.core.ai_chat_crm import CRMError as _CE
         try:
             result = _CC(_CS(data.db_path())).assign(visit_id, arm_owner, arm_tenant)
         except _CE as exc:
@@ -2611,7 +2611,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         finally:
             _db.close()
         if _row:
-            from core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
                 data.assign_customer(str(_row[0]), adv["keycloak_subject"], adv["username"],
                                      context.username, int(clock()))
@@ -2638,9 +2638,9 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         if owner_id <= 0:
             raise AuthError(400, "این بازدید به مشاور تخصیص نیافته است.")
         data = _cc_data()
-        from core.ai_chat_store import ChatStore as _CS
+        from ai_chat.core.ai_chat_store import ChatStore as _CS
         from core.central_customer import CentralCRM as _CC
-        from core.ai_chat_crm import CRMError as _CE
+        from ai_chat.core.ai_chat_crm import CRMError as _CE
         try:
             result = _CC(_CS(data.db_path())).complete_visit(visit_id, owner_id)
         except _CE as exc:
@@ -2665,7 +2665,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         except (TypeError, ValueError):
             nxt = 0
         try:
-            from core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
+            from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
             note = _WR(_eng()).create_note("superadmin:" + context.subject, {
                 "kind": "visit_result", "customer_ref": customer_id,
                 "body": "[visit] [id:%s] %s" % (str(body.get("visit_id") or ""), text),
@@ -2680,7 +2680,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             owner_id = 0
         if owner_id > 0:
             try:
-                from core.ai_chat_store import ChatStore as _CS
+                from ai_chat.core.ai_chat_store import ChatStore as _CS
                 from core.central_customer import CentralCRM as _CC
                 completed = _CC(_CS(_cc_data().db_path())).complete_visit(visit_id, owner_id)
             except Exception:
@@ -2700,7 +2700,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
 
     # -- Superadmin campaigns: full global access to all campaigns/creators --
     def _sa_campaign_service():
-        from core.ai_chat_crm_campaigns import CampaignService as _CS
+        from ai_chat.core.ai_chat_crm_campaigns import CampaignService as _CS
         return _CS(_eng(), environment)
 
     def _sa_campaign_actor(ctx):
@@ -2709,7 +2709,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         return {"subject": ctx.subject, "username": ctx.username, "name": name}
 
     def _sa_campaign_call(fn, *args, **kwargs):
-        from core.ai_chat_crm_campaigns import CampaignError as _CE
+        from ai_chat.core.ai_chat_crm_campaigns import CampaignError as _CE
         try:
             return fn(*args, **kwargs)
         except _CE as exc:
@@ -2785,7 +2785,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     @app.get("/api/superadmin/story-access")
     def superadmin_story_access_list(request: Request, q: str = "",
                                     context: SessionContext = _perm("story.access.manage")):
-        from core.ai_chat_story_access import ensure_schema, allowlist_list
+        from ai_chat.core.ai_chat_story_access import ensure_schema, allowlist_list
         eng = _eng()
         ensure_schema(eng)
         return {"items": allowlist_list(eng, q)}
@@ -2795,7 +2795,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         if not _can(context, "story.access.manage"):
             raise AuthError(403, "insufficient permission")
         data = await _body(request)
-        from core.ai_chat_story_access import ensure_schema, allowlist_add, normalize_phone
+        from ai_chat.core.ai_chat_story_access import ensure_schema, allowlist_add, normalize_phone
         eng = _eng()
         await run_in_threadpool(ensure_schema, eng)
         phone = normalize_phone(data.get("phone"))
@@ -2823,7 +2823,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         if not _can(context, "story.access.manage"):
             raise AuthError(403, "insufficient permission")
         data = await _body(request)
-        from core.ai_chat_story_access import ensure_schema, allowlist_update, normalize_phone
+        from ai_chat.core.ai_chat_story_access import ensure_schema, allowlist_update, normalize_phone
         eng = _eng()
         await run_in_threadpool(ensure_schema, eng)
         p = normalize_phone(phone)
@@ -2863,7 +2863,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                                             context: SessionContext = _D(csrf_session)):
         if not _can(context, "story.access.manage"):
             raise AuthError(403, "insufficient permission")
-        from core.ai_chat_story_access import ensure_schema, allowlist_delete, normalize_phone
+        from ai_chat.core.ai_chat_story_access import ensure_schema, allowlist_delete, normalize_phone
         eng = _eng()
         await run_in_threadpool(ensure_schema, eng)
         p = normalize_phone(phone)
@@ -2881,7 +2881,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                                             context: SessionContext = _D(csrf_session)):
         if not _can(context, "story.access.manage"):
             raise AuthError(403, "insufficient permission")
-        from core.ai_chat_story_access import ensure_schema, normalize_phone, revoke_sessions_for_phone
+        from ai_chat.core.ai_chat_story_access import ensure_schema, normalize_phone, revoke_sessions_for_phone
         eng = _eng()
         await run_in_threadpool(ensure_schema, eng)
         p = normalize_phone(phone)
@@ -2897,7 +2897,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                                                 context: SessionContext = _D(csrf_session)):
         if not _can(context, "story.access.manage"):
             raise AuthError(403, "insufficient permission")
-        from core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, create_bale_link
+        from ai_chat.core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, create_bale_link
         eng = _eng()
         await run_in_threadpool(ensure_schema, eng)
         p = normalize_phone(phone)
@@ -2909,7 +2909,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         bot = ""
         try:
             from core.db import session_scope as _sc
-            from core.ai_chat_crm_bale_link import reporter_bot_username as _rbu
+            from ai_chat.core.ai_chat_crm_bale_link import reporter_bot_username as _rbu
             with _sc() as _db:
                 bot = _rbu(_db)
         except Exception:

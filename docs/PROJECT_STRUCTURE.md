@@ -8,8 +8,12 @@ entry points did not change during the structure cleanup.
 
 ```text
 .
+├── ai_chat/                      Complete AI Chat subsystem and CRM panels
+│   ├── web/                      Public AI Chat app, routes, management, templates, static files
+│   ├── core/                     AI Chat store, flow, provider, CRM, auth, reporter, migrations
+│   └── panels/                   Advisor, manager and superadmin panel front ends
 ├── apps/
-│   └── web/                      FastAPI apps, routes, templates, non-image static assets
+│   └── web/                      Main platform FastAPI app, routes, templates, static assets
 ├── assets/
 │   └── images/                   Single central location for all repository images
 │       ├── web/                  Main web and public AI Chat images
@@ -21,7 +25,7 @@ entry points did not change during the structure cleanup.
 │       │   └── superadmin/       logo.png and icons/
 │       └── reference/            Design references and historical UI screenshots
 ├── bot/                          Bale/Telegram bot handlers, flows, keyboards
-├── core/                         Shared domain logic, DB models, AI Chat, CRM, reporter, runtime
+├── core/                         Shared domain logic, DB models, reporter, runtime
 ├── deploy/                       systemd units, PostgreSQL migrations, nginx, release/deploy scripts
 ├── divar_collector/              Divar collector module
 ├── docs/                         Documentation
@@ -85,12 +89,12 @@ All tracked repository images live under `assets/images/`:
 | Reference screenshots/mockups | `assets/images/reference/` | Documentation links only |
 | Design reference mockups | `assets/images/reference/design/` | Documentation links only |
 
-The URL paths did not change. `apps/web/main.py` and `apps/web/ai_chat_app.py`
+The URL paths did not change. `apps/web/main.py` and `ai_chat/web/ai_chat_app.py`
 mount `/static/media` and `/static/pwa` from `assets/images/web/`, and
-`apps/web/ai_chat_crm_auth_app.py` serves `/panel-assets/<panel>/logo.png` and
+`ai_chat/web/ai_chat_crm_auth_app.py` serves `/panel-assets/<panel>/logo.png` and
 `/panel-assets/<panel>/icons/` from `assets/images/panels/`. All other
-non-image files (CSS, JS, fonts, manifests, HTML) stay in `apps/web/static/` and
-`apps/web/ai_chat_crm_static/`.
+non-image files (CSS, JS, fonts, manifests, HTML) stay in `apps/web/static/`,
+`ai_chat/web/static/`, `ai_chat/web/templates/` and `ai_chat/panels/`.
 
 Do not move runtime uploads, user media, `downloaded_images/`, `runtime_data/`,
 `apps/web/private_media/`, or `.ui-work/` into `assets/images/`.
@@ -103,10 +107,28 @@ When you add an image:
    `scripts/build_release.ps1` when a scoped feature release needs the image.
 4. Update documentation links with a path relative to the document.
 
+## AI Chat folder
+
+All AI Chat code lives in `ai_chat/` (see `ai_chat/README.md`):
+
+- `ai_chat/web/` - `ai_chat_app.py` (public chat), `ai_chat_crm_auth_app.py`
+  (three CRM panels), `ai_chat_routes.py`, `ai_chat_management.py`,
+  `templates/` and `static/`.
+- `ai_chat/core/` - `ai_chat_*.py` domain modules and `ai_chat_migrations/`.
+- `ai_chat/panels/` - advisor, manager and superadmin panel HTML/CSS/JS,
+  campaigns assets, fonts, `login.css` and `sw.js`.
+
+Public URLs are unchanged. The main platform app serves the moved AI Chat
+static files at `/static/css/ai-chat.css`, `/static/js/ai-chat.js`,
+`/static/css/campaign-public.css`, `/static/js/campaign-public.js` and
+`/static/js/html2canvas.min.js`. Its Jinja loader also searches
+`ai_chat/web/templates/` for AI Chat management pages.
+
 ## Imports and packages
 
 - Python code uses repository-root imports (`from core...`, `from apps.web...`,
-  `from bot...`) and packages keep their `__init__.py` files.
+  `from ai_chat.core...`, `from ai_chat.web...`, `from bot...`) and packages
+  keep their `__init__.py` files.
 - Run scripts and tests from the repository root, as modules when they import
   project packages, for example:
 

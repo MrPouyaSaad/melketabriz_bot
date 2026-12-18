@@ -11,7 +11,7 @@
   - `advisor24-ai-chat-crm-manager` → `https://axis-m4.advisor24.ir/auth/callback` — نقش `AI_CHAT_CRM_MANAGER`
   - `advisor24-ai-chat-crm-advisor` → `https://orbit-c9.advisor24.ir/auth/callback` — نقش `AI_CHAT_CRM_ADVISOR`
   - `advisor24-ai-chat-crm-superadmin` → `https://nexus-k7.advisor24.ir/auth/callback` — **غیرفعال** و رزرو مرحلهٔ آخر — نقش `AI_CHAT_CRM_SUPER_ADMIN`
-- هر پنل یک اپلیکیشن مستقل (`apps/web/ai_chat_crm_auth_app.py`) با کوکی نشست و CSRF مستقل، CORS دقیق و نقش مستقل دارد. اپلیکیشن سوپرادمین همهٔ مسیرها را `503` می‌دهد.
+- هر پنل یک اپلیکیشن مستقل (`ai_chat/web/ai_chat_crm_auth_app.py`) با کوکی نشست و CSRF مستقل، CORS دقیق و نقش مستقل دارد. اپلیکیشن سوپرادمین همهٔ مسیرها را `503` می‌دهد.
 - `deploy/keycloak/advisor24-ai-chat-crm-realm.json`: قالب بدون Secret؛ Secretها در زمان اجرا از محیط تزریق می‌شوند (`scripts/ai_chat_crm_keycloak.py`).
 
 ## ۲. نقش‌ها و مجوزها
@@ -20,7 +20,7 @@
 - مشاور: فقط مشتری/پروندهٔ ارجاع‌شده به خود؛ بدون تغییر نقش یا سطح دسترسی.
 - سوپرادمین: رزرو شده؛ ورود و پنل آن فعال نیست.
 - هر حساب باید دقیقاً یک نقش CRM داشته باشد و Token باید نقش همان پنل را داشته باشد.
-- قراردادهای `core/ai_chat_crm_authorization.py`: `can`، `require_permission`، `authorize_customer_access`، `authorize_case_access`، `can_assign_role` (مدیر فقط `AI_CHAT_CRM_ADVISOR`)، و `validate_advisor_invitation` برای مرحلهٔ ۵ (نقش فقط مشاور، شناسهٔ عددی بله، هش لینک یک‌بارمصرف با انقضای حداکثر ۲۴ ساعت، بدون رمز دائمی).
+- قراردادهای `ai_chat/core/ai_chat_crm_authorization.py`: `can`، `require_permission`، `authorize_customer_access`، `authorize_case_access`، `can_assign_role` (مدیر فقط `AI_CHAT_CRM_ADVISOR`)، و `validate_advisor_invitation` برای مرحلهٔ ۵ (نقش فقط مشاور، شناسهٔ عددی بله، هش لینک یک‌بارمصرف با انقضای حداکثر ۲۴ ساعت، بدون رمز دائمی).
 
 ## ۳. نشست، CSRF، CORS و Logout
 

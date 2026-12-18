@@ -80,7 +80,7 @@ class SearchPaginationReleaseTests(unittest.TestCase):
             "advisor24-search-pagination-test",
         )
         self.assertNotIn("deploy/migrate.py", files)
-        self.archive(path, {"core/ai_chat_crm.py": "# unrelated\n"})
+        self.archive(path, {"ai_chat/core/ai_chat_crm.py": "# unrelated\n"})
         with self.assertRaisesRegex(release.ReleaseError, "allowlist"):
             release.validate_archive(path, checksum, release.RELEASE_SCOPE_FEATURE,
                                      "search_pagination")

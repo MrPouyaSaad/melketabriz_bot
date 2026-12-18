@@ -4,8 +4,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from core import ai_chat_provider as provider
-from core.ai_chat_prompt import SYSTEM_PROMPT, VERSION
+from ai_chat.core import ai_chat_provider as provider
+from ai_chat.core.ai_chat_prompt import SYSTEM_PROMPT, VERSION
 
 
 SCENARIOS = [

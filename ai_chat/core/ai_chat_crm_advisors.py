@@ -14,8 +14,8 @@ from typing import Any, Mapping
 
 from sqlalchemy import Column, Integer, MetaData, String, Table, and_, inspect, insert, select, update
 
-from core.ai_chat_crm_auth import AuthRepository, _hash
-from core.ai_chat_crm_authorization import validate_advisor_invitation
+from ai_chat.core.ai_chat_crm_auth import AuthRepository, _hash
+from ai_chat.core.ai_chat_crm_authorization import validate_advisor_invitation
 
 _metadata = MetaData()
 advisors_table = Table(

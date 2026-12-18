@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from core.ai_chat_crm import (
+from ai_chat.core.ai_chat_crm import (
     ChatCRM,
     CRMError,
     PURPOSES,
@@ -17,7 +17,7 @@ from core.ai_chat_crm import (
     report_retry_delay,
     search_requirements,
 )
-from core.ai_chat_store import CENTRAL_WORKSPACE, central_available
+from ai_chat.core.ai_chat_store import CENTRAL_WORKSPACE, central_available
 
 
 VISIT_REPORT_MAX_ATTEMPTS = 5

@@ -2,7 +2,7 @@
 
 Single key/value table. No secrets are ever stored here: values are only
 on/off flags, display names and short plain-text settings. The reporter
-token/recipients stay in env (see core/ai_chat_crm_reporter.py); this panel
+token/recipients stay in env (see ai_chat/core/ai_chat_crm_reporter.py); this panel
 only reads/writes the reporter's own settings rows via that module.
 """
 from __future__ import annotations

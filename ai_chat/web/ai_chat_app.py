@@ -3,7 +3,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from apps.web.ai_chat_routes import ROOT, router
+from ai_chat.web.ai_chat_routes import ROOT, router
 from apps.web.central_customer_routes import public as central_public
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")

@@ -31,10 +31,10 @@ def main() -> int:
     from core import db
     from core.models import Owner
     from core.security import hash_password
-    from core.ai_chat_store import ChatStore
-    from core.ai_chat_schema import MIGRATIONS, migrate
-    from core.ai_chat_crm_auth import AuthRepository
-    from core.ai_chat_crm_accounts import AccountRepository, ensure_superadmin
+    from ai_chat.core.ai_chat_store import ChatStore
+    from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+    from ai_chat.core.ai_chat_crm_auth import AuthRepository
+    from ai_chat.core.ai_chat_crm_accounts import AccountRepository, ensure_superadmin
 
     db.init_db()
 

@@ -28,9 +28,9 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, update
 
-from apps.web.ai_chat_crm_auth_app import create_app
-from core.ai_chat_crm_accounts import AccountRepository, InternalAuthService, subject_for
-from core.ai_chat_crm_auth import (
+from ai_chat.web.ai_chat_crm_auth_app import create_app
+from ai_chat.core.ai_chat_crm_accounts import AccountRepository, InternalAuthService, subject_for
+from ai_chat.core.ai_chat_crm_auth import (
     CRM_REALM,
     EVENT_ACCOUNT_CREATED,
     EVENT_ACCOUNT_DISABLED,
@@ -56,7 +56,7 @@ from core.ai_chat_crm_auth import (
     roles_from_claims,
     verify_jwt,
 )
-from core.ai_chat_crm_authorization import (
+from ai_chat.core.ai_chat_crm_authorization import (
     AdvisorInvitationContract,
     CaseResource,
     CustomerResource,
@@ -876,7 +876,7 @@ class AuthenticationFlowTests(AuthTestBase):
         self.perform_login(self.client(self.manager_app), "super-1", expect_status=401)
 
     def test_superadmin_mfa_required(self):
-        from core.ai_chat_crm_auth import authorize_panel_role
+        from ai_chat.core.ai_chat_crm_auth import authorize_panel_role
         self.assertFalse(authorize_panel_role("superadmin", {"realm_access": {"roles": [ROLE_SUPER_ADMIN]}}))
         self.assertTrue(authorize_panel_role("superadmin", {"realm_access": {"roles": [ROLE_SUPER_ADMIN]}, "amr": ["otp"]}))
         self.assertTrue(authorize_panel_role("manager", {"realm_access": {"roles": [ROLE_MANAGER]}}))
@@ -1071,7 +1071,7 @@ class AuthenticationFlowTests(AuthTestBase):
 
 class AuthorizationContractTests(AuthTestBase):
     def _context(self, subject, role, panel="manager"):
-        from core.ai_chat_crm_auth import SessionContext
+        from ai_chat.core.ai_chat_crm_auth import SessionContext
 
         return SessionContext(
             session_hash="h",

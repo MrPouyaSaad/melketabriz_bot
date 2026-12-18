@@ -20,7 +20,7 @@ from apps.web.org_core_routes import (CreateMission, DelegationRequest, FilingRe
                                       read_mission, review_filing_report, ceo_member_mission,
                                       ceo_all_missions)
 from apps.web.property_api_routes import _lookup_property, _normalize_code, _public_property
-from core.ai_chat_store import ChatStore
+from ai_chat.core.ai_chat_store import ChatStore
 from core.central_customer import CentralCRM
 from core.db import session_scope
 from core.models import AdminAudit

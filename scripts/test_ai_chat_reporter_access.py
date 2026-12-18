@@ -2,7 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from core.ai_chat_reporter_access import (add_pending_advisor, add_visit_reports,
+from ai_chat.core.ai_chat_reporter_access import (add_pending_advisor, add_visit_reports,
                                            assign_advisor_once, can_deliver_to_assigned_advisor,
                                            can_receive_report, connect_advisor, grant_second_admin,
                                            install_test_schema, list_advisors, revoke_admin,

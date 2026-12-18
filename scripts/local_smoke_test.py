@@ -62,12 +62,12 @@ def main() -> int:
     # Core imports
     try:
         import apps.web.main  # noqa: F401
-        import apps.web.ai_chat_app  # noqa: F401
-        import apps.web.ai_chat_crm_auth_app  # noqa: F401
+        import ai_chat.web.ai_chat_app  # noqa: F401
+        import ai_chat.web.ai_chat_crm_auth_app  # noqa: F401
         import core.central_customer  # noqa: F401
         import core.org_reporting  # noqa: F401
         import core.reporter  # noqa: F401
-        import core.ai_chat_visit_worker  # noqa: F401
+        import ai_chat.core.ai_chat_visit_worker  # noqa: F401
         import bot.reporter_handler  # noqa: F401
         check("Core module imports", True)
     except Exception as exc:
@@ -86,7 +86,7 @@ def main() -> int:
 
     # AI Chat database and schema
     try:
-        from core.ai_chat_store import ChatStore
+        from ai_chat.core.ai_chat_store import ChatStore
         store = ChatStore(os.environ["AI_CHAT_DB_PATH"])
         with store.connect() as db:
             tables = {row[0] for row in db.execute(
@@ -99,8 +99,8 @@ def main() -> int:
     # CRM accounts and login (internal auth)
     try:
         from core.db import engine
-        from core.ai_chat_crm_auth import AuthRepository
-        from core.ai_chat_crm_accounts import AccountRepository, InternalAuthService
+        from ai_chat.core.ai_chat_crm_auth import AuthRepository
+        from ai_chat.core.ai_chat_crm_accounts import AccountRepository, InternalAuthService
         repo = AuthRepository(engine)
         repo.ensure_schema()
         accounts = AccountRepository(engine, repo)

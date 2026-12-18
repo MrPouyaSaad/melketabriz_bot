@@ -15,8 +15,8 @@ from fastapi import HTTPException
 
 from apps.web import central_conversation as conversation
 from core import area_source
-from core.ai_chat_prompt import SYSTEM_PROMPT as CURRENT_PROMPT
-from core.ai_chat_prompt_candidate import (
+from ai_chat.core.ai_chat_prompt import SYSTEM_PROMPT as CURRENT_PROMPT
+from ai_chat.core.ai_chat_prompt_candidate import (
     EXTRACTION_AREA_RULE,
     SYSTEM_PROMPT as CANDIDATE_PROMPT,
     VERSION as CANDIDATE_VERSION,

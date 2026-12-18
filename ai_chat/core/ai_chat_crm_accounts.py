@@ -4,7 +4,7 @@ The CRM login is fully owned by this backend: usernames and Argon2id
 password hashes live in ``ai_chat_crm_accounts`` and server-side sessions
 live in the existing ``ai_chat_crm_auth_sessions`` table. No external
 identity provider and no second factor are involved. Bale linking is
-handled separately by ``core.ai_chat_crm_bale_link`` and is never part of
+handled separately by ``ai_chat.core.ai_chat_crm_bale_link`` and is never part of
 the login flow.
 
 Account ``subject`` is stable: ``crm:<id>``. Manager scoping is stored on
@@ -21,7 +21,7 @@ from typing import Any
 
 from sqlalchemy import Column, Integer, MetaData, String, Table, and_, inspect, insert, select, update
 
-from core.ai_chat_crm_auth import (
+from ai_chat.core.ai_chat_crm_auth import (
     EVENT_ACCOUNT_CREATED,
     EVENT_ACCOUNT_DISABLED,
     EVENT_LOGIN_FAILURE,
@@ -372,7 +372,7 @@ class InternalAuthService:
         self.repository = repository
         self.allowed_origins = tuple(allowed_origins)
         self.clock = clock or _time.time
-        from core.ai_chat_crm_auth import SESSION_TTL_SECONDS, SESSION_IDLE_SECONDS
+        from ai_chat.core.ai_chat_crm_auth import SESSION_TTL_SECONDS, SESSION_IDLE_SECONDS
 
         self.session_ttl = SESSION_TTL_SECONDS if session_ttl is None else int(session_ttl)
         self.idle_ttl = SESSION_IDLE_SECONDS if idle_ttl is None else int(idle_ttl)
@@ -453,7 +453,7 @@ class InternalAuthService:
     # -- session ------------------------------------------------------------
     def authenticate(self, session_token: str | None, *, ip: str | None = None,
                      correlation_id: str | None = None):
-        from core.ai_chat_crm_auth import SessionContext
+        from ai_chat.core.ai_chat_crm_auth import SessionContext
 
         if not session_token or len(session_token) > 200:
             return None
@@ -561,7 +561,7 @@ def ensure_superadmin(engine, *, username: str, password: str, now: int) -> tupl
 def revoke_all_sessions(engine, now: int, reason: str = "auth_switch") -> int:
     auth = AuthRepository(engine)
     ensure_schema(engine)
-    from core.ai_chat_crm_auth import sessions_table
+    from ai_chat.core.ai_chat_crm_auth import sessions_table
 
     from sqlalchemy import update as _upd
 

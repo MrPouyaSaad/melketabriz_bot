@@ -20,7 +20,7 @@ def main() -> int:
     # Login is internal (username + password). No OIDC configuration is
     # required; the panel serves its own Persian login form.
     import uvicorn
-    from apps.web.ai_chat_crm_auth_app import create_app
+    from ai_chat.web.ai_chat_crm_auth_app import create_app
     uvicorn.run(create_app(panel), host="127.0.0.1", port=port, log_level="warning")
     return 0
 

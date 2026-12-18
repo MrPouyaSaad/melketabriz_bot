@@ -168,7 +168,7 @@ def metrics(rows, now):
 
 def daily_report(run_id):
     from apps.web.central_customer_routes import service
-    from core.ai_chat_crm import CRMError
+    from ai_chat.core.ai_chat_crm import CRMError
 
     with session_scope() as db:
         _, details = get_run(db, run_id)
@@ -311,7 +311,7 @@ def owner_router(platform):
     @owner.post("/decisions/{decision_id}")
     def decide(decision_id: str, payload: OwnerDecision, request: Request,
                response: Response, session: dict = Depends(platform.current_session)):
-        from apps.web.ai_chat_routes import check_origin
+        from ai_chat.web.ai_chat_routes import check_origin
 
         response.headers["Cache-Control"] = "no-store"
         check_origin(request)

@@ -6,8 +6,8 @@ import os
 import signal
 from pathlib import Path
 
-from core.ai_chat_crm import CRMError
-from core.ai_chat_store import ChatStore
+from ai_chat.core.ai_chat_crm import CRMError
+from ai_chat.core.ai_chat_store import ChatStore
 from core.central_customer import CentralCRM
 from core.db import session_scope
 from core.org_reporting import notify_visit_ready

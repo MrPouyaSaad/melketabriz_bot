@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 from cryptography.fernet import Fernet
 
-from core.ai_chat_reporting import process_due_reports
+from ai_chat.core.ai_chat_reporting import process_due_reports
 from core.models import Tenant
 from scripts.test_ai_chat_crm import OwnershipTests
 
@@ -73,7 +73,7 @@ class ReportingTests(OwnershipTests):
         self.assertEqual(second["attempts"], 2)
 
     def test_phone_requires_current_consent_and_is_never_in_report_text(self):
-        from core.ai_chat_reporting import format_lead_report
+        from ai_chat.core.ai_chat_reporting import format_lead_report
         workspace = self.alpha["id"]
         token = self.store.create(workspace, "phone-visitor")
         key = Fernet.generate_key()

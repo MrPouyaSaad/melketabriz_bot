@@ -141,8 +141,8 @@ def _run_client(command: list[str], env: dict[str, str]) -> None:
 
 
 def _exercise_ai_chat(path: Path, folder: Path) -> None:
-    from core.ai_chat_schema import MIGRATIONS, migrate
-    from core.ai_chat_store import ChatStore, central_available
+    from ai_chat.core.ai_chat_schema import MIGRATIONS, migrate
+    from ai_chat.core.ai_chat_store import ChatStore, central_available
 
     store = ChatStore(path)
     migrate(path, target=len(MIGRATIONS))

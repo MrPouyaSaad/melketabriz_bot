@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 
-from core.ai_chat_crm_auth import (
+from ai_chat.core.ai_chat_crm_auth import (
     CRM_REALM,
     ROLE_ADVISOR,
     ROLE_MANAGER,

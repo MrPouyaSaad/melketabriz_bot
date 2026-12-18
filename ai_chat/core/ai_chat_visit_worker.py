@@ -7,7 +7,7 @@ import os
 import signal
 from pathlib import Path
 
-from core.ai_chat_store import ChatStore
+from ai_chat.core.ai_chat_store import ChatStore
 from core.central_customer import CentralCRM
 from core.central_visit_worker import DELIVERY_TIMEOUT
 from core.db import session_scope
@@ -41,7 +41,7 @@ def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database", type=Path, nargs="?", default=Path(os.getenv(
-        "AI_CHAT_DB_PATH", str(Path(__file__).resolve().parents[1] / "runtime_data" / "ai_chat.sqlite3"))))
+        "AI_CHAT_DB_PATH", str(Path(__file__).resolve().parents[2] / "runtime_data" / "ai_chat.sqlite3"))))
     args = parser.parse_args()
     source = os.getenv("ADVISOR24_AI_CHAT_VISIT_SOURCE_BOT_ID", "").strip()
     if os.getenv("ADVISOR24_AI_CHAT_REPORTER_ENABLED", "").lower() not in {"1", "true", "yes", "on"} or not source:

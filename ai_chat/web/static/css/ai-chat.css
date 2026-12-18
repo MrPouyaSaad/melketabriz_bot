@@ -6304,3 +6304,275 @@ main::-webkit-scrollbar-track { background: transparent; }
   min-height: 0;
 }
 .chat-v2 .code-lookup-error:empty { display: none; }
+
+
+/* =========================================================
+   FIX: استایل دکمهٔ تغییر تم (سوییچ) و دکمهٔ گفت‌وگوی جدید
+   بدون تغییر پالت تم اصلی
+   ========================================================= */
+
+/* --- ردیف تم در پروفایل --- */
+.profile-theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--soft);
+  color: var(--text);
+}
+
+.profile-theme-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* --- دکمهٔ سوییچ تم --- */
+.theme-toggle.theme-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 52px;
+  height: 30px;
+  min-width: 52px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid var(--border-2);
+  border-radius: 999px;
+  background: var(--card-2);
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color .18s ease, border-color .18s ease;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.theme-toggle.theme-switch:hover:not(:disabled) {
+  border-color: var(--blue);
+}
+
+.theme-toggle.theme-switch:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+.theme-toggle.theme-switch:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.theme-switch-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.theme-switch-thumb {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--border-2);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .25);
+  transform: translateY(-50%);
+  transition: inset-inline-start .2s cubic-bezier(.22, .61, .36, 1), background-color .18s ease;
+}
+
+/* حالت روشن (aria-checked="false") و تاریک (true) */
+.theme-toggle.theme-switch[aria-checked="true"] {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+.theme-toggle.theme-switch[aria-checked="true"] .theme-switch-thumb {
+  inset-inline-start: calc(100% - 25px);
+  background: #ffffff;
+  border-color: rgba(255, 255, 255, .9);
+}
+
+.theme-toggle.theme-switch[aria-checked="false"] {
+  background: var(--card-2);
+}
+
+.theme-toggle.theme-switch[aria-checked="false"] .theme-switch-thumb {
+  inset-inline-start: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-switch-thumb { transition: none !important; }
+}
+
+/* --- دکمه/کارت «گفت‌وگوی جدید» در کشوی تاریخچه --- */
+.history-new-chat-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--mint-border);
+  border-radius: 14px;
+  background: var(--mint-surface-2);
+  color: var(--mint-soft-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, transform .12s ease;
+}
+
+.history-new-chat-card:hover:not(:disabled) {
+  border-color: var(--mint-text);
+  background: var(--mint-surface);
+  color: var(--mint-soft-text);
+}
+
+.history-new-chat-card:active:not(:disabled) {
+  transform: scale(.985);
+}
+
+.history-new-chat-card:focus-visible {
+  outline: 2px solid var(--mint-text);
+  outline-offset: 2px;
+}
+
+.history-new-chat-card:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.history-new-chat-icon {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--mint-surface);
+  color: var(--mint-text);
+}
+
+.history-new-chat-icon svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.history-new-chat-title {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- کشوی تاریخچه و پس‌زمینه (چون در CSS فعلی هم نبود) --- */
+.history-drawer {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  inset-inline-start: 0;
+  z-index: 50;
+  width: min(360px, 88vw);
+  padding: 18px 14px calc(18px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  background: var(--panel);
+  border-inline-end: 1px solid var(--border);
+  box-shadow: 0 0 40px rgba(0, 0, 0, .45);
+}
+
+.history-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, .55);
+  backdrop-filter: blur(2px);
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.history-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+#history-close {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--soft);
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+#history-close:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.history-list {
+  display: grid;
+  gap: 8px;
+}
+
+.history-empty {
+  margin: 16px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.9;
+  text-align: center;
+}
+
+/* --- دکمهٔ باز کردن تاریخچه در هدر (آیکونی) --- */
+#history-open {
+  width: 42px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+#history-open:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--soft);
+}
+
+#history-open:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}

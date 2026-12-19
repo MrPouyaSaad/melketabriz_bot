@@ -822,7 +822,13 @@ class CRMData:
                     "WHERE workspace=? AND customer_id IS NOT NULL", (_WS,))]
             else:
                 ids = self._assigned_customer_ids(subject)
-            ids = [cid for cid in ids if self._consented(db, cid)]
+            # One consent query instead of one per customer; dashboards used to
+            # issue an N+1 query here, which dominated load time with real data.
+            consented_ids = {str(r[0]) for r in db.execute(
+                "SELECT DISTINCT customer_id FROM chat_consents WHERE workspace=? "
+                "AND purpose='advisor_share' AND notice_version='melketabriz-visit-v1' "
+                "AND withdrawn_at IS NULL", (_WS,))}
+            ids = [cid for cid in ids if str(cid) in consented_ids]
             ph = _qmark(ids) if ids else "''"
             params = (_WS, *ids) if ids else (_WS,)
             if ids:
@@ -857,17 +863,34 @@ class CRMData:
             db.close()
 
     def _visit_stats(self, db, ids, subject=None) -> dict:
-        """Visit-request statistics for dashboards (requests vs completed visits)."""
+        """Visit-request statistics for dashboards (requests vs completed visits).
+
+        The old implementation called ``_visits_for_customer`` once per
+        customer; that helper rebuilt the whole assignment map on every call.
+        Pull only the two fields the dashboard needs in three bulk queries.
+        """
         statuses: dict = {}
         items = []
         try:
-            for cid in ids or []:
-                for v in self._visits_for_customer(db, cid):
-                    items.append(v)
-                    st = str(v.get("request_status") or v.get("status") or "unknown").lower()
+            if ids:
+                ph = _qmark(ids)
+                params = (_WS, *ids)
+                group_status: dict = {}
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                              "AND name='chat_central_visit_groups'").fetchone() is not None:
+                    for row in db.execute(
+                            f"SELECT visit_id,status FROM chat_central_visit_groups "
+                            f"WHERE workspace=? AND customer_id IN ({ph})", params):
+                        group_status[row["visit_id"]] = row["status"]
+                for row in db.execute(
+                        f"SELECT id,status,created_at FROM chat_central_visits "
+                        f"WHERE workspace=? AND customer_id IN ({ph})", params):
+                    st = str(group_status.get(row["id"]) or row["status"] or "unknown").lower()
                     statuses[st] = statuses.get(st, 0) + 1
+                    items.append({"request_status": st, "created_at": row["created_at"]})
         except Exception:
             items = []
+            statuses = {}
         def _count(*names):
             return sum(statuses.get(n, 0) for n in names)
         total = len(items)
@@ -2144,34 +2167,41 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
         messages_available = has_conv_messages or has_sessions
         if has_conv_messages:
             try:
+                # Aggregate in SQLite instead of pulling every message into
+                # Python on each superadmin request.
                 for r in db.execute(
-                        "SELECT conversation_id, role FROM chat_messages "
-                        "ORDER BY conversation_id, seq, created_at"):
-                    cid_m = str(r[0] or "")
-                    role_m = str(r[1] or "")
-                    st_m = conv_msg_stats.setdefault(
-                        cid_m, {"count": 0, "user": 0, "assistant": 0, "last_role": None})
-                    st_m["count"] += 1
-                    if role_m == "user":
-                        st_m["user"] += 1
-                    elif role_m in ("assistant", "ai", "bot"):
-                        st_m["assistant"] += 1
-                    st_m["last_role"] = role_m
+                        "SELECT m.conversation_id, COUNT(*) AS c, "
+                        "SUM(CASE WHEN m.role='user' THEN 1 ELSE 0 END) AS u, "
+                        "SUM(CASE WHEN m.role IN ('assistant','ai','bot') THEN 1 ELSE 0 END) AS a, "
+                        "(SELECT m2.role FROM chat_messages m2 "
+                        " WHERE m2.conversation_id=m.conversation_id "
+                        " ORDER BY m2.seq DESC, m2.created_at DESC LIMIT 1) AS last_role "
+                        "FROM chat_messages m GROUP BY m.conversation_id"):
+                    conv_msg_stats[str(r[0] or "")] = {
+                        "count": int(r[1] or 0), "user": int(r[2] or 0),
+                        "assistant": int(r[3] or 0), "last_role": r[4],
+                    }
             except Exception:
                 conv_msg_stats = {}
         if has_sessions:
-            for r in db.execute("SELECT id, messages FROM sessions"):
-                raw = _loads(r[1], []) or []
-                if not isinstance(raw, list):
-                    raw = []
-                roles = [m.get("role") for m in raw if isinstance(m, dict)]
-                last = raw[-1] if raw and isinstance(raw[-1], dict) else None
-                session_msg_stats[str(r[0])] = {
-                    "count": len(raw),
-                    "user": sum(1 for x in roles if x == "user"),
-                    "assistant": sum(1 for x in roles if x in ("assistant", "ai", "bot")),
-                    "last_role": last.get("role") if last else None,
-                }
+            # Only load legacy sessions referenced by the conversations we are
+            # rendering; the table can contain every anonymous chat ever seen.
+            session_ids = [str(c["session_id"]) for c in all_convs if c.get("session_id")]
+            if session_ids:
+                ph = _qmark(session_ids)
+                for r in db.execute(
+                        f"SELECT id,messages FROM sessions WHERE id IN ({ph})", tuple(session_ids)):
+                    raw = _loads(r[1], []) or []
+                    if not isinstance(raw, list):
+                        raw = []
+                    roles = [m.get("role") for m in raw if isinstance(m, dict)]
+                    last = raw[-1] if raw and isinstance(raw[-1], dict) else None
+                    session_msg_stats[str(r[0])] = {
+                        "count": len(raw),
+                        "user": sum(1 for x in roles if x == "user"),
+                        "assistant": sum(1 for x in roles if x in ("assistant", "ai", "bot")),
+                        "last_role": last.get("role") if last else None,
+                    }
 
         def _conv_ms(conv_row):
             """Message stats per conversation: persistent chat_messages first, legacy session fallback."""

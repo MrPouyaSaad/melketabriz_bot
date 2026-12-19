@@ -212,10 +212,21 @@ def create_app(
         response = await call_next(request)
         for name, value in _SECURITY_HEADERS.items():
             response.headers[name] = value
+        # Versioned panel assets (and small static images) are safe to cache;
+        # HTML and API responses stay no-store. Without this every navigation
+        # re-downloaded the 181 KB superadmin bundle and all fonts/logos.
+        if response.status_code == 200 and request.url.path.startswith(
+                ("/panel-assets/", "/superadmin-assets/")):
+            if request.url.query and "v=" in request.url.query:
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+            if "Pragma" in response.headers:
+                del response.headers["Pragma"]
         if request.url.path in ("/", "/login", "/advisors", "/activate", "/panel") or request.url.path.startswith("/panel"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
-                "img-src 'self' data: https://cdn.obizim.ir; script-src 'self' 'unsafe-inline' https://code.iconify.design; "
+                "img-src 'self' data: https://cdn.obizim.ir; script-src 'self' 'unsafe-inline'; "
                 "connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'"
             )
         elif request.url.path == "/sw.js" or request.url.path.startswith("/panel-assets/"):

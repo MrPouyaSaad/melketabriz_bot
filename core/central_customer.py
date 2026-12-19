@@ -110,16 +110,17 @@ SALE_WORKFLOW_STATUSES = (
 # write path never imports the chat flow.
 SALE_PROPERTY_LABELS_FA = {
     "apartment": "آپارتمان مسکونی",
-    "house": "خانه و حیاط",
-    "land": "زمین مسکونی",
+    "house": "حیاط ویلایی",
+    "land": "زمین / ملک کلنگی",
     "old_property": "ملک کلنگی",
-    "villa_garden": "ویلا و باغ‌ویلا",
-    "shop": "مغازه و تجاری",
-    "office": "اداری و خدماتی",
     "building": "ساختمان یکجا",
-    "garden_farm": "باغ و زمین کشاورزی",
-    "industrial": "صنعتی و سوله",
-    "presale": "پیش‌فروش و نیمه‌کاره",
+    "villa_garden": "ویلا / زمین ویلایی",
+    "garden_farm": "باغ / زمین کشاورزی",
+    "shop": "مغازه / تجاری",
+    "office": "دفتر کار",
+    "industrial": "کارخانه",
+    "concrete_industrial": "سوله / صنعتی",
+    "presale": "پیش فروش",
     "other": "سایر املاک",
 }
 # CRM workflow statuses (section 10 of the seller management spec).
@@ -249,7 +250,7 @@ def normalize_sale_payload(payload):
     label = _sale_text(payload.get("sell_property_label"), 120)
     if label:
         clean["sell_property_label"] = label
-    area = _sale_text(payload.get("sell_area"), 120)
+    area = _sale_text(payload.get("sell_area"), 200)
     if area:
         clean["sell_area"] = area
     names = payload.get("sell_area_names")

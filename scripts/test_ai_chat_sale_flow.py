@@ -26,8 +26,8 @@ from core.central_customer import CentralCRM, CRMError, format_sale_price_text
 
 def _run_sell_flow(conversation_id="conv-1"):
     state = new_state(conversation_id)
-    answers = ["می‌خوام فروش انجام بدم", "آپارتمان مسکونی", "مناطق ممتاز", "رشدیه",
-               REGION_CONFIRM, "4.5 میلیارد", "۱۲۵ متر دوخوابه طبقه سوم", "فوری"]
+    answers = ["می‌خوام فروش انجام بدم", "آپارتمان مسکونی", "فوری",
+               "رشدیه، خیابان لاله، کوچه ۵", "۱۲۵ متر دوخوابه طبقه سوم", "4.5 میلیارد"]
     result = None
     for index, answer in enumerate(answers, 1):
         state, result = transition(state, answer, input_id=f"i{index}")
@@ -41,10 +41,12 @@ class SaleFlowTests(unittest.TestCase):
         self.assertTrue(result["done"])
         self.assertTrue(result.get("sale_registered"))
         self.assertEqual(result["text"], SALE_SUBMITTED_TEXT)
+        self.assertEqual(result["buttons"], [])
         payload = sale_request_payload(state)
         self.assertEqual(payload["sell_property_type"], "apartment")
         self.assertEqual(payload["sell_property_label"], "آپارتمان مسکونی")
-        self.assertEqual(payload["sell_area_names"], ["رشدیه"])
+        self.assertEqual(payload["sell_area"], "رشدیه، خیابان لاله، کوچه ۵")
+        self.assertEqual(payload["sell_area_names"], ["رشدیه، خیابان لاله، کوچه ۵"])
         self.assertEqual(payload["sell_price_min"], 4_500_000_000)
         self.assertEqual(payload["sell_price_max"], 4_500_000_000)
         self.assertIn("دوخوابه", payload["sell_specs"])
@@ -56,26 +58,86 @@ class SaleFlowTests(unittest.TestCase):
     def test_sell_type_grid_has_twelve_categories(self):
         state = new_state("conv-2")
         state, result = transition(state, "می‌خوام فروش انجام بدم", input_id="a1")
-        self.assertEqual(len([b for b in result["buttons"] if b != "بازگشت"]), 12)
+        self.assertEqual([b for b in result["buttons"] if b != "بازگشت"], [
+            "آپارتمان مسکونی", "حیاط ویلایی", "زمین / ملک کلنگی", "ساختمان یکجا",
+            "ویلا / زمین ویلایی", "باغ / زمین کشاورزی", "مغازه / تجاری", "دفتر کار",
+            "کارخانه", "سوله / صنعتی", "پیش فروش", "سایر املاک",
+        ])
 
-    def test_unknown_price_marked_for_valuation(self):
+    def test_sell_step_order_and_no_button_extras(self):
+        from ai_chat.core.ai_chat_flow import PATH_STEPS
+        expected_sale = ["sell_type", "sell_timing", "sell_area", "sell_specs", "sell_price"]
+        self.assertEqual(PATH_STEPS["sell"][:5], expected_sale)
+        self.assertEqual(PATH_STEPS["buy_sell"][:5], expected_sale)
+        state = new_state("conv-order")
+        state, r = transition(state, "می‌خوام فروش انجام بدم", input_id="o1")
+        self.assertEqual(state["current_step"], "sell_type")
+        state, r = transition(state, "مغازه / تجاری", input_id="o2")
+        self.assertEqual(state["current_step"], "sell_timing")
+        self.assertEqual([b for b in r["buttons"] if b != "بازگشت"],
+                         ["هرچه زودتر", "تا یک ماه آینده", "تا سه ماه آینده", "عجله‌ای ندارم"])
+        state, r = transition(state, "عجله‌ای ندارم", input_id="o3")
+        self.assertEqual(state["current_step"], "sell_area")
+        # Region category buttons are gone: only the back button remains.
+        self.assertEqual(r["buttons"], ["بازگشت"])
+        self.assertNotIn("مناطق ممتاز", r["buttons"])
+        state, r = transition(state, "ولیعصر، کوچه ۱۲", input_id="o4")
+        self.assertEqual(state["current_step"], "sell_specs")
+        self.assertEqual(r["buttons"], ["بازگشت"])
+        self.assertNotIn("نمی‌دانم", r["buttons"])
+        state, r = transition(state, "نمی‌دانم", input_id="o4b")
+        self.assertEqual(state["current_step"], "sell_specs")
+        state, r = transition(state, "۸۰ متر، بازسازی‌شده، ویترین شیشه‌ای", input_id="o5")
+        self.assertEqual(state["current_step"], "sell_price")
+        self.assertEqual(r["buttons"], ["بازگشت"])
+        self.assertNotIn("درخواست راهنمایی مشاور", r["buttons"])
+
+    def test_price_only_accepts_billions(self):
+        from ai_chat.core.ai_chat_flow import parse_sell_price_billion
+        self.assertEqual(parse_sell_price_billion("۵"), {"budget_min": 5_000_000_000, "budget_max": 5_000_000_000})
+        self.assertEqual(parse_sell_price_billion("۴.۵ میلیارد تومان")["budget_min"], 4_500_000_000)
+        self.assertEqual(parse_sell_price_billion("5/5 میلیارد")["budget_min"], 5_500_000_000)
+        self.assertEqual(parse_sell_price_billion("۵ میلیارد و ۵۰۰ میلیون")["budget_min"], 5_500_000_000)
+        for bad in ("500 میلیون", "۵۰۰ میلیون تومان", "نمی‌دانم", "کارشناسی می‌خواهم", "هنوز مشخص نیست", "خیلی", "0"):
+            self.assertIsNone(parse_sell_price_billion(bad), bad)
+        state = new_state("conv-price")
+        state, _ = transition(state, "می‌خوام فروش انجام بدم", input_id="q1")
+        state, _ = transition(state, "ویلا / زمین ویلایی", input_id="q2")
+        state, _ = transition(state, "هرچه زودتر", input_id="q3")
+        state, _ = transition(state, "ایل‌گلی، خیابان اصلی", input_id="q4")
+        state, _ = transition(state, "۳۰۰ متر ویلا با حیاط ۵۰۰ متری", input_id="q5")
+        self.assertEqual(state["current_step"], "sell_price")
+        for bad in ("۵۰۰ میلیون", "نمی‌دانم"):
+            same, r = transition(state, bad, input_id="q-bad-" + bad)
+            self.assertEqual(same["current_step"], "sell_price")
+            self.assertIn("واضح‌تر", r["text"])
+        state, r = transition(state, "۵ میلیارد", input_id="q6")
+        self.assertTrue(r["done"])
+        payload = sale_request_payload(state)
+        self.assertEqual(payload["sell_property_type"], "villa_garden")
+        self.assertEqual(payload["sell_price_min"], 5_000_000_000)
+        self.assertNotIn("sell_price_unknown", payload)
+
+    def test_million_amount_never_registers_unknown_price(self):
         state = new_state("conv-3")
-        answers = ["می‌خوام فروش انجام بدم", "مغازه و تجاری", "بدون محدودیت منطقه",
-                   "کارشناسی می‌خواهم", "نمی‌دانم", "عجله‌ای ندارم"]
+        answers = ["می‌خوام فروش انجام بدم", "مغازه / تجاری", "عجله‌ای ندارم",
+                   "بازار تبریز، راسته کوچه", "۴۰ متر مغازه", "500 میلیون"]
         result = None
         for index, answer in enumerate(answers, 1):
             state, result = transition(state, answer, input_id=f"z{index}")
-        self.assertTrue(result["done"])
+        self.assertEqual(state["current_step"], "sell_price")
+        self.assertNotIn("done", result)
         payload = sale_request_payload(state)
-        self.assertTrue(payload["sell_price_unknown"])
         self.assertEqual(payload["sell_property_type"], "shop")
         self.assertNotIn("sell_price_min", payload)
-        self.assertEqual(format_sale_price_text(payload), "نیازمند کارشناسی قیمت")
+        self.assertNotIn("sell_price_unknown", payload)
+        self.assertEqual(format_sale_price_text(payload), None)
 
     def test_payload_is_empty_before_the_last_step(self):
         state = new_state("conv-4")
         state, _ = transition(state, "می‌خوام فروش انجام بدم", input_id="p1")
         state, _ = transition(state, "آپارتمان مسکونی", input_id="p2")
+        self.assertEqual(state["current_step"], "sell_timing")
         self.assertIsNone(sale_request_payload(state))
 
 
@@ -155,8 +217,8 @@ class SalePipelineTests(unittest.TestCase):
         with patch.dict(os.environ, {"AI_CHAT_SCRIPTED_FLOW_ENABLED": "1"}), TestClient(app, headers={"X-AI-Chat": "1"}) as client:
             token = self._token(client, consents=False)
             time.sleep(2.1)
-            for answer in (ROUTES["buy_sell"], "آپارتمان مسکونی", "مناطق ممتاز", "رشدیه", REGION_CONFIRM,
-                           "4.5 میلیارد", "۱۲۵ متر دوخوابه طبقه سوم", "تا سه ماه آینده"):
+            for answer in (ROUTES["buy_sell"], "آپارتمان مسکونی", "تا سه ماه آینده", "رشدیه، خیابان لاله",
+                           "۱۲۵ متر دوخوابه طبقه سوم", "4.5 میلیارد"):
                 response = client.post("/ai-chat/messages", json={"message": answer, "message_id": secrets.token_hex(12)})
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertNotIn("خطای موقت", response.text)

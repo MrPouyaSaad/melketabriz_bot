@@ -323,8 +323,11 @@
     input.autocomplete = 'off';
     input.dir = 'rtl';
     input.className = 'code-lookup-input';
-    input.placeholder = saleField || 'کد آگهی موردنظرت رو وارد کن';
-    input.setAttribute('aria-label', saleField || 'کد آگهی موردنظر');
+    const isAddress = saleField === 'address';
+    const placeholder = isAddress ? 'آدرس ملک را وارد کن؛ مثلاً محله، خیابان، کوچه'
+      : (saleField || 'کد آگهی موردنظرت رو وارد کن');
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', isAddress ? 'آدرس ملک' : (saleField || 'کد آگهی موردنظر'));
     const btn = el('button', saleField ? 'ثبت' : 'جست‌وجو', 'code-lookup-submit');
     btn.type = 'button';
     const err = el('p', '', 'code-lookup-error');
@@ -4333,6 +4336,13 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     return names.length >= 5 && names.every((name) => message.buttons.includes(name));
   }
 
+  // Seller property-type question: the 12 categories render as a 2-column grid.
+  function isSellTypeMessage(message) {
+    if (!message || message.role !== 'assistant' || !Array.isArray(message.buttons)) return false;
+    const prompt = String(message.content || '');
+    return prompt.startsWith('چه ملکی رو برای فروش در نظر داری') && message.buttons.length >= 10;
+  }
+
   function isLastAssistantMessage(message) {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i].role === 'assistant') return messages[i].id === message.id;
@@ -5124,6 +5134,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         choices = el('div', undefined, 'flow-choices');
         article.append(choices);
       }
+      choices.classList.toggle('is-two-col', isSellTypeMessage(message));
       choices.replaceChildren();
       const messageIndex = messages.findIndex((item) => item.id === message.id);
       const picked = new Set(
@@ -5178,8 +5189,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       if (lookupActive) appendCodeLookupForm(choices);
       else if (isLastAssistantMessage(message)) {
         const prompt = String(message.content || '');
-        if (prompt.includes('حدود قیمت مدنظرت')) appendCodeLookupForm(choices, 'مثلاً ۵ میلیارد تومان');
-        if (prompt.includes('متراژ و مشخصات مهم ملک')) appendCodeLookupForm(choices, 'مثلاً ۱۲۰ متر، دو خواب، ساخت ۱۳۹۸، پارکینگ');
+        if (prompt.includes('حدود قیمت مدنظرت')) appendCodeLookupForm(choices, 'فقط به میلیارد؛ مثلاً ۵ میلیارد');
+        if (prompt.includes('مشخصات ملک رو در یک متن بنویس') || prompt.includes('متراژ و مشخصات مهم ملک')) appendCodeLookupForm(choices, 'مثلاً ۱۲۰ متر، دو خواب، ساخت ۱۳۹۸، پارکینگ');
+        if (prompt.includes('آدرس ملک رو خودت بنویس')) appendCodeLookupForm(choices, 'address');
       }
       if (choicesPending(article)) {
         choices.querySelectorAll('.flow-choice').forEach((btn) => {

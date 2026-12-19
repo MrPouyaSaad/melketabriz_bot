@@ -25,13 +25,13 @@ def _state(step):
 class TestInputMode(unittest.TestCase):
     def test_free_steps(self):
         for step in ("budget", "rent_budget", "sell_price", "owner_price",
-                     "features", "rent_specs", "sell_specs", "owner_specs",
+                     "features", "rent_specs", "sell_specs", "owner_specs", "sell_area",
                      "timing", "rent_timing", "sell_timing", "owner_timing"):
             self.assertEqual(input_mode_for_step(step), INPUT_MODE_FREE, step)
 
     def test_action_only_steps(self):
         for step in ("route", "motivation", "property_type", "sell_type",
-                     "owner_rent", "area", "sell_area", "owner_area",
+                     "owner_rent", "area", "owner_area",
                      "results", "complete"):
             self.assertEqual(input_mode_for_step(step), INPUT_MODE_ACTION_ONLY, step)
 
@@ -69,10 +69,23 @@ class TestTextAllowedForAction(unittest.TestCase):
         self.assertTrue(text_allowed_for_action("بررسی فایل‌ها برای بازدید", state))
         self.assertFalse(text_allowed_for_action("یه خونه دیگه نشونم بده", state))
 
-    def test_complete_step_only_advisor_button(self):
+    def test_complete_step_advisor_button_removed(self):
+        # The «درخواست راهنمایی مشاور» section is gone: no button, no free text.
+        from ai_chat.core.ai_chat_flow import allowed_action_labels
         state = _state("complete")
-        self.assertTrue(text_allowed_for_action("درخواست راهنمایی مشاور", state))
+        self.assertNotIn("درخواست راهنمایی مشاور", allowed_action_labels(state))
+        self.assertFalse(text_allowed_for_action("درخواست راهنمایی مشاور", state))
         self.assertFalse(text_allowed_for_action("ممنون، خداحافظ", state))
+
+    def test_sell_area_accepts_typed_address(self):
+        state = _state("sell_area")
+        self.assertEqual(input_mode_for_step("sell_area"), INPUT_MODE_FREE)
+        self.assertTrue(text_allowed_for_action("رشدیه، خیابان لاله، کوچه ۵", state))
+        # Region categories are gone: no region-selector option survives at sell_area.
+        from ai_chat.core.ai_chat_flow import allowed_action_labels
+        labels = allowed_action_labels(state)
+        self.assertNotIn("مناطق ممتاز", labels)
+        self.assertNotIn("تأیید مناطق", labels)
 
     def test_property_type_step_exact_labels(self):
         state = _state("property_type")

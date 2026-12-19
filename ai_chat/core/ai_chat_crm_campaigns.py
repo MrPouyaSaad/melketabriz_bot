@@ -1047,6 +1047,7 @@ class CampaignService:
             if not short_id:
                 continue
             count = 0
+            snapshot_ok = False
             try:
                 from core import search_link_cache
                 filters = _loads(row.get("filters_json"), {"mode": "filters"})
@@ -1054,8 +1055,29 @@ class CampaignService:
                 _status, cached, _ = search_link_cache.read_snapshot_rows(
                     CAMPAIGN_BOT_ID, short_id, filters, environment)
                 count = len(cached or [])
-            except Exception:
+                snapshot_ok = True
+            except Exception as exc:
+                # Never hide an active campaign because the snapshot reader is
+                # unavailable: fall back to the persisted cache bookkeeping.
                 count = 0
+                snapshot_ok = False
+                try:
+                    from core.app_logging import record_log
+                    record_log(level="WARNING", category="ai_chat_campaigns",
+                               message="public_list snapshot read failed; using cache bookkeeping",
+                               technical_detail=f"{short_id}: {type(exc).__name__}")
+                except Exception:
+                    pass
+            if not snapshot_ok and count <= 0:
+                cache_ready = str(row.get("cache_status") or "").strip().lower() == "ready"
+                try:
+                    count = int(row.get("cache_count") or 0)
+                except (TypeError, ValueError):
+                    count = 0
+                if cache_ready and count > 0:
+                    pass
+                elif not cache_ready:
+                    count = max(count, 1)
             if count <= 0:
                 continue
             out.append({

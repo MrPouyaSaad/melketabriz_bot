@@ -2665,6 +2665,10 @@ main::-webkit-scrollbar-track { background: transparent; }
   margin: 12px auto;
   container-type: inline-size;
 }
+/* Seller property-type grid: 12 buttons in two columns (6 rows x 2). */
+.chat-v2 .flow-choices.is-two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .chat-v2 .message:has(.portrait) .flow-choices {
   margin: 0;
   padding: 14px 5% 22px;

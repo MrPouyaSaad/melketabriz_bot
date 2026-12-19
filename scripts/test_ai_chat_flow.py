@@ -229,14 +229,14 @@ class FlowTests(unittest.TestCase):
 
     def test_all_nonpurchase_paths_reach_completion(self):
         routes = {
-            "sell": ["آپارتمان", "ولیعصر", "۵ میلیارد تومان", "۹۰ متر، پارکینگ", "تا یک ماه آینده"],
+            "sell": ["آپارتمان", "تا یک ماه آینده", "ولیعصر، کوچه ۳", "۹۰ متر، پارکینگ", "۵ میلیارد تومان"],
             "rent": ["آپارتمان", "ولیعصر", "رهن کامل", "۹۰ متر و دو اتاق", "هرچه زودتر"],
             "rent_out": ["آپارتمان", "ولیعصر", "۹۰ متر و پارکینگ", "۵۰۰ میلیون", "هرچه زودتر"],
         }
         for route, answers in routes.items():
             state, _ = transition(new_state("conv"), ROUTES[route], input_id=route + "-0")
             for index, answer in enumerate(answers):
-                if index == 1 and route in {"rent", "sell", "rent_out"}:
+                if index == 1 and route in {"rent", "rent_out"}:
                     state = self.choose_region(state, "ولیعصر", route + "-area")
                     continue
                 state, result = transition(state, answer, input_id=f"{route}-{index+1}")
@@ -244,9 +244,18 @@ class FlowTests(unittest.TestCase):
             self.assertEqual(state["current_step"], "results" if route == "rent" else "complete")
 
     def test_sale_and_rent_out_region_selection_saves_all_regions(self):
-        for route, area_step, next_step in (("sell", "sell_area", "sell_price"), ("rent_out", "owner_area", "owner_specs")):
+        for route, area_step, next_step in (("sell", "sell_area", "sell_specs"), ("rent_out", "owner_area", "owner_specs")):
             state, _ = transition(new_state("region-" + route), ROUTES[route], input_id=route + "-start")
             state, _ = transition(state, "آپارتمان", input_id=route + "-type")
+            if route == "sell":
+                state, _ = transition(state, "فوری", input_id=route + "-timing")
+                self.assertEqual(state["current_step"], area_step)
+                # The seller types the address: the region selector is gone.
+                state, typed = transition(state, "ولیعصر، کوچه ۱۲", input_id=route + "-address")
+                self.assertEqual(state["current_step"], "sell_specs")
+                self.assertEqual(state["collected_answers"]["sell_area"], "ولیعصر، کوچه ۱۲")
+                self.assertNotIn("مناطق ممتاز", typed["buttons"])
+                continue
             self.assertEqual(state["current_step"], area_step)
             state, _ = transition(state, "مناطق ممتاز", input_id=route + "-category-a")
             state, _ = transition(state, "ولیعصر", input_id=route + "-region-a")
@@ -255,17 +264,13 @@ class FlowTests(unittest.TestCase):
             state, _ = transition(state, "یاغچیان", input_id=route + "-region-b")
             state, _ = transition(state, REGION_CONFIRM, input_id=route + "-confirm")
             self.assertEqual(state["current_step"], next_step)
-            key = "sell_area_names" if route == "sell" else "owner_area_names"
-            self.assertEqual(state["collected_answers"][key], ["ولیعصر", "یاغچیان"])
+            self.assertEqual(state["collected_answers"]["owner_area_names"], ["ولیعصر", "یاغچیان"])
 
     def test_combined_purchase_sale_keeps_two_linked_intents(self):
         state, _ = transition(new_state("conv"), ROUTES["buy_sell"], input_id="bs0")
         self.assertEqual(state["current_step"], "sell_type")
         self.assertIn("ملکی", _["text"])
-        for index, answer in enumerate(["آپارتمان", "آبرسان", "۵ میلیارد تومان", "۹۰ متر و پارکینگ", "تا یک ماه آینده"]):
-            if index == 1:
-                state = self.choose_region(state, "آبرسان", "bs-seller-area")
-                continue
+        for index, answer in enumerate(["آپارتمان", "تا یک ماه آینده", "آبرسان، خیابان اصلی", "۹۰ متر و پارکینگ", "۵ میلیارد تومان"]):
             state, _ = transition(state, answer, input_id=f"bs-seller-{index}")
         self.assertEqual(state["current_step"], "motivation")
         self.assertTrue(_["sale_registered"])

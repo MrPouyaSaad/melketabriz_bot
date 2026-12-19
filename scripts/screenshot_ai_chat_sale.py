@@ -122,34 +122,41 @@ def main():
                 grid = page.evaluate("() => [...document.querySelectorAll('.flow-choice')].map(b => b.textContent.trim())")
                 check('12 seller categories rendered', len([g for g in grid if g and g != 'بازگشت']) >= 12, str(grid))
 
+                cols = page.evaluate("() => { const c = [...document.querySelectorAll('.flow-choices')].pop(); return c ? getComputedStyle(c).gridTemplateColumns.split(' ').length : 0; }")
+                check('type grid is two columns', cols == 2, str(cols))
+
                 click_choice(page, 'آپارتمان مسکونی')
-                wait_text(page, 'مناطق ممتاز')
-                click_choice(page, 'مناطق ممتاز')
-                wait_text(page, 'رشدیه')
-                click_choice(page, 'رشدیه')
-                page.wait_for_timeout(400)
-                page.screenshot(path=str(OUT / '03-region-selected-light.png'))
-                click_choice(page, 'تأیید محله‌ها و ادامه')
+                wait_text(page, 'چه زمانی برای فروش در نظر داری؟')
+                page.wait_for_timeout(500)
+                page.screenshot(path=str(OUT / '03-timing-light.png'))
+                click_choice(page, 'هرچه زودتر')
+
+                wait_text(page, 'آدرس ملک رو خودت بنویس')
+                wait_idle(page)
+                page.wait_for_timeout(300)
+                page.screenshot(path=str(OUT / '04-address-light.png'))
+                page.locator('.code-lookup-input').last.fill('رشدیه، خیابان لاله، کوچه ۵')
+                page.locator('.code-lookup-submit').last.click()
+
+                wait_text(page, 'مشخصات ملک رو در یک متن بنویس')
+                wait_idle(page)
+                page.locator('.code-lookup-input').last.fill('۱۲۵ متر، دو خواب، ساخت ۱۳۹۸، پارکینگ')
+                page.wait_for_timeout(300)
+                page.screenshot(path=str(OUT / '05-specs-light.png'))
+                page.locator('.code-lookup-submit').last.click()
 
                 wait_text(page, 'حدود قیمت مدنظرت چقدر است؟')
                 wait_idle(page)
                 page.locator('.code-lookup-input').last.fill('4.5 میلیارد')
                 page.wait_for_timeout(300)
-                page.screenshot(path=str(OUT / '04-price-input-light.png'))
+                page.screenshot(path=str(OUT / '06-price-input-light.png'))
                 page.locator('.code-lookup-submit').last.click()
 
-                wait_text(page, 'متراژ و مشخصات مهم ملک را بگو')
-                wait_idle(page)
-                page.locator('.code-lookup-input').last.fill('۱۲۵ متر، دو خواب، ساخت ۱۳۹۸، پارکینگ')
-                page.locator('.code-lookup-submit').last.click()
-
-                wait_text(page, 'چه زمانی برای فروش در نظر داری؟')
-                page.wait_for_timeout(400)
-                page.screenshot(path=str(OUT / '05-timing-light.png'))
-                click_choice(page, 'هرچه زودتر')
                 wait_text(page, 'اطلاعات فایل فروشت ثبت شد')
                 page.wait_for_timeout(900)
-                page.screenshot(path=str(OUT / '06-submitted-light.png'))
+                page.screenshot(path=str(OUT / '07-submitted-light.png'))
+                advisor_btn = page.evaluate("() => [...document.querySelectorAll('.flow-choice')].some(b => b.textContent.includes('درخواست'))")
+                check('no advisor request button at the end', not advisor_btn)
                 check('sale confirmation shown', True)
 
                 # Dark theme capture of the final state.
@@ -160,7 +167,7 @@ def main():
                 theme = page.locator('html').get_attribute('data-theme')
                 check('dark theme applied', theme == 'dark', str(theme))
                 wait_text(page, 'اطلاعات فایل فروشت ثبت شد')
-                page.screenshot(path=str(OUT / '07-submitted-dark.png'))
+                page.screenshot(path=str(OUT / '08-submitted-dark.png'))
 
                 # No horizontal overflow on mobile.
                 overflow = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")

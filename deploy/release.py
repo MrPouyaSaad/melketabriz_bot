@@ -212,6 +212,7 @@ FEATURE_RELEASE_MODULES = {
             "ai_chat/core/ai_chat_crm_advisor_work.py",
             "ai_chat/core/ai_chat_crm_data.py",
             "ai_chat/core/ai_chat_crm_campaigns.py",
+            "core/search_link_cache.py",
             "ai_chat/core/ai_chat_crm_reporter.py",
             "ai_chat/core/ai_chat_story_access.py",
             "ai_chat/core/ai_chat_crm_bale.py",

@@ -1199,8 +1199,8 @@ class SuperadminSalesPanelTests(AuthTestBase):
         migrate(chat_path, target=len(MIGRATIONS))
         crm = CentralCRM(store)
         state = new_state("conv-sa")
-        answers = ["می‌خوام فروش انجام بدم", "آپارتمان مسکونی", "مناطق ممتاز", "رشدیه",
-                   REGION_CONFIRM, "4.5 میلیارد", "۱۲۵ متر دوخوابه", "فوری"]
+        answers = ["می‌خوام فروش انجام بدم", "آپارتمان مسکونی", "فوری",
+                   "رشدیه", "۱۲۵ متر دوخوابه", "4.5 میلیارد"]
         for index, answer in enumerate(answers, 1):
             state, _ = transition(state, answer, input_id=f"sa{index}")
         payload = sale_request_payload(state)

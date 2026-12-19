@@ -39,24 +39,30 @@ PROPERTY_TYPES = {
 # every downstream consumer (cards, campaigns, reports) keeps one vocabulary.
 SELL_PROPERTY_TYPES = {
     "آپارتمان مسکونی": "apartment",
-    "خانه و حیاط": "house",
-    "زمین مسکونی": "land",
-    "ملک کلنگی": "old_property",
-    "ویلا و باغ‌ویلا": "villa_garden",
-    "مغازه و تجاری": "shop",
-    "اداری و خدماتی": "office",
+    "حیاط ویلایی": "house",
+    "زمین / ملک کلنگی": "land",
     "ساختمان یکجا": "building",
-    "باغ و زمین کشاورزی": "garden_farm",
-    "صنعتی و سوله": "industrial",
-    "پیش‌فروش و نیمه‌کاره": "presale",
+    "ویلا / زمین ویلایی": "villa_garden",
+    "باغ / زمین کشاورزی": "garden_farm",
+    "مغازه / تجاری": "shop",
+    "دفتر کار": "office",
+    "کارخانه": "industrial",
+    "سوله / صنعتی": "concrete_industrial",
+    "پیش فروش": "presale",
     "سایر املاک": "other",
 }
 # The twelve seller form categories as (persisted type -> Persian label). Kept
 # next to the option map so panels and the reporter bot render the same words.
 SALE_PROPERTY_LABELS_FA = {code: label for label, code in SELL_PROPERTY_TYPES.items()}
-# Accepted seller answers: the twelve seller labels plus the older buyer
-# vocabulary, each mapped to its persisted type code.
+# Accepted seller answers: the twelve seller labels plus the older seller
+# vocabulary (for in-flight chats) and the buyer vocabulary, each mapped to
+# its persisted type code.
 SELL_TYPE_OPTIONS = {label: code for label, code in SELL_PROPERTY_TYPES.items()}
+SELL_TYPE_OPTIONS.update({
+    "خانه و حیاط": "house", "ملک کلنگی": "old_property", "ویلا و باغ‌ویلا": "villa_garden",
+    "مغازه و تجاری": "shop", "اداری و خدماتی": "office", "باغ و زمین کشاورزی": "garden_farm",
+    "صنعتی و سوله": "industrial", "پیش‌فروش و نیمه‌کاره": "presale",
+})
 SELL_TYPE_OPTIONS.update(PROPERTY_TYPES)
 # code -> Persian label (used when building the persisted sale request).
 SELL_PROPERTY_LABELS = dict(SALE_PROPERTY_LABELS_FA)
@@ -68,7 +74,8 @@ REGION_CATEGORIES = {
     "مناطق متوسط": ["مرزداران", "نصر", "باغمیشه", "الهیه", "ولی امر", "ولیعصر ۲", "گلکار", "کوی زمرد", "رضا نژاد شمالی", "منصور", "تپلی باغ", "رضا نژاد جنوبی", "کوی پزشکان آبرسان", "جدیری", "حاج جبار نائب", "پاستور جدید", "طالقانی", "حافظ", "ششگلان", "مارالان", "دامپزشکی", "مقصودیه", "خطیب", "نصف‌راه", "ورزش", "رسالت", "راه‌آهن"],
     "مناطق اقتصادی": ["منجم قره‌آقاج", "حجتی", "فلسطین", "عباسی", "کوچه باغ شهرک رازی و باکری", "عارف", "کوی لاله شهرک فجر و نور", "لاله", "چهارراه لاله", "جلالیه", "فجر", "شمس تبریزی (دوه‌چی)", "شهرک طالقانی (سفیر امید)", "نظام پزشکی", "شهرک امام (خانه‌سازی)"],
 }
-REGION_AREA_STEPS = {"area", "sell_area", "owner_area"}
+# Seller area is a free typed address (no region category buttons).
+REGION_AREA_STEPS = {"area", "owner_area"}
 REGION_ANYWHERE_TEXT = "فرقی نمی‌کنه، خودت پیشنهاد بده"
 # Display labels are never split in the UI; at confirmation each label maps to
 # canonical source area names that resolve against the active area directory.
@@ -249,10 +256,10 @@ PROMPTS = {
     "area": ("حالا از کدام دسته مناطق تبریز انتخاب می‌کنی؟ می‌توانی از چند دسته، چند منطقه انتخاب کنی.", list(REGION_CATEGORIES) + [REGION_NO_LIMIT]),
     "timing": ("یه سؤال کوچیک دیگه! 🌷\nبرای خرید چه زمانی رو در نظر گرفتی؟", ["هرچه زودتر", "تا یک ماه آینده", "تا سه ماه آینده", "فعلاً دارم بررسی می‌کنم"]),
     "sell_type": ("چه ملکی رو برای فروش در نظر داری؟", list(SELL_PROPERTY_TYPES)),
-    "sell_area": ("ملک در کدام منطقه یا محله است؟", list(REGION_CATEGORIES) + [REGION_NO_LIMIT]),
-    "sell_price": ("حدود قیمت مدنظرت چقدر است؟ مبلغ را با تومان یا واحد میلیارد/میلیون بگو.", ["هنوز مشخص نیست", "کارشناسی می‌خواهم"]),
-    "sell_specs": ("متراژ و مشخصات مهم ملک را بگو؛ مثلاً متراژ، تعداد خواب، سال ساخت، پارکینگ، انباری و آسانسور.", ["نمی‌دانم"]),
     "sell_timing": ("چه زمانی برای فروش در نظر داری؟ با انتخاب زمان، ثبت فایل، اشتراک اطلاعات و شماره با مشاور، تماس تلفنی و هماهنگی بازدید را تأیید می‌کنی.", ["هرچه زودتر", "تا یک ماه آینده", "تا سه ماه آینده", "عجله‌ای ندارم"]),
+    "sell_area": ("آدرس ملک رو خودت بنویس؛ مثلاً محله، خیابان یا کوچه.", []),
+    "sell_specs": ("مشخصات ملک رو در یک متن بنویس؛ مثلاً متراژ، تعداد خواب، سال ساخت، پارکینگ، انباری و آسانسور.", []),
+    "sell_price": ("حدود قیمت مدنظرت چقدر است؟ مبلغ را فقط به میلیارد بنویس؛ مثلاً: ۵ میلیارد", []),
     "rent_budget": ("حداکثر اجاره ماهانه یا مبلغ رهن مدنظرت چقدر است؟", ["رهن کامل", "هنوز مشخص نیست"]),
     "rent_specs": ("متراژ، تعداد اتاق و امکانات ضروری را بگو.", []),
     "rent_timing": ("از چه زمانی برای اجاره نیاز داری؟", ["هرچه زودتر", "تا یک ماه آینده", "تا سه ماه آینده"]),
@@ -264,8 +271,8 @@ PROMPTS = {
 }
 PATH_STEPS = {
     "buy": PURCHASE,
-    "buy_sell": ["sell_type", "sell_area", "sell_price", "sell_specs", "sell_timing"] + PURCHASE,
-    "sell": ["sell_type", "sell_area", "sell_price", "sell_specs", "sell_timing", "complete"],
+    "buy_sell": ["sell_type", "sell_timing", "sell_area", "sell_specs", "sell_price"] + PURCHASE,
+    "sell": ["sell_type", "sell_timing", "sell_area", "sell_specs", "sell_price", "complete"],
     "rent": ["property_type", "area", "rent_budget", "rent_specs", "rent_timing", "results"],
     "rent_out": ["owner_rent", "owner_area", "owner_specs", "owner_price", "owner_timing", "complete"],
 }
@@ -303,6 +310,35 @@ def parse_money(text):
     if not nums: return None
     amounts = [int(float(n) * unit) for n in nums]
     return {"budget_min": min(amounts), "budget_max": max(amounts)} if len(amounts) > 1 else {"budget_min": amounts[0], "budget_max": amounts[0]}
+
+_PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫", "01234567890123456789.")
+
+
+def parse_sell_price_billion(text):
+    """Parse a seller asking price given in *billion tomans* only.
+
+    Accepted: «۵», «5», «۴.۵», «4/5», «۵ میلیارد», «۴.۵ میلیارد تومان»,
+    «۵ میلیارد و ۵۰۰ میلیون» (the million part is rounded into the amount).
+    Rejected: million-only amounts («۵۰۰ میلیون») and any other text.
+    """
+    s = str(text or "").translate(_PERSIAN_DIGITS).replace(",", "").replace("٬", "").strip().lower()
+    if not s or "میلیون" in s and "میلیارد" not in s:
+        return None
+    s = s.replace("نیم", " 0.5 ")
+    match = re.search(r"\d+(?:[./]\d+)?", s)
+    if not match:
+        return None
+    try:
+        billions = float(match.group(0).replace("/", "."))
+    except ValueError:
+        return None
+    if billions <= 0 or billions > 100000:
+        return None
+    amount = int(round(billions * 1_000_000_000))
+    extra_million = re.search(r"(\d+)\s*میلیون", s)
+    if extra_million:
+        amount += int(extra_million.group(1)) * 1_000_000
+    return {"budget_min": amount, "budget_max": amount}
 
 def parse_area_range(text):
     """Parse an explicit typed space range (``۱۲۰ تا ۱۵۰ متر``) only.
@@ -351,13 +387,13 @@ def prompt_for(step):
     # still pointing at it resumes on the timing prompt.
     if step == "features":
         step = "timing"
-    if step in {"area", "sell_area", "owner_area"}:
+    if step in {"area", "owner_area"}:
         return ("دستهٔ مناطق ملک را انتخاب کن. می‌توانی از چند دسته چند منطقه برداری و سپس تأیید کنی.",
                 list(REGION_CATEGORIES) + [REGION_NO_LIMIT])
     if step == "results":
         return ("خیلی هم عالی! 🤍\nحالا فایل‌های موجود ملک تبریز رو بررسی می‌کنم تا گزینه‌های مناسب رو بهت نشون بدم.", ["جست‌وجوی فایل‌ها"])
     if step == "complete":
-        return ("خیلی ممنون از اطلاعاتت. 🤍\nمشخصاتت ثبت شد تا همکاران ملک تبریز برای بررسی و ادامه کار راهنماییت کنن. 🤝", ["درخواست راهنمایی مشاور"])
+        return ("خیلی ممنون از اطلاعاتت. 🤍\nمشخصاتت ثبت شد تا همکاران ملک تبریز برای بررسی و ادامه کار راهنماییت کنن. 🤝", [])
     return PROMPTS[step]
 
 SALE_SUBMITTED_TEXT = (
@@ -421,9 +457,10 @@ def sale_request_payload(state):
     answers = state.get("collected_answers") or {}
     if path not in {"sell", "buy_sell"}:
         return None
-    # The dedicated sell path registers the file as soon as its questions are
-    # answered; buy_sell registers it when the combined flow completes.
-    if path == "sell" and state.get("current_step") not in {"sell_timing", "complete"}:
+    # The dedicated sell path registers the file as soon as its last sale
+    # question (price) is answered; buy_sell registers it when the sale part
+    # ends (before the purchase questions begin).
+    if path == "sell" and state.get("current_step") not in {"sell_price", "complete"}:
         return None
     if not answers.get("sell_timing"):
         return None
@@ -498,14 +535,11 @@ def _parse_answer(step, answer):
         field = {"property_type": "property_type", "owner_rent": "owner_property_type"}[step]
         return {field: PROPERTY_TYPES[text]}
     if step == "sell_area":
-        if text in {"فرقی نمی‌کنه، خودت پیشنهاد بده", "هر منطقه‌ای"}:
-            return {"sell_area": REGION_NO_LIMIT, "sell_area_names": []}
-        if len(text) < 2 or len(text) > 80: return None
-        areas = [part.strip() for part in re.split(r"[,،؛]", text) if part.strip()]
-        if len(areas) > 10: areas = areas[:10]
-        if len(areas) > 1:
-            return {"sell_area": "، ".join(areas), "sell_area_names": areas}
-        return {"sell_area": text}
+        # Seller types the property address themselves; the regional
+        # category buttons are gone from this step.
+        text = re.sub(r"\s+", " ", text)
+        if len(text) < 2 or len(text) > 200: return None
+        return {"sell_area": text, "sell_area_names": [text]}
     if step in {"area", "owner_area"}:
         if text in {"فرقی نمی‌کنه، خودت پیشنهاد بده", "هر منطقه‌ای"}:
             return {"whole_city": True} if step == "area" else {"sell_area" if step == "sell_area" else "owner_area": text}
@@ -516,15 +550,15 @@ def _parse_answer(step, answer):
             return {"area_names": list(dict.fromkeys(areas[:10]))}
         return {"area_name": text}
     if step == "sell_price":
-        if text == "کارشناسی می‌خواهم":
-            return {"sell_price_unknown": True, "sell_price_text": "نیازمند کارشناسی قیمت"}
-        parsed = parse_money(text)
+        # Seller asking price is entered in billion tomans only (e.g. «۵»,
+        # «5 میلیارد», «۴.۵ میلیارد تومان»). Million amounts and free text
+        # (including the removed «نمی‌دانم»/«کارشناسی» buttons) are rejected.
+        parsed = parse_sell_price_billion(text)
         if parsed is None: return None
-        if parsed.get("unknown"):
-            return {"sell_price_unknown": True, "sell_price_text": "هنوز مشخص نیست"}
         return {"sell_price_min": parsed["budget_min"], "sell_price_max": parsed["budget_max"]}
     if step == "sell_specs":
         if len(text) > 500: return None
+        if not text or text in {"نمی‌دانم", "نمیدونم", "نمی دونم"} or len(text) < 3: return None
         return {"sell_specs": text}
     if step in {"rent_specs", "owner_specs"}:
         if len(text) > 500: return None
@@ -590,7 +624,7 @@ def _advance_after_area(state, answer, input_id):
     text, buttons = prompt_for(next_step)
     if next_step == "complete" and state.get("selected_path") == "sell":
         state["conversation_status"] = "completed"
-        return state, {"text": SALE_SUBMITTED_TEXT, "buttons": ["درخواست راهنمایی مشاور"],
+        return state, {"text": SALE_SUBMITTED_TEXT, "buttons": [],
                        "delay_ms": 1000, "done": True, "sale_registered": True}
     return state, {"text": "مناطق انتخاب‌شده ثبت شد: " + ("، ".join(names) if names else "بدون محدودیت منطقه") + "\n\n" + text,
                    "buttons": buttons + (["بازگشت"] if next_step not in {"route", "complete"} else []), "delay_ms": 1000}
@@ -635,7 +669,7 @@ def transition(previous, answer, *, input_id=None, action=None):
         state.update(selected_path=route, current_step=PATH_STEPS[route][0])
     else:
         step = state["current_step"]
-        if step in {"area", "sell_area", "owner_area"}:
+        if step in {"area", "owner_area"}:
             state.setdefault("area_selection", [])
             if answer in REGION_CATEGORIES:
                 state["area_category"] = answer
@@ -732,6 +766,9 @@ def transition(previous, answer, *, input_id=None, action=None):
             state["last_activity"] = time.time()
             state["revision"] += 1
             return state, {"text": msg, "buttons": buttons + ["بازگشت"], "delay_ms": 1000}
+        # The «درخواست راهنمایی مشاور» section was removed from the flow; the
+        # legacy label is still accepted for in-flight conversations whose
+        # already-rendered buttons carry the old text so they can finish.
         if answer == "درخواست راهنمایی مشاور":
             state["current_step"] = "complete"
             state["conversation_status"] = "completed"
@@ -772,19 +809,19 @@ def transition(previous, answer, *, input_id=None, action=None):
             state["search_filters"].pop("area_names", None)
         state["collected_answers"].update(parsed)
         state["search_filters"].update(parsed)
-        if step == "sell_timing" and state.get("selected_path") == "buy_sell":
+        if step == "sell_price" and state.get("selected_path") == "buy_sell":
             state.update(current_step="motivation", last_input_id=input_id, last_activity=time.time(),
                          revision=state["revision"] + 1)
             text, buttons = prompt_for("motivation")
             return state, {"text": "فایل فروش ثبت شد. حالا مشخصات خریدت رو بگو.\n" + text,
                            "buttons": buttons, "sale_registered": True}
-        if step == "sell_timing" and state.get("selected_path") == "sell":
+        if step == "sell_price" and state.get("selected_path") == "sell":
             state["current_step"] = "complete"
             state["conversation_status"] = "completed"
             state["last_input_id"] = input_id
             state["last_activity"] = time.time()
             state["revision"] += 1
-            return state, {"text": SALE_SUBMITTED_TEXT, "buttons": ["درخواست راهنمایی مشاور"],
+            return state, {"text": SALE_SUBMITTED_TEXT, "buttons": [],
                            "delay_ms": 1000, "done": True, "sale_registered": True}
         if state.pop("budget_edit_direct", None) and step in {"budget", "rent_specs"}:
             state["current_step"] = "results"
@@ -795,7 +832,7 @@ def transition(previous, answer, *, input_id=None, action=None):
         steps = PATH_STEPS[state["selected_path"]]
         idx = steps.index(step)
         state["current_step"] = steps[min(idx + 1, len(steps)-1)]
-        if state["current_step"] in {"area", "sell_area", "owner_area"}:
+        if state["current_step"] in {"area", "owner_area"}:
             state["area_selection"] = list(state.get("collected_answers", {}).get("area_names") or [])
             state["area_anywhere"] = bool(state.get("collected_answers", {}).get("whole_city"))
             state["area_category"] = None
@@ -806,7 +843,7 @@ def transition(previous, answer, *, input_id=None, action=None):
     if step == "complete":
         state["conversation_status"] = "completed"
     if step == "complete" and state.get("selected_path") == "buy_sell" and state.get("collected_answers", {}).get("sell_property_type"):
-        return state, {"text": SALE_SUBMITTED_TEXT, "buttons": ["درخواست راهنمایی مشاور"],
+        return state, {"text": SALE_SUBMITTED_TEXT, "buttons": [],
                        "delay_ms": 1000, "done": True, "sale_registered": True}
     text, buttons = prompt_for(step)
     return state, {"text": text, "buttons": buttons + (["بازگشت"] if step not in {"route", "complete"} else []), "delay_ms": 1000,
@@ -824,7 +861,7 @@ def transition(previous, answer, *, input_id=None, action=None):
 # existing transition machine; it does not replace it.
 TEXT_INPUT_STEPS = frozenset({
     "budget", "rent_budget", "sell_price", "owner_price",
-    "rent_specs", "sell_specs", "owner_specs",
+    "rent_specs", "sell_specs", "owner_specs", "sell_area",
     "timing", "rent_timing", "sell_timing", "owner_timing",
     "code_lookup",
 })
@@ -832,7 +869,7 @@ TEXT_INPUT_STEPS = frozenset({
 # (route/motivation/type choices, the region selector, pyramid paging).
 ACTION_ONLY_STEPS = frozenset({
     "route", "motivation", "property_type", "sell_type", "owner_rent",
-    "area", "sell_area", "owner_area", "results", "complete",
+    "area", "owner_area", "results", "complete",
 })
 INPUT_MODE_FREE = "free"
 INPUT_MODE_ACTION_ONLY = "action_only"
@@ -866,10 +903,10 @@ def allowed_action_labels(state):
             "جست‌وجوی فایل‌ها", "مشاهده ۳ آگهی بعدی", "مشاهده ۳ فایل بعدی",
             "مشاهده ۴ پیشنهاد نزدیک‌تر", "مشاهده پیشنهاد نهایی", NEXT_PROPERTY_LABEL,
             "تغییر فیلترها", "تغییر منطقه", "تغییر بودجه و متراژ", "تغییر بودجه",
-            "بررسی فایل‌ها برای بازدید", "ادامه ثبت فروش", "درخواست راهنمایی مشاور",
+            "بررسی فایل‌ها برای بازدید", "ادامه ثبت فروش",
+            # Legacy label for in-flight results whose buttons already show it.
+            "درخواست راهنمایی مشاور",
         })
-    elif step == "complete":
-        labels.add("درخواست راهنمایی مشاور")
     else:
         _text, buttons = prompt_for(step)
         labels.update(buttons)

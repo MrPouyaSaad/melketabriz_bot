@@ -1549,7 +1549,7 @@ async def message(request: Request):
                                 except Exception:
                                     logger.exception("Sale submission failed")
                                     next_state = flow_state
-                                    text, buttons = prompt_for("sell_timing")
+                                    text, buttons = prompt_for("sell_price")
                                     result = {"text": "ثبت نهایی انجام نشد. اطلاعات تماس را بررسی و دوباره تلاش کن.\n" + text,
                                               "buttons": buttons + ["بازگشت"]}
                             if result.get("code_lookup"):
@@ -1718,7 +1718,7 @@ async def message(request: Request):
                                     flow_events.append(event("buttons", {"buttons": answer["buttons"]}))
                                 elif end_content is not None:
                                     answer["content"] = end_content
-                                    answer["buttons"] = ["تغییر بودجه و متراژ", "تغییر منطقه", "درخواست راهنمایی مشاور"]
+                                    answer["buttons"] = ["تغییر بودجه و متراژ", "تغییر منطقه"]
                                     if next_state.get("selected_path") == "buy_sell" and not answers.get("sell_timing"):
                                         answer["buttons"].append("ادامه ثبت فروش")
                                     flow_events.extend((event("delta", {"text": end_content}),

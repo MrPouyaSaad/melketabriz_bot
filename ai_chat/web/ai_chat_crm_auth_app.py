@@ -371,6 +371,11 @@ def create_app(
             PANEL_SUPERADMIN: ("پنل سوپرادمین", "سوپرادمین", "#8B5CF6", "rgba(139,92,246,.35)"),
         }
         _title, _label, _accent, _glow = _cfg.get(panel, ("ورود", "ورود", "#2563EB", "rgba(37,99,235,.35)"))
+        _eye_svg = ('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" '
+                    'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
+                    'stroke-linejoin="round" aria-hidden="true" focusable="false">'
+                    '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/>'
+                    '<circle cx="12" cy="12" r="3"/></svg>')
         _login_html = f'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>مشاور24 | {_title}</title>
@@ -384,20 +389,23 @@ def create_app(
 <link rel="stylesheet" href="/panel-assets/login.css">
 <style>:root{{--accent:{_accent};--glow:{_glow}}}
 input{{width:100%;padding:12px;margin:6px 0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.25);color:#fff;font-family:inherit}}
-label{{display:block;text-align:right;font-size:.9em}}</style></head><body>
+label{{display:block;text-align:right;font-size:.9em}}
+.pw-wrap{{position:relative}}.pw-wrap input{{padding-left:44px}}
+.pw-eye{{position:absolute;left:6px;top:calc(50% - 7px);transform:translateY(-50%);width:34px;height:34px;display:flex;align-items:center;justify-content:center;border:0;border-radius:9px;background:transparent;color:#b9c4e8;cursor:pointer}}
+.pw-eye:hover{{background:rgba(255,255,255,.1);color:#fff}}.pw-eye[aria-pressed="true"]{{color:var(--accent)}}</style></head><body>
 <main class="card"><img src="/panel-assets/{panel}/logo.png" alt="مشاور24">
 <h1>ورود به سامانه مشاور24</h1><p>{_title}</p>
 <form id="lf" novalidate>
 <label for="lu">نام کاربری</label>
 <input id="lu" name="username" dir="ltr" autocomplete="username" required>
 <label for="lp">رمز عبور</label>
-<input id="lp" name="password" type="password" dir="ltr" autocomplete="current-password" required>
+<div class="pw-wrap"><input id="lp" name="password" type="password" dir="ltr" autocomplete="current-password" required><button class="pw-eye" type="button" data-for="lp" aria-label="نمایش رمز عبور" aria-pressed="false" title="نمایش رمز">{_eye_svg}</button></div>
 <span id="mc" style="display:none">
 <div class="hint">این حساب در اولین ورود باید رمز عبور خود را تغییر دهد. رمز جدید حداقل ۱۰ کاراکتر باشد.</div>
 <label for="lnp">رمز عبور جدید</label>
-<input id="lnp" name="new_password" type="password" dir="ltr" autocomplete="new-password">
+<div class="pw-wrap"><input id="lnp" name="new_password" type="password" dir="ltr" autocomplete="new-password"><button class="pw-eye" type="button" data-for="lnp" aria-label="نمایش رمز عبور" aria-pressed="false" title="نمایش رمز">{_eye_svg}</button></div>
 <label for="lcp">تکرار رمز عبور جدید</label>
-<input id="lcp" name="confirm_password" type="password" dir="ltr" autocomplete="new-password">
+<div class="pw-wrap"><input id="lcp" name="confirm_password" type="password" dir="ltr" autocomplete="new-password"><button class="pw-eye" type="button" data-for="lcp" aria-label="نمایش رمز عبور" aria-pressed="false" title="نمایش رمز">{_eye_svg}</button></div>
 </span>
 <button class="btn" id="lbtn" type="submit"><span class="spin" aria-hidden="true"></span><span id="lbtntxt">ورود</span></button>
 <p class="note msg" id="lm" role="alert" aria-live="polite"></p></form>
@@ -406,6 +414,18 @@ label{{display:block;text-align:right;font-size:.9em}}</style></head><body>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');
 let d;addEventListener('beforeinstallprompt',e=>{{e.preventDefault();d=e;document.getElementById('install').style.display='block'}});
 document.getElementById('install').onclick=()=>d&&d.prompt();
+document.querySelectorAll('.pw-eye').forEach(function(eye){{
+ eye.addEventListener('click',function(){{
+  const input=document.getElementById(eye.dataset.for); if(!input)return;
+  const show=input.type==='password',start=input.selectionStart,end=input.selectionEnd;
+  input.type=show?'text':'password';
+  try{{input.setSelectionRange(start,end);}}catch(_){{}}
+  eye.setAttribute('aria-pressed',show?'true':'false');
+  eye.setAttribute('aria-label',show?'پنهان کردن رمز عبور':'نمایش رمز عبور');
+  eye.title=show?'پنهان کردن رمز':'نمایش رمز';
+  input.focus();
+ }});
+}});
 (function(){{
 const form=document.getElementById('lf'),lm=document.getElementById('lm'),mcBox=document.getElementById('mc'),btn=document.getElementById('lbtn'),btnTxt=document.getElementById('lbtntxt');
 let mc=window.__MUST_CHANGE__===true;

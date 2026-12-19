@@ -1,14 +1,27 @@
 <!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>مشاور24 | فعال‌سازی حساب</title><link rel="stylesheet" href="/panel-assets/login.css">
-<style>:root{--accent:#10B981;--glow:rgba(16,185,129,.35)}input{width:100%;padding:12px;margin:6px 0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.25);color:#fff;font-family:inherit}</style></head><body>
+<style>:root{--accent:#10B981;--glow:rgba(16,185,129,.35)}input{width:100%;padding:12px;margin:6px 0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.25);color:#fff;font-family:inherit}
+.pw-wrap{position:relative}.pw-wrap input{padding-left:44px}
+.pw-eye{position:absolute;left:6px;top:calc(50% - 7px);transform:translateY(-50%);width:34px;height:34px;display:flex;align-items:center;justify-content:center;border:0;border-radius:9px;background:transparent;color:#b9c4e8;cursor:pointer}
+.pw-eye:hover{background:rgba(255,255,255,.1);color:#fff}.pw-eye[aria-pressed="true"]{color:var(--accent)}</style></head><body>
 <main class="card"><img src="/panel-assets/advisor/logo.png" alt="مشاور24">
 <h1>فعال‌سازی حساب</h1><p>رمز عبور شخصی خود را تعیین کنید.</p>
-<form id="f"><input type="password" id="p" placeholder="رمز عبور جدید" required minlength="10">
+<form id="f"><div class="pw-wrap"><input type="password" id="p" placeholder="رمز عبور جدید" required minlength="10"><button class="pw-eye" type="button" data-for="p" aria-label="نمایش رمز عبور" aria-pressed="false" title="نمایش رمز"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
 <button class="btn">تعیین رمز و فعال‌سازی</button></form>
 <p class="note" id="m"></p></main>
 <script>
 const t=new URLSearchParams(location.search).get('token')||'';
+document.querySelectorAll('.pw-eye').forEach(function(eye){eye.addEventListener('click',function(){
+ const input=document.getElementById(eye.dataset.for);if(!input)return;
+ const show=input.type==='password',start=input.selectionStart,end=input.selectionEnd;
+ input.type=show?'text':'password';
+ try{input.setSelectionRange(start,end);}catch(_){}
+ eye.setAttribute('aria-pressed',show?'true':'false');
+ eye.setAttribute('aria-label',show?'پنهان کردن رمز عبور':'نمایش رمز عبور');
+ eye.title=show?'پنهان کردن رمز':'نمایش رمز';
+ input.focus();
+});});
 document.getElementById('f').onsubmit=async e=>{e.preventDefault();
  const r=await fetch('/api/advisor/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:t,password:document.getElementById('p').value})});
  document.getElementById('m').textContent=r.ok?'حساب شما فعال شد. اکنون می‌توانید وارد شوید.':'لینک نامعتبر یا منقضی است.';

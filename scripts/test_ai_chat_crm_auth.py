@@ -1268,5 +1268,42 @@ class SuperadminSalesPanelTests(AuthTestBase):
         self.assertEqual(listing.json()["items"][0]["workflow_status"], "contacted")
 
 
+class PanelLoginExperienceTests(AuthTestBase):
+    def test_all_three_panel_logins_have_password_reveal_toggle(self):
+        for app, host in (
+            (self.manager_app, "axis-m4.advisor24.ir"),
+            (self.advisor_app, "orbit-c9.advisor24.ir"),
+            (self.superadmin_app, "nexus-k7.advisor24.ir"),
+        ):
+            response = self.client(app, host).get("/login")
+            self.assertEqual(response.status_code, 200, response.text[:300])
+            html = response.text
+            self.assertIn('class="pw-eye" type="button" data-for="lp"', html)
+            self.assertIn('data-for="lnp"', html)
+            self.assertIn('data-for="lcp"', html)
+            self.assertIn("document.querySelectorAll('.pw-eye')", html)
+            self.assertIn("input.type=show?'text':'password'", html)
+
+    def test_activation_page_has_password_reveal_toggle(self):
+        page = (Path(__file__).resolve().parents[1] / "ai_chat/panels/advisor/activate.html")
+        html = page.read_text(encoding="utf-8")
+        self.assertIn('class="pw-eye" type="button" data-for="p"', html)
+        self.assertIn("input.type=show?'text':'password'", html)
+
+    def test_panel_session_last_one_week(self):
+        from ai_chat.core.ai_chat_crm_auth import SESSION_IDLE_SECONDS, SESSION_TTL_SECONDS
+
+        self.assertEqual(SESSION_TTL_SECONDS, 7 * 24 * 60 * 60)
+        self.assertEqual(SESSION_IDLE_SECONDS, SESSION_TTL_SECONDS)
+        client = self.client(self.manager_app)
+        result = self.perform_login(client, "manager-1")
+        self.assertIn("Max-Age=604800", self.set_cookie_header(result, "aiccrm_manager_session"))
+        with self.engine.begin() as conn:
+            row = conn.execute(select(sessions_table)).mappings().first()
+        self.assertIsNotNone(row)
+        self.assertEqual(int(row["expires_at"]), int(row["idle_expires_at"]))
+        self.assertGreaterEqual(int(row["expires_at"]) - int(row["created_at"]), 7 * 24 * 60 * 60 - 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

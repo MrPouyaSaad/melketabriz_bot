@@ -74,8 +74,10 @@ SECURITY_EVENTS = (
     EVENT_SECURITY_SETTINGS_CHANGED,
 )
 
-SESSION_TTL_SECONDS = 8 * 60 * 60
-SESSION_IDLE_SECONDS = 30 * 60
+# Panel sessions stay signed in for a full week; the idle window matches the
+# absolute lifetime so an inactive user is not asked to log in again earlier.
+SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
+SESSION_IDLE_SECONDS = SESSION_TTL_SECONDS
 OIDC_STATE_TTL_SECONDS = 300
 MAX_LOGIN_FAILURES = 5
 LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60

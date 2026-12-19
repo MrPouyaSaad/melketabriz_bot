@@ -128,6 +128,7 @@ $featureModules = @{
             "ai_chat\panels\login.css",
             "ai_chat\panels\panel-feedback.css",
             "ai_chat\panels\panel-feedback.js",
+            "ai_chat\panels\lucide-icons.js",
             "ai_chat\panels\manager\SuperDesign-AI-Chat-CRM-reference.html",
             "ai_chat\panels\manager\advisors.html",
             "assets\images\panels\manager\icons\apple-touch-icon.png",

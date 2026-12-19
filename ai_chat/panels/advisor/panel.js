@@ -9,16 +9,16 @@ const visitStatusFa=s=>({'PENDING':'در انتظار بررسی','PENDING_ASSIG
 const outcomeFa=s=>({'liked':'مشتری ملک را پسندید','not_liked':'مشتری ملک را نپسندید','negotiating':'در حال مذاکره','needs_other':'نیازمند معرفی ملک دیگر','not_visited':'بازدید انجام نشد','no_answer':'مشتری پاسخگو نبود','cancelled':'مشتری منصرف شد'}[String(s||'').toLowerCase()]||String(s||'—'));
 const dtFa=ts=>{if(!ts)return'—';try{return new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(ts*1000))}catch(e){return'—'}};
 const PAGES=[
- ['dashboard','داشبورد','lucide:layout-grid','اصلی',true],
+ ['dashboard','داشبورد','lucide:layout-grid','اصلی',true,'داشبورد'],
  ['notifications','اعلان‌ها','lucide:bell','اصلی',false],
- ['customers','مشتریان من','lucide:users','اصلی',true],
+ ['customers','مشتریان من','lucide:users','اصلی',true,'مشتریان'],
  ['conversations','مکالمات AI','lucide:messages-square','اصلی',false],
  ['demands','تقاضاها','lucide:clipboard-list','عملیات',false],
- ['sales','فایل‌های فروش','lucide:house','عملیات',true],['visits','بازدیدها','lucide:calendar-range','عملیات',true],
- ['tasks','وظایف و پیگیری','lucide:check-square','عملیات',true],
+ ['sales','فایل‌های فروش','lucide:house','عملیات',true,'فروش'],['visits','بازدیدها','lucide:calendar-range','عملیات',true,'بازدیدها'],
+ ['tasks','وظایف و پیگیری','lucide:check-square','عملیات',true,'وظایف'],
  ['ads','آگهی‌ها','lucide:building-2','ابزار',false],
  ['report','گزارش من','lucide:pie-chart','ابزار',false],
- ['profile','پروفایل','lucide:circle-user-round','ابزار',true],
+ ['profile','پروفایل','lucide:circle-user-round','ابزار',true,'پروفایل'],
 ];
 (function renderNav(){
  let html='',last='';
@@ -27,7 +27,7 @@ const PAGES=[
  html+='</div>';$('nav').innerHTML=html;
  $('morePages').replaceChildren(...PAGES.map(([key,label])=>new Option(label,key)));
  $('morePages').onchange=e=>go(e.target.value);
- $('bottomNav').innerHTML=PAGES.filter(p=>p[4]).map(([k,l,i])=>`<button data-page="${k}"><iconify-icon icon="${i}"></iconify-icon>${l}</button>`).join('');
+ $('bottomNav').innerHTML=PAGES.filter(p=>p[4]).map(p=>`<button data-page="${p[0]}"><iconify-icon icon="${p[2]}"></iconify-icon>${p[5]||p[1]}</button>`).join('');
 })();
 const LOADERS={};
 function go(k,load=true){

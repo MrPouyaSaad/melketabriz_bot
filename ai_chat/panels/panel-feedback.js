@@ -125,7 +125,7 @@ function bindPanelSearch(input, key, load) {
 
 function notificationLabel(kind) {
   return ({daily_report:'گزارش روزانه',visit_request:'درخواست بازدید',visit_result:'نتیجه بازدید',
-    customer_assignment:'تخصیص مشتری',visit_assignment:'تخصیص بازدید',followup_due:'پیگیری سررسیدشده',
+    customer_assignment:'تخصیص مشتری',visit_assignment:'تخصیص بازدید',sale_assigned:'تخصیص فایل فروش',followup_due:'پیگیری سررسیدشده',
     demand_no_match:'تقاضای بدون فایل'})[kind] || 'اعلان';
 }
 

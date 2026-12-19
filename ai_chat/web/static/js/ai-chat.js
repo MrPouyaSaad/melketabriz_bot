@@ -133,6 +133,7 @@
       }
     }
     if (request !== storyCheck) return false;
+    if (data.status && data.status !== 'error') panelFresh.set('profile', Date.now());
     const allowed = data.status === 'allowed';
     const changed = storyAccessAllowed !== allowed;
     storyAccessAllowed = allowed;
@@ -558,6 +559,18 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   // numeric; only rendered text passes through here.
   const faDigits = (v) => String(v ?? '').replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
   let follow = true;
+  // Retain rendered panels and their scroll positions within this session.
+  const panelFresh = new Map();
+  const panelPending = new Map();
+  const panelScroll = new Map();
+  let renderedContact = null;
+  function showPanel(key, renderPanel) {
+    if (panelPending.has(key)) return panelPending.get(key);
+    if (Date.now() - (panelFresh.get(key) || 0) < 60000) return;
+    const pending = renderPanel().finally(() => panelPending.delete(key));
+    panelPending.set(key, pending);
+    return pending;
+  }
   let frame = 0;
   let poll = null;
 
@@ -2643,6 +2656,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       });
       if (!response.ok) throw new Error('ثبت پسندیدن انجام نشد.');
       const data = await response.json();
+      panelFresh.delete('visits');
       card.liked = Boolean(data.liked);
       messages.forEach(message => message.cards?.forEach(entry => {
         if (String(entry.code) === String(card.code)) entry.liked = card.liked;
@@ -2877,6 +2891,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   }
 
   function showConfirmedVisit(visitId) {
+    panelFresh.delete('visits');
     visitSelections = [];
     const messageId = `visit-confirm-${visitId}`;
     if (!messages.some((item) => item.id === messageId)) {
@@ -3250,7 +3265,16 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       captured = await html2canvas(element, {
         scale: 2, useCORS: true, allowTaint: true, backgroundColor: null,
         onclone: (clonedDoc, clonedElement) => {
-          normalizeCaptureColors(clonedDoc, clonedElement || clonedDoc.body);
+          // The clone restarts cardIn at zero opacity. Freeze only the export.
+          const cardCopy = clonedElement || clonedDoc.querySelector('.story-capturing');
+          if (!cardCopy) throw new Error('Missing story card');
+          for (const node of [cardCopy, ...cardCopy.querySelectorAll('*')]) {
+            node.style.setProperty('animation', 'none', 'important');
+            node.style.setProperty('transition', 'none', 'important');
+          }
+          cardCopy.style.setProperty('opacity', '1', 'important');
+          cardCopy.style.setProperty('transform', 'none', 'important');
+          normalizeCaptureColors(clonedDoc, cardCopy);
         }
       });
     } catch (error) {
@@ -5442,6 +5466,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       return;
     }
     if (sharedOnlyMode || (retry && !messages.some(m => m.id === retry))) return;
+    panelFresh.delete('history');
     sendInFlightKey = sendKey;
     activeSearchText = normalizedText;
     activeSearchState = isSearchTrigger(normalizedText) ? 'searching'
@@ -5917,6 +5942,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           method: 'DELETE'
         });
 
+        panelFresh.clear();
         if (campaignCodeFromLocation()) {
           location.replace('/ai-chat');
           return;
@@ -6079,6 +6105,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       at: Date.now()
     };
     const list = readHistory().filter((item) => String(item.code) !== entry.code);
+    panelFresh.delete('visits');
     list.unshift(entry);
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, HISTORY_LIMIT)));
@@ -6120,7 +6147,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   async function renderHistoryPanel() {
     const box = $('visit-list');
     if (!box) return;
-    box.replaceChildren(el('p', 'در حال بازیابی فعالیت‌ها…', 'tab-empty'));
+    if (!box.childElementCount) box.replaceChildren(el('p', 'در حال بازیابی فعالیت‌ها…', 'tab-empty'));
     let activity = null;
     try {
       const response = await api('activity');
@@ -6161,15 +6188,17 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     if (!recent.length) blocks.push(el('p', 'هنوز فایلی را باز نکردی.', 'tab-empty'));
     recent.forEach(entry => blocks.push(historyRow(entry, likedCodes.has(String(entry.code)))));
     box.replaceChildren(...blocks);
+    panelFresh.set('visits', Date.now());
   }
 
   async function renderCampaignsPanel() {
     const box = $('campaign-list');
     if (!box) return;
-    box.replaceChildren(el('p', 'در حال دریافت کمپین‌ها…', 'tab-empty'));
+    if (!box.childElementCount) box.replaceChildren(el('p', 'در حال دریافت کمپین‌ها…', 'tab-empty'));
     try {
       const response = await api('campaigns');
       const data = await response.json();
+      panelFresh.set('campaigns', Date.now());
       const items = Array.isArray(data && data.items) ? data.items : [];
       box.replaceChildren();
       if (!items.length) {
@@ -6212,6 +6241,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
 
   function setTab(next) {
     const active = next === 'campaigns' || next === 'visits' || next === 'profile' ? next : 'chat';
+    const previous = tabBar?.dataset.active || 'chat';
+    if (previous !== active) panelScroll.set(previous, (tabPanels[previous] || area).scrollTop);
     if (tabBar) {
       tabBar.dataset.active = active;
       tabBar.querySelectorAll('.tab').forEach((button) => {
@@ -6225,11 +6256,19 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     });
     const appEl = document.querySelector('.app');
     if (appEl) appEl.classList.toggle('tabs-open', active !== 'chat');
-    if (active === 'campaigns') renderCampaignsPanel();
-    if (active === 'visits') renderHistoryPanel();
-    if (active === 'profile') renderProfilePanel();
-    if (active === 'profile') void refreshStoryAccess(true);
-    if (active === 'chat' && follow) bottom();
+    if (active === 'campaigns') void showPanel(active, renderCampaignsPanel);
+    if (active === 'visits') void showPanel(active, renderHistoryPanel);
+    if (active === 'profile') {
+      const contact = JSON.stringify(readStoredContact());
+      if (renderedContact !== contact) {
+        renderProfilePanel();
+        renderedContact = contact;
+      }
+      void showPanel(active, () => refreshStoryAccess(true));
+    }
+    if (active !== previous && panelScroll.has(active)) {
+      (tabPanels[active] || area).scrollTop = panelScroll.get(active);
+    }
   }
 
   if (tabBar) {
@@ -6264,14 +6303,16 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   async function renderChatHistory() {
     if (!historyListEl) return;
     const request = ++historyRequest;
-    historyListEl.replaceChildren();
-    if (historyEmptyEl) historyEmptyEl.hidden = true;
-    historyStatus('در حال دریافت تاریخچه…');
+    if (!historyChats.length) {
+      if (historyEmptyEl) historyEmptyEl.hidden = true;
+      historyStatus('در حال دریافت تاریخچه…');
+    }
     try {
       const response = await api('history');
       const data = await response.json();
       if (request !== historyRequest) return;
       historyListEl.replaceChildren();
+      panelFresh.set('history', Date.now());
       historyChats = Array.isArray(data.chats) ? data.chats : [];
     } catch (e) {
       if (request === historyRequest) historyStatus(e.message || 'تاریخچه در دسترس نیست.');
@@ -6298,6 +6339,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
               window.history.replaceState(null, '', location.pathname);
             }
             sync({messages: data.messages, contact_required: contactRequired, flow_enabled: scriptedFlowEnabled});
+            panelFresh.delete('history');
             closeHistory();
             setTab('chat');
             bottom();
@@ -6371,7 +6413,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   $('history-open')?.addEventListener('click', async () => {
     if (historyDrawer) historyDrawer.hidden = false;
     if (historyBackdrop) historyBackdrop.hidden = false;
-    await renderChatHistory();
+    await showPanel('history', renderChatHistory);
   });
   $('history-close')?.addEventListener('click', closeHistory);
   historyBackdrop?.addEventListener('click', closeHistory);
@@ -6391,9 +6433,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       window.clearTimeout(poll);
       try {
         await api('main-menu', {method: 'POST', body: JSON.stringify({})});
-        await load();
-        area.scrollTop = 0;
+        scrollFreezeTop = null;
         follow = true;
+        await load();
+        bottom();
         announce('منوی اصلی گفت‌وگو باز شد.');
       } catch (error) {
         notice(error.message);

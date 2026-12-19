@@ -68,6 +68,7 @@ FEATURE_RELEASE_MODULES = {
             "ai_chat/core/ai_chat_provider.py",
             "ai_chat/core/ai_chat_store.py",
             "ai_chat/core/ai_chat_story_access.py",
+            "ai_chat/core/ai_chat_story_links.py",
             "ai_chat/core/ai_chat_flow.py",
             "core/ai_provider.py",
             "requirements-ai-chat.txt",

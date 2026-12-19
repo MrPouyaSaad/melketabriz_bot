@@ -1232,6 +1232,20 @@ def _fetch_media_sync(url, width=0):
                 raise
     if raw is None:
         raise TimeoutError("media deadline")
+    if width == "story":
+        # The standard gallery path caps the long edge at 1920 and re-encodes
+        # large photos. Keep the original raster for the high-resolution export.
+        import io
+        from PIL import Image
+        from bot.images import MAX_DOWNLOAD_BYTES, MAX_IMAGE_PIXELS
+        if len(raw) > MAX_DOWNLOAD_BYTES:
+            raise ValueError("media byte budget")
+        with Image.open(io.BytesIO(raw)) as photo:
+            if (photo.format not in {"JPEG", "PNG", "WEBP"} or photo.width * photo.height > MAX_IMAGE_PIXELS
+                    or getattr(photo, "is_animated", False)):
+                raise ValueError("unsupported story image")
+            photo.verify()
+        return raw
     if not width:
         return prepare_image_bytes(raw)
     return _shrink_media(raw, width)
@@ -1315,7 +1329,7 @@ async def ai_chat_media(src: str, w: str = "", retry: str = ""):
     if (not url or len(url) > 2048 or parsed.scheme != "https" or not parsed.hostname
             or parsed.username or parsed.password):
         raise HTTPException(400, "آدرس تصویر معتبر نیست.")
-    width = _requested_width(w)
+    width = "story" if w == "story" else _requested_width(w)
     # A retry call carries ?retry=<ts>: skip the cached copy and the CDN/
     # browser cache so the photo is fetched fresh from the provider.
     force = bool(retry)
@@ -2061,8 +2075,10 @@ async def story_link_create(request: Request):
     if not re.fullmatch(r"[0-9]{1,32}", primary_code):
         raise HTTPException(422, "کد فایل معتبر نیست.")
     link_type = str((data or {}).get("link_type") or "normal").strip()
-    if link_type not in {"normal", "similar"}:
+    if link_type not in {"normal", "similar", "single"}:
         link_type = "normal"
+    description = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "",
+                         str((data or {}).get("description") or "")).strip()[:600]
     similar_codes = (data or {}).get("similar_codes") or []
     if not isinstance(similar_codes, list):
         similar_codes = []
@@ -2078,6 +2094,8 @@ async def story_link_create(request: Request):
         raise HTTPException(422, "حداکثر ۲۰ فایل مشابه مجاز است.")
     if link_type == "similar" and not similar_codes:
         raise HTTPException(422, "حداقل یک فایل مشابه لازم است.")
+    if link_type == "single":
+        similar_codes = []
     # auth
     from ai_chat.core.ai_chat_story_access import ensure_schema, normalize_phone, allowlist_get, session_validate
     eng = _story_engine()
@@ -2097,7 +2115,7 @@ async def story_link_create(request: Request):
     await _require_story_phone(request, phone)
     creator_id = str(sess.get("bale_user_id") or phone)
     from ai_chat.core.ai_chat_story_links import create_link
-    link_id = await run_in_threadpool(create_link, eng, creator_id, primary_code, link_type, similar_codes)
+    link_id = await run_in_threadpool(create_link, eng, creator_id, primary_code, link_type, similar_codes, description)
     return JSONResponse({"ok": True, "link_id": link_id, "url": "/ai-chat?story=" + link_id}, headers=HEADERS)
 
 
@@ -2162,6 +2180,7 @@ async def story_link_data(request: Request, link_id: str):
             "link_type": link["link_type"],
             "primary_code": link["primary_code"],
             "similar_codes": similar_codes,
+            "description": link.get("description", ""),
             "card": None,
             "expired": True,
         }, headers=HEADERS)
@@ -2171,6 +2190,7 @@ async def story_link_data(request: Request, link_id: str):
         "link_type": link["link_type"],
         "primary_code": link["primary_code"],
         "similar_codes": similar_codes,
+        "description": link.get("description", ""),
         "card": payload,
         "expired": False,
     }, headers=HEADERS)

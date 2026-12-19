@@ -6800,3 +6800,28 @@ main::-webkit-scrollbar-track { background: transparent; }
 .property-card.story-capturing .property-card-media img { z-index: 0; }
 .property-card.story-capturing .property-card-media::before { z-index: 1; }
 .property-card.story-capturing .property-card-media > :not(img) { position: relative; z-index: 2; }
+
+/* Optional story description, entered in the story maker. */
+.story-description-label { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--text); }
+.chat-v2 .story-description-input {
+  width: 100%; min-height: 72px; resize: vertical; box-sizing: border-box;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--paper); color: var(--text); font: inherit; font-size: 13px; line-height: 1.8;
+}
+.chat-v2 .story-description-input:focus { border-color: var(--key); outline: none; }
+.chat-v2 #messages .message[data-id^="story-link-"] .content:not(:empty) {
+  margin-bottom: 10px; padding: 12px 14px; border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  font-size: 13px; line-height: 1.9;
+}
+
+/* Single-file story: only the chosen listing and its own card buttons. */
+body.story-single-mode .tabbar,
+body.story-single-mode .header-actions,
+body.story-single-mode .main-menu-row,
+body.story-single-mode .composer-area,
+body.story-single-mode .card-menu-btn,
+body.story-single-mode .to-bottom { display: none !important; }
+body.story-single-mode #messages { padding-top: calc(env(safe-area-inset-top) + 18px); padding-bottom: calc(env(safe-area-inset-bottom) + 18px); }
+body.story-single-mode .property-card { margin-bottom: 0; }
+body.story-single-mode .property-card .listing-jump { display: none !important; }

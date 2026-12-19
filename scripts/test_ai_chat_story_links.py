@@ -1,0 +1,63 @@
+"""Persistence checks for story smart-link types and optional descriptions."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from sqlalchemy import create_engine, text
+
+from ai_chat.core import ai_chat_story_links as links
+
+
+class StoryLinkPersistenceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="story-links-")
+        self.engine = create_engine(
+            "sqlite:///" + str(Path(self.tmp.name) / "story.sqlite3"))
+
+    def tearDown(self):
+        self.engine.dispose()
+        self.tmp.cleanup()
+
+    def test_single_link_keeps_description_and_drops_similar_codes(self):
+        links.ensure_schema(self.engine)
+        link_id = links.create_link(
+            self.engine, "bale-user", "1001", "single",
+            ["1002", "1003"], "فقط همین فایل")
+        row = links.get_link(self.engine, link_id)
+        self.assertEqual(row["link_type"], "single")
+        self.assertEqual(row["description"], "فقط همین فایل")
+        self.assertEqual(row["primary_code"], "1001")
+        self.assertTrue(row["status"] == "active")
+
+    def test_empty_description_stays_empty(self):
+        links.ensure_schema(self.engine)
+        link_id = links.create_link(self.engine, "bale-user", "1002", "normal")
+        self.assertEqual(links.get_link(self.engine, link_id)["description"], "")
+
+    def test_legacy_table_gets_description_column(self):
+        with self.engine.begin() as db:
+            db.execute(text(
+                """CREATE TABLE ai_chat_story_links (
+                    link_id TEXT PRIMARY KEY,
+                    creator_id TEXT NOT NULL,
+                    primary_code TEXT NOT NULL,
+                    link_type TEXT NOT NULL,
+                    similar_codes TEXT NOT NULL DEFAULT '[]',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    created_at REAL NOT NULL
+                )"""))
+            db.execute(text(
+                "INSERT INTO ai_chat_story_links "
+                "(link_id, creator_id, primary_code, link_type, similar_codes, status, created_at) "
+                "VALUES ('old-link', 'bale-user', '1003', 'normal', '[]', 'active', 1)"))
+        links.ensure_schema(self.engine)
+        self.assertEqual(
+            links.get_link(self.engine, "old-link")["description"], "")
+        new_id = links.create_link(
+            self.engine, "bale-user", "1004", "single", [], "توضیحات")
+        self.assertEqual(
+            links.get_link(self.engine, new_id)["description"], "توضیحات")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -47,6 +47,8 @@ OUT = ROOT / '.ui-work' / 'ai-chat-story'
 OUT.mkdir(parents=True, exist_ok=True)
 BASE = 'http://127.0.0.1:8093'
 PHONE = '09121110000'
+NORMAL_DESC = 'توضیحات لینک معمولی: نور عالی و دسترسی نزدیک به مترو.'
+SINGLE_DESC = 'تک استوری: فقط همین آپارتمان.'
 PROBLEMS = []
 
 
@@ -122,7 +124,7 @@ def make_card(code, title, area, price_text, price, space, rooms):
             {'name': 'direction', 'value': 'شمالی'},
             {'name': 'year', 'value': 1400},
         ],
-        'amenity_items': ['آسانسور', 'پارکینگ', 'انبار', 'بالکن'],
+        'amenity_items': ['آسانسور', 'پارکینگ', 'انبار', 'بالکن', 'لابی', 'نگهبانی', 'سالن ورزش', 'استخر', 'گرمایش از کف', 'روف گاردن', 'آیفون تصویری'],
         'descriptions': ['آپارتمان خوش‌نقشه با نور عالی در دسترس‌ترین نقطهٔ محله.'],
         'description': 'آپارتمان خوش‌نقشه با نور عالی.',
         'advantages': 'دسترسی عالی به مترو و مراکز خرید',
@@ -306,17 +308,25 @@ def main():
             return {bg: cs.backgroundColor, color: cs.color, imgW: img ? img.naturalWidth : 0, imgH: img ? img.naturalHeight : 0};
         }""")
         check('story preview uses dark theme surface', preview_style['bg'] == 'rgb(19, 19, 20)', str(preview_style))
-        check('story image generated (1080x1920)', preview_style['imgW'] == 1080 and preview_style['imgH'] == 1920, str(preview_style))
+        check('story image generated (2160x3840)', preview_style['imgW'] == 2160 and preview_style['imgH'] == 3840, str(preview_style))
         photo_pixel = page.evaluate("""() => {
             const img = document.querySelector('.story-preview-image');
             const c = document.createElement('canvas'); c.width = 1080; c.height = 1920;
-            const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
-            const p = ctx.getImageData(60, 1000, 1, 1).data;
+            const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, 1080, 1920);
+            const p = ctx.getImageData(540, 450, 1, 1).data;
             return [p[0], p[1], p[2]];
         }""")
-        check('story image includes the listing photo', photo_pixel[2] > photo_pixel[0] + 8, str(photo_pixel))
+        check('story image includes the listing photo', photo_pixel[2] > photo_pixel[0] + 40, str(photo_pixel))
 
-        # normal smart link
+        with page.expect_download() as download:
+            page.locator('.story-preview-download').click()
+        saved = OUT / download.value.suggested_filename
+        download.value.save_as(str(saved))
+        check('download matches preview', saved.read_bytes() == base64.b64decode(
+            page.locator('.story-preview-image').get_attribute('src').split(',')[1]))
+
+        # normal smart link (with an optional description)
+        page.fill('#story-description', NORMAL_DESC)
         page.locator('.story-preview-btn', has_text='ساخت لینک معمولی').click()
         page.wait_for_selector('.story-preview-view:not([hidden]) .story-preview-result.is-success .story-link-output', timeout=10000)
         page.wait_for_timeout(350)
@@ -340,6 +350,16 @@ def main():
         page.screenshot(path=str(OUT / '09-story-similar-link.png'))
         similar_url = page.locator('.story-preview-similar .story-link-output').input_value()
         check('similar smart link created', '/ai-chat?story=' in similar_url, similar_url)
+
+        # third story type: single file only, with its own description
+        page.locator('.story-preview-similar .story-preview-btn', has_text='بازگشت').click()
+        page.fill('#story-description', SINGLE_DESC)
+        page.locator('.story-preview-btn', has_text='ساخت لینک فقط همین فایل').click()
+        page.wait_for_selector('.story-preview-view:not([hidden]) .story-preview-result.is-success .story-link-output', timeout=10000)
+        page.wait_for_timeout(250)
+        page.screenshot(path=str(OUT / '09b-story-single-link.png'))
+        single_url = page.locator('.story-preview-view:not([hidden]) .story-link-output').input_value()
+        check('single-file smart link created', '/ai-chat?story=' in single_url, single_url)
         page.locator('.story-preview-close').click()
         page.wait_for_selector('.story-preview-overlay', state='detached')
 
@@ -376,6 +396,8 @@ def main():
         }""")
         check('smart-link actions are class-styled (no inline styles)',
               actions['wrap'] and actions['count'] >= 2 and actions['inlineStyles'] == 0, str(actions))
+        normal_desc = link_page.locator('.message[data-id^="story-link-"] .content').first.inner_text()
+        check('story description appears on normal smart link', NORMAL_DESC in normal_desc, normal_desc)
         stray_actions = link_page.evaluate("""() => [...document.querySelectorAll('.message[data-id^="story-link-"] .actions, .message[data-id^="story-follow-"] .actions')].filter(n => getComputedStyle(n).display !== 'none').length""")
         check('smart-link messages hide generic answer actions', stray_actions == 0, str(stray_actions))
 
@@ -389,6 +411,39 @@ def main():
         check('short smart link /ai-chat/s/<id> renders the story card', short_ok)
         short_page.close()
 
+        # ---------- single-file story: one card, no menu, no similar prompts ----------
+        single_id = single_url.split('story=')[-1]
+        single_page = ctx.new_page()
+        single_page.goto(BASE + '/ai-chat?story=' + single_id)
+        single_page.wait_for_selector('.property-card', timeout=15000)
+        single_page.wait_for_selector('#page-loader', state='detached', timeout=10000)
+        single_page.wait_for_timeout(600)
+        single_page.screenshot(path=str(OUT / '11b-smart-link-single.png'))
+        single_state = single_page.evaluate("""() => {
+            const cm = document.querySelector('.card-menu-btn');
+            const content = document.querySelector('.message[data-id^="story-link-"] .content');
+            const endBtn = document.querySelector('.message[data-id^="story-link-"] .listing-jump');
+            return {
+                cards: document.querySelectorAll('.message[data-id^="story-link-"] .property-card').length,
+                follow: document.querySelectorAll('.message[data-id^="story-follow-"]').length,
+                next: document.querySelectorAll('[data-story-next]').length,
+                tabbar: getComputedStyle(document.querySelector('.tabbar')).display,
+                history: getComputedStyle(document.querySelector('.header-actions')).display,
+                cardMenu: cm ? getComputedStyle(cm).display : 'none',
+                endButton: endBtn ? getComputedStyle(endBtn).display : 'none',
+                desc: content ? content.textContent : ''
+            };
+        }""")
+        check('single story shows only the chosen property', single_state['cards'] == 1, str(single_state))
+        check('single story has no follow-up or similar prompts',
+              single_state['follow'] == 0 and single_state['next'] == 0, str(single_state))
+        check('single story hides app navigation, card menu and gallery nav',
+              single_state['tabbar'] == 'none' and single_state['history'] == 'none'
+              and single_state['cardMenu'] == 'none' and single_state['endButton'] == 'none',
+              str(single_state))
+        check('single story description is shown', SINGLE_DESC in single_state['desc'], single_state['desc'])
+        single_page.close()
+
         # ---------- similar smart link page ----------
         similar_id = similar_url.split('story=')[-1]
         sim_page = ctx.new_page()
@@ -401,6 +456,27 @@ def main():
         check('similar cards appended from smart link', wait_count(sim_page, '.message[data-id^="story-similar-"]', 2))
         sim_page.wait_for_timeout(900)
         sim_page.screenshot(path=str(OUT / '13-smart-link-similar-cards.png'))
+
+        # ---------- empty description renders nothing ----------
+        page.locator('.property-card .card-menu-btn').first.click()
+        page.wait_for_selector('.card-action-menu:not([hidden])')
+        page.locator('.card-action-menu-item', has_text='ساخت استوری').click()
+        page.wait_for_selector('.story-preview-overlay', timeout=20000)
+        page.fill('#story-description', '')
+        page.locator('.story-preview-btn', has_text='ساخت لینک فقط همین فایل').click()
+        page.wait_for_selector('.story-preview-view:not([hidden]) .story-preview-result.is-success .story-link-output', timeout=10000)
+        empty_url = page.locator('.story-preview-view:not([hidden]) .story-link-output').input_value()
+        page.locator('.story-preview-close').click()
+        page.wait_for_selector('.story-preview-overlay', state='detached')
+        empty_id = empty_url.split('story=')[-1]
+        empty_page = ctx.new_page()
+        empty_page.goto(BASE + '/ai-chat?story=' + empty_id)
+        empty_page.wait_for_selector('.property-card', timeout=15000)
+        empty_page.wait_for_selector('#page-loader', state='detached', timeout=10000)
+        empty_page.wait_for_timeout(400)
+        empty_desc = empty_page.locator('.message[data-id^="story-link-"] .content').first.inner_text().strip()
+        check('empty story description displays nothing', empty_desc == '', empty_desc)
+        empty_page.close()
 
         # ---------- expired smart link ----------
         expired_id = story_links.create_link(story_engine, 'bale-user-1', '1005', 'similar', ['1002', '1003'])
@@ -447,6 +523,42 @@ def main():
         light_link.wait_for_selector('.story-action-btn', timeout=15000)
         light_link.wait_for_timeout(900)
         light_link.screenshot(path=str(OUT / '18-smart-link-light.png'))
+
+        # Start with a new anonymous session, then continue with the same registered visitor.
+        with patch.dict(os.environ, {'AI_CHAT_SCRIPTED_FLOW_ENABLED':'1'}):
+            visitor = browser.new_page(viewport={'width':390, 'height':844})
+            visitor.set_default_timeout(12000)
+            visitor.goto(BASE + '/ai-chat/s/' + normal_id)
+            visitor.get_by_text('دوست دارم خونه‌های دیگه‌ای هم ببینم', exact=True).click()
+            visitor.fill('#contact-name', 'کاربر خرید')
+            visitor.fill('#contact-mobile', '09121230013')
+            visitor.click('#contact-form button[type="submit"]')
+            visitor.get_by_text('سرمایه‌گذاری', exact=True).last.wait_for()
+            check('normal story opens purchase after contact', visitor.url.endswith('/ai-chat'))
+            visitor.goto(BASE + '/ai-chat?story=' + similar_id)
+            visitor.locator('[data-story-next]').first.click()
+            visitor.locator('[data-story-next]').nth(2).wait_for()
+            visitor.locator('[data-story-next]').nth(1).click()
+            visitor.locator('[data-story-next]').last.click()
+            visitor.get_by_text('سرمایه‌گذاری', exact=True).last.wait_for()
+            check('last similar listing opens purchase', visitor.url.endswith('/ai-chat'))
+            visitor.close()
+            guest = browser.new_page(viewport={'width':390, 'height':844})
+            guest.set_default_timeout(12000)
+            guest.goto(BASE + '/ai-chat?story=' + similar_id)
+            guest.locator('[data-story-next]').first.click()
+            guest.fill('#contact-name', 'کاربر لینک')
+            guest.fill('#contact-mobile', '09121230014')
+            guest.click('#contact-form button[type="submit"]')
+            guest.locator('[data-story-next]').nth(2).wait_for()
+            check('smart link resumes selected listings after registration',
+                  guest.locator('[data-story-next]').all_text_contents() ==
+                  ['فایل بعدی','فایل بعدی','شروع جست‌وجوی خرید'])
+            guest.goto(BASE + '/ai-chat?story=' + normal_id)
+            guest.locator('[data-story-next]').first.click()
+            guest.get_by_text('سرمایه‌گذاری', exact=True).last.wait_for()
+            check('normal listing end starts purchase', guest.url.endswith('/ai-chat'))
+            guest.close()
 
         # ---------- scroll: no layout shift when to-bottom appears ----------
         scroll_ctx = browser.new_context(viewport={'width': 390, 'height': 640})

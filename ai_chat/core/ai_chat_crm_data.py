@@ -1050,6 +1050,59 @@ class CRMData:
                 arm_tenant_id=tenant, created_at=now))
         return {"panel": panel, "arm_owner_id": owner, "arm_tenant_id": tenant}
 
+    def authoritative_arm_identity(self) -> tuple[int, int]:
+        """Resolve the CRM-visible owner/tenant from authoritative local records.
+
+        Never accepts a guessed or hard-coded value: the owner comes from the
+        verified organization identity and the tenant must be the single
+        verified advisor tenant owned by that owner.
+        """
+        from core.db import session_scope
+        from core.models import Owner, Tenant
+        from core.org_core import ORG_ID, Organization
+        with session_scope() as db:
+            org = db.get(Organization, ORG_ID)
+            owner = db.get(Owner, org.owner_id) if org and org.owner_id else None
+            if owner is None or not owner.is_active or owner.role != "owner":
+                raise CRMDataError("authoritative_owner_missing")
+            tenants = db.scalars(select(Tenant).where(and_(
+                Tenant.bot_type == "advisor",
+                Tenant.owner_id == owner.id,
+                Tenant.status.in_(("connection_verified", "active")),
+            )).order_by(Tenant.id)).all()
+            if len(tenants) != 1:
+                raise CRMDataError("authoritative_tenant_ambiguous")
+            return int(owner.id), int(tenants[0].id)
+
+    def ensure_advisor_arm_link(self, subject: str, now: int) -> dict:
+        """Return a usable advisor link, filling only genuinely missing values.
+
+        Existing owner/tenant values are never overwritten. New advisors get
+        the authoritative organization owner and verified advisor tenant, so
+        no manager or advisor has to type these identifiers.
+        """
+        link = self.arm_link_for("advisor", subject)
+        owner = int(link["arm_owner_id"]) if link and link.get("arm_owner_id") else None
+        tenant = int(link["arm_tenant_id"]) if link and link.get("arm_tenant_id") else None
+        if owner and tenant:
+            return link
+        auth_owner, auth_tenant = self.authoritative_arm_identity()
+        if owner is None:
+            return self.link_owner("advisor", subject, auth_owner, now, arm_tenant_id=auth_tenant)
+        if tenant is None:
+            return self.link_owner("advisor", subject, owner, now, arm_tenant_id=auth_tenant)
+        return link
+
+    def central_visit_owner(self, visit_id: str) -> int | None:
+        """Read the authoritative internal owner assigned to a central visit."""
+        db = self._connect()
+        try:
+            row = db.execute(
+                "SELECT owner_id FROM chat_central_assignments WHERE visit_id=?", (visit_id,)).fetchone()
+            return int(row[0]) if row and row[0] is not None else None
+        finally:
+            db.close()
+
     def arm_owner_for(self, panel: str, subject: str) -> int | None:
         link = self.arm_link_for(panel, subject)
         return link["arm_owner_id"] if link else None

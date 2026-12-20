@@ -35,6 +35,17 @@ from ai_chat.core.ai_chat_crm_auth import (
 )
 from ai_chat.core.ai_chat_crm_authorization import ROLE_PERMISSIONS, can
 
+def _assignment_arm(data, subject: str, now: int) -> tuple[int, int]:
+    """Resolve the internal owner/tenant for an advisor without manual entry."""
+    try:
+        link = data.ensure_advisor_arm_link(subject, now)
+        return int(link["arm_owner_id"]), int(link["arm_tenant_id"])
+    except AuthError:
+        raise
+    except Exception as exc:
+        raise AuthError(400, "پیوند داخلی مشاور قابل تکمیل نیست: " + str(exc)) from None
+
+
 _SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "Pragma": "no-cache",
@@ -226,7 +237,7 @@ def create_app(
         if request.url.path in ("/", "/login", "/advisors", "/activate", "/panel") or request.url.path.startswith("/panel"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
-                "img-src 'self' data: https://cdn.obizim.ir; script-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: blob: https://cdn.obizim.ir; script-src 'self' 'unsafe-inline'; "
                 "connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'"
             )
         elif request.url.path == "/sw.js" or request.url.path.startswith("/panel-assets/"):
@@ -787,13 +798,7 @@ form.onsubmit=async e=>{{
             if target is None or target.get("status") == "disabled" or not target.get("keycloak_subject") or target.get("created_by_subject") != context.subject:
                 raise AuthError(400, "advisor not found")
             data = _data()
-            _link = data.arm_link_for("advisor", target["keycloak_subject"])
-            arm_owner = _link["arm_owner_id"] if _link else None
-            if arm_owner is None:
-                raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است. ابتدا در مدیریت مشاور، پیوند ARM را تکمیل کنید.")
-            tenant = _link.get("arm_tenant_id")
-            if not tenant:
-                raise AuthError(400, "شناسه میزکار مشاور ثبت نشده است.")
+            arm_owner, tenant = _assignment_arm(data, target["keycloak_subject"], int(clock()))
             from ai_chat.core.ai_chat_store import ChatStore
             from core.central_customer import CentralCRM
             from ai_chat.core.ai_chat_crm import CRMError
@@ -835,20 +840,7 @@ form.onsubmit=async e=>{{
             if target is None or not target.get("keycloak_subject") or target.get("created_by_subject") != context.subject:
                 raise AuthError(400, "advisor not found")
             data = _data()
-            _link = data.arm_link_for("advisor", target["keycloak_subject"])
-            arm_owner = _link["arm_owner_id"] if _link else None
-            if arm_owner is None:
-                raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است. ابتدا در مدیریت مشاور، پیوند ARM را تکمیل کنید.")
-            arm_tenant = None
-            if body.get("advisor_tenant_id"):
-                try:
-                    arm_tenant = int(body.get("advisor_tenant_id"))
-                except (TypeError, ValueError):
-                    raise AuthError(400, "شناسه میزکار مشاور نامعتبر است") from None
-            if not arm_tenant:
-                arm_tenant = _link.get("arm_tenant_id")
-            if not arm_tenant or arm_tenant <= 0:
-                raise AuthError(400, "برای این مشاور شناسه میزکار (tenant) ثبت نشده است. در مدیریت مشاور، پیوند ARM را با شناسه میزکار تکمیل کنید.")
+            arm_owner, arm_tenant = _assignment_arm(data, target["keycloak_subject"], int(clock()))
             from ai_chat.core.ai_chat_store import ChatStore as _CS
             from core.central_customer import CentralCRM as _CC
             from ai_chat.core.ai_chat_crm import CRMError as _CE
@@ -884,12 +876,9 @@ form.onsubmit=async e=>{{
                 raise AuthError(403, "insufficient permission")
             body = await _manager_json(request)
             data = _data()
-            try:
-                arm_owner = int(body.get("owner_id") or 0)
-            except (TypeError, ValueError):
-                raise AuthError(400, "invalid owner_id") from None
-            if arm_owner <= 0:
-                raise AuthError(400, "owner_id is required")
+            arm_owner = data.central_visit_owner(visit_id)
+            if not arm_owner or arm_owner <= 0:
+                raise AuthError(400, "این بازدید به مشاور تخصیص نیافته است.")
             from ai_chat.core.ai_chat_store import ChatStore as _CS
             from core.central_customer import CentralCRM as _CC
             from ai_chat.core.ai_chat_crm import CRMError as _CE
@@ -908,8 +897,7 @@ form.onsubmit=async e=>{{
             body = await _manager_json(request)
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
-                result = _data().link_owner("advisor", current["keycloak_subject"], body.get("arm_owner_id"),
-                                            int(clock()), arm_tenant_id=body.get("arm_tenant_id"))
+                result = _data().ensure_advisor_arm_link(current["keycloak_subject"], int(clock()))
                 return {"ok": True, **result}
             except _DE as exc:
                 _raise_data(exc)
@@ -1185,6 +1173,10 @@ form.onsubmit=async e=>{{
                 "status": "pending_activation", "created_by_subject": context.subject,
                 "created_at": now, "updated_at": now})
             accounts.set_advisor_link(int(account["id"]), int(advisor["id"]), now)
+            try:
+                _data().ensure_advisor_arm_link(subject, now)
+            except Exception:
+                pass
             _service(request).audit("account_created", "success", subject=subject, username=username,
                 role=ROLE_ADVISOR, ip=_client_ip(request), detail={"advisor_id": advisor["id"]})
             sent = await _send_invite(request, advisor)
@@ -1291,6 +1283,9 @@ form.onsubmit=async e=>{{
                     "initial_username": current["username"], "initial_password": password}
 
     if panel == PANEL_ADVISOR:
+        from ai_chat.web.ai_chat_tour_routes import install_tour_routes
+        install_tour_routes(app, current_session, csrf_session)
+
         @app.get("/panel", include_in_schema=False)
         def advisor_panel_page(request: Request):
             try:
@@ -1406,6 +1401,7 @@ form.onsubmit=async e=>{{
                     "next_followup_at": int(body.get("next_followup_at") or 0),
                 }, int(clock()))
                 if kind == "visit":
+                    _record_visit_result_activity(context.subject, customer_ref, note.get("body") or "")
                     try:
                         from ai_chat.core.ai_chat_crm_reporter import notify_visit_result as _nvr2, flush_pending as _FP3
                         _nvr2(_eng, now=int(clock()), note_id=note["id"])
@@ -1496,6 +1492,18 @@ form.onsubmit=async e=>{{
                 raise AuthError(503, "Service unavailable")
             return _WR(_eng)
 
+        def _record_visit_result_activity(subject: str, customer_ref: str, body: str) -> None:
+            """Make an advisor's result visible in the manager customer timeline."""
+            try:
+                from ai_chat.core.ai_chat_store import ChatStore as _CS, CENTRAL_WORKSPACE as _WS
+                from ai_chat.core.ai_chat_crm import ChatCRM as _CRM
+                store = _CS(_adv_data().db_path())
+                with store.connect() as db:
+                    _CRM._activity(db, _WS, "advisor:" + str(subject), "visit_result_recorded",
+                                   customer=str(customer_ref or ""), body=str(body or ""))
+            except Exception:
+                pass
+
         @app.post("/api/advisor/notes")
         async def create_advisor_note(request: Request, context: SessionContext = Depends(csrf_session)):
             if not can(context, "cases.followup_assigned"):
@@ -1509,6 +1517,7 @@ form.onsubmit=async e=>{{
             except ValueError as exc:
                 raise AuthError(400, str(exc)) from None
             if note.get("kind") == "visit_result":
+                _record_visit_result_activity(context.subject, note.get("customer_ref") or "", note.get("body") or "")
                 try:
                     from ai_chat.core.ai_chat_crm_reporter import notify_visit_result as _nvr3, flush_pending as _FP4
                     _eng2 = getattr(repository, "engine", None)
@@ -1932,12 +1941,6 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         for _it in items:
             _subj = _it.get("keycloak_subject") or ""
             _it["bale_link"] = _plink(arepo.engine, panel="advisor", subject=_subj, now=now) if _subj else {"status": "pending", "bale_user_id": ""}
-            try:
-                _arm = _cc_data().arm_link_for("advisor", _subj) if _subj else None
-            except Exception:
-                _arm = None
-            _it["arm_owner_id"] = (_arm or {}).get("arm_owner_id")
-            _it["arm_tenant_id"] = (_arm or {}).get("arm_tenant_id")
         return {"items": items}
 
     @app.post("/api/superadmin/advisors")
@@ -1975,6 +1978,10 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             "status": "pending_activation", "created_by_subject": manager_subject,
             "created_at": now, "updated_at": now})
         accounts.set_advisor_link(int(account["id"]), int(advisor["id"]), now)
+        try:
+            _cc_data().ensure_advisor_arm_link(subject, now)
+        except Exception:
+            pass
         _event(request, context, "account_created",
                {"target_role": _RA, "username": username, "manager": manager_subject})
         sent = await _sa_send_invite(request, advisor)
@@ -2124,9 +2131,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
         data = _cc_data()
         try:
-            result = data.link_owner("advisor", current["keycloak_subject"],
-                                     body.get("arm_owner_id"), int(clock()),
-                                     arm_tenant_id=body.get("arm_tenant_id"))
+            result = data.ensure_advisor_arm_link(current["keycloak_subject"], int(clock()))
             return {"ok": True, **result}
         except _DE as exc:
             _cc_raise(exc)
@@ -2187,15 +2192,6 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         try:
             from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
             items = _AR(eng).list(q)
-            try:
-                _data = _cc_data()
-                for _it in items:
-                    _subj = _it.get("keycloak_subject") or ""
-                    _link = _data.arm_link_for("advisor", _subj) if _subj else None
-                    _it["arm_owner_id"] = (_link or {}).get("arm_owner_id")
-                    _it["arm_tenant_id"] = (_link or {}).get("arm_tenant_id")
-            except Exception:
-                pass
         except Exception:
             items = []
         return {"items": items, "accounts": _users(request, q, _RA)}
@@ -2876,20 +2872,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         body = await _body(request)
         adv = _sa_advisor(str(body.get("advisor_username") or ""))
         data = _cc_data()
-        _link = data.arm_link_for("advisor", adv["keycloak_subject"])
-        arm_owner = _link["arm_owner_id"] if _link else None
-        if arm_owner is None:
-            raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است. ابتدا در مدیریت مشاور، پیوند ARM را تکمیل کنید.")
-        arm_tenant = None
-        if body.get("advisor_tenant_id"):
-            try:
-                arm_tenant = int(body.get("advisor_tenant_id"))
-            except (TypeError, ValueError):
-                arm_tenant = None
-        if not arm_tenant:
-            arm_tenant = _link.get("arm_tenant_id")
-        if not arm_tenant or arm_tenant <= 0:
-            raise AuthError(400, "برای این مشاور شناسه میزکار (tenant) ثبت نشده است. در مدیریت مشاور، پیوند ARM را با شناسه میزکار تکمیل کنید.")
+        arm_owner, arm_tenant = _assignment_arm(data, adv["keycloak_subject"], int(clock()))
         from ai_chat.core.ai_chat_store import ChatStore as _CS
         from core.central_customer import CentralCRM as _CC
         from ai_chat.core.ai_chat_crm import CRMError as _CE
@@ -2935,13 +2918,7 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         body = await _body(request)
         adv = _sa_advisor(str(body.get("advisor_username") or ""))
         data = _cc_data()
-        _link = data.arm_link_for("advisor", adv["keycloak_subject"])
-        arm_owner = _link["arm_owner_id"] if _link else None
-        if arm_owner is None:
-            raise AuthError(400, "برای این مشاور پیوند ARM ثبت نشده است. ابتدا در مدیریت مشاور، پیوند ARM را تکمیل کنید.")
-        arm_tenant = _link.get("arm_tenant_id")
-        if not arm_tenant or arm_tenant <= 0:
-            raise AuthError(400, "برای این مشاور شناسه میزکار (tenant) ثبت نشده است. در مدیریت مشاور، پیوند ARM را با شناسه میزکار تکمیل کنید.")
+        arm_owner, arm_tenant = _assignment_arm(data, adv["keycloak_subject"], int(clock()))
         from ai_chat.core.ai_chat_store import ChatStore as _CS
         from core.central_customer import CentralCRM as _CC
         from ai_chat.core.ai_chat_crm import CRMError as _CE
@@ -3012,13 +2989,10 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
         if not _can(context, "cases.followup"):
             raise AuthError(403, "insufficient permission")
         body = await _body(request)
-        try:
-            owner_id = int(body.get("owner_id") or 0)
-        except (TypeError, ValueError):
-            owner_id = 0
-        if owner_id <= 0:
-            raise AuthError(400, "این بازدید به مشاور تخصیص نیافته است.")
         data = _cc_data()
+        owner_id = data.central_visit_owner(visit_id)
+        if not owner_id or owner_id <= 0:
+            raise AuthError(400, "این بازدید به مشاور تخصیص نیافته است.")
         from ai_chat.core.ai_chat_store import ChatStore as _CS
         from core.central_customer import CentralCRM as _CC
         from ai_chat.core.ai_chat_crm import CRMError as _CE
@@ -3056,16 +3030,13 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             raise AuthError(400, str(exc)) from None
         completed = None
         try:
-            owner_id = int(body.get("owner_id") or 0)
-        except (TypeError, ValueError):
-            owner_id = 0
-        if owner_id > 0:
-            try:
+            owner_id = _cc_data().central_visit_owner(visit_id)
+            if owner_id and owner_id > 0:
                 from ai_chat.core.ai_chat_store import ChatStore as _CS
                 from core.central_customer import CentralCRM as _CC
                 completed = _CC(_CS(_cc_data().db_path())).complete_visit(visit_id, owner_id)
-            except Exception:
-                completed = None
+        except Exception:
+            completed = None
         if completed is None:
             # Current CRM visit tables restrict status to pending_assignment/assigned;
             # the recorded visit_result note is the authoritative completion record.

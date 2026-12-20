@@ -176,6 +176,7 @@ const PAGES=[
  ['sales','فایل‌های فروش','lucide:house','عملیات'],
  ['visits','بازدیدها','lucide:calendar-range','عملیات'],
  ['properties','فایل‌های ملکی','lucide:building-2','عملیات'],
+ ['tour-demo','تور مجازی ۳۶۰ (دمو)','lucide:eye','عملیات'],
  ['tasks','پیگیری‌ها و وظایف','lucide:check-square','عملیات'],
  ['managers','مدیران','lucide:user-cog','مدیریت سازمان'],
  ['advisors','مشاوران','lucide:user-check','مدیریت سازمان'],
@@ -630,7 +631,7 @@ async function loadVisits(){
   });
   if(!items.length){ $('visBody').innerHTML=emptyBlock('بازدیدی با این فیلتر یافت نشد'); return; }
   $('visBody').innerHTML=`<div class="note" style="margin-bottom:10px">${fa(items.length)} بازدید از ${fa(_visits.length)} بازدید</div><div class="cards-grid">${items.map(v=>`<div class="rec-card" id="visit-${esc(v.visit_id)}"><div class="visit-card">${v.property_image?`<img class="visit-thumb" src="${esc(v.property_image)}" alt="${esc(v.property_title)}" loading="lazy">`:`<div class="visit-thumb img-fallback"><iconify-icon icon="lucide:building-2" style="font-size:26px"></iconify-icon></div>`}<div class="visit-main"><div class="rec-top"><div><div class="rec-title">${esc(v.property_title)}</div><div class="rec-sub">کد فایل ${esc(v.property_code)} · ${esc(v.property_area)} · ${esc(v.property_price_text)}</div></div><div class="chips">${badge(v.status_fa,v.status==='completed'||v.status==='done'?'b-s':v.status==='assigned'?'b-low':'b-p')}${v.result_fa!=='نتیجه ثبت نشده'?badge(v.result_fa,'b-s'):badge('نتیجه ثبت نشده','b-muted')}</div></div><div class="rec-lines" style="margin-top:8px"><div class="rec-line"><b>مشتری</b><span>${esc(v.customer_label)}${v.phone?` · <span dir="ltr">${esc(v.phone)}</span>`:''} ${badge(v.visit_code,'b-muted')}</span></div><div class="rec-line"><b>زمان درخواست</b><span>${dtFa(v.requested_at)}</span></div><div class="rec-line"><b>زمان هماهنگ‌شده</b><span>${v.scheduled_at?dtFa(v.scheduled_at)+(v.schedule_note?' · '+esc(v.schedule_note):''):'<span style="color:#A1A1AA">هنوز زمانی ثبت نشده است</span>'}</span></div><div class="rec-line"><b>مسئول</b><span>${esc(v.owner_label)}</span></div>${v.result_body?`<div class="rec-line"><b>نتیجه بازدید</b><span>${esc(v.result_body)}</span></div>`:''}${v.next_followup_at?`<div class="rec-line"><b>پیگیری بعدی</b><span>${dtFa(v.next_followup_at)}</span></div>`:''}</div>
-      <div class="rec-foot" style="margin-top:8px">${v.assignable?`<button class="btn small" type="button" onclick="openVisitAssign('${esc(v.visit_id)}')">تخصیص به مشاور</button>`:''}${!v.assignable&&v.status==='assigned'?`<button class="btn small ghost" type="button" onclick="openVisitAssign('${esc(v.visit_id)}')">تغییر مسئول</button>`:''}<button class="btn small ghost" type="button" onclick="openVisitResult('${esc(v.visit_id)}','${esc(v.customer_id)}',${v.owner_id?Number(v.owner_id):0})">ثبت نتیجه بازدید</button><button class="btn small ghost" type="button" onclick="openFollowupModal('${esc(v.customer_id)}')">پیگیری بعدی</button><button class="btn small ghost" type="button" onclick="openVisitSchedule('${esc(v.visit_id)}')">تعیین زمان</button><button class="btn small ghost" type="button" onclick="openCustomer('${esc(v.customer_id)}')">پروفایل مشتری</button></div></div></div></div>`).join('')}</div>`;
+      <div class="rec-foot" style="margin-top:8px">${v.assignable?`<button class="btn small" type="button" onclick="openVisitAssign('${esc(v.visit_id)}')">تخصیص به مشاور</button>`:''}${!v.assignable&&v.status==='assigned'?`<button class="btn small ghost" type="button" onclick="openVisitAssign('${esc(v.visit_id)}')">تغییر مسئول</button>`:''}<button class="btn small ghost" type="button" onclick="openVisitResult('${esc(v.visit_id)}','${esc(v.customer_id)}')">ثبت نتیجه بازدید</button><button class="btn small ghost" type="button" onclick="openFollowupModal('${esc(v.customer_id)}')">پیگیری بعدی</button><button class="btn small ghost" type="button" onclick="openVisitSchedule('${esc(v.visit_id)}')">تعیین زمان</button><button class="btn small ghost" type="button" onclick="openCustomer('${esc(v.customer_id)}')">پروفایل مشتری</button></div></div></div></div>`).join('')}</div>`;
   if(state.params.highlight){ const el=$('visit-'+state.params.highlight); if(el) el.classList.add('highlight'); }
 }
 LOADERS.visits=loadVisits;
@@ -641,7 +642,7 @@ window.openVisitAssign=async vid=>{
   const list=await ensureAdvisors(true);
   if(!list.length){ $('modalBody').innerHTML=stateBlock('empty','مشاور فعالی ثبت نشده است','ابتدا از بخش «مشاوران» حساب مشاور بسازید.')+`<div class="row"><button class="btn small ghost" type="button" onclick="closeModal()">بستن</button></div>`; return; }
   const opts=`<select id="visAdvisor"><option value="">انتخاب مشاور…</option>${list.filter(a=>a.status!=='disabled').map(a=>`<option value="${esc(a.username)}">${esc(a.name)}</option>`).join('')}</select>`;
-  openModal('تخصیص بازدید به مشاور',`<label for="visAdvisor">مشاور مسئول</label>${opts}<div class="row"><button class="btn small" type="button" onclick="submitVisitAssign('${esc(vid)}')">ثبت تخصیص</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">شناسه میزکار (tenant) و پیوند ARM از تنظیمات مشاور خوانده می‌شود؛ نیازی به ورود دستی نیست. تخصیص از سرویس مرکزی CRM انجام می‌شود و به مشاور اطلاع داده می‌شود.</p>`);
+  openModal('تخصیص بازدید به مشاور',`<label for="visAdvisor">مشاور مسئول</label>${opts}<div class="row"><button class="btn small" type="button" onclick="submitVisitAssign('${esc(vid)}')">ثبت تخصیص</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">فهرست مشاوران را انتخاب کنید؛ شناسههای داخلی لازم توسط سامانه بهصورت خودکار تکمیل میشود.</p>`);
 };
 window.submitVisitAssign=async vid=>{
   const u=($('visAdvisor')||{}).value||'';
@@ -677,13 +678,13 @@ window.submitFollowupModal=async cid=>{
   const {r,d}=await api('/api/superadmin/notes',{method:'POST',body:JSON.stringify({customer_id:cid,kind,body,next_followup_at:nxt})});
   if(r.ok){ toast('پیگیری ثبت شد.'); closeModal(); if(state.page==='visits') loadVisits(); } else toast(errText(d,r),true);
 };
-window.openVisitResult=(vid,cid,ownerId)=>{
-  openModal('ثبت نتیجه بازدید',`<label for="vrBody">نتیجه بازدید</label><textarea id="vrBody" placeholder="مثلاً: بازدید انجام شد، مشتری پسندید و نیاز به مذاکره دارد…"></textarea><label for="vrNext">پیگیری بعدی (اختیاری)</label><input id="vrNext" type="datetime-local" dir="ltr"><div class="row"><button class="btn small" type="button" onclick="submitVisitResult('${esc(vid)}','${esc(cid)}',${Number(ownerId)||0})">ثبت نتیجه</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">نتایج در بخش پیگیری‌ها و تایم‌لاین مشتری ثبت می‌شود.</p>`);
+window.openVisitResult=(vid,cid)=>{
+  openModal('ثبت نتیجه بازدید',`<label for="vrBody">نتیجه بازدید</label><textarea id="vrBody" placeholder="مثلاً: بازدید انجام شد، مشتری پسندید و نیاز به مذاکره دارد…"></textarea><label for="vrNext">پیگیری بعدی (اختیاری)</label><input id="vrNext" type="datetime-local" dir="ltr"><div class="row"><button class="btn small" type="button" onclick="submitVisitResult('${esc(vid)}','${esc(cid)}')">ثبت نتیجه</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">نتایج در بخش پیگیری‌ها و تایم‌لاین مشتری ثبت می‌شود.</p>`);
 };
-window.submitVisitResult=async (vid,cid,ownerId)=>{
+window.submitVisitResult=async (vid,cid)=>{
   const body=(($('vrBody')||{}).value||'').trim(); const ndt=($('vrNext')||{}).value||''; if(!body){ toast('نتیجه بازدید را وارد کنید.',true); return; }
   let nxt=0; if(ndt){ const t=Date.parse(ndt); if(isNaN(t)){ toast('زمان پیگیری بعدی نامعتبر است.',true); return; } nxt=Math.floor(t/1000); }
-  const {r,d}=await api('/api/superadmin/visits/'+encodeURIComponent(vid)+'/result',{method:'POST',body:JSON.stringify({visit_id:vid,customer_id:cid,body,next_followup_at:nxt,owner_id:ownerId||0})});
+  const {r,d}=await api('/api/superadmin/visits/'+encodeURIComponent(vid)+'/result',{method:'POST',body:JSON.stringify({visit_id:vid,customer_id:cid,body,next_followup_at:nxt})});
   if(r.ok){ toast('نتیجه بازدید ثبت شد.'); closeModal(); loadVisits(); } else toast(errText(d,r),true);
 };
 
@@ -730,7 +731,7 @@ window.openSaleAssign=async sid=>{
   const list=await ensureAdvisors(true);
   if(!list.length){ $('modalBody').innerHTML=stateBlock('empty','مشاور فعالی ثبت نشده است','ابتدا از بخش «مشاوران» حساب مشاور بسازید.')+`<div class="row"><button class="btn small ghost" type="button" onclick="closeModal()">بستن</button></div>`; return; }
   const opts=`<select id="saleAdvisor"><option value="">انتخاب مشاور…</option>${list.filter(a=>a.status!=='disabled').map(a=>`<option value="${esc(a.username)}">${esc(a.name)}</option>`).join('')}</select>`;
-  openModal('تخصیص فایل فروش به مشاور',`<label for="saleAdvisor">مشاور مسئول</label>${opts}<div class="row"><button class="btn small" type="button" onclick="submitSaleAssign('${esc(sid)}')">ثبت تخصیص</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">شناسه میزکار (tenant) و پیوند ARM از تنظیمات مشاور خوانده می‌شود. پس از تخصیص، پرونده فروش برای مشاور ارسال می‌شود.</p>`);
+  openModal('تخصیص فایل فروش به مشاور',`<label for="saleAdvisor">مشاور مسئول</label>${opts}<div class="row"><button class="btn small" type="button" onclick="submitSaleAssign('${esc(sid)}')">ثبت تخصیص</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">فهرست مشاوران را انتخاب کنید؛ شناسههای داخلی لازم توسط سامانه بهصورت خودکار تکمیل میشود.</p>`);
 };
 window.submitSaleAssign=async sid=>{
   const u=($('saleAdvisor')||{}).value||'';
@@ -929,7 +930,7 @@ async function loadAdvisors(){
   _advisors=items;
   state.managers=(am.r.ok&&am.d.items)?am.d.items:[];
   const sel=$('advManager'); if(sel){ const cur=sel.value; sel.innerHTML='<option value="">مدیر مسئول (پیش‌فرض: خودم)</option>'+state.managers.map(m=>`<option value="${esc(m.subject)}">${esc(m.name)}</option>`).join(''); sel.value=cur; }
-  $('listAdvisors').innerHTML=items.length?`<div class="table-wrap"><table class="data-table advisors-table"><thead><tr><th>مشاور</th><th>نام کاربری</th><th>موبایل</th><th>وضعیت</th><th>اتصال بله</th><th>پیوند ARM</th><th>عملیات</th></tr></thead><tbody>${items.map(a=>`<tr><td><div class="cell-main">${esc(((a.first_name||'')+' '+(a.last_name||'')).trim()||a.username)}</div></td><td dir="ltr">${esc(a.username||'')}</td><td dir="ltr">${esc(a.mobile||'—')}</td><td>${badge(statusFa(a.status),a.status==='active'?'b-s':a.status==='disabled'?'b-f':'b-p')}</td><td>${badge(statusFa((a.bale_link||{}).status||a.invite_delivery_status||'not_sent'),(a.bale_link||{}).status==='confirmed'?'b-s':'b-p')}</td><td>${a.arm_owner_id?badge('مالک '+fa(a.arm_owner_id)+(a.arm_tenant_id?' · میزکار '+fa(a.arm_tenant_id):''),'b-low'):badge('ثبت نشده','b-muted')}</td><td><div class="row-actions"><button class="btn small ghost" type="button" onclick="openAdvisorEdit(${Number(a.id)})">ویرایش</button><button class="btn small ghost" type="button" onclick="openAdvisorArm(${Number(a.id)})">پیوند ARM</button><button class="btn small ghost" type="button" onclick="saAdvAct(${Number(a.id)},'status',{enabled:${a.status==='disabled'?'true':'false'}})">${a.status==='disabled'?'فعال‌سازی':'غیرفعال‌سازی'}</button><button class="btn small ghost" type="button" onclick="saAdvAct(${Number(a.id)},'resend-invite',{})">ارسال مجدد دعوت</button><button class="btn small ghost" type="button" onclick="saAdvAct(${Number(a.id)},'password-reset',{})">بازیابی رمز</button><button class="btn small ghost" type="button" onclick="saCopyBale(${Number(a.id)})">لینک اتصال بله</button><button class="btn small ghost" type="button" onclick="saAdvRevokeBale(${Number(a.id)})">لغو اتصال بله</button><button class="btn small ghost" type="button" onclick="saAdvRevokeSessions(${Number(a.id)})">لغو نشست‌ها</button></div></td></tr>`).join('')}</tbody></table></div>`:emptyBlock('مشاور ثبت‌شده‌ای در CRM نیست');
+  $('listAdvisors').innerHTML=items.length?`<div class="table-wrap"><table class="data-table advisors-table"><thead><tr><th>مشاور</th><th>نام کاربری</th><th>موبایل</th><th>وضعیت</th><th>اتصال بله</th><th>عملیات</th></tr></thead><tbody>${items.map(a=>`<tr><td><div class="cell-main">${esc(((a.first_name||'')+' '+(a.last_name||'')).trim()||a.username)}</div></td><td dir="ltr">${esc(a.username||'')}</td><td dir="ltr">${esc(a.mobile||'—')}</td><td>${badge(statusFa(a.status),a.status==='active'?'b-s':a.status==='disabled'?'b-f':'b-p')}</td><td>${badge(statusFa((a.bale_link||{}).status||a.invite_delivery_status||'not_sent'),(a.bale_link||{}).status==='confirmed'?'b-s':'b-p')}</td><td><div class="row-actions"><button class="btn small ghost" type="button" onclick="openAdvisorEdit(${Number(a.id)})">ویرایش</button><button class="btn small ghost" type="button" onclick="saAdvAct(${Number(a.id)},'status',{enabled:${a.status==='disabled'?'true':'false'}})">${a.status==='disabled'?'فعال‌سازی':'غیرفعال‌سازی'}</button><button class="btn small ghost" type="button" onclick="saAdvAct(${Number(a.id)},'resend-invite',{})">ارسال مجدد دعوت</button><button class="btn small ghost" type="button" onclick="saAdvAct(${Number(a.id)},'password-reset',{})">بازیابی رمز</button><button class="btn small ghost" type="button" onclick="saCopyBale(${Number(a.id)})">لینک اتصال بله</button><button class="btn small ghost" type="button" onclick="saAdvRevokeBale(${Number(a.id)})">لغو اتصال بله</button><button class="btn small ghost" type="button" onclick="saAdvRevokeSessions(${Number(a.id)})">لغو نشست‌ها</button></div></td></tr>`).join('')}</tbody></table></div>`:emptyBlock('مشاور ثبت‌شده‌ای در CRM نیست');
   $('listAdvisorsKc').innerHTML=kc.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>حساب سامانه</th><th>وضعیت</th><th>نقش‌ها</th></tr></thead><tbody>${kc.map(u=>`<tr><td class="cell-main" dir="ltr">${esc(u.username||'')}</td><td>${boolBadge(u.enabled)}</td><td>${(u.roles||[]).map(x=>badge(ROLE_FA[x]||x,'b-muted')).join(' ')}</td></tr>`).join('')}</tbody></table></div>`:emptyBlock('کاربر مشاوری در سامانه نیست');
 }
 LOADERS.advisors=loadAdvisors;
@@ -978,23 +979,6 @@ window.saveAdvisorEdit=async function(id){
   const {r,d}=await api('/api/superadmin/advisors/'+Number(id),{method:'PUT',body:JSON.stringify(body)});
   if(!r.ok){ toast(errText(d,r),true); return; }
   toast('اطلاعات مشاور ذخیره شد.'); closeModal(); loadAdvisors();
-};
-window.openAdvisorArm=function(id){
-  const a=_advisors.find(x=>Number(x.id)===Number(id)); if(!a){ toast('مشاور پیدا نشد.',true); return; }
-  openModal('پیوند ARM مشاور',`<p class="note" style="margin:0 0 10px">برای تخصیص بازدید و مشتری در CRM مرکزی، شناسه مالک ARM و شناسه میزکار (tenant) این مشاور لازم است.</p>
-    <label for="armOwner">شناسه مالک ARM</label><input id="armOwner" type="number" dir="ltr" inputmode="numeric" value="${a.arm_owner_id?Number(a.arm_owner_id):''}" placeholder="مثلاً 501">
-    <label for="armTenant">شناسه میزکار / tenant (اختیاری)</label><input id="armTenant" type="number" dir="ltr" inputmode="numeric" value="${a.arm_tenant_id?Number(a.arm_tenant_id):''}" placeholder="مثلاً 77">
-    <div class="row"><button class="btn small" type="button" onclick="saveAdvisorArm(${Number(id)})">ذخیره پیوند</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div>`);
-};
-window.saveAdvisorArm=async function(id){
-  const owner=Number((($('armOwner')||{}).value||'').trim());
-  const tenantRaw=(($('armTenant')||{}).value||'').trim();
-  if(!owner||!isFinite(owner)||owner<=0){ toast('شناسه مالک ARM را درست وارد کنید.',true); return; }
-  let tenant=null;
-  if(tenantRaw){ tenant=Number(tenantRaw); if(!isFinite(tenant)||tenant<=0){ toast('شناسه میزکار نامعتبر است.',true); return; } }
-  const {r,d}=await api('/api/superadmin/advisors/'+Number(id)+'/link-owner',{method:'POST',body:JSON.stringify({arm_owner_id:owner,arm_tenant_id:tenant})});
-  if(!r.ok){ toast(errText(d,r),true); return; }
-  toast('پیوند ARM مشاور ذخیره شد.'); closeModal(); loadAdvisors();
 };
 window.createAdvisor=async()=>{
   const body={first_name:(($('advFirst')||{}).value||'').trim(),last_name:(($('advLast')||{}).value||'').trim(),mobile:(($('advMobile')||{}).value||'').trim(),username:(($('advUsername')||{}).value||'').trim().toLowerCase(),manager_subject:(($('advManager')||{}).value||'')};
@@ -1266,6 +1250,36 @@ async function loadStats(){
   $('listStats').innerHTML=h||emptyBlock('داده‌ای ثبت نشده است');
 }
 LOADERS.stats=loadStats;
+
+/* ---------- virtual tour demo (Photo Sphere Viewer, self-hosted) ---------- */
+let _tourDemoPromise=null;
+function loadTourDemoAssets(){
+  if(window.TourDemo) return Promise.resolve();
+  if(_tourDemoPromise) return _tourDemoPromise;
+  const base='/panel-assets/superadmin/tour-demo/';
+  _tourDemoPromise=new Promise((resolve,reject)=>{
+    const pv=document.createElement('link'); pv.rel='stylesheet'; pv.href=base+'vendor/psv.bundle.css?v=1'; document.head.appendChild(pv);
+    const css=document.createElement('link'); css.rel='stylesheet'; css.href=base+'tour-demo.css?v=3'; document.head.appendChild(css);
+    const core=document.createElement('script'); core.src=base+'vendor/psv.bundle.min.js?v=1';
+    core.onload=()=>{
+      const app=document.createElement('script'); app.src=base+'tour-demo.js?v=3';
+      app.onload=()=>resolve(); app.onerror=()=>{ _tourDemoPromise=null; reject(new Error('tour-demo.js')); };
+      document.head.appendChild(app);
+    };
+    core.onerror=()=>{ _tourDemoPromise=null; reject(new Error('psv.bundle.min.js')); };
+    document.head.appendChild(core);
+  });
+  return _tourDemoPromise;
+}
+async function loadTourDemo(){
+  const root=$('tourDemoRoot'); if(!root) return;
+  if(root.dataset.tdMounted==='1') return;
+  root.innerHTML=loadingBlock('در حال آماده‌سازی دموی تور ۳۶۰…');
+  await loadTourDemoAssets();
+  root.innerHTML='';
+  window.TourDemo.mount(root);
+}
+LOADERS['tour-demo']=loadTourDemo;
 
 /* ---------- init ---------- */
 renderNav();

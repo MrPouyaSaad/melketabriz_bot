@@ -1,6 +1,7 @@
-<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<!doctype html><html lang="fa" dir="rtl" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#09090B">
+<script>(function(){try{var t=localStorage.getItem("advisor24-panel-theme-v1");if(t!=="light")t="dark";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="light"?"#F2F4F8":"#09090B");}catch(e){}})();</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="مشاور24">
@@ -8,7 +9,7 @@
 <link rel="icon" href="/panel-assets/advisor/icons/favicon-32.png" sizes="32x32">
 <link rel="manifest" href="/panel-assets/advisor/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/panel-assets/advisor/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/panel-assets/advisor/panel.css?v=5">
+<link rel="stylesheet" href="/panel-assets/advisor/panel.css?v=6">
 <link rel="stylesheet" href="/panel-assets/panel-feedback.css?v=1">
 </head><body>
 <div class="layout">
@@ -34,6 +35,7 @@
   </div>
   <div class="topbar-end">
    <span class="date-pill"><iconify-icon icon="lucide:calendar"></iconify-icon><span id="todayLabel"></span></span>
+   <button class="icon-btn theme-btn" id="themeBtn" type="button" aria-label="تغییر به تم روشن" title="تغییر به تم روشن"><iconify-icon icon="lucide:sun"></iconify-icon></button>
    <button class="icon-btn bell-btn" id="notifBtn" aria-label="اعلان‌ها"><iconify-icon icon="lucide:bell"></iconify-icon><span class="notif-dot" id="notifDot" hidden></span></button>
    <button class="icon-btn" id="menuBtn" aria-label="همه بخش‌ها"><iconify-icon icon="lucide:layout-grid"></iconify-icon></button>
   </div>
@@ -135,6 +137,9 @@
  <section class="page" id="page-profile">
   <div class="page-head"><h1>پروفایل من</h1><p class="page-sub">اطلاعات حساب شما.</p></div>
   <div id="profileBody" class="stack"></div>
+  <div class="info-list" style="margin-top:12px">
+   <div class="info-row"><span class="k">تم نمایش</span><span class="v"><button class="theme-toggle" id="themeToggle" type="button" role="switch" aria-checked="false" aria-label="تغییر تم"><span class="tt-track" aria-hidden="true"><span class="tt-thumb"></span></span><span id="themeToggleLabel">تم تاریک</span></button></span></div>
+  </div>
   <div class="row" style="margin-top:14px"><button class="btn danger" id="logoutBtn" type="button"><iconify-icon icon="lucide:log-out"></iconify-icon> خروج از حساب</button></div>
  </section>
 
@@ -154,7 +159,7 @@
  </div>
 </div>
 <div class="toast" id="toast"></div>
-<script src="/panel-assets/lucide-icons.js?v=1"></script>
+<script src="/panel-assets/lucide-icons.js?v=2"></script>
 <script src="/panel-assets/panel-feedback.js?v=3"></script>
-<script src="/panel-assets/advisor/panel.js?v=5"></script>
+<script src="/panel-assets/advisor/panel.js?v=6"></script>
 </body></html>

@@ -6,6 +6,7 @@ auth endpoint, then walks every advisor page at phone widths with Playwright,
 screenshots each page and reports horizontal overflow / clipped controls.
 """
 import os
+import re
 import secrets
 import sys
 import threading
@@ -58,7 +59,7 @@ def seed(tmp):
         username="advisor1", password="AdvisorPass123!", role="AI_CHAT_CRM_ADVISOR", now=1700000000)
     subject = subject_for(int(account["id"]))
     AdvisorRepository(engine).create({
-        "first_name": "-imported", "last_name": "", "mobile": "09120000000",
+        "first_name": "رضا", "last_name": "محمدی", "mobile": "09120000000",
         "username": "advisor1", "keycloak_subject": subject, "status": "active",
         "created_by_subject": subject, "created_at": 1700000000, "updated_at": 1700000000,
     })
@@ -334,7 +335,101 @@ def main():
                         menu_items = page.evaluate("() => document.querySelectorAll('#menuSheet .menu-item').length")
                         check(f"{width}px menu sheet lists all sections", menu_items == len(PAGES), str(menu_items))
                         page.keyboard.press('Escape')
+                        page.wait_for_timeout(150)
+                        # Jalali date-time picker inside the visit-result modal
+                        page.evaluate("window.go('dashboard')")
+                        page.wait_for_selector('#dashPriority .btn.primary')
+                        page.click('#dashPriority .btn.primary')
+                        page.wait_for_selector('#modal:not([hidden]) #visitResultForm')
+                        native_dates = page.evaluate("() => document.querySelectorAll('#modal input[type=datetime-local], #modal input[type=date]').length")
+                        check(f"{width}px no native Gregorian date inputs in modal", native_dates == 0, str(native_dates))
+                        page.click('#visitResultForm [data-jp-toggle]')
+                        page.wait_for_selector('#visitResultForm [data-jp-panel]:not([hidden])')
+                        page.wait_for_timeout(200)
+                        jp = page.evaluate("""() => {
+                          const p = document.querySelector('#visitResultForm [data-jp-panel]');
+                          return {title: p.querySelector('.jp-title')?.textContent || '',
+                                  text: p.textContent || '',
+                                  days: p.querySelectorAll('[data-jp-day]').length,
+                                  weekdays: [...p.querySelectorAll('.jp-week span')].map(x => x.textContent),
+                                  hours: p.querySelectorAll('[data-jp-hour] option').length,
+                                  mins: p.querySelectorAll('[data-jp-min] option').length,
+                                  overflow: p.scrollWidth - p.clientWidth};
+                        }""")
+                        check(f"{width}px jalali picker shows Persian month and year",
+                              any(m in jp['title'] for m in ('فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'))
+                              and '۱۴۰' in jp['title'], jp['title'])
+                        check(f"{width}px jalali picker uses Persian digits only",
+                              not re.search(r'[0-9]', jp['text']), jp['text'][:80])
+                        check(f"{width}px jalali picker grid valid",
+                              29 <= jp['days'] <= 31 and jp['weekdays'] == ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج']
+                              and jp['hours'] == 24 and jp['mins'] == 12 and jp['overflow'] <= 1,
+                              str({k: jp[k] for k in ('days', 'weekdays', 'hours', 'mins', 'overflow')}))
+                        page.screenshot(path=str(OUT / f"{width}-jalali-picker.png"), full_page=False)
+                        page.click('#visitResultForm [data-jp-day="15"]')
+                        page.select_option('#visitResultForm [data-jp-hour]', '10')
+                        page.select_option('#visitResultForm [data-jp-min]', '30')
+                        page.click('#visitResultForm [data-jp-ok]')
+                        picked = page.evaluate("""() => ({
+                          value: Number(document.getElementById('vrNext').value || 0),
+                          text: document.querySelector('#visitResultForm [data-jp-text]')?.textContent || '',
+                          panelHidden: document.querySelector('#visitResultForm [data-jp-panel]').hidden,
+                          hasValue: document.querySelector('#visitResultForm [data-jp]').classList.contains('has-value')})""")
+                        check(f"{width}px jalali picker commits a timestamp",
+                              picked['value'] > 1_700_000_000 and picked['panelHidden'] and picked['hasValue']
+                              and '۱۵' in picked['text'] and '۱۰:۳۰' in picked['text'] and not re.search(r'[0-9]', picked['text']),
+                              str(picked))
+                        page.keyboard.press('Escape')
+                        page.wait_for_selector('#modal[hidden]', state='attached')
+                        today_label = page.evaluate("() => document.getElementById('todayLabel')?.textContent || ''")
+                        check(f"{width}px header date is Jalali",
+                              '۱۴۰' in today_label and not re.search(r'[0-9]', today_label), today_label)
                     check(f"{width}px no JS errors", not errors, str(errors[:2]))
+                    # Light theme
+                    page.evaluate("window.go('dashboard')")
+                    page.wait_for_timeout(300)
+                    page.click('#themeBtn')
+                    page.wait_for_timeout(250)
+                    light = page.evaluate("""() => {
+                      const cs = getComputedStyle(document.body);
+                      const hero = document.querySelector('.hero-hi');
+                      return {theme: document.documentElement.dataset.theme,
+                              bg: cs.backgroundColor,
+                              fg: hero ? getComputedStyle(hero).color : cs.color,
+                              meta: document.querySelector('meta[name=theme-color]')?.content || '',
+                              scheme: document.documentElement.style.colorScheme};
+                    }""")
+                    def _rgb(v):
+                        nums = [int(x) for x in re.findall(r'\d+', v)[:3]]
+                        return nums or [0, 0, 0]
+                    bg, fg = _rgb(light['bg']), _rgb(light['fg'])
+                    check(f"{width}px light theme applied",
+                          light['theme'] == 'light' and min(bg) >= 200 and sum(fg) <= 260
+                          and light['meta'] == '#F2F4F8' and light['scheme'] == 'light', str(light))
+                    page.screenshot(path=str(OUT / f"{width}-light-dashboard.png"), full_page=False)
+                    for key in ["sales", "visits", "customers", "tasks", "report", "profile"]:
+                        page.evaluate("k => window.go(k)", key)
+                        page.wait_for_timeout(450)
+                        if width == 390:
+                            page.screenshot(path=str(OUT / f"{width}-light-{key}.png"), full_page=False)
+                        res = page.evaluate(OVERFLOW_JS)
+                        check(f"{width}px light {key} no page overflow", res["docOverflow"] <= 0,
+                              f"overflow={res['docOverflow']} offenders={res['offenders'][:3]}")
+                    profile_switch = page.evaluate("""() => {
+                      const t = document.getElementById('themeToggle');
+                      return t ? {checked: t.getAttribute('aria-checked'), label: document.getElementById('themeToggleLabel')?.textContent || ''} : null;
+                    }""")
+                    check(f"{width}px profile theme switch reflects light theme",
+                          bool(profile_switch) and profile_switch['checked'] == 'true' and profile_switch['label'] == 'تم روشن',
+                          str(profile_switch))
+                    page.reload(wait_until="networkidle")
+                    page.wait_for_selector("#bottomNav button")
+                    persisted = page.evaluate("() => document.documentElement.dataset.theme")
+                    check(f"{width}px light theme persists after reload", persisted == 'light', persisted)
+                    page.click('#themeBtn')
+                    page.wait_for_timeout(200)
+                    back = page.evaluate("() => document.documentElement.dataset.theme")
+                    check(f"{width}px theme toggles back to dark", back == 'dark', back)
                     ctx.close()
             finally:
                 browser.close()

@@ -9,11 +9,61 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const FA_DIGITS='۰۱۲۳۴۵۶۷۸۹',AR_DIGITS='٠١٢٣٤٥٦٧٨٩';
 const toAscii=v=>String(v??'').replace(/[۰-۹٠-٩]/g,d=>{let i=FA_DIGITS.indexOf(d);if(i<0)i=AR_DIGITS.indexOf(d);return String(i)});
 const norm=v=>toAscii(v).toLowerCase();
-const dtFa=ts=>{if(!ts)return'—';try{return new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(ts*1000))}catch(e){return'—'}};
-const dateFa=ts=>{if(!ts)return'—';try{return new Intl.DateTimeFormat('fa-IR',{day:'numeric',month:'long'}).format(new Date(ts*1000))}catch(e){return'—'}};
-const timeFa=ts=>{if(!ts)return'';try{return new Intl.DateTimeFormat('fa-IR',{hour:'2-digit',minute:'2-digit'}).format(new Date(ts*1000))}catch(e){return''}};
+/* ---------- Jalali (Shamsi) calendar ---------- */
+const J_MONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+const J_WEEKDAYS=['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه'];
+const J_WEEKDAYS_SHORT=['ش','ی','د','س','چ','پ','ج'];
+let _jFmt=null;
+try{_jFmt=new Intl.DateTimeFormat('en-u-ca-persian',{year:'numeric',month:'numeric',day:'numeric'})}catch(e){}
+const faDigits=v=>String(v).replace(/[0-9]/g,d=>FA_DIGITS[Number(d)]);
+const pad2=n=>(n<10?'0':'')+n;
+function g2jMath(gy,gm,gd){
+ const gdm=[0,31,59,90,120,151,181,212,243,273,304,334];
+ let jy=(gy<=1600)?0:979;gy-=(gy<=1600)?621:1600;
+ const gy2=(gm>2)?(gy+1):gy;
+ let days=(365*gy)+Math.floor((gy2+3)/4)-Math.floor((gy2+99)/100)+Math.floor((gy2+399)/400)-80+gd+gdm[gm-1];
+ jy+=33*Math.floor(days/12053);days%=12053;
+ jy+=4*Math.floor(days/1461);days%=1461;
+ if(days>365){jy+=Math.floor((days-1)/365);days=(days-1)%365}
+ const jm=(days<186)?1+Math.floor(days/31):7+Math.floor((days-186)/30);
+ const jd=1+((days<186)?(days%31):((days-186)%30));
+ return {jy,jm,jd};
+}
+function g2j(date){
+ const d=date instanceof Date?date:new Date(date);
+ if(_jFmt){
+  try{
+   const o={};_jFmt.formatToParts(d).forEach(p=>{if(p.type!=='literal')o[p.type]=Number(p.value)});
+   if(o.year&&o.month&&o.day)return {jy:o.year,jm:o.month,jd:o.day};
+  }catch(e){}
+ }
+ return g2jMath(d.getFullYear(),d.getMonth()+1,d.getDate());
+}
+const _nowruzCache={};
+function jNowruz(jy){
+ if(_nowruzCache[jy])return new Date(_nowruzCache[jy].getTime());
+ const d=new Date(jy+621,2,19);
+ for(let i=0;i<6;i++){const j=g2j(d);if(j.jy===jy&&j.jm===1&&j.jd===1)break;d.setDate(d.getDate()+1)}
+ _nowruzCache[jy]=new Date(d.getTime());
+ return d;
+}
+function j2g(jy,jm,jd){
+ const d=jNowruz(jy);
+ d.setDate(d.getDate()+((jm<=6?(jm-1)*31:(jm-7)*30+186)+(jd-1)));
+ return d;
+}
+function jMonthDays(jy,jm){
+ if(jm<=6)return 31;if(jm<=11)return 30;
+ const j=g2j(j2g(jy,12,30));
+ return (j.jy===jy&&j.jm===12&&j.jd===30)?30:29;
+}
+const faTime=(h,m)=>faDigits(pad2(h)+':'+pad2(m));
+const dtFa=ts=>{if(!ts)return'—';const d=new Date(ts*1000),j=g2j(d);return faDigits(j.jd)+' '+J_MONTHS[j.jm-1]+' '+faDigits(j.jy)+'، '+faTime(d.getHours(),d.getMinutes())};
+const dateFa=ts=>{if(!ts)return'—';const d=new Date(ts*1000),j=g2j(d),cur=g2j(new Date());return faDigits(j.jd)+' '+J_MONTHS[j.jm-1]+(j.jy!==cur.jy?' '+faDigits(j.jy):'')};
+const timeFa=ts=>{if(!ts)return'';const d=new Date(ts*1000);return faTime(d.getHours(),d.getMinutes())};
 const sameDay=(a,b)=>a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
 const whenFa=ts=>{if(!ts)return'—';const d=new Date(ts*1000),now=new Date(),tm=timeFa(ts);if(sameDay(d,now))return'امروز، ساعت '+tm;const t=new Date(now);t.setDate(now.getDate()+1);if(sameDay(d,t))return'فردا، ساعت '+tm;return dateFa(ts)+'، ساعت '+tm};
+const jLongDate=(date,withYear)=>{const d=date||new Date(),j=g2j(d);return J_WEEKDAYS[(d.getDay()+1)%7]+' '+faDigits(j.jd)+' '+J_MONTHS[j.jm-1]+(withYear?' '+faDigits(j.jy):'')};
 const todayStart=()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime()/1000};
 const weekStart=()=>{const n=new Date();return (new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime()-((n.getDay()+1)%7)*86400000)/1000};
 const nowSec=()=>Math.floor(Date.now()/1000);
@@ -93,8 +143,114 @@ window.go=go;
 /* ---------- sheets / modal ---------- */
 function openMenu(){$('menuSheet').hidden=false}
 function closeMenu(){$('menuSheet').hidden=true}
-function openModal(title,html){$('modalTitle').textContent=title;$('modalBody').innerHTML=html;$('modal').hidden=false;const f=$('modalBody').querySelector('input,select,textarea');if(f)setTimeout(()=>{try{f.focus({preventScroll:true})}catch(e){}},60)}
+function openModal(title,html){$('modalTitle').textContent=title;$('modalBody').innerHTML=html;$('modal').hidden=false;$('modalBody').querySelectorAll('[data-jp]').forEach(jpInit);const f=$('modalBody').querySelector('input:not([type=hidden]),select,textarea');if(f)setTimeout(()=>{try{f.focus({preventScroll:true})}catch(e){}},60)}
 function closeModal(){$('modal').hidden=true}
+
+/* ---------- jalali date-time picker ---------- */
+function jalaliField(id,placeholder){
+ return `<div class="jp" data-jp="${esc(id)}" data-jp-placeholder="${esc(placeholder)}">
+  <div class="jp-row">
+   <button type="button" class="jp-display" data-jp-toggle aria-label="${esc(placeholder)}"><iconify-icon icon="lucide:calendar-clock"></iconify-icon><span class="jp-text" data-jp-text>${esc(placeholder)}</span></button>
+   <button type="button" class="jp-clear" data-jp-clear aria-label="پاک کردن زمان"><span aria-hidden="true" class="x-mark">×</span></button>
+  </div>
+  <input type="hidden" id="${esc(id)}" value="">
+  <div class="jp-panel" data-jp-panel hidden></div>
+ </div>`;
+}
+function jpValue(id){const el=$(id);const v=el?Number(el.value||0):0;return isFinite(v)&&v>0?v:0}
+function jpText(ts){const d=new Date(ts*1000),j=g2j(d);return faDigits(j.jd)+' '+J_MONTHS[j.jm-1]+' '+faDigits(j.jy)+'، ساعت '+faTime(d.getHours(),d.getMinutes())}
+function jpInit(field){
+ if(!field)return;
+ const input=field.querySelector('input[type=hidden]');
+ const ts=Number((input&&input.value)||0);
+ const base=ts>0?new Date(ts*1000):new Date();
+ const j=g2j(base);
+ field._jp={jy:j.jy,jm:j.jm,jd:j.jd,hh:base.getHours(),mm:Math.floor(base.getMinutes()/5)*5,hasValue:ts>0};
+ field.classList.toggle('has-value',ts>0);
+ const txt=field.querySelector('[data-jp-text]');
+ if(txt)txt.textContent=ts>0?jpText(ts):(field.dataset.jpPlaceholder||'انتخاب زمان');
+ const panel=field.querySelector('[data-jp-panel]');if(panel)panel.hidden=true;
+}
+function renderJpPanel(field){
+ const st=field._jp;if(!st)return;
+ const panel=field.querySelector('[data-jp-panel]');if(!panel)return;
+ const today=g2j(new Date());
+ const days=jMonthDays(st.jy,st.jm);
+ const first=j2g(st.jy,st.jm,1);
+ const offset=(first.getDay()+1)%7;
+ let cells='';
+ for(let i=0;i<offset;i++)cells+='<span></span>';
+ for(let d=1;d<=days;d++){
+  const isToday=today.jy===st.jy&&today.jm===st.jm&&today.jd===d;
+  const sel=st.jd===d;
+  cells+=`<button type="button" class="jp-day${isToday?' today':''}${sel?' sel':''}" data-jp-day="${d}">${faDigits(d)}</button>`;
+ }
+ const hours=Array.from({length:24},(_,h)=>`<option value="${h}"${h===st.hh?' selected':''}>${faDigits(pad2(h))}</option>`).join('');
+ const mins=Array.from({length:12},(_,i)=>i*5).map(m=>`<option value="${m}"${m===st.mm?' selected':''}>${faDigits(pad2(m))}</option>`).join('');
+ panel.innerHTML=`
+  <div class="jp-head">
+   <button type="button" data-jp-nav="year" data-jp-dir="-1" aria-label="سال قبل">»</button>
+   <button type="button" data-jp-nav="month" data-jp-dir="-1" aria-label="ماه قبل">›</button>
+   <span class="jp-title">${J_MONTHS[st.jm-1]} ${faDigits(st.jy)}</span>
+   <button type="button" data-jp-nav="month" data-jp-dir="1" aria-label="ماه بعد">‹</button>
+   <button type="button" data-jp-nav="year" data-jp-dir="1" aria-label="سال بعد">«</button>
+  </div>
+  <div class="jp-week">${J_WEEKDAYS_SHORT.map(w=>`<span>${w}</span>`).join('')}</div>
+  <div class="jp-grid">${cells}</div>
+  <div class="jp-time">
+   <label>ساعت</label><select data-jp-hour aria-label="ساعت">${hours}</select>
+   <label>دقیقه</label><select data-jp-min aria-label="دقیقه">${mins}</select>
+  </div>
+  <div class="jp-actions">
+   <button type="button" class="jp-quick" data-jp-quick="today">امروز</button>
+   <button type="button" class="jp-quick" data-jp-quick="tomorrow">فردا</button>
+   <button type="button" class="jp-quick" data-jp-quick="clear">پاک کردن</button>
+   <button type="button" class="jp-ok" data-jp-ok>ثبت زمان</button>
+  </div>`;
+}
+function toggleJp(field){
+ if(!field)return;
+ if(!field._jp)jpInit(field);
+ const panel=field.querySelector('[data-jp-panel]');if(!panel)return;
+ const open=panel.hidden;
+ document.querySelectorAll('[data-jp-panel]').forEach(p=>{p.hidden=true});
+ panel.hidden=!open;
+ if(open){
+  renderJpPanel(field);
+  setTimeout(()=>{try{field.scrollIntoView({block:'start',behavior:'smooth'})}catch(e){}},40);
+ }
+}
+function jpNav(field,part,dir){
+ const st=field._jp;if(!st)return;
+ if(part==='year')st.jy+=dir;
+ else{st.jm+=dir;if(st.jm<1){st.jm=12;st.jy-=1}else if(st.jm>12){st.jm=1;st.jy+=1}}
+ const max=jMonthDays(st.jy,st.jm);if(st.jd>max)st.jd=max;
+ renderJpPanel(field);
+}
+function jpQuickSet(field,kind){
+ const st=field._jp;if(!st)return;
+ if(kind==='clear'){clearJp(field);return}
+ const d=new Date();if(kind==='tomorrow')d.setDate(d.getDate()+1);
+ const j=g2j(d);st.jy=j.jy;st.jm=j.jm;st.jd=j.jd;
+ renderJpPanel(field);
+}
+function clearJp(field){
+ if(!field)return;
+ const input=field.querySelector('input[type=hidden]');if(input)input.value='';
+ const txt=field.querySelector('[data-jp-text]');if(txt)txt.textContent=field.dataset.jpPlaceholder||'انتخاب زمان';
+ field.classList.remove('has-value');
+ const panel=field.querySelector('[data-jp-panel]');if(panel)panel.hidden=true;
+ if(field._jp)field._jp.hasValue=false;
+}
+function commitJp(field){
+ if(!field)return;const st=field._jp;if(!st)return;
+ const d=j2g(st.jy,st.jm,st.jd);d.setHours(st.hh,st.mm,0,0);
+ const ts=Math.floor(d.getTime()/1000);
+ const input=field.querySelector('input[type=hidden]');if(input)input.value=String(ts);
+ const txt=field.querySelector('[data-jp-text]');if(txt)txt.textContent=jpText(ts);
+ field.classList.add('has-value');st.hasValue=true;
+ const panel=field.querySelector('[data-jp-panel]');if(panel)panel.hidden=true;
+}
 
 /* ---------- filters ---------- */
 function passesQuery(row,fields,q){
@@ -228,7 +384,7 @@ async function loadDashboard(){
  if(me&&me.ok&&me.profile){S.me=me.profile;applyMe()}
  if(!d||d.failed)return;
  S.dash=d;
- if($('dashDate'))$('dashDate').textContent=new Intl.DateTimeFormat('fa-IR',{weekday:'long',day:'numeric',month:'long'}).format(new Date());
+ if($('dashDate'))$('dashDate').textContent=jLongDate(new Date(),false);
  renderDashboard();
 }
 LOADERS.dashboard=loadDashboard;
@@ -332,10 +488,8 @@ async function openMyCustomer(cid){
   ${adsHtml}
   <div class="section-head"><div class="section-title"><iconify-icon icon="lucide:phone-call"></iconify-icon> ثبت نتیجه پیگیری</div></div>
   <form id="outcomeForm" class="note-card">
-   <div class="form-row">
-    <div class="field"><label for="okKind">نوع نتیجه</label><select id="okKind"><option value="call">نتیجه تماس</option><option value="visit">نتیجه بازدید</option><option value="negotiation">مذاکره</option><option value="deal">معامله</option></select></div>
-    <div class="field"><label for="okNext">پیگیری بعدی (اختیاری)</label><input id="okNext" type="datetime-local"></div>
-   </div>
+   <div class="field"><label for="okKind">نوع نتیجه</label><select id="okKind"><option value="call">نتیجه تماس</option><option value="visit">نتیجه بازدید</option><option value="negotiation">مذاکره</option><option value="deal">معامله</option></select></div>
+   <div class="field"><label>پیگیری بعدی (اختیاری)</label>${jalaliField('okNext','انتخاب زمان پیگیری')}</div>
    <div class="field"><label for="okBody">توضیحات</label><textarea id="okBody" rows="3" placeholder="خلاصه گفتگو، نتیجه یا اقدام بعدی…"></textarea></div>
    <button class="btn primary block" type="submit"><iconify-icon icon="lucide:save"></iconify-icon> ثبت نتیجه</button>
   </form>
@@ -350,9 +504,9 @@ async function openMyCustomer(cid){
  const of=$('outcomeForm');
  if(of)of.onsubmit=async e=>{
   e.preventDefault();
-  const kind=$('okKind').value,body=($('okBody').value||'').trim(),ndt=$('okNext').value;
+  const kind=$('okKind').value,body=($('okBody').value||'').trim();
   if(!body){toast('توضیحات را وارد کنید.',true);return}
-  let nxt=0;if(ndt){const t=Date.parse(ndt);if(!isNaN(t))nxt=Math.floor(t/1000)}
+  const nxt=jpValue('okNext');
   const {r}=await api('/api/advisor/outcomes',{method:'POST',body:JSON.stringify({kind,customer_id:cid,body,next_followup_at:nxt})});
   if(r&&r.ok){toast('نتیجه ثبت شد.');openMyCustomer(cid)}
  };
@@ -378,15 +532,15 @@ window.openVisitResult=function(visitId){
   <form id="visitResultForm" class="stack" style="gap:0">
    <div class="field"><label for="vrOutcome">نتیجه بازدید</label><select id="vrOutcome">${VISIT_OUTCOMES.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></div>
    <div class="field"><label for="vrNote">توضیحات (اختیاری)</label><textarea id="vrNote" rows="3" placeholder="علاقه مشتری، بودجه اعلام‌شده، علت رد یا تأیید…"></textarea></div>
-   <div class="field"><label for="vrNext">پیگیری بعدی (اختیاری)</label><input id="vrNext" type="datetime-local"></div>
+   <div class="field"><label>پیگیری بعدی (اختیاری)</label>${jalaliField('vrNext','انتخاب زمان پیگیری')}</div>
    <button class="btn primary block" type="submit"><iconify-icon icon="lucide:save"></iconify-icon> ثبت نتیجه</button>
   </form>`);
  const form=$('visitResultForm');
  if(form)form.onsubmit=async e=>{
   e.preventDefault();
   const outcome=$('vrOutcome').value,label=(VISIT_OUTCOMES.find(o=>o[0]===outcome)||['',''])[1];
-  const note=($('vrNote').value||'').trim(),ndt=$('vrNext').value;
-  let nxt=0;if(ndt){const t=Date.parse(ndt);if(!isNaN(t))nxt=Math.floor(t/1000)}
+  const note=($('vrNote').value||'').trim();
+  const nxt=jpValue('vrNext');
   const body='[id:'+visitId+'] '+label+(note?' — '+note:'');
   const {r}=await api('/api/advisor/outcomes',{method:'POST',body:JSON.stringify({kind:'visit',customer_id:v.customer_id||'',body,next_followup_at:nxt})});
   if(r&&r.ok){closeModal();toast('نتیجه بازدید ثبت شد.');refreshCurrent()}
@@ -475,15 +629,15 @@ async function openNoteModal(){
     <div class="field"><label for="noteCustomer">مشتری</label><select id="noteCustomer">${options}</select></div>
    </div>
    <div class="field"><label for="noteBody">متن</label><textarea id="noteBody" rows="4" placeholder="یادداشت، نتیجه تماس یا خلاصه بازدید…"></textarea></div>
-   <div class="field"><label for="noteNext">زمان پیگیری بعدی (اختیاری)</label><input id="noteNext" type="datetime-local"></div>
+   <div class="field"><label>زمان پیگیری بعدی (اختیاری)</label>${jalaliField('noteNext','انتخاب زمان پیگیری')}</div>
    <button class="btn primary block" type="submit"><iconify-icon icon="lucide:save"></iconify-icon> ثبت</button>
   </form>`);
  const form=$('noteForm');
  if(form)form.onsubmit=async e=>{
   e.preventDefault();
-  const kind=$('noteKind').value,body=($('noteBody').value||'').trim(),ndt=$('noteNext').value,customer_ref=$('noteCustomer').value||'';
+  const kind=$('noteKind').value,body=($('noteBody').value||'').trim(),customer_ref=$('noteCustomer').value||'';
   if(!body&&kind!=='followup'){toast('متن را وارد کنید.',true);return}
-  let nxt=0;if(ndt){const t=Date.parse(ndt);if(!isNaN(t))nxt=Math.floor(t/1000)}
+  const nxt=jpValue('noteNext');
   if(kind==='followup'&&!nxt){toast('زمان پیگیری را مشخص کنید.',true);return}
   const {r}=await api('/api/advisor/notes',{method:'POST',body:JSON.stringify({kind,customer_ref,body,next_followup_at:nxt})});
   if(r&&r.ok){closeModal();toast('ثبت شد.');refreshCurrent()}
@@ -562,6 +716,28 @@ LOADERS.profile=async()=>{
   <div class="card"><p class="person-meta" style="margin:0">اطلاعات حساب توسط مدیر سامانه ثبت می‌شود. برای تغییر نام یا شماره با مدیر در تماس باشید.</p></div>`;
 };
 
+/* ---------- theme (dark / light) ---------- */
+const THEME_KEY='advisor24-panel-theme-v1';
+function applyTheme(theme,save){
+ const light=theme==='light';
+ document.documentElement.dataset.theme=light?'light':'dark';
+ document.documentElement.style.colorScheme=light?'light':'dark';
+ const meta=document.querySelector('meta[name="theme-color"]');
+ if(meta)meta.setAttribute('content',light?'#F2F4F8':'#09090B');
+ const btn=$('themeBtn');
+ if(btn){
+  const ic=btn.querySelector('iconify-icon');if(ic)ic.setAttribute('icon',light?'lucide:moon':'lucide:sun');
+  const lbl=light?'تغییر به تم تاریک':'تغییر به تم روشن';btn.setAttribute('aria-label',lbl);btn.title=lbl;
+ }
+ const tg=$('themeToggle');
+ if(tg){
+  tg.setAttribute('aria-checked',light?'true':'false');
+  const l=$('themeToggleLabel');if(l)l.textContent=light?'تم روشن':'تم تاریک';
+ }
+ if(save){try{localStorage.setItem(THEME_KEY,light?'light':'dark')}catch(e){}}
+}
+function toggleTheme(){applyTheme(document.documentElement.dataset.theme==='light'?'dark':'light',true)}
+
 /* ---------- logout & events ---------- */
 async function logout(){const {r}=await api('/api/auth/logout',{method:'POST'});if(r&&r.ok)location.replace('/login')}
 function bindEvents(){
@@ -578,9 +754,27 @@ function bindEvents(){
    renderCurrent();
    return;
   }
+  const jpToggle=e.target.closest('[data-jp-toggle]');
+  if(jpToggle){toggleJp(jpToggle.closest('[data-jp]'));return}
+  const jpClear=e.target.closest('[data-jp-clear]');
+  if(jpClear){clearJp(jpClear.closest('[data-jp]'));return}
+  const jpNavBtn=e.target.closest('[data-jp-nav]');
+  if(jpNavBtn){jpNav(jpNavBtn.closest('[data-jp]'),jpNavBtn.dataset.jpNav,Number(jpNavBtn.dataset.jpDir));return}
+  const jpDay=e.target.closest('[data-jp-day]');
+  if(jpDay){const f=jpDay.closest('[data-jp]');if(f&&f._jp){f._jp.jd=Number(jpDay.dataset.jpDay);renderJpPanel(f)}return}
+  const jpQuick=e.target.closest('[data-jp-quick]');
+  if(jpQuick){jpQuickSet(jpQuick.closest('[data-jp]'),jpQuick.dataset.jpQuick);return}
+  const jpOk=e.target.closest('[data-jp-ok]');
+  if(jpOk){commitJp(jpOk.closest('[data-jp]'));return}
   if(e.target.closest('[data-close-sheet]')||e.target===$('menuSheet')){closeMenu();return}
   if(e.target.closest('[data-close-modal]')||e.target===$('modal')){closeModal();return}
   if(e.target.closest('[data-refresh]')){openPanelPage(currentPage);return}
+ });
+ document.addEventListener('change',e=>{
+  const h=e.target.closest('[data-jp-hour]');
+  if(h){const f=h.closest('[data-jp]');if(f&&f._jp)f._jp.hh=Number(h.value);return}
+  const m=e.target.closest('[data-jp-min]');
+  if(m){const f=m.closest('[data-jp]');if(f&&f._jp)f._jp.mm=Number(m.value);return}
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();closeModal()}});
  document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('customer-card')){e.preventDefault();e.target.click()}});
@@ -594,10 +788,13 @@ function bindEvents(){
  $('newNoteBtn').onclick=openNoteModal;
  $('logoutBtn').onclick=logout;
  const lb=$('logoutBtnSide');if(lb)lb.onclick=logout;
+ const tb=$('themeBtn');if(tb)tb.onclick=toggleTheme;
+ const tt=$('themeToggle');if(tt)tt.onclick=toggleTheme;
 }
 
 renderNav();
 bindEvents();
-try{$('todayLabel').textContent=new Intl.DateTimeFormat('fa-IR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date())}catch(e){}
+applyTheme(document.documentElement.dataset.theme==='light'?'light':'dark',false);
+try{$('todayLabel').textContent=jLongDate(new Date(),true)}catch(e){}
 go(PAGES.some(p=>p.key===location.hash.slice(1))?location.hash.slice(1):'dashboard');
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

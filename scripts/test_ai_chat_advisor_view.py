@@ -253,5 +253,118 @@ class AdvisorViewTests(unittest.TestCase):
         self.assertNotIn("=", text)
 
 
+class SharedArmIdentityTests(unittest.TestCase):
+    """Several advisors of one office share the same ARM owner/tenant id.
+
+    Production data looks like this: five advisors all linked to owner 2 /
+    tenant 2.  Sale visibility must follow the CRM assignment (history, then
+    customer assignment) and never the shared ARM ids.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.chat_path = Path(cls.tmp.name) / "chat.sqlite3"
+        store = ChatStore(cls.chat_path)
+        migrate(store.path, target=len(MIGRATIONS))
+        cls.contact_key = Fernet.generate_key().decode()
+        patches = [
+            patch.object(chat_routes, "store", return_value=store),
+            patch.object(chat_routes, "AI_CHAT_CONTACT_ENCRYPTION_KEY", cls.contact_key),
+            patch.object(chat_routes, "AI_CHAT_CONTACT_INDEX_KEY", secrets.token_urlsafe(32)),
+            patch.object(chat_app.state, "ai_chat_public_owner", lambda row: True, create=True),
+            patch.dict(os.environ, {"ADVISOR24_CENTRAL_CHAT_ENABLED": "1",
+                                    "AI_CHAT_SCRIPTED_FLOW_ENABLED": "0"}),
+        ]
+        for item in patches:
+            item.start()
+        cls._patches = patches
+        crm = CentralCRM(store)
+        now = int(time.time())
+
+        def new_customer(name, mobile):
+            client = TestClient(chat_app, headers={"X-AI-Chat": "1"})
+            client.get("/ai-chat/session")
+            token = client.cookies.get("advisor24_org_chat_session")
+            assert client.post("/ai-chat/contact", json={"name": name, "mobile": mobile}).status_code == 200
+            for purpose in ("advisor_share", "phone_contact", "viewing"):
+                assert client.post("/ai-chat/organization/consent", json={
+                    "purpose": purpose, "version": "melketabriz-visit-v1", "grant": True}).status_code == 200
+            client.close()
+            return token
+
+        def new_sale(name, mobile, label):
+            token = new_customer(name, mobile)
+            crm.save_needs(token, {"transaction": "buy", "budget_max": 5_000_000_000,
+                                   "property_type": "apartment"},
+                           {"flow_answers": {"motivation": "خرید مسکن"}, "contact_method": "chat"})
+            sale = crm.save_sale_request(token, {
+                "sell_property_type": "apartment", "sell_property_label": label,
+                "sell_area_names": ["رشدیه"], "sell_price_min": 4_500_000_000,
+                "sell_price_max": 4_500_000_000, "sell_specs": "۱۲۵ متر",
+                "sell_timing": "هرچه زودتر", "source_path": "sell"})
+            # Every advisor shares the same ARM owner (2) and tenant (2).
+            crm.assign_sale(sale["id"], 2, 2)
+            db = sqlite3.connect(cls.chat_path)
+            cust = db.execute("SELECT customer_id FROM chat_central_sale_requests WHERE id=?",
+                              (sale["id"],)).fetchone()[0]
+            db.close()
+            return sale["id"], cust
+
+        cls.sale_1, cls.cust_1 = new_sale("مشتری یک", "09120000001", "آپارتمان یک")
+        cls.sale_2, cls.cust_2 = new_sale("مشتری دو", "09120000002", "آپارتمان دو")
+        cls.sale_3, cls.cust_3 = new_sale("مشتری سه", "09120000003", "آپارتمان سه")
+        cls.sale_legacy, cls.cust_legacy = new_sale("مشتری چهار", "09120000004", "آپارتمان چهار")
+
+        cls.engine = create_engine("sqlite:///" + str(Path(cls.tmp.name) / "auth.sqlite3"))
+        cls.env = {"BOT_ENVIRONMENT": "test", "AI_CHAT_CONTACT_ENCRYPTION_KEY": cls.contact_key,
+                   "AI_CHAT_DB_PATH": str(cls.chat_path),
+                   "AI_CHAT_CRM_TOKEN_ENCRYPTION_KEY": Fernet.generate_key().decode()}
+        cls.data = CRMData(cls.engine, env=cls.env)
+        for i in (1, 2, 3):
+            cls.data.link_owner("advisor", f"subj-{i}", 2, now, arm_tenant_id=2)
+        # sale_1: explicit history to subj-1.
+        cls.data.record_assignment("sale", cls.sale_1, "subj-1", "adv1", "manager", "assign", now)
+        # sale_2: assigned to subj-1, then reassigned to subj-2 (latest wins).
+        cls.data.record_assignment("sale", cls.sale_2, "subj-1", "adv1", "manager", "assign", now - 10)
+        cls.data.record_assignment("sale", cls.sale_2, "subj-2", "adv2", "manager", "reassign", now)
+        # sale_3: no sale history; falls back to the customer's CRM assignment.
+        cls.data.assign_customer(cls.cust_3, "subj-3", "adv3", "manager", now)
+        # sale_legacy: no history and no customer assignment, shared ARM ids
+        # cannot attribute it -> must stay hidden from every advisor.
+        cls.data.assign_customer(cls.cust_1, "subj-1", "adv1", "manager", now)
+        cls.data.assign_customer(cls.cust_2, "subj-2", "adv2", "manager", now)
+
+    @classmethod
+    def tearDownClass(cls):
+        for item in reversed(cls._patches):
+            item.stop()
+        cls.engine.dispose()
+        try:
+            cls.tmp.cleanup()
+        except PermissionError:
+            pass
+
+    def ids(self, subject):
+        return [i["sale_id"] for i in self.data.sale_requests(subject)["items"]]
+
+    def test_each_advisor_sees_only_their_own_sale(self):
+        self.assertEqual(self.ids("subj-1"), [self.sale_1])
+        self.assertEqual(self.ids("subj-2"), [self.sale_2])
+        self.assertEqual(self.ids("subj-3"), [self.sale_3])
+
+    def test_unattributable_legacy_sale_is_hidden_from_every_advisor(self):
+        for subject in ("subj-1", "subj-2", "subj-3"):
+            self.assertNotIn(self.sale_legacy, self.ids(subject))
+        # Manager (no subject) still sees every sale.
+        self.assertEqual(len(self.data.sale_requests()["items"]), 4)
+
+    def test_advisor_view_sales_follow_the_same_scope(self):
+        view = AdvisorView(CRMData(self.engine, env=self.env))
+        items = view.sales("subj-2")["items"]
+        self.assertEqual([i["sale_id"] for i in items], [self.sale_2])
+        self.assertEqual(items[0]["customer"]["display_name"], "مشتری دو")
+
+
 if __name__ == "__main__":
     unittest.main()

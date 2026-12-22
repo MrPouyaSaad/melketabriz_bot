@@ -801,12 +801,22 @@ form.onsubmit=async e=>{{
             try:
                 with crm.transaction(write=False) as db:
                     row = crm._sale_row(db, sale_id)
-                assign = crm.reassign_sale if row["status"] == "assigned" else crm.assign_sale
-                if row["advisor_tenant_id"] != tenant:
-                    assign(sale_id, arm_owner, tenant)
+                # Advisors of one office share the same ARM owner/tenant, so a
+                # same-tenant assignment must still be re-recorded to move the
+                # sale (and its CRM history) to the chosen advisor.
+                reassign = row["status"] == "assigned"
+                if reassign:
+                    crm.reassign_sale(sale_id, arm_owner, tenant)
+                else:
+                    crm.assign_sale(sale_id, arm_owner, tenant)
             except CRMError:
                 raise AuthError(409, "امکان تخصیص این فایل وجود ندارد.") from None
             data.assign_customer(row["customer_id"], target["keycloak_subject"], target["username"], context.username, int(clock()))
+            try:
+                data.record_assignment("sale", sale_id, target["keycloak_subject"], target["username"],
+                                       context.username, "reassign" if reassign else "assign", int(clock()))
+            except Exception:
+                pass
             _reporter_notify("sale_assigned", advisor_subject=target["keycloak_subject"],
                              advisor_bale_id=target.get("bale_user_id") or "", sale_id=sale_id)
             await _reporter_flush()
@@ -2965,11 +2975,10 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             raise AuthError(404, "sale not found")
         _reassign = str(_row[1]) == "assigned"
         try:
+            # Same-tenant reassignment still has to update the owner record so
+            # the sale moves to the newly selected advisor (shared ARM office).
             if _reassign:
-                if _row[2] == arm_tenant:
-                    result = {"id": sale_id, "status": "assigned", "advisor_tenant_id": arm_tenant, "duplicate": True}
-                else:
-                    result = _crm.reassign_sale(sale_id, arm_owner, arm_tenant)
+                result = _crm.reassign_sale(sale_id, arm_owner, arm_tenant)
             else:
                 result = _crm.assign_sale(sale_id, arm_owner, arm_tenant)
         except _CE as exc:

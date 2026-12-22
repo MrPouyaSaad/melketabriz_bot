@@ -1059,6 +1059,13 @@ class CRMData:
             if existing:
                 return {"customer_id": customer_id, "advisor_username": advisor_username,
                         "assigned_at": existing["created_at"], "duplicate": True}
+            # A customer belongs to one advisor at a time: reassigning moves the
+            # customer (and removes the previous advisor's scope) instead of
+            # leaving a second row that keeps the old advisor seeing them.
+            conn.execute(customer_assignments.delete().where(and_(
+                customer_assignments.c.customer_id == customer_id,
+                customer_assignments.c.advisor_subject_hash != subject_hash(advisor_subject),
+            )))
             conn.execute(customer_assignments.insert().values(
                 customer_id=customer_id,
                 advisor_subject_hash=subject_hash(advisor_subject),

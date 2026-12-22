@@ -665,26 +665,12 @@ form.onsubmit=async e=>{{
         @app.get("/api/manager/overview")
         def manager_overview(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
             from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            from ai_chat.core.ai_chat_crm_manager_view import ManagerView as _MV
             _eng = getattr(repository, "engine", None)
-            counts = {"customers": 0, "demands": 0, "visits_today": 0,
-                      "open_conversations": 0, "due_tasks": 0, "active_advisors": 0}
-            recent: list = []
-            source = "unavailable"
+            advisor_rows: list = []
             if _eng is not None:
-                _repo = _AR(_eng)
-                _all = [a for a in _repo.list("") if a.get("created_by_subject") == context.subject]
-                counts["active_advisors"] = sum(1 for a in _all if a["status"] == "active")
-                recent = _all[:5]
-                from ai_chat.core.ai_chat_crm_data import CRMData as _CD
-                _ov = _CD(_eng, environment).overview()
-                source = _ov.get("source", "unavailable")
-                for _k, _v in _ov.items():
-                    if _k not in {"ok", "source"}:
-                        counts[_k] = _v
-                from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository
-                subjects = {a["keycloak_subject"]: a["username"] for a in _all if a.get("keycloak_subject")}
-                counts["due_tasks"] = AdvisorWorkRepository(_eng).manager_followups(subjects, due_at=int(clock()))
-            return {"ok": True, **counts, "recent_advisors": recent, "source": source}
+                advisor_rows = [a for a in _AR(_eng).list("") if a.get("created_by_subject") == context.subject]
+            return _MV(_data()).overview(advisor_rows=advisor_rows, now=int(clock()))
 
         _SECTIONS = {"conversations", "customers", "demands", "sales", "visits", "tasks", "ads", "campaigns", "reports", "ai"}
 
@@ -703,34 +689,35 @@ form.onsubmit=async e=>{{
             if name not in _SECTIONS:
                 raise AuthError(404, "section not found")
             data = _data()
+            from ai_chat.core.ai_chat_crm_manager_view import ManagerView as _MV
+            view = _MV(data)
             if name == "customers":
-                return data.customers(q=q)
+                return view.customers(q=q)
             if name == "demands":
-                return data.demands()
+                return view.demands()
             if name == "sales":
-                return data.sale_requests()
+                return view.sales()
             if name == "visits":
-                return data.visits()
+                return view.visits()
             if name == "conversations":
-                return data.conversations(q=q)
+                return view.conversations(q=q)
             if name in {"tasks", "ads"}:
                 if not can(context, "cases.followup"):
                     raise AuthError(403, "insufficient permission")
                 from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository
-                from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository
                 engine = repository.engine
                 subjects = {a["keycloak_subject"]: a["username"] for a in AdvisorRepository(engine).list("")
                             if a.get("created_by_subject") == context.subject and a.get("keycloak_subject")}
                 if name == "ads":
-                    return data.list_shares(managed_subjects=subjects)
-                return {"ok": True, "items": AdvisorWorkRepository(engine).manager_followups(subjects)}
+                    return view.ads(subjects)
+                return view.tasks(subjects)
             if name == "campaigns":
                 if not can(context, "campaigns.manage"):
                     raise AuthError(403, "insufficient permission")
                 from ai_chat.core.ai_chat_crm_campaigns import CampaignService as _CS
                 return _CS(getattr(repository, "engine", None), environment).list()
             if name == "reports":
-                return data.report()
+                return view.report()
             if name == "ai":
                 return {"ok": True, "source": "ai_chat", "items": [], "note": "کیفیت مکالمات از تاریخچهٔ کامل هر مکالمه در مرکز مکالمات بررسی می‌شود."}
             raise AuthError(404, "section not found")
@@ -738,16 +725,18 @@ form.onsubmit=async e=>{{
         @app.get("/api/manager/customers/{customer_id}")
         def manager_customer_detail(customer_id: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_manager_view import ManagerView as _MV
             try:
-                return _data().customer_profile(customer_id)
+                return _MV(_data()).customer_profile(customer_id)
             except _DE as exc:
                 _raise_data(exc)
 
         @app.get("/api/manager/conversations/{conversation_id}")
         def manager_conversation_detail(conversation_id: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_manager_view import ManagerView as _MV
             try:
-                return _data().conversation_detail(conversation_id)
+                return _MV(_data()).conversation_detail(conversation_id)
             except _DE as exc:
                 _raise_data(exc)
 

@@ -2545,250 +2545,54 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     @app.get("/api/superadmin/users")
     def superadmin_users(request: Request, q: str = "",
                          context: SessionContext = _perm("superadmin.dashboard.read")):
-        from ai_chat.core.ai_chat_crm_data import _WS, cc_directory, cc_staff_directory
-        data = _cc_data()
-        db = data._connect()
-        try:
-            staff_names = {k: (v.get("name") or k) for k, v in cc_staff_directory(data).items()}
-            try:
-                ids = [r[0] for r in db.execute("SELECT id FROM chat_customers ORDER BY created_at")]
-            except Exception:
-                ids = []
-            if not ids:
-                ids = [r[0] for r in db.execute(
-                    "SELECT DISTINCT customer_id FROM chat_conversations "
-                    "WHERE workspace=? AND customer_id IS NOT NULL", (_WS,))]
-            directory = cc_directory(data, db, ids, allow_phone_view=True)
-            consented = set()
-            try:
-                consented = set(r[0] for r in db.execute(
-                    "SELECT DISTINCT customer_id FROM chat_consents WHERE workspace=? "
-                    "AND purpose='advisor_share' AND notice_version='melketabriz-visit-v1' "
-                    "AND withdrawn_at IS NULL", (_WS,)))
-            except Exception:
-                consented = set()
-            assignment_map = data._customer_assignment_map(ids)
-            conv_counts = {}
-            for r in db.execute(
-                    "SELECT customer_id, COUNT(*) c, MAX(created_at) last_at, MIN(created_at) first_at "
-                    "FROM chat_conversations WHERE workspace=? AND customer_id IS NOT NULL "
-                    "GROUP BY customer_id", (_WS,)):
-                conv_counts[r["customer_id"]] = (r["c"], r["last_at"], r["first_at"])
-            created_map = {}
-            try:
-                for r in db.execute("SELECT id, created_at FROM chat_customers"):
-                    created_map[r[0]] = r[1]
-            except Exception:
-                created_map = {}
-            msg_counts = {}
-            try:
-                for r in db.execute(
-                        "SELECT c.customer_id, COUNT(*) c FROM chat_messages m "
-                        "JOIN chat_conversations c ON c.id=m.conversation_id "
-                        "WHERE c.workspace=? AND c.customer_id IS NOT NULL GROUP BY c.customer_id", (_WS,)):
-                    msg_counts[r[0]] = r[1]
-            except Exception:
-                msg_counts = {}
-            viewed_counts = {}
-            try:
-                for r in db.execute(
-                        "SELECT c.customer_id, COUNT(DISTINCT p.property_code) c FROM chat_property_cards p "
-                        "JOIN chat_conversations c ON c.id=p.conversation_id "
-                        "WHERE c.workspace=? AND c.customer_id IS NOT NULL GROUP BY c.customer_id", (_WS,)):
-                    viewed_counts[r[0]] = r[1]
-            except Exception:
-                viewed_counts = {}
-            likes_counts = {}
-            try:
-                for r in db.execute(
-                        "SELECT c.customer_id, COUNT(DISTINCT p.property_code) c FROM chat_property_likes p "
-                        "JOIN chat_conversations c ON c.id=p.conversation_id "
-                        "WHERE c.workspace=? AND c.customer_id IS NOT NULL GROUP BY c.customer_id", (_WS,)):
-                    likes_counts[r[0]] = r[1]
-            except Exception:
-                likes_counts = {}
-            items = []
-            now = float(clock())
-            today_start = None
-            month_start = None
-            try:
-                import datetime as _dtmod
-                _nowdt = _dtmod.datetime.utcfromtimestamp(now)
-                today_start = _dtmod.datetime(_nowdt.year, _nowdt.month, _nowdt.day).timestamp()
-                month_start = _dtmod.datetime(_nowdt.year, _nowdt.month, 1).timestamp()
-            except Exception:
-                today_start = now - 86400
-                month_start = now - 30 * 86400
-            kpi_total = len(ids)
-            kpi_today = 0
-            kpi_month = 0
-            kpi_active = 0
-            kpi_returning = 0
-            kpi_no_conv = 0
-            kpi_converted = 0
-            for cid in ids:
-                info = directory.get(cid) or {}
-                cc = conv_counts.get(cid, (0, None, None))
-                conv_n = cc[0] if isinstance(cc, tuple) else 0
-                last_at = cc[1] if isinstance(cc, tuple) else None
-                first_at = cc[2] if isinstance(cc, tuple) else None
-                created_at = created_map.get(cid) or first_at or 0
-                if created_at and created_at >= today_start:
-                    kpi_today += 1
-                if created_at and created_at >= month_start:
-                    kpi_month += 1
-                if conv_n == 0:
-                    kpi_no_conv += 1
-                if last_at and last_at >= (now - 30 * 86400):
-                    kpi_active += 1
-                if first_at and first_at < today_start and conv_n > 0 and last_at and last_at >= today_start:
-                    kpi_returning += 1
-                if cid in consented:
-                    kpi_converted += 1
-                asg = assignment_map.get(cid)
-                item = {
-                    "customer_id": cid,
-                    "customer_code": info.get("customer_code") or str(cid)[:8],
-                    "customer_label": info.get("display_name") or ("کاربر ناشناس " + str(cid)[:6]),
-                    "customer_name": info.get("name"),
-                    "phone": info.get("phone"),
-                    "phone_status": info.get("phone_status") or "not_recorded",
-                    "mobile_verified": bool(info.get("mobile_verified")),
-                    "contact_type": ("verified" if info.get("mobile_verified") else
-                                     ("asserted" if info.get("phone") else "none")),
-                    "channel": "AI Chat",
-                    "consents": info.get("consents") or [],
-                    "is_crm_customer": cid in consented,
-                    "conversations": conv_n,
-                    "messages": msg_counts.get(cid, 0),
-                    "viewed_files": viewed_counts.get(cid, 0),
-                    "likes": likes_counts.get(cid, 0),
-                    "demands": 0,
-                    "visits": 0,
-                    "last_activity_at": last_at,
-                    "first_activity_at": first_at,
-                    "created_at": created_at,
-                    "assigned_to": ((staff_names.get(str(asg.get("advisor_username") or ""))
-                                     or asg.get("advisor_username")) if asg else "تخصیص نیافته"),
-                    "advisor_relation": (asg.get("advisor_username") if asg else "تخصیص نیافته"),
-                    "customer_status": ("مشتری CRM" if cid in consented else "ثبت‌شده"),
-                }
-                if q:
-                    ql = q.strip().lower()
-                    hay = (item["customer_label"] + " " + (item["phone"] or "") + " " + item["customer_code"]).lower()
-                    if ql not in hay:
-                        continue
-                items.append(item)
-            # demands/visits counts from central
-            try:
-                for r in db.execute(
-                        "SELECT chat_conversations.customer_id AS cid, COUNT(*) c "
-                        "FROM chat_central_cases JOIN chat_conversations "
-                        "ON chat_conversations.id=chat_central_cases.conversation_id "
-                        "WHERE chat_conversations.workspace=? "
-                        "GROUP BY chat_conversations.customer_id", (_WS,)):
-                    for it in items:
-                        if it["customer_id"] == r["cid"]:
-                            it["demands"] = r["c"]
-            except Exception:
-                pass
-            try:
-                for r in db.execute(
-                        "SELECT customer_id, COUNT(*) c FROM chat_central_visits "
-                        "WHERE workspace=? GROUP BY customer_id", (_WS,)):
-                    for it in items:
-                        if it["customer_id"] == r["customer_id"]:
-                            it["visits"] = r["c"]
-            except Exception:
-                pass
-            kpis = {
-                "total": kpi_total,
-                "today": kpi_today,
-                "month": kpi_month,
-                "active": kpi_active,
-                "returning": kpi_returning,
-                "no_conversation": kpi_no_conv,
-                "converted": kpi_converted,
-            }
-            return {"ok": True, "source": "ai_chat", "items": items, "kpis": kpis}
-        finally:
-            db.close()
+        from ai_chat.core.ai_chat_crm_superadmin_users import SuperadminUsersView
+        return SuperadminUsersView(_cc_data(), clock=clock).users(q)
 
     @app.get("/api/superadmin/users/{user_id}")
     def superadmin_user_detail(user_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
-        from ai_chat.core.ai_chat_crm_data import (cc_customer_detail, CRMDataError as _DE, _WS,
-                                                   cc_directory, cc_short_code, OUTCOME_FA, _fa_from_map)
+        from ai_chat.core.ai_chat_crm_data import cc_customer_detail, CRMDataError as _DE
+        from ai_chat.core.ai_chat_crm_superadmin_users import SuperadminUsersView, _phone_state
+        view = SuperadminUsersView(_cc_data(), clock=clock)
+        merged = view.group_for(user_id)
+        canonical = merged["customer_id"] if merged else user_id
         try:
-            return cc_customer_detail(_cc_data(), user_id)
+            result = cc_customer_detail(_cc_data(), canonical)
         except _DE:
-            data = _cc_data()
-            db = data._connect()
-            try:
-                directory = cc_directory(data, db, [user_id], allow_phone_view=True)
-                info = directory.get(user_id) or {}
-                conv_rows = db.execute(
-                    "SELECT c.id, c.created_at, a.outcome FROM chat_conversations c "
-                    "LEFT JOIN chat_central_cases a ON a.conversation_id=c.id "
-                    "WHERE c.workspace=? AND c.customer_id=? ORDER BY c.created_at DESC",
-                    (_WS, user_id)).fetchall()
-                conv_n = len(conv_rows)
-                msg_counts = {}
-                try:
-                    for r in db.execute(
-                            "SELECT m.conversation_id, COUNT(*) c FROM chat_messages m "
-                            "JOIN chat_conversations c ON c.id=m.conversation_id "
-                            "WHERE c.workspace=? AND c.customer_id=? GROUP BY m.conversation_id",
-                            (_WS, user_id)):
-                        msg_counts[str(r[0])] = int(r[1])
-                except Exception:
-                    msg_counts = {}
-                conversations_list = []
-                timeline = []
-                for r in conv_rows:
-                    cid_conv = str(r["id"])
-                    code = cc_short_code("گ", cid_conv)
-                    created = r["created_at"]
-                    conversations_list.append({
-                        "conversation_id": cid_conv, "conversation_code": code,
-                        "customer_id": user_id, "customer_label": info.get("display_name") or "",
-                        "created_at": created, "topic": "نیاز استخراج نشده است",
-                        "message_count": msg_counts.get(cid_conv, 0), "messages_available": True,
-                        "outcome_fa": _fa_from_map(OUTCOME_FA, r["outcome"], "نتیجه ثبت نشده"),
-                        "suggested_count": 0, "has_matching_files": False,
-                        "unanswered": False, "has_requirements": False,
-                    })
-                    timeline.append({"time": created, "icon": "lucide:messages-square",
-                                     "title": "گفتگوی " + code, "detail": ""})
-                last_activity = max([float(x["created_at"] or 0) for x in conversations_list] + [0]) or None
-                profile = {
-                    "customer_id": user_id,
-                    "customer_code": info.get("customer_code") or str(user_id)[:8],
-                    "customer_label": info.get("display_name") or ("کاربر ناشناس " + str(user_id)[:6]),
-                    "customer_name": info.get("name"),
-                    "phone": info.get("phone"),
-                    "phone_status": info.get("phone_status") or "not_recorded",
-                    "primary_need": "تقاضایی ثبت نشده است",
-                    "budget_text": "ثبت نشده",
-                    "areas_text": "ثبت نشده",
-                    "conversations": conv_n,
-                    "demands": 0,
-                    "visits": 0,
-                    "last_activity_at": last_activity,
-                    "assigned_to": "تخصیص نیافته",
-                    "status_fa": "ثبت‌شده",
-                    "is_registered_user": True,
-                    "demands_list": [],
-                    "visits_list": [],
-                    "conversations_list": conversations_list,
-                    "followups": [],
-                    "suggested_ads": {"suggested": [], "seen": [], "liked": []},
-                    "timeline": sorted(timeline, key=lambda x: -float(x.get("time") or 0)),
-                    "activities": [],
-                }
-                return {"ok": True, "source": "ai_chat", "profile": profile,
-                        "advisors": []}
-            finally:
-                db.close()
+            profile = view.profile(user_id)
+            if profile is None:
+                raise AuthError(404, "not_found") from None
+            return {"ok": True, "source": "ai_chat", "profile": profile, "advisors": []}
+        profile = result.get("profile") or {}
+        # Harmonise the consented 360° profile with the users list vocabulary.
+        if merged:
+            profile.update({
+                "phone": merged["phone"],
+                "phone_status": merged["phone_status"],
+                "phone_state": merged["phone_state"],
+                "phone_state_fa": merged["phone_state_fa"],
+                "phone_conflict": bool(merged.get("phone_conflict")),
+                "mobile_verified": merged["mobile_verified"],
+                "consents": merged["consents"],
+                "status_key": merged["status_key"],
+                "status_fa": merged["status_fa"],
+                "followup_fa": merged["followup_fa"],
+                "is_crm_customer": merged["is_crm_customer"],
+                "is_registered_user": not merged["is_crm_customer"],
+                "conversations": merged["conversations"],
+                "demands": merged["demands"],
+                "visits": merged["visits"],
+                "assigned_to": merged["assigned_to"],
+                "advisor_username": merged["advisor_relation"],
+            })
+        else:
+            state, _ = _phone_state({"phone": profile.get("phone"),
+                                     "phone_status": profile.get("phone_status"),
+                                     "mobile_verified": profile.get("mobile_verified")})
+            profile["phone_state"] = state
+            profile["status_key"] = "crm"
+            profile["is_registered_user"] = False
+        result["profile"] = profile
+        return result
 
     @app.get("/api/superadmin/conversations/{conversation_id}")
     def superadmin_conversation_detail(conversation_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):

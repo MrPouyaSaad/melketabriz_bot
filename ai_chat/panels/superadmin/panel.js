@@ -215,6 +215,7 @@ function go(id, params){
   document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+clean));
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===clean));
   const item=PAGES.find(p=>p[0]===clean); $('crumbCur').textContent=item?item[1]:(clean==='customer-detail'?'پروفایل مشتری':clean);
+  if(clean==='customer-detail' && $('cdBackLabel')) $('cdBackLabel').textContent=state.usersOrigin?'بازگشت به کاربران':'بازگشت به مشتریان';
   $('sidebar').classList.remove('open'); $('content').scrollTop=0;
   if(location.hash.slice(1)!==clean) history.replaceState(null,'','#'+clean);
   const page=$('page-'+clean); feedback(page,'');
@@ -433,7 +434,10 @@ function assignSelectHtml(id, current){
 
 /* ---------- customers ---------- */
 let _customers=[];
-function phoneLine(c){ if(c.phone) return `<span dir="ltr">${esc(c.phone)}</span>${c.mobile_verified?` <span style="color:#22C55E;font-size:11px">(تأیید شده)</span>`:` <span style="color:#F59E0B;font-size:11px">(تأیید نشده)</span>`}`; const map={restricted:'دسترسی محدود',invalid:'شماره ثبت‌شده (نامعتبر)',not_recorded:'شماره ثبت نشده',not_authorized:'دسترسی محدود'}; return `<span style="color:#A1A1AA">${esc(map[c.phone_status]||'شماره ثبت نشده')}</span>`; }
+function phoneLine(c){
+  if(c.phone) return `<span dir="ltr">${esc(c.phone)}</span> <span class="phone-state-tag ${c.phone_state==='verified'?'ok':'warn'}">${esc(c.phone_state_fa||(c.mobile_verified?'تأیید‌شده':'اظهارشده'))}</span>`;
+  return `<span class="phone-state-tag muted">${esc(c.phone_state_fa||'بدون شماره')}</span>`;
+}
 async function loadCustomers(){
   const {r,d}=await api('/api/superadmin/sections/customers');
   if(!r.ok){ $('custBody').innerHTML=errorBlock('دریافت فهرست مشتریان ناموفق بود',errText(d,r)); return; }
@@ -461,7 +465,7 @@ if($('custQ')) $('custQ').addEventListener('input',()=>{ clearTimeout(window._ct
 if($('custFilter')) $('custFilter').addEventListener('change',()=>{ state.params.filter=$('custFilter').value; loadCustomers(); });
 if($('custReset')) $('custReset').addEventListener('click',()=>{ state.params.filter='all'; if($('custQ')) $('custQ').value=''; if($('custFilter')) $('custFilter').value='all'; loadCustomers(); });
 
-function openCustomer(id){ state.customerId=id; state.params={}; go('customer-detail'); }
+function openCustomer(id){ state.customerId=id; state.usersOrigin=false; state.params={}; go('customer-detail'); }
 window.openCustomer=openCustomer;
 function mediaCard(m, kind){
   return `<div class="media-item">${m.image?`<img src="${esc(m.image)}" alt="${esc(m.title)}" loading="lazy">`:`<div class="img-fallback"><iconify-icon icon="lucide:building-2"></iconify-icon></div>`}<div class="mi-main"><div class="mi-title">${esc(m.title)}</div><div class="mi-sub">${kind==='seen'?'مشاهده‌شده':'معرفی‌شده'} · کد ${esc(m.code||m.property_code||'')} · ${esc(m.area||'منطقه نامشخص')} · ${esc(m.price_text||'قیمت ثبت نشده')}${m.liked||m.liked_flag?' · ❤ پسندیده‌شده':''}</div></div></div>`;
@@ -475,9 +479,9 @@ async function loadCustomerDetail(){
   if(d.source!=='ai_chat' || !d.profile){ $('cdBody').innerHTML=stateBlock('error','منبع داده AI Chat در دسترس نیست',''); return; }
   const p=d.profile;
   const initial=(p.customer_name||'م').trim().charAt(0)||'م';
-  const statusCls=p.status_fa==='بدون پیگیری'?'b-p':p.status_fa==='دارای بازدید'?'b-s':(p.is_registered_user?'b-low':'b-muted');
+  const statusCls=p.status_fa==='مشتری CRM'?'b-s':p.status_fa==='بدون پیگیری'?'b-p':p.status_fa==='دارای بازدید'?'b-s':(p.is_registered_user?'b-low':'b-muted');
   let h=`<div class="c360-grid"><div class="card"><div class="profile-head"><div class="avatar">${esc(initial)}</div><div style="flex:1;min-width:0"><div class="profile-name">${esc(p.customer_label)}</div><div class="profile-sub">${esc(p.customer_code)} · ${phoneLine(p)}</div></div>${badge(p.status_fa,statusCls)}</div>
-    <div class="kv-grid"><div class="kv"><div class="k">مشاور مسئول</div><div class="v">${esc(p.assigned_to||'تخصیص نیافته')}</div></div><div class="kv"><div class="k">آخرین فعالیت</div><div class="v">${dtFa(p.last_activity_at)}</div></div><div class="kv"><div class="k">مکالمات / تقاضاها / بازدیدها</div><div class="v">${fa(p.conversations)} / ${fa(p.demands)} / ${fa(p.visits)}</div></div><div class="kv"><div class="k">نیاز اصلی</div><div class="v">${esc(p.primary_need)}</div></div><div class="kv"><div class="k">بودجه</div><div class="v">${esc(p.budget_text)}</div></div><div class="kv"><div class="k">منطقه</div><div class="v">${esc(p.areas_text)}</div></div></div>
+    <div class="kv-grid"><div class="kv"><div class="k">مشاور مسئول</div><div class="v">${esc(p.assigned_to||'تخصیص نیافته')}</div></div><div class="kv"><div class="k">آخرین فعالیت</div><div class="v">${dtFa(p.last_activity_at)}</div></div><div class="kv"><div class="k">مکالمات / تقاضاها / بازدیدها</div><div class="v">${fa(p.conversations)} / ${fa(p.demands)} / ${fa(p.visits)}</div></div><div class="kv"><div class="k">وضعیت شماره</div><div class="v">${esc(p.phone_state_fa||(p.phone?'اظهارشده':'بدون شماره'))}${p.phone_conflict?' · تضاد نام':''}</div></div>${p.followup_fa?`<div class="kv"><div class="k">وضعیت پیگیری</div><div class="v">${esc(p.followup_fa)}</div></div>`:''}<div class="kv"><div class="k">نیاز اصلی</div><div class="v">${esc(p.primary_need)}</div></div><div class="kv"><div class="k">بودجه</div><div class="v">${esc(p.budget_text)}</div></div><div class="kv"><div class="k">منطقه</div><div class="v">${esc(p.areas_text)}</div></div></div>
     ${p.is_registered_user?'<div class="note">این کاربر در AI Chat ثبت‌نام کرده اما هنوز رضایت اشتراک با مشاور را کامل نکرده است؛ تقاضا و بازدید تخصیص‌یافته‌ای ندارد.</div>':''}
     <details class="tech-box"><summary>جزئیات فنی</summary><div class="kv-grid"><div class="kv"><div class="k">شناسه فنی مشتری</div><div class="v">${esc(p.customer_id)}</div></div><div class="kv"><div class="k">رضایت‌های ثبت‌شده</div><div class="v">${esc((p.consents||[]).map(x=>CONSENT_FA[x]||x).join('، ')||'—')}</div></div></div></details></div>
     <div class="ov-side"><div class="card" style="margin-bottom:0"><h2><iconify-icon icon="lucide:user-cog"></iconify-icon> تغییر مسئول مشتری</h2><div class="row" style="margin:0">${assignSelectHtml('cdAdvisor',p.advisor_username||'')}<button class="btn small" type="button" onclick="assignCustomerAction('${esc(p.customer_id)}')">ثبت مسئول</button></div><p class="note">با ثبت مشاور جدید، مسئول قبلی جایگزین می‌شود.</p></div>
@@ -497,7 +501,7 @@ async function loadCustomerDetail(){
   $('cdBody').innerHTML=h;
 }
 LOADERS['customer-detail']=loadCustomerDetail;
-if($('cdBack')) $('cdBack').addEventListener('click',()=>go('customers'));
+if($('cdBack')) $('cdBack').addEventListener('click',()=>go(state.usersOrigin?'users':'customers'));
 
 window.assignCustomerAction=async cid=>{
   const u=($('cdAdvisor')||{}).value||''; if(!u){ toast('یک مشاور انتخاب کنید.',true); return; }
@@ -1278,61 +1282,69 @@ if($('modal')) $('modal').addEventListener('click',e=>{ if(e.target.id==='modal'
 document.addEventListener('keydown',e=>{ if(e.key==='Escape' && $('modal').classList.contains('open')) closeModal(); });
 if($('globalSearch')) $('globalSearch').addEventListener('input',()=>{ clearTimeout(window._gs); window._gs=setTimeout(()=>{ const v=($('globalSearch')||{}).value||''; if(state.page==='customers'){ if($('custQ')) $('custQ').value=v; loadCustomers(); } else if(state.page==='conversations'){ if($('convQ')) $('convQ').value=v; loadConversations(); } else if(state.page==='demands'){ if($('demQ')) $('demQ').value=v; loadDemands(); } else if(state.page==='visits'){ if($('visQ')) $('visQ').value=v; loadVisits(); } else if(state.page==='users'){ if($('usersQ')) $('usersQ').value=v; renderUsersTable(); } else if(state.page==='properties'){ if($('propQ')) $('propQ').value=v; loadProperties(); } else if(state.page==='story-access'){ if($('saQ')) $('saQ').value=v; loadStoryAccess(); } else if(v.trim().length>=2){ if($('custQ')) $('custQ').value=v; go('customers'); } },260); });
 window.addEventListener('hashchange',()=>{ const h=location.hash.slice(1); if(h && h!==state.page) go(h); });
-go(location.hash.slice(1)||'dashboard');
 
 /* ---------- users (AI Chat registrants) ---------- */
-let _usersList=[];
+let _usersList=[], _usersKpis={};
+const USER_PHONE_CLS={verified:'b-s',asserted:'b-low',conflict:'b-mid',invalid:'b-mid',none:'b-muted'};
+const USER_STATUS_CLS={crm:'b-s',registered:'b-p'};
+function userCard(u){
+  const initial=(u.customer_name||u.customer_label||'م').trim().charAt(0)||'م';
+  const phone=u.phone
+    ? `<a class="uc-phone" href="tel:${esc(String(u.phone).replace(/\D/g,''))}" dir="ltr"><iconify-icon icon="lucide:phone-call"></iconify-icon> ${esc(u.phone)}</a>`
+    : `<span class="uc-phone-none">شماره موبایلی ثبت نشده است</span>`;
+  const stats=[['گفتگو',fa(u.conversations)],['پیام',fa(u.messages||0)],['تقاضا',fa(u.demands||0)],['بازدید',fa(u.visits||0)]];
+  return `<article class="user-card">
+    <div class="uc-top">
+      <div class="avatar uc-avatar">${esc(initial)}</div>
+      <div class="uc-who"><div class="uc-name">${esc(u.customer_label)}</div><div class="uc-code">${esc(u.customer_code)}</div></div>
+      <div class="uc-pills">${badge(u.status_fa||'ثبت‌نام‌شده',USER_STATUS_CLS[u.status_key]||'b-p')}${badge(u.phone_state_fa||'بدون شماره',USER_PHONE_CLS[u.phone_state]||'b-muted')}</div>
+    </div>
+    <div class="uc-contact">${phone}${u.phone_conflict?'<span class="uc-warn"><iconify-icon icon="lucide:alert-triangle"></iconify-icon> دو نام متفاوت این شماره را اظهار کرده‌اند</span>':''}</div>
+    <div class="uc-stats">${stats.map(([k,v])=>`<div class="uc-stat"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
+    <div class="uc-foot"><div class="uc-meta">${u.assigned_to&&u.assigned_to!=='تخصیص نیافته'?`مشاور: ${esc(u.assigned_to)} · `:''}آخرین فعالیت: ${dtFa(u.last_activity_at||u.created_at)}</div><button class="btn small" type="button" onclick="openUser('${esc(u.customer_id)}')">پروفایل</button></div>
+  </article>`;
+}
 async function loadUsers(){
   const {r,d}=await api('/api/superadmin/users');
   if(!r.ok){ $('usersBody').innerHTML=errorBlock('دریافت فهرست کاربران ناموفق بود',errText(d,r)); return; }
   if(d.source!=='ai_chat'){ $('usersBody').innerHTML=stateBlock('error','منبع داده AI Chat در دسترس نیست',''); return; }
-  _usersList=d.items||[];
-  const k=d.kpis||{};
-  $('usersKpis').innerHTML=`<div class="stats" style="margin-bottom:8px">
+  _usersList=d.items||[]; _usersKpis=d.kpis||{};
+  const k=_usersKpis;
+  $('usersKpis').innerHTML=`<div class="stats">
     ${kpiCard({label:'کل کاربران یکتا',value:fa(k.total||0),icon:'lucide:users',cls:'ic-blue'})}
-    ${kpiCard({label:'کاربران جدید امروز',value:fa(k.today||0),icon:'lucide:user-plus',cls:'ic-emerald'})}
-    ${kpiCard({label:'کاربران جدید این ماه',value:fa(k.month||0),icon:'lucide:calendar',cls:'ic-blue'})}
-    ${kpiCard({label:'کاربران فعال (۳۰ روز)',value:fa(k.active||0),icon:'lucide:activity',cls:'ic-emerald'})}
-    ${kpiCard({label:'کاربران بازگشتی',value:fa(k.returning||0),icon:'lucide:refresh-cw',cls:'ic-blue'})}
-    ${kpiCard({label:'بدون مکالمه',value:fa(k.no_conversation||0),icon:'lucide:message-square-off',cls:'ic-orange'})}
-    ${kpiCard({label:'تبدیل‌شده به مشتری CRM',value:fa(k.converted||0),icon:'lucide:user-check',cls:'ic-emerald'})}
+    ${kpiCard({label:'مشتری CRM',value:fa(k.converted||0),icon:'lucide:user-check',cls:'ic-emerald'})}
+    ${kpiCard({label:'شماره تأیید‌شده',value:fa(_usersList.filter(u=>u.phone_state==='verified').length),icon:'lucide:shield-check',cls:'ic-emerald'})}
+    ${kpiCard({label:'بدون شماره',value:fa(k.without_phone||0),icon:'lucide:alert-triangle',cls:'ic-orange'})}
+    ${kpiCard({label:'جدید امروز',value:fa(k.today||0),icon:'lucide:user-plus',cls:'ic-blue'})}
+    ${kpiCard({label:'فعال (۳۰ روز)',value:fa(k.active||0),icon:'lucide:activity',cls:'ic-emerald'})}
   </div>`;
   renderUsersTable();
 }
 function renderUsersTable(){
   const filter=($('usersFilter')||{}).value||'all';
   const q=(($('usersQ')||{}).value||'').trim().toLowerCase();
+  const now=Date.now()/1000;
   const items=_usersList.filter(u=>{
     if(filter==='crm' && !u.is_crm_customer) return false;
-    if(filter==='notcrm' && u.is_crm_customer) return false;
-    if(filter==='active' && !(u.last_activity_at && u.last_activity_at >= (Date.now()/1000 - 30*86400))) return false;
-    if(filter==='new' && !(u.created_at && u.created_at >= (Date.now()/1000 - 7*86400))) return false;
-    if(q){ const hay=((u.customer_label||'')+' '+(u.phone||'')+' '+(u.customer_code||'')).toLowerCase(); if(!hay.includes(q)) return false; }
+    if(filter==='registered' && u.is_crm_customer) return false;
+    if(filter==='verified' && u.phone_state!=='verified') return false;
+    if(filter==='asserted' && u.phone_state!=='asserted') return false;
+    if(filter==='nophone' && !!u.phone) return false;
+    if(filter==='active' && !(u.last_activity_at && u.last_activity_at>=now-30*86400)) return false;
+    if(filter==='new' && !(u.created_at && u.created_at>=now-7*86400)) return false;
+    if(q){ const hay=((u.customer_label||'')+' '+(u.phone||'')+' '+(u.customer_code||'')+' '+(u.status_fa||'')+' '+(u.phone_state_fa||'')).toLowerCase(); if(!hay.includes(q)) return false; }
     return true;
   });
-  if(!items.length){ $('usersBody').innerHTML=emptyBlock('کاربری با این فیلتر یافت نشد'); return; }
-  $('usersBody').innerHTML=`<div class="note" style="margin-bottom:12px">${fa(items.length)} کاربر از ${fa(_usersList.length)} کاربر</div>
-  <div class="table-wrap"><table class="data-table"><thead><tr>
-    <th>نام و نام خانوادگی</th><th>شماره موبایل و نوع تماس</th><th>اولین ورود</th><th>آخرین فعالیت</th>
-    <th>گفت‌وگو</th><th>پیام</th><th>دیده‌شده</th><th>پسندیده</th><th>درخواست بازدید</th><th>کانال</th><th>وضعیت پرونده</th><th>ارتباط با مشاور</th><th></th>
-  </tr></thead><tbody>${items.map(u=>`<tr>
-    <td><div class="cell-main">${esc(u.customer_label)}</div><div class="cell-sub">${esc(u.customer_code)}</div></td>
-    <td>${u.phone?`<span dir="ltr">${esc(u.phone)}</span>${u.mobile_verified?` <span style="color:#22C55E;font-size:11px">تأییدشده</span>`:` <span style="color:#F59E0B;font-size:11px">اظهارشده</span>`}`:`<span style="color:#A1A1AA">${esc({restricted:'دسترسی محدود',not_authorized:'دسترسی محدود',invalid:'شماره ثبت‌شده (نامعتبر)',not_recorded:'شماره ثبت نشده'}[u.phone_status]||'شماره ثبت نشده')}</span>`}</td>
-    <td>${dateFa(u.created_at||u.first_activity_at)}</td>
-    <td>${dtFa(u.last_activity_at)}</td>
-    <td>${fa(u.conversations)}</td>
-    <td>${fa(u.messages||0)}</td>
-    <td>${fa(u.viewed_files||0)}</td>
-    <td>${fa(u.likes||0)}</td>
-    <td>${fa(u.visits)}</td>
-    <td>${esc(u.channel||'AI Chat')}</td>
-    <td>${u.is_crm_customer?badge('مشتری CRM','b-s'):badge('ثبت‌شده','b-p')}</td>
-    <td>${esc(u.assigned_to||'تخصیص نیافته')}</td>
-    <td><button class="btn small ghost" type="button" onclick="openUser('${esc(u.customer_id)}')">${u.is_crm_customer?'پروفایل':'مشاهده'}</button></td>
-  </tr>`).join('')}</tbody></table></div>`;
+  if(!items.length){ $('usersBody').innerHTML=emptyBlock('کاربری با این فیلتر یافت نشد','جستجو یا فیلتر را تغییر دهید.'); return; }
+  const legend=`<div class="users-legend"><span class="legend-item">${badge('تأیید‌شده','b-s')} شماره تأیید‌شده</span><span class="legend-item">${badge('اظهارشده','b-low')} شماره اظهارشده توسط کاربر</span><span class="legend-item">${badge('بدون شماره','b-muted')} موبایلی برای کاربر ثبت نشده</span><span class="legend-item">${badge('مشتری CRM','b-s')} رضایت اشتراک با مشاور</span><span class="legend-item">${badge('ثبت‌نام‌شده','b-p')} بدون رضایت CRM</span></div>`;
+  $('usersBody').innerHTML=`<div class="note" style="margin-bottom:12px">${fa(items.length)} کاربر از ${fa(_usersList.length)} کاربر یکتا${_usersKpis.merged_duplicates?` · ${fa(_usersKpis.merged_duplicates)} رکورد تکراری ادغام‌شده`:''}</div>${legend}<div class="users-grid">${items.map(userCard).join('')}</div>`;
 }
-function openUser(id){ state.customerId=id; state.params={}; go('customer-detail'); }
+function openUser(id){ state.customerId=id; state.usersOrigin=true; state.params={}; go('customer-detail'); }
 window.openUser=openUser;
 LOADERS.users=loadUsers;
 if($('usersQ')) $('usersQ').addEventListener('input',()=>{ clearTimeout(window._ut); window._ut=setTimeout(renderUsersTable,250); });
 if($('usersFilter')) $('usersFilter').addEventListener('change',renderUsersTable);
+if($('usersReset')) $('usersReset').addEventListener('click',()=>{ if($('usersQ')) $('usersQ').value=''; if($('usersFilter')) $('usersFilter').value='all'; if($('globalSearch')) $('globalSearch').value=''; renderUsersTable(); });
+
+/* Boot after every loader is registered so hash deep-links load data. */
+go(location.hash.slice(1)||'dashboard');

@@ -229,12 +229,16 @@ class ChatStore:
             if not self._central_flow_schema(db):
                 return False
             row = db.execute(
-                "SELECT s.messages,c.id,c.customer_id FROM sessions s JOIN chat_conversations c ON c.session_id=s.id "
+                "SELECT s.messages,c.id,c.customer_id,s.active,s.lease FROM sessions s JOIN chat_conversations c ON c.session_id=s.id "
                 "WHERE s.id=? AND s.expires>? AND c.workspace=?",
                 (session_id, now, CENTRAL_WORKSPACE),
             ).fetchone()
             if not row:
                 raise ChatConflict()
+            # Session polling must not clear the lease of an in-flight reply.
+            # Otherwise save(final=True) cannot replace its generating placeholder.
+            if row[3] and row[3] != "scripted-intro" and row[4] > now:
+                return False
             messages = json.loads(row[0])
             conversation_id, customer_id = row[1], row[2]
             state_row = db.execute("SELECT state_json FROM central_chat_state WHERE session_id=?", (session_id,)).fetchone()
@@ -737,10 +741,10 @@ class ChatStore:
                 (workspace, row[0])).fetchone())
             return {"contact_required": not complete}
 
-    def register_contact(self, token, workspace, name, mobile, *, encryption_key, index_key):
+    def register_contact(self, token, workspace, name, mobile, *, encryption_key, index_key, edit=False):
         from ai_chat.core.ai_chat_crm import ChatCRM
         return ChatCRM(self).register_chat_contact(workspace, token, name, mobile,
-                                                   encryption_key=encryption_key, index_key=index_key)
+                                                   encryption_key=encryption_key, index_key=index_key, edit=edit)
 
     def begin(self, token, text, retry, workspace=None, client_message_id=None):
         with self.connect() as db:

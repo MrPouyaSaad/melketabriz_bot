@@ -11,6 +11,9 @@ from uuid import uuid4
 from cryptography.fernet import Fernet
 
 
+# Covers the full multi-category selector, including expanded aliases.
+MAX_SEARCH_AREAS = 128
+
 PURPOSES = {
     "advisor_share": "advisor",
     "phone_contact": "phone",
@@ -209,7 +212,7 @@ def validate_requirements(requirements, *, require_transaction):
                 raise CRMError("invalid_requirements")
 
         elif key == "area_ids":
-            if not isinstance(value, list) or len(value) > 25:
+            if not isinstance(value, list) or len(value) > MAX_SEARCH_AREAS:
                 raise CRMError("invalid_requirements")
 
             ids = []
@@ -558,7 +561,7 @@ class ChatCRM:
         text = " ".join(str(value or "").split())
         return text.replace("ي", "ی").replace("ك", "ک").replace("\u200c", "").strip()
 
-    def register_chat_contact(self, workspace, token, name, mobile, *, encryption_key, index_key):
+    def register_chat_contact(self, workspace, token, name, mobile, *, encryption_key, index_key, edit=False):
         """Register an asserted (unverified) name + mobile.
 
         Product policy: public AI Chat identifies visitors by exact normalised
@@ -622,6 +625,23 @@ class ChatCRM:
                 else:
                     # Same number with a different asserted name: never merge.
                     conflict = True
+
+            if edit:
+                if not current_customer or (prior and prior["customer_id"] != current_customer):
+                    raise CRMError("contact_conflict")
+                identity = db.execute(
+                    "SELECT identity_key,verified_at FROM chat_identities WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
+                    (workspace, current_customer),
+                ).fetchone()
+                changed = not identity or identity[0] != mobile_key
+                if changed and identity and identity[1]:
+                    raise CRMError("verified_mobile")
+                if not db.execute("UPDATE chat_customer_intake SET name_ciphertext=? WHERE workspace=? AND customer_id=?",
+                                  (ciphertext, workspace, current_customer)).rowcount:
+                    raise CRMError("contact_conflict")
+                conflict = False
+                self._activity(db, workspace, "public_chat", "contact_updated", customer=current_customer,
+                               conversation=conversation["id"], mobile_changed=changed)
 
             customer_id = None
             if current_customer:
@@ -688,12 +708,14 @@ class ChatCRM:
                            contact_ciphertext, verified_at) VALUES (?,?,?,?,?,?)""",
                         (workspace, customer_id, "mobile", mobile_key, mobile_ciphertext, 0),
                     )
-                elif prior is None and own_identity[0] != mobile_key:
+                elif edit and prior is None and own_identity[0] != mobile_key:
                     db.execute(
                         "UPDATE chat_identities SET identity_key=?, contact_ciphertext=? "
                         "WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
                         (mobile_key, mobile_ciphertext, workspace, customer_id),
                     )
+            if edit:
+                return {"ok": True, "mobile_changed": changed}
             return {"ok": True, "contact_required": False,
                     "identity_state": "asserted", "conflict": conflict}
 

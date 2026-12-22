@@ -23,10 +23,12 @@
       return d;
     } catch (e) { return ""; }
   }
-  function imageProxy(src) {
+  function imageProxy(src, width) {
     if (!src) return "";
-    if (src.charAt(0) === "/") return src;
-    return "/ai-chat/media?src=" + encodeURIComponent(src);
+    var value = String(src);
+    if (value.charAt(0) === "/") return value;
+    var size = width ? "&w=" + encodeURIComponent(width) : "";
+    return "/ai-chat/media?src=" + encodeURIComponent(value) + size;
   }
   function shortId() {
     var m = location.pathname.match(/\/ai-chat\/c\/([A-Za-z0-9_-]{6,40})(?:\/|$)/);
@@ -40,8 +42,15 @@
   var metaEl = document.getElementById("cpMeta");
   var stateEl = document.getElementById("cpState");
   var gridEl = document.getElementById("cpGrid");
+  var navEl = document.getElementById("cpNav");
+  var prevEl = document.getElementById("cpPrev");
+  var nextEl = document.getElementById("cpNext");
+  var counterEl = document.getElementById("cpCounter");
   var emptyEl = document.getElementById("cpEmpty");
   var startEl = document.getElementById("cpStart");
+
+  var rows = [];
+  var index = 0;
 
   function setState(htmlText, spin) {
     stateEl.textContent = "";
@@ -53,6 +62,7 @@
   function renderStateOnly(message, title) {
     if (title) titleEl.textContent = title;
     gridEl.hidden = true;
+    navEl.hidden = true;
     emptyEl.hidden = true;
     setState(message, false);
     startEl.hidden = true;
@@ -69,21 +79,66 @@
     return out;
   }
 
+  function mediaImage(src, width, alt, className) {
+    var img = el("img");
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.alt = alt || "تصویر فایل";
+    if (className) img.className = className;
+    var base = imageProxy(src, width);
+    var delays = [450, 1100, 2000];
+    var attempt = 0;
+    var timer = 0;
+    function retry() {
+      if (attempt < delays.length) {
+        var wait = delays[attempt];
+        attempt += 1;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(function () {
+          if (!img.isConnected) return;
+          img.src = base + (base.indexOf("?") >= 0 ? "&" : "?") + "retry=" + Date.now();
+        }, wait);
+        return;
+      }
+      var box = img.parentNode;
+      img.remove();
+      if (box && !box.querySelector(".cp-noimg")) {
+        box.appendChild(el("span", "cp-noimg", "تصویر در دسترس نیست"));
+      }
+    }
+    img.addEventListener("load", function () { window.clearTimeout(timer); });
+    img.addEventListener("error", function () {
+      if (!img.getAttribute("src")) return;
+      retry();
+    });
+    img.src = base;
+    return img;
+  }
+
   function card(row) {
-    var article = el("article", "cp-card");
+    var article = el("article", "cp-card is-single");
     var media = el("div", "cp-media");
-    var imgSrc = imageProxy(row.image || (row.images && row.images[0]));
-    if (imgSrc) {
-      var img = el("img");
-      img.loading = "lazy";
-      img.decoding = "async";
-      img.alt = row.title || "تصویر فایل";
-      img.src = imgSrc;
-      img.addEventListener("error", function () {
-        img.remove();
-        media.appendChild(el("span", "cp-noimg", "تصویر در دسترس نیست"));
-      });
-      media.appendChild(img);
+    var allImages = (Array.isArray(row.images) && row.images.length ? row.images : [row.image]).filter(Boolean);
+    var mainSrc = allImages[0] || row.image || "";
+    if (mainSrc) {
+      var mainImg = mediaImage(mainSrc, 800, row.title || "تصویر فایل", "cp-main-img");
+      media.appendChild(mainImg);
+      if (allImages.length > 1) {
+        var gallery = el("div", "cp-gallery");
+        allImages.slice(0, 5).forEach(function (src, i) {
+          var thumb = mediaImage(src, 320, "تصویر " + fa(i + 1));
+          thumb.className = "cp-thumb" + (i === 0 ? " is-active" : "");
+          thumb.addEventListener("click", function () {
+            if (!mainImg.isConnected) return;
+            mainImg.src = imageProxy(src, 800);
+            gallery.querySelectorAll(".cp-thumb").forEach(function (node) {
+              node.classList.toggle("is-active", node === thumb);
+            });
+          });
+          gallery.appendChild(thumb);
+        });
+        media.appendChild(gallery);
+      }
     } else {
       media.appendChild(el("span", "cp-noimg", "تصویر ثبت نشده"));
     }
@@ -105,21 +160,55 @@
     foot.appendChild(ask);
     body.appendChild(foot);
     article.appendChild(body);
-
-    if (row.images && row.images.length > 1) {
-      var gallery = el("div", "cp-gallery");
-      (row.thumbnails || row.images).slice(1, 3).forEach(function (src) {
-        var thumb = el("img");
-        thumb.loading = "lazy";
-        thumb.alt = "تصویر بیشتر";
-        thumb.src = imageProxy(src);
-        thumb.addEventListener("error", function () { thumb.remove(); });
-        gallery.appendChild(thumb);
-      });
-      if (gallery.childNodes.length) article.appendChild(gallery);
-    }
     return article;
   }
+
+  function updateNav() {
+    var total = rows.length;
+    if (!total) {
+      navEl.hidden = true;
+      return;
+    }
+    navEl.hidden = total <= 1;
+    if (counterEl) counterEl.textContent = "فایل " + fa(index + 1) + " از " + fa(total);
+    if (prevEl) {
+      prevEl.disabled = index <= 0;
+      prevEl.setAttribute("aria-disabled", String(index <= 0));
+    }
+    if (nextEl) {
+      var last = index >= total - 1;
+      nextEl.disabled = last;
+      nextEl.setAttribute("aria-disabled", String(last));
+      nextEl.textContent = last ? "آخرین فایل" : "فایل بعدی";
+    }
+  }
+
+  function showRow(nextIndex) {
+    if (!rows.length) return;
+    index = Math.max(0, Math.min(rows.length - 1, nextIndex));
+    gridEl.textContent = "";
+    gridEl.appendChild(card(rows[index]));
+    gridEl.hidden = false;
+    updateNav();
+  }
+
+  function step(delta) {
+    if (!rows.length) return;
+    var target = index + delta;
+    if (target < 0 || target >= rows.length) return;
+    showRow(target);
+    if (gridEl.scrollIntoView) {
+      try { gridEl.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) { /* older browsers */ }
+    }
+  }
+
+  if (prevEl) prevEl.addEventListener("click", function () { step(-1); });
+  if (nextEl) nextEl.addEventListener("click", function () { step(1); });
+  document.addEventListener("keydown", function (event) {
+    if (!rows.length || navEl.hidden) return;
+    if (event.key === "ArrowLeft") step(1);
+    else if (event.key === "ArrowRight") step(-1);
+  });
 
   function render(payload) {
     if (!payload || !payload.ok) {
@@ -151,10 +240,11 @@
     else startEl.href = "/ai-chat/c/" + encodeURIComponent(id) + "/start";
 
     stateEl.hidden = true;
-    var rows = Array.isArray(payload.rows) ? payload.rows : [];
+    rows = Array.isArray(payload.rows) ? payload.rows : [];
     if (!rows.length) {
       gridEl.hidden = true;
       gridEl.textContent = "";
+      navEl.hidden = true;
       emptyEl.hidden = false;
       if (payload.cache_state === "preparing") {
         setState("دریافت فایل‌های این کمپین در حال انجام است؛ چند دقیقه دیگر دوباره سر بزنید.", true);
@@ -163,9 +253,7 @@
       return;
     }
     emptyEl.hidden = true;
-    gridEl.textContent = "";
-    rows.forEach(function (row) { gridEl.appendChild(card(row)); });
-    gridEl.hidden = false;
+    showRow(0);
   }
 
   function load() {

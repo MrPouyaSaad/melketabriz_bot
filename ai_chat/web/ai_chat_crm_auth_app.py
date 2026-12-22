@@ -43,7 +43,7 @@ def _assignment_arm(data, subject: str, now: int) -> tuple[int, int]:
     except AuthError:
         raise
     except Exception as exc:
-        raise AuthError(400, "پیوند داخلی مشاور قابل تکمیل نیست: " + str(exc)) from None
+        raise AuthError(400, "تخصیص انجام نشد. وضعیت حساب مشاور را بررسی کنید.") from None
 
 
 _SECURITY_HEADERS = {
@@ -101,8 +101,8 @@ _DETAIL_FA = {
     "campaign not found": "کمپین پیدا نشد.",
     "invalid visit time": "زمان بازدید نامعتبر است.",
     "invalid date": "تاریخ واردشده نامعتبر است.",
-    "invalid_tenant_id": "شناسه میزکار (tenant) نامعتبر است.",
-    "invalid_owner_id": "شناسه مالک ARM نامعتبر است.",
+    "invalid_tenant_id": "تخصیص انجام نشد. وضعیت حساب مشاور را بررسی کنید.",
+    "invalid_owner_id": "تخصیص انجام نشد. وضعیت حساب مشاور را بررسی کنید.",
     "source_unavailable": "منبع داده AI Chat در دسترس نیست.",
     "not_found": "مورد درخواستی پیدا نشد.",
 }
@@ -198,6 +198,8 @@ def create_app(
         redoc_url=None,
         openapi_url=None,
     )
+    from ai_chat.web import pwa
+    pwa.mount(app, panel)
     app.state.crm_repository = repository
     app.state.crm_env = environment
     app.state.crm_clock = clock
@@ -477,19 +479,19 @@ form.onsubmit=async e=>{{
             try:
                 ctx = current_session(request)
                 must_change = bool(_accounts(request).get_by_subject(ctx.subject).get("must_change_password"))
+                if not must_change:
+                    return RedirectResponse("/panel", status_code=302, headers={"Cache-Control": "no-store"})
             except Exception:
                 must_change = False
             html = _login_html.replace("window.__MUST_CHANGE__===true", "true" if must_change else "false")
-            return HTMLResponse(html)
+            return pwa.shell(panel, html)
 
         @app.get("/manifest.webmanifest", include_in_schema=False)
         def manifest_alias():
             folder = "superadmin" if panel == PANEL_SUPERADMIN else panel
             return FileResponse(_static / folder / "manifest.webmanifest", media_type="application/manifest+json")
 
-        @app.get("/sw.js", include_in_schema=False)
-        def sw_alias():
-            return FileResponse(_static / "sw.js", media_type="application/javascript")
+
 
         if Path(_static / "superadmin").is_dir():
             @app.get("/superadmin-assets/{name}", include_in_schema=False)
@@ -671,7 +673,7 @@ form.onsubmit=async e=>{{
                 current_session(request)
             except AuthError:
                 return RedirectResponse("/login", status_code=302)
-            return FileResponse(Path(__file__).resolve().parents[1] / "panels" / "manager" / "panel.html")
+            return pwa.shell(panel)
 
         @app.get("/api/manager/overview")
         def manager_overview(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
@@ -1132,7 +1134,7 @@ form.onsubmit=async e=>{{
 
         @app.get("/advisors", include_in_schema=False, dependencies=[Depends(current_session)])
         def advisors_page():
-            return FileResponse(Path(__file__).resolve().parents[1] / "panels" / "manager" / "advisors.html")
+            return pwa.shell(panel, (_static / "manager" / "advisors.html").read_text(encoding="utf-8"))
 
         @app.get("/api/manager/advisors")
         def list_advisors(request: Request, q: str = "", context: SessionContext = Depends(permission_dependency("advisors.manage"))):
@@ -1292,7 +1294,7 @@ form.onsubmit=async e=>{{
                 current_session(request)
             except AuthError:
                 return RedirectResponse("/login", status_code=302)
-            return FileResponse(Path(__file__).resolve().parents[1] / "panels" / "advisor" / "panel.html")
+            return pwa.shell(panel)
 
         def _work(request: Request):
             from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
@@ -1740,7 +1742,8 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             current_session(request)
         except AuthError:
             return RedirectResponse("/login", status_code=302)
-        return _FR(_static_root / "superadmin" / "panel.html")
+        from ai_chat.web import pwa
+        return pwa.shell("superadmin")
 
     @app.get("/api/superadmin/access-check")
     def superadmin_access_check(context: SessionContext = _perm("panel.superadmin.access")):
@@ -2905,6 +2908,14 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
                                    context.username, "reassign" if _reassign else "assign", int(clock()))
         except Exception:
             pass
+        try:
+            from ai_chat.core.ai_chat_crm_reporter import notify_visit_assigned, flush_pending
+            notify_visit_assigned(_eng(), advisor_subject=adv["keycloak_subject"],
+                                  visit_id=visit_id, now=int(clock()))
+            await flush_pending(_eng(), environment, int(clock()))
+        except Exception:
+            import logging
+            logging.getLogger(__name__).warning("visit assignment notification unavailable")
         _event(request, context, "security_settings_changed",
                {"action": "visit_reassigned" if _reassign else "visit_assigned",
                 "advisor": adv["username"]})

@@ -294,6 +294,25 @@ class AccountRepository:
                 subject_for(int(account_id)), reason, int(now))
         return self.get(account_id)
 
+    @staticmethod
+    def sync_advisor_activation(conn, account_id: int, now: int) -> int:
+        """Local sign-in replaces the legacy invitation only after password setup."""
+        from .ai_chat_crm_advisors import advisors_table
+        a = accounts_table.c
+        eligible = select(a.advisor_id).where(
+            a.id == account_id, a.enabled == 1, a.role == ROLE_ADVISOR,
+            a.must_change_password == 0, a.last_login_at.is_not(None),
+            a.advisor_id.is_not(None))
+        if conn.scalar(eligible) is None:
+            return 0
+        result = conn.execute(update(advisors_table).where(
+            advisors_table.c.id.in_(eligible),
+            advisors_table.c.keycloak_subject == subject_for(account_id),
+            advisors_table.c.status == "pending_activation",
+        ).values(status="active", invite_token_hash="", invite_expires_at=0,
+                 updated_at=int(now)))
+        return result.rowcount
+
     def set_password(self, account_id: int, password: str, now: int, *,
                      must_change: bool = False) -> None:
         ensure_schema(self.engine)
@@ -303,6 +322,8 @@ class AccountRepository:
                     password_hash=hash_password(password),
                     must_change_password=1 if must_change else 0,
                     updated_at=int(now)))
+            if not must_change:
+                self.sync_advisor_activation(conn, account_id, now)
 
     def set_role(self, account_id: int, role: str, now: int) -> dict | None:
         if role not in ROLE_PANEL:
@@ -328,6 +349,7 @@ class AccountRepository:
         with self.engine.begin() as conn:
             conn.execute(update(accounts_table).where(
                 accounts_table.c.id == int(account_id)).values(last_login_at=int(now)))
+            self.sync_advisor_activation(conn, account_id, now)
 
     # -- listing (scoped) ---------------------------------------------------
     def list_accounts(self, *, role: str | None = None, manager_subject: str | None = None,

@@ -215,6 +215,7 @@ async function loadSales(role) {
     const purchase = [buy.motivation, regions, buy.budget_max && 'تا '+fa(buy.budget_max)+' تومان',
                       buy.timing && 'مهلت خرید '+buy.timing].filter(Boolean).join(' • ');
     card.innerHTML = `<span class="badge b-p">${both?'خرید و فروش هم‌زمان':'فروش'}</span>
+      ${role==='advisor' && typeof assignedContact==='function' ? assignedContact(item) : ''}
       <b dir="ltr">SELL-${esc(item.sale_id.slice(0,6).toUpperCase())}</b> · ${dtFa(item.created_at)}
       <div><b>${esc(sale.sell_property_label || sale.sell_property_type)}</b> · ${esc(sale.sell_area)} · ${esc(item.price || 'نیازمند کارشناسی')}</div>
       <div>${esc(sale.sell_specs)}</div><div>مهلت فروش: ${esc(sale.sell_timing)}</div>

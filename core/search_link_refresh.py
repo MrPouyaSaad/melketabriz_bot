@@ -23,6 +23,8 @@ from . import search_link_cache as link_cache
 
 DEFAULT_TIME = "03:30"
 DEFAULT_TIMEZONE = "Asia/Tehran"
+# Each saved schedule runs twice a day: the configured time and 12 hours later.
+SCHEDULE_SLOT_INTERVAL_HOURS = 12
 LEASE_SECONDS = max(300, int(os.getenv("SEARCH_LINK_REFRESH_LEASE_SECONDS", "7200")))
 
 
@@ -61,6 +63,13 @@ def _valid_timezone(value: str) -> str:
     return str(value)
 
 
+def schedule_slots(schedule_time: str) -> list[str]:
+    """Return the two daily HH:MM slots for a configured first-run time."""
+    first = datetime.strptime(_valid_time(schedule_time or DEFAULT_TIME), "%H:%M")
+    second = first + timedelta(hours=SCHEDULE_SLOT_INTERVAL_HOURS)
+    return sorted({first.strftime("%H:%M"), second.strftime("%H:%M")})
+
+
 def ensure_refresh_state() -> None:
     """Create the singleton lazily; tolerate concurrent first callers."""
     try:
@@ -78,9 +87,11 @@ def refresh_status() -> dict:
         row = db.get(LinkCacheRefreshState, 1)
         lease_end = _aware(row.lease_expires_at) if row else None
         running = bool(row and row.lease_token and lease_end and lease_end > now)
+        schedule_time = (row.schedule_time if row else None) or DEFAULT_TIME
         return {
             "enabled": bool(row.enabled),
-            "schedule_time": row.schedule_time or DEFAULT_TIME,
+            "schedule_time": schedule_time,
+            "schedule_times": schedule_slots(schedule_time),
             "timezone": row.timezone_name or DEFAULT_TIMEZONE,
             "status": "running" if running else (row.status or "idle"),
             "last_started_at": row.last_started_at.isoformat() if row.last_started_at else None,
@@ -436,8 +447,22 @@ def run_scheduled_if_due(now: datetime | None = None) -> RefreshResult | None:
             return None
         zone = ZoneInfo(_valid_timezone(state.timezone_name or DEFAULT_TIMEZONE))
         local_now = (now or _now()).astimezone(zone)
-        schedule = _valid_time(state.schedule_time or DEFAULT_TIME)
+        slots = schedule_slots(state.schedule_time or DEFAULT_TIME)
         local_date = local_now.date().isoformat()
-        if local_now.strftime("%H:%M") < schedule or state.last_scheduled_date == local_date:
+        now_hm = local_now.strftime("%H:%M")
+        due_slot = None
+        for slot in slots:
+            if now_hm >= slot:
+                due_slot = slot
+        if due_slot is None:
             return None
+        if state.last_scheduled_date == local_date:
+            # Same calendar day: only a later slot (e.g. 15:30 after 03:30)
+            # is still due. last_started_at tells us whether that slot ran.
+            started = _aware(state.last_started_at)
+            if started is None:
+                return None
+            started_hm = started.astimezone(zone).strftime("%H:%M")
+            if started_hm >= due_slot:
+                return None
     return run_refresh(scheduled_date=local_date)

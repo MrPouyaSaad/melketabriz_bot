@@ -84,8 +84,13 @@ def _card(n):
 ALL_CARDS = [_card(i) for i in range(1, 7)]  # page1: 1-3, page2: 4-6
 
 
+fail_once = {1, 2}
+
 async def fake_search(token, store_, state):
     page_no = int(state.get("source_page") or 1)
+    if page_no in fail_once:
+        fail_once.remove(page_no)
+        raise TimeoutError("simulated upstream timeout")
     sent = set(map(str, state.get("sent_property_ids") or []))
     pool = ALL_CARDS[:3] if page_no <= 1 else ALL_CARDS[3:]
     remaining = [c for c in pool if str(c["code"]) not in sent]
@@ -188,6 +193,7 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
             ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+            ctx.add_init_script("if (!localStorage.getItem('advisor24-ai-chat-theme-v1')) localStorage.setItem('advisor24-ai-chat-theme-v1','light')")
             page = ctx.new_page()
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -252,6 +258,9 @@ def main():
             search_btn = page.get_by_role("button", name="جست‌وجوی فایل‌ها", exact=True)
             expect(search_btn).to_be_visible(timeout=8000)
             search_btn.click()
+            retry = page.locator(".search-retry")
+            expect(retry).to_be_visible(timeout=8000)
+            retry.click()
             page.wait_for_timeout(2500)
 
             cards = page.locator(".property-card")
@@ -266,6 +275,15 @@ def main():
                   cards.first.locator(".like-card-btn").count() == 1
                   and cards.first.locator(".visit-card-btn").count() == 1)
 
+            page.set_viewport_size({"width":375,"height":760})
+            cards.first.locator(".listing-open").click()
+            expect(page.locator("#gallery-code")).to_be_visible()
+            expect(page.locator("#gallery-title")).to_be_visible()
+            expect(page.locator("#gallery-code .pd-code-value")).to_have_text("۸۱۰۰۰۱")
+            page.wait_for_timeout(700)
+            page.screenshot(path=str(OUT / "details-mobile.png"))
+            page.keyboard.press("Escape")
+            page.set_viewport_size({"width":1280,"height":900})
             # Like first card, then step through all remaining cards.
             cards.first.locator(".like-card-btn").click()
             page.wait_for_function(
@@ -276,7 +294,10 @@ def main():
             seen = [first_code]
             for step in range(5):
                 page.locator(".next-property-btn").last.click()
-                page.wait_for_timeout(2200)
+                if step == 2:
+                    expect(retry).to_be_visible(timeout=8000)
+                    retry.click()
+                expect(cards).to_have_count(step + 2, timeout=10000)
                 count = cards.count()
                 codes = cards.evaluate_all("els => els.map(e => e.dataset.cardCode)")
                 check(f"step {step + 1}: one new card (total {count})",
@@ -287,7 +308,7 @@ def main():
 
             # Exhausted: exact message, no next button.
             page.locator(".next-property-btn").last.click()
-            page.wait_for_timeout(2200)
+            expect(page.locator('.results-end-note')).to_be_visible(timeout=10000)
             page_text = page.locator("#messages").inner_text()
             check("exact exhausted message", EXHAUSTED in page_text)
             check("no next-property button after exhaustion",

@@ -642,7 +642,7 @@ window.openVisitAssign=async vid=>{
   const list=await ensureAdvisors(true);
   if(!list.length){ $('modalBody').innerHTML=stateBlock('empty','مشاور فعالی ثبت نشده است','ابتدا از بخش «مشاوران» حساب مشاور بسازید.')+`<div class="row"><button class="btn small ghost" type="button" onclick="closeModal()">بستن</button></div>`; return; }
   const opts=`<select id="visAdvisor"><option value="">انتخاب مشاور…</option>${list.filter(a=>a.status!=='disabled').map(a=>`<option value="${esc(a.username)}">${esc(a.name)}</option>`).join('')}</select>`;
-  openModal('تخصیص بازدید به مشاور',`<label for="visAdvisor">مشاور مسئول</label>${opts}<div class="row"><button class="btn small" type="button" onclick="submitVisitAssign('${esc(vid)}')">ثبت تخصیص</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">فهرست مشاوران را انتخاب کنید؛ شناسههای داخلی لازم توسط سامانه بهصورت خودکار تکمیل میشود.</p>`);
+  openModal('تخصیص بازدید به مشاور',`<label for="visAdvisor">مشاور مسئول</label>${opts}<div class="row"><button class="btn small" type="button" onclick="submitVisitAssign('${esc(vid)}')">ثبت تخصیص</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div>`);
 };
 window.submitVisitAssign=async vid=>{
   const u=($('visAdvisor')||{}).value||'';
@@ -731,7 +731,7 @@ window.openSaleAssign=async sid=>{
   const list=await ensureAdvisors(true);
   if(!list.length){ $('modalBody').innerHTML=stateBlock('empty','مشاور فعالی ثبت نشده است','ابتدا از بخش «مشاوران» حساب مشاور بسازید.')+`<div class="row"><button class="btn small ghost" type="button" onclick="closeModal()">بستن</button></div>`; return; }
   const opts=`<select id="saleAdvisor"><option value="">انتخاب مشاور…</option>${list.filter(a=>a.status!=='disabled').map(a=>`<option value="${esc(a.username)}">${esc(a.name)}</option>`).join('')}</select>`;
-  openModal('تخصیص فایل فروش به مشاور',`<label for="saleAdvisor">مشاور مسئول</label>${opts}<div class="row"><button class="btn small" type="button" onclick="submitSaleAssign('${esc(sid)}')">ثبت تخصیص</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div><p class="note">فهرست مشاوران را انتخاب کنید؛ شناسههای داخلی لازم توسط سامانه بهصورت خودکار تکمیل میشود.</p>`);
+  openModal('تخصیص فایل فروش به مشاور',`<label for="saleAdvisor">مشاور مسئول</label>${opts}<div class="row"><button class="btn small" type="button" onclick="submitSaleAssign('${esc(sid)}')">ثبت تخصیص</button><button class="btn small ghost" type="button" onclick="closeModal()">انصراف</button></div>`);
 };
 window.submitSaleAssign=async sid=>{
   const u=($('saleAdvisor')||{}).value||'';

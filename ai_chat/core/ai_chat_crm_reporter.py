@@ -11,8 +11,8 @@ Rules enforced here:
 - A manager sees only ``recipient_panel='manager'`` rows; an advisor
   sees only rows hashed to his own subject. The in-panel center and the
   Bale delivery read the same queue rows.
-- Message text never contains a customer mobile, name, raw customer id
-  or note body. Counts and generic titles only, plus a direct panel link.
+- Queue bodies contain no contact data. Direct advisor assignment messages
+  resolve consented contact details at delivery time only.
 - ``dedupe_key`` is unique, so a repeated scan/event cannot duplicate a
   notification. Failed Bale delivery increments ``attempts`` and sets a
   backoff ``next_attempt_at`` so a later flush retries it.
@@ -307,7 +307,7 @@ def notify_visit_assigned(engine, advisor_subject: str, advisor_bale_id: str = "
                           visit_id: str = "", now: int = 0) -> dict:
     _bid = _confirmed_bale_id(engine, "advisor", advisor_subject) or advisor_bale_id
     return enqueue(engine, kind="visit_assigned",
-                   dedupe_key="visit_assigned:%s" % visit_id,
+                   dedupe_key="visit_assigned:%s:%s" % (visit_id, _hash(advisor_subject)[:16]),
                    panel="advisor", subject=advisor_subject, bale_user_id=_bid,
                    title="درخواست بازدید به شما اختصاص داده شد",
                    body="درخواست بازدید جدیدی به شما اختصاص داده شد. جزئیات در پنل شماست.",
@@ -461,6 +461,42 @@ def _message_text(row: dict, env) -> str:
     return "%s\n\n%s\n\nمشاهده در پنل:\n%s" % (row["title"], row["body"], link)
 
 
+def _assignment_contact(engine, env, row, subject):
+    from ai_chat.core.ai_chat_crm_accounts import AccountRepository, PANEL_ROLE
+    from ai_chat.core.ai_chat_crm_data import CRMData, _WS
+    account = AccountRepository(engine).get_by_subject(subject)
+    if not account or not account["enabled"] or account["role"] != PANEL_ROLE["advisor"]:
+        return ""
+    data = CRMData(engine, env)
+    link = data.arm_link_for("advisor", subject)
+    if not link:
+        return ""
+    sale = row["kind"] == "sale_assigned"
+    source, assignments, field = (
+        ("chat_central_sale_requests", "chat_central_sale_assignments", "sale_id") if sale else
+        ("chat_central_visits", "chat_central_assignments", "visit_id"))
+    entity = row["dedupe_key"].split(":")[1]
+    db = data._connect()
+    try:
+        hit = db.execute(
+            f"SELECT r.customer_id FROM {source} r JOIN {assignments} a ON a.{field}=r.id "
+            "WHERE r.workspace=? AND r.id=? AND a.owner_id=? AND a.advisor_tenant_id=? "
+            "AND r.advisor_tenant_id=a.advisor_tenant_id",
+            (_WS, entity, link["arm_owner_id"], link["arm_tenant_id"])).fetchone()
+        if not hit:
+            return ""
+        item = {"customer_id": hit[0]}
+        data._advisor_contacts(db, subject, [item])
+        contact = item.get("contact") or {}
+        name = " ".join((contact.get("name") or "").split())
+        digits = "".join(str(int(c)) for c in contact.get("phone") or "" if c.isdecimal())
+        return "\n".join(line for line in (
+            "نام مشتری: " + name if name else "",
+            "شماره تماس: " + digits if digits else "") if line)
+    finally:
+        db.close()
+
+
 async def flush_pending(engine, env, now: int, sender=None, limit: int = 20) -> dict:
     """Try to deliver pending/failed rows. No token = stay pending.
 
@@ -496,12 +532,17 @@ async def flush_pending(engine, env, now: int, sender=None, limit: int = 20) -> 
                 from ai_chat.core.ai_chat_crm_bale_link import ensure_schema as _le2, links_table as _lt2
                 _le2(engine)
                 with engine.begin() as _c2:
-                    _hit = _c2.execute(select(_lt2.c.id).where(and_(
+                    _hits = _c2.execute(select(_lt2.c.account_subject).where(and_(
                         _lt2.c.account_panel == "advisor",
                         _lt2.c.bale_user_id == str(row["recipient_bale_user_id"]),
-                        _lt2.c.status == "confirmed"))).first()
-                if _hit is None:
-                    targets = []  # stay pending; never send to unconfirmed id
+                        _lt2.c.status == "confirmed"))).scalars().all()
+                subject = next((s for s in _hits if _hash(s) == row["recipient_subject_hash"]), None)
+                if not subject or _confirmed_bale_id(engine, "advisor", subject) != str(row["recipient_bale_user_id"]):
+                    targets = []
+                elif row["kind"] in {"sale_assigned", "visit_assigned"}:
+                    contact = _assignment_contact(engine, env, row, subject)
+                    if contact:
+                        text = _message_text({**row, "body": row["body"] + "\n\n" + contact}, env)
             except Exception:
                 targets = []
         targets = [t for t in targets if t]

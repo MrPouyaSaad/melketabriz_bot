@@ -5,18 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#131314">
   <script>(function(){try{var t=localStorage.getItem("advisor24-ai-chat-theme-v1");if(t!=="dark"&&t!=="light")t="dark";var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="dark"?"#131314":"#f2f5f9");}catch(e){document.documentElement.dataset.theme="dark";var m2=document.querySelector('meta[name="theme-color"]');if(m2)m2.setAttribute("content","#131314");}})();</script>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="احمدی ملک تبریز">
+  <link rel="apple-touch-icon" sizes="180x180" href="/ai-chat/icon-180.png">
   <meta name="description" content="دستیار هوشمند مهندس احمدی؛ مشاور اختصاصی شما برای خرید، فروش و اجاره ملک در تبریز.">
+  <link rel="icon" type="image/webp" href="/static/media/ahmadi/ahmadi-logo.webp?v=20261220">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=ahmadi-v2-73">
-  <script defer src="/static/js/html2canvas.min.js"></script>
-  <script defer src="/static/js/ai-chat.js?v=ahmadi-v2-77"></script>
+  <link rel="preload" href="/static/fonts/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/js/ai-chat.js?v=story-88" as="script">
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=story-82">
+  <script defer src="/static/js/ai-chat.js?v=story-88"></script>
 </head>
 <body class="chat-v2">
   <div class="app">
 
     <header class="header">
       <div class="identity">
-        <span class="brand-mark" aria-hidden="true">م<i class="online-dot"></i></span>
+        <span class="brand-mark" aria-hidden="true"><img src="/static/media/ahmadi/ahmadi-logo.webp?v=20261220" alt=""><i class="online-dot"></i></span>
         <div>
           <strong>دستیار هوشمند مهندس احمدی</strong>
           <span class="availability"><i></i>ملک تبریز</span>
@@ -31,7 +37,7 @@
     <div id="history-backdrop" class="history-backdrop" hidden></div>
     <aside id="history-drawer" class="history-drawer" hidden aria-label="تاریخچه گفت‌وگو">
       <div class="history-head">
-        <h2>تاریخچه گفت‌وگو</h2>
+        <h2><img class="ahmadi-logo" src="/static/media/ahmadi/ahmadi-logo.webp?v=20261220" width="40" height="40" alt="املاک احمدی">تاریخچه گفت‌وگو</h2>
         <button id="history-close" type="button" aria-label="بستن تاریخچه">×</button>
       </div>
       <button id="new-chat" class="history-new-chat-card" type="button" aria-label="شروع گفت‌وگوی جدید">
@@ -91,6 +97,13 @@
           <p>اطلاعات تماس ثبت‌شدهٔ شما در این گفت‌وگو</p>
         </div>
       </div>
+      <button type="button" id="install-app" hidden>＋ نصب برنامه</button>
+      <dialog id="install-help" aria-labelledby="install-title">
+        <h2 id="install-title">افزودن به صفحه اصلی</h2>
+        <p>در Safari دکمه اشتراک‌گذاری (Share) را بزنید، «Add to Home Screen» را انتخاب کنید و «Add» را بزنید.</p>
+        <form method="dialog"><button>متوجه شدم</button><button id="install-done">قبلاً نصب کرده‌ام</button></form>
+      </dialog>
+      <button type="button" id="profile-edit">ویرایش اطلاعات</button>
       <div id="profile-rows" class="tab-list"></div>
       <!-- FIX: حذف aria-pressed (تناقض با role="switch")؛ aria-labelledby به label -->
       <div class="profile-theme-row">
@@ -151,6 +164,7 @@
       <input id="contact-name" name="name" autocomplete="name" maxlength="120" required>
       <label for="contact-mobile">شمارهٔ موبایل</label>
       <input id="contact-mobile" name="mobile" inputmode="tel" autocomplete="tel" maxlength="32" required>
+      <button type="button" id="edit-cancel" hidden>انصراف</button>
       <div id="contact-error" class="contact-error" role="alert"></div>
       <p class="contact-dialog-note">این اطلاعات برای پیگیری درخواست ملکی و هماهنگی بازدید در صورت نیاز ثبت می‌شود.</p>
       <button type="submit">ثبت و شروع چت</button>
@@ -162,7 +176,7 @@
     <div class="pd-topbar">
       <button id="property-lightbox-close" type="button" aria-label="بازگشت" title="بازگشت"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg></button>
       <div class="pd-topbar-title">دستیار هوشمند مهندس احمدی</div>
-      <span class="pd-topbar-mark" aria-hidden="true">م<i class="online-dot"></i></span>
+      <span class="pd-topbar-mark" aria-hidden="true"><img src="/static/media/ahmadi/ahmadi-logo.webp?v=20261220" alt=""><i class="online-dot"></i></span>
       <button id="gallery-share" type="button" class="share-btn" aria-label="اشتراک‌گذاری آگهی" title="اشتراک‌گذاری آگهی"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>
       <button id="tour" type="button" hidden>نمایش سینمایی</button>
       <span id="frame-index" hidden></span>
@@ -179,6 +193,9 @@
     <div class="pd-content">
       <div class="pd-gallery">
         <div class="photo-stage" id="property-lightbox-stage" role="region" aria-label="گالری تصاویر ملک" aria-roledescription="carousel">
+          <button type="button" id="gallery-expand" aria-label="نمایش تمام‌صفحه عکس" title="بزرگ‌نمایی عکس" hidden>
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
+          </button>
           <div class="pd-track" id="property-lightbox-track" dir="ltr"></div>
           <button id="property-lightbox-prev" type="button" class="gallery-arrow prev" aria-label="تصویر قبلی" title="عکس قبلی"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg></button>
           <button id="property-lightbox-next" type="button" class="gallery-arrow next" aria-label="تصویر بعدی" title="عکس بعدی"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button>

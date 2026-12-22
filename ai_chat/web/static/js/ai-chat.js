@@ -25,7 +25,7 @@
   const lightboxTrack = $('property-lightbox-track');
   const lightboxStage = $('property-lightbox-stage');
   const lightboxThumbs = $('property-lightbox-thumbs');
-  $('property-lightbox-close')?.addEventListener('click', () => imageLightbox?.close());
+  $('property-lightbox-close')?.addEventListener('click', () => imageLightbox.classList.contains('show-full') ? showFull(false) : imageLightbox.close());
   document.addEventListener('click', () => { document.querySelectorAll('.card-action-menu').forEach((menu) => { menu.hidden = true; }); });
   $('property-lightbox-prev')?.addEventListener('click', () => shiftLightbox(-1));
   $('property-lightbox-next')?.addEventListener('click', () => shiftLightbox(1));
@@ -50,10 +50,11 @@
     if (lightboxOpener && typeof lightboxOpener.focus === 'function') lightboxOpener.focus({preventScroll:true});
     lightboxOpener = null;
   });
-  // تپ روی تصویر هیچ عملی انجام نمی‌دهد (بدون نمایش تمام‌صفحه).
+  $('gallery-expand').addEventListener('click', () => showFull(true));
   lightboxStage?.addEventListener('click', (event) => {
     if (event.target.closest('button')) return;
-    if (lightboxJustDragged) return;
+    if (lightboxJustDragged || !lightboxImages.length) return;
+    showFull(!imageLightbox.classList.contains('show-full'));
   });
   bindGalleryDrag(lightboxStage);
   lightboxThumbs?.addEventListener('click', (event) => {
@@ -230,7 +231,6 @@
   let searchAlignedId = null;
   let activeSearchText = '';
   let activeSearchState = '';
-  let searchRetryText = '';
   let sendInFlightKey = '';
   const resultsSeenCards = new Map();
   const revealedResultCodes = new Set();
@@ -548,7 +548,16 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   const header = document.querySelector('.header');
   const dock = document.querySelector('.composer-area');
   area.prepend(header);
-  const openContactDialog = () => {
+  let editingContact = false;
+  $('profile-edit').onclick = () => {
+    afterStoryContact = null;
+    const saved = readStoredContact();
+    openContactDialog(true);
+    $('contact-name').value = saved.name || '';
+    $('contact-mobile').value = saved.mobile || '';
+  };
+  $('edit-cancel').onclick = () => closeContactDialog();
+  const openContactDialog = (editing = false) => {
     if (!contactDialog || contactDialog.open) return;
     const heading = $('contact-dialog-title');
     const lead = document.querySelector('.contact-dialog-lead');
@@ -556,6 +565,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     if (heading) heading.textContent = 'برای ادامه، خودتان را معرفی کنید';
     if (lead) lead.textContent = 'برای ثبت پسندیدن یا درخواست بازدید، نام و شمارهٔ موبایل‌تان را وارد کنید.';
     if (submit) submit.textContent = 'ثبت اطلاعات';
+    editingContact = editing === true;
+    $('edit-cancel').hidden = !editingContact;
+    contactError.textContent = '';
+    if (editingContact) {
+      heading.textContent = 'ویرایش اطلاعات';
+      lead.textContent = 'نام و شماره تماس برای هماهنگی بازدید';
+      submit.textContent = 'ذخیره تغییرات';
+    }
     if (typeof contactDialog.showModal === 'function') {
       contactDialog.showModal();
     } else {
@@ -1280,6 +1297,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     return value + sep + 'retry=' + Date.now();
   }
 
+  // A failed photo gets a few silent retries (with a short backoff) before
+  // the UI admits defeat and offers the manual retry button.
+  const IMAGE_AUTO_RETRY_DELAYS = [450, 1100, 2000];
+
   const RETRY_ICON = '<svg class="retry-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>';
 
   function makeRetryButton(labelText) {
@@ -1495,11 +1516,44 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const errorBox = el('div', undefined, 'pd-slide-error');
       errorBox.hidden = true;
       const retryBtn = makeRetryButton('تلاش دوباره');
-      let retries = 0;
+      let autoRetries = 0;
+      let manualRetries = 0;
+      let retryTimer = 0;
+      const clearRetryTimer = () => {
+        if (retryTimer) {
+          window.clearTimeout(retryTimer);
+          retryTimer = 0;
+        }
+      };
+      const showSlideError = () => {
+        clearRetryTimer();
+        slide.classList.remove('is-loading');
+        slide.classList.add('is-error');
+        errorBox.hidden = false;
+      };
+      const retrySlide = () => {
+        clearRetryTimer();
+        slide.classList.remove('is-error');
+        slide.classList.add('is-loading');
+        errorBox.hidden = true;
+        if (autoRetries < IMAGE_AUTO_RETRY_DELAYS.length) {
+          const delay = IMAGE_AUTO_RETRY_DELAYS[autoRetries];
+          autoRetries += 1;
+          retryTimer = window.setTimeout(() => {
+            retryTimer = 0;
+            if (!slide.isConnected) return;
+            img.src = retryMediaUrl(url);
+          }, delay);
+          return;
+        }
+        showSlideError();
+      };
       retryBtn.addEventListener('click', (event) => {
         event.stopPropagation();
-        if (retries >= 2) return;
-        retries += 1;
+        if (manualRetries >= 2) return;
+        manualRetries += 1;
+        autoRetries = 0;
+        clearRetryTimer();
         slide.classList.remove('is-error');
         slide.classList.add('is-loading');
         errorBox.hidden = true;
@@ -1509,14 +1563,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       });
       errorBox.append(el('span', 'این تصویر بارگذاری نشد.'), retryBtn);
       img.addEventListener('load', () => {
+        clearRetryTimer();
         slide.classList.remove('is-loading', 'is-error');
         slide.classList.add('is-loaded');
         errorBox.hidden = true;
       });
       img.addEventListener('error', () => {
-        slide.classList.remove('is-loading');
-        slide.classList.add('is-error');
-        errorBox.hidden = false;
+        if (!img.getAttribute('src')) return;
+        retrySlide();
       });
       if (img.complete && img.naturalWidth) {
         slide.classList.remove('is-loading');
@@ -1565,8 +1619,12 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       .sort((a, b) => a[1] - b[1])[0][0];
   }
 
+  let galleryScroll = 0;
   function showFull(enabled) {
+    if (enabled) galleryScroll = imageLightbox.scrollTop;
     setSheetState(enabled ? 'full' : 'half');
+    imageLightbox.scrollTop = enabled ? 0 : galleryScroll;
+    if (enabled) $('property-lightbox-close').focus({preventScroll:true});
   }
 
   function openFullscreenViewer() {
@@ -1732,13 +1790,20 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     };
     stage.addEventListener('pointerdown', (event) => {
       if (event.target.closest('button') || lightboxImages.length < 2 || event.button > 0) return;
-      drag = {id: event.pointerId, startX: event.clientX, dx: 0, width: stage.clientWidth || 1};
-      stage.setPointerCapture?.(event.pointerId);
-      paintGalleryTracks(0, false);
+      drag = {id: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, width: stage.clientWidth || 1};
+      if (event.pointerType === 'mouse') stage.setPointerCapture?.(event.pointerId);
     });
     stage.addEventListener('pointermove', (event) => {
       if (!drag || event.pointerId !== drag.id) return;
-      drag.dx = event.clientX - drag.startX;
+      const dx = event.clientX - drag.startX;
+      if (!drag.horizontal) {
+        const dy = event.clientY - drag.startY;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) return;
+        if (Math.abs(dy) >= Math.abs(dx)) { drag = null; return; }
+        drag.horizontal = true;
+        stage.setPointerCapture?.(event.pointerId);
+      }
+      drag.dx = dx;
       paint();
     });
     stage.addEventListener('pointerup', (event) => end(event, true));
@@ -2074,7 +2139,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   const propertyDetailsCache = new Map();
   let lightboxDetailsToken = 0;
 
-  async function fetchPropertyDetails(code, {force = false} = {}) {
+  async function fetchPropertyDetails(code, {force = false, campaign = false} = {}) {
     if (!code) throw new Error('کد ملک موجود نیست.');
     if (force) propertyDetailsCache.delete(code);
     const cached = propertyDetailsCache.get(code);
@@ -2088,7 +2153,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const timer = window.setTimeout(() => controller.abort(), 30000);
       try {
         const isShared = sharedAdMessages.has(String(code));
-        const path = isShared && contactRequired
+        const path = campaign || (isShared && contactRequired)
           ? `shared/${encodeURIComponent(code)}`
           : `organization/cards/${encodeURIComponent(code)}/details`;
         const response = await api(path, {signal: controller.signal});
@@ -2119,7 +2184,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     const titleEl = $('gallery-title');
     const priceEl = $('gallery-price');
     const priceBlockEl = $('gallery-price-block');
-    if (titleEl) titleEl.textContent = displayPropertyTitle(card);
+    if (titleEl) {
+      titleEl.textContent = displayPropertyTitle(card);
+      titleEl.hidden = !titleEl.textContent;
+    }
     const codeEl = $('gallery-code');
     if (codeEl) {
       codeEl.replaceChildren();
@@ -2568,6 +2636,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     updateGalleryLikeButton();
     buildLightboxThumbs();
     renderLightboxPhoto();
+    $('gallery-expand').hidden = !lightboxImages.length;
     setSheetState('half', false);
     if (!imageLightbox.open) {
       imageLightbox.showModal();
@@ -2947,7 +3016,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     visit: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5',
     doc: 'M4 2h11l5 5v15H4zM15 2v6h5M8 12h8m-8 4h8',
     photo: 'M4 8h3l2-2.5h6L17 8h3v11H4zM12 10.4a3.1 3.1 0 1 0 0 6.2 3.1 3.1 0 0 0 0-6.2z',
-    next: 'M22 12H2m7-7-7 7 7 7'
+    next: 'M22 12H2m7-7-7 7 7 7',
+    pin: 'M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+    ruler: 'M3 16 16 3l5 5L8 21zM7 12l2 2m2-6 2 2m2-6 2 2',
+    wallet: 'M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2h-4a3 3 0 0 0 0 6h4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM15 12h6',
+    clock: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 7v5l3 2',
+    pencil: 'M4 20h4L20 8l-4-4L4 16zM14 6l4 4',
+    trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6m4-6v6',
+    shareNodes: 'M15 5a3 3 0 1 0 0 .01M6 12a3 3 0 1 0 0 .01M15 19a3 3 0 1 0 0 .01M8.6 10.6l5.2-3.2M8.6 13.4l5.2 3.2'
   };
 
   function icon(key) {
@@ -2997,7 +3073,10 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
   let fitFactsTimer = 0;
   window.addEventListener('resize', () => {
     clearTimeout(fitFactsTimer);
-    fitFactsTimer = window.setTimeout(() => fitListingFacts(document), 180);
+    fitFactsTimer = window.setTimeout(() => {
+      fitListingFacts(document);
+      document.querySelectorAll('.campaign-card').forEach(fitCampaignFacts);
+    }, 180);
   });
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => fitListingFacts(document)).catch(() => {});
@@ -3069,7 +3148,35 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         });
         row.append(more);
       }
-      body.append(row);
+      body.prepend(row);
+    }
+  }
+
+  const detailedCampaignCards = new WeakSet();
+  async function completeCampaignCard(card, item, media, body) {
+    if (detailedCampaignCards.has(card)) return;
+    const status = el('span', 'در حال دریافت مشخصات…', 'campaign-facts-status');
+    body.prepend(status);
+    try {
+      const details = await fetchPropertyDetails(card.code, {campaign: true});
+      if (!item.isConnected || String(details.code) !== String(card.code)) return;
+      for (const [key, value] of Object.entries(details)) {
+        if (value != null && value !== '' && (!Array.isArray(value) || value.length)
+            && !['images', 'thumbnails', 'liked', 'code'].includes(key)) card[key] = value;
+      }
+      detailedCampaignCards.add(card);
+      status.remove();
+      media.querySelectorAll('.property-card-title, .listing-stack').forEach(node => node.remove());
+      body.querySelector('.listing-services')?.remove();
+      listingOverlay(card, media, body);
+      requestAnimationFrame(() => fitListingFacts(item));
+    } catch {
+      const retry = makeRetryButton('دریافت دوباره مشخصات');
+      retry.onclick = () => {
+        retry.remove();
+        void completeCampaignCard(card, item, media, body);
+      };
+      status.replaceWith(retry);
     }
   }
 
@@ -3184,140 +3291,248 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     });
   }
 
-  // html2canvas 1.4.1 cannot parse CSS Color 4 `color(srgb ...)` values,
-  // which is what Chrome computes for every `color-mix()` rule inside the
-  // card. Walk the cloned subtree and pin the resolved colors as legacy
-  // rgb()/rgba() inline values before html2canvas reads computed styles.
-  function normalizeCaptureColors(clonedDoc, root) {
-    const win = clonedDoc.defaultView || window;
-    const colorRe = /color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)/gi;
-    const convert = (value) => value.replace(colorRe, (match, r, g, b, alphaRaw) => {
-      const to255 = (v) => Math.max(0, Math.min(255, Math.round(parseFloat(v) * 255)));
-      let alpha = 1;
-      if (alphaRaw !== undefined) alpha = alphaRaw.endsWith('%') ? parseFloat(alphaRaw) / 100 : parseFloat(alphaRaw);
-      return alpha >= 1
-        ? 'rgb(' + to255(r) + ', ' + to255(g) + ', ' + to255(b) + ')'
-        : 'rgba(' + to255(r) + ', ' + to255(g) + ', ' + to255(b) + ', ' + Number(alpha.toFixed(3)) + ')';
-    });
-    const nodes = [root, ...root.querySelectorAll('*')];
-    for (const node of nodes) {
-      if (!node || !node.style) continue;
-      let computed;
-      try { computed = win.getComputedStyle(node); } catch (e) { continue; }
-      if (!computed) continue;
-      const patch = [];
-      for (let index = 0; index < computed.length; index += 1) {
-        const prop = computed[index];
-        const value = computed.getPropertyValue(prop);
-        if (!value || !/color\(/i.test(value)) continue;
-        const converted = convert(value);
-        if (converted !== value) patch.push([prop, converted]);
-      }
-      for (const [prop, value] of patch) {
-        try { node.style.setProperty(prop, value, 'important'); } catch (e) { /* ignore */ }
-      }
-    }
+  // Story artwork is independent of the site's theme and viewport.
+  const storyYield = () => new Promise(resolve => setTimeout(resolve, 16));
+
+  async function storyImage(url) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    let timer;
+    try {
+      img.src = url;
+      await Promise.race([img.decode(), new Promise((_, reject) => {
+        timer = setTimeout(() => { img.removeAttribute('src'); reject(new Error('مهلت دریافت عکس تمام شد.')); }, 14000);
+      })]);
+      return img;
+    } finally { clearTimeout(timer); }
   }
 
-  async function storyArtwork(card, cardEl) {
+  async function improveStoryPhoto(ctx, width, height) {
+    const frame = ctx.getImageData(0, 0, width, height);
+    const pixels = frame.data;
+    let sum = 0, samples = 0;
+    const original = pixels.slice();
+    const light = i => .2126*original[i] + .7152*original[i+1] + .0722*original[i+2];
+    for (let i = 0; i < pixels.length; i += 388) { sum += light(i); samples++; }
+    // A bounded midtone lift, with a gentle shoulder for bright windows.
+    const gain = Math.max(-18, Math.min(42, (137 - sum/samples)*.56));
+    const stride = 4*width;
+    for (let y = 1; y < height-1; y++) {
+      if (y % 240 === 0) await storyYield();
+      for (let i = y*stride+4, end = (y+1)*stride-4; i < end; i+=4) {
+        const lum = light(i), t = lum/255;
+        const edge = lum - (light(i-4)+light(i+4)+light(i-stride)+light(i+stride))/4;
+        const sharp = Math.abs(edge) < 3 ? 0 : Math.max(-6, Math.min(6, edge*.38));
+        const delta = gain*4*t*(1-t) + sharp;
+        pixels[i] += delta; pixels[i+1] += delta; pixels[i+2] += delta;
+      }
+    }
+    ctx.putImageData(frame, 0, 0);
+  }
+
+  function storyOptions() {
+    const dialog = el('dialog',undefined,'story-build story-options');
+    dialog.setAttribute('aria-label','تنظیمات استوری');
+    const form = el('form');
+    form.method = 'dialog';
+    form.append(el('strong','تنظیمات استوری'));
+    function option(text) {
+      const row = el('label');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.checked = true;
+      row.append(input, text);
+      form.append(row);
+      return input;
+    }
+    const remove = option('حذف واترمارک');
+    const enhance = option('افزایش کیفیت و تنظیم نور');
+    form.append(el('p','اگر حذف تمیز ممکن نباشد، واترمارک حفظ می‌شود.'));
+    const start = el('button','ساخت استوری');
+    start.value = 'start';
+    const cancel = el('button','انصراف');
+    cancel.value = 'cancel';
+    form.append(start, cancel);
+    dialog.append(form);
+    document.body.append(dialog);
+    return new Promise(resolve => {
+      dialog.onclose = () => {
+        dialog.remove();
+        resolve(dialog.returnValue === 'start' && {remove:remove.checked, enhance:enhance.checked});
+      };
+      dialog.showModal();
+    });
+  }
+
+  async function preparedPhoto(url, options) {
+    const src = new URL(url, location.href).searchParams.get('src');
+    const params = new URLSearchParams({src, remove:options.remove, enhance:options.enhance});
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(), 22000);
+    try {
+      const response = await fetch('/ai-chat/story/photo?' + params, {
+        method:'POST', headers, signal:controller.signal, cache:'no-store'
+      });
+      if (response.status !== 200 || !response.headers.get('content-type')?.startsWith('image/png')) return;
+      const blob = await response.blob();
+      const data = await new Promise((resolve,reject)=>{
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      const image = await storyImage(data);
+      options.removed = response.headers.get('X-Story-Removed') === '1';
+      return image;
+    } finally { clearTimeout(timer); }
+  }
+
+  async function storyArtwork(card, cardEl, progress, options) {
+    await progress('در حال دریافت عکس اصلی و مشخصات ملک…');
     const details = await fetchPropertyDetails(card.code).catch(() => null);
     const full = {...card};
     for (const [key, value] of Object.entries(details || {})) {
       if (value != null && value !== '' && (!Array.isArray(value) || value.length)) full[key] = value;
     }
-    const amenities = buildGalleryAmenities({
-      ...full, amenity_items: [...buildGalleryAmenities(card), ...buildGalleryAmenities(full)]
-    }, false);
-    const sources = [...getCardImages(full), ...getCardImages(card), cardEl?.querySelector('img')?.src];
-    let photo;
+    const sources = [...getCardImages(full).slice(0,2), getCardImages(card)[0], cardEl?.querySelector('img')?.src];
+    let photo, prepared = false;
     for (const url of new Set(sources.filter(Boolean))) {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.src = url.startsWith(MEDIA_PROXY_PATH) ? url.replace(/&w=[^&]*/g, '') + '&w=story' : url;
-      try { await img.decode(); photo = img; break; } catch (_) { /* try next original */ }
+      if ((options.remove || options.enhance) && url.startsWith(MEDIA_PROXY_PATH)) {
+        await progress(options.remove ? 'در حال بررسی واترمارک و پردازش عکس…' : 'در حال تنظیم نور و وضوح تصویر…');
+        photo = await preparedPhoto(url, options).catch(()=>null);
+        if (photo) { prepared = true; break; }
+      }
+      const src = url.startsWith(MEDIA_PROXY_PATH) ? url.replace(/&w=[^&]*/g, '') + '&w=story' : url;
+      try { photo = await storyImage(src); break; } catch { /* try the next original */ }
     }
     if (!photo) throw new Error('عکس ملک دریافت نشد.');
-    await document.fonts.ready;
-    const captured = await html2canvas(cardEl, {
-      scale: 2160 / cardEl.getBoundingClientRect().width,
-      useCORS: true, backgroundColor: null,
-      onclone: (doc, copy) => {
-        copy.classList.add('story-capturing');
-        for (const node of [copy, ...copy.querySelectorAll('*')]) {
-          node.style.setProperty('animation', 'none', 'important');
-          node.style.setProperty('transition', 'none', 'important');
-        }
-        copy.style.setProperty('opacity', '1', 'important');
-        copy.style.setProperty('transform', 'none', 'important');
-        const media = copy.querySelector('.property-card-media');
-        const title = media.querySelector('.property-card-title');
-        // Pin the title independently of hidden menu buttons in the export.
-        Object.assign(title.style, {position:'absolute', top:'5%', left:'4%', right:'4%', margin:'0'});
-        media.querySelector('.listing-stack').style.marginTop = 'auto';
-        const row = copy.querySelector('.listing-services') || doc.createElement('div');
-        if (amenities.length) {
-          row.className = 'listing-services';
-          row.replaceChildren(...amenities.map(text => {
-            const chip = doc.createElement('span');
-            chip.textContent = text;
-            return chip;
-          }));
-          if (!row.isConnected) copy.querySelector('.property-card-body').prepend(row);
-        }
-        // Match object-fit: cover at output resolution without stretching the image.
-        const layer = doc.createElement('canvas');
-        layer.width = 2160;
-        layer.height = Math.round(layer.width * media.offsetHeight / media.offsetWidth);
-        const ratio = Math.max(layer.width / photo.naturalWidth, layer.height / photo.naturalHeight);
-        const w = photo.naturalWidth * ratio, h = photo.naturalHeight * ratio;
-        const paint = layer.getContext('2d');
-        paint.imageSmoothingQuality = 'high';
-        paint.drawImage(photo, (layer.width-w)/2, (layer.height-h)/2, w, h);
-        Object.assign(layer.style, {position:'absolute', inset:'0', width:'100%', height:'100%', zIndex:'0'});
-        // Reproduce the card's two contrast gradients on the photo itself.
-        // html2canvas can place the media pseudo-element behind a canvas.
-        const shade = paint.createLinearGradient(0, 0, 0, layer.height);
-        for (const [stop, alpha] of [[0,.72],[.25,0],[.52,0],[.72,.55],[.87,.85],[1,.96]]) {
-          shade.addColorStop(stop, 'rgba(0,0,0,' + alpha + ')');
-        }
-        paint.fillStyle = shade;
-        paint.fillRect(0, 0, layer.width, layer.height);
-        media.querySelectorAll('img,.photo-count,.no-image-label,.no-image-box').forEach(node => node.remove());
-        media.classList.remove('is-media-loading','is-empty');
-        copy.querySelector('.like-feedback')?.remove();
-        media.prepend(layer);
-        normalizeCaptureColors(doc, copy);
-      }
-    });
+    await progress('در حال آماده‌سازی عکس…');
     const canvas = document.createElement('canvas');
-    canvas.width = 2160;
-    canvas.height = 3840;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = getComputedStyle(document.body).backgroundColor;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const scale = Math.min(canvas.width/captured.width, canvas.height/captured.height);
-    const width = captured.width*scale, height = captured.height*scale;
-    ctx.drawImage(captured, (canvas.width-width)/2, (canvas.height-height)/2, width, height);
-    return canvas.toDataURL('image/png');
+    canvas.width = 1080; canvas.height = 1920;
+    const ctx = canvas.getContext('2d', {willReadFrequently:true});
+    ctx.imageSmoothingQuality = 'high';
+    const scale = Math.max(1080/photo.naturalWidth,1920/photo.naturalHeight);
+    const w = photo.naturalWidth*scale, h = photo.naturalHeight*scale;
+    ctx.drawImage(photo,(1080-w)/2,(1920-h)/2,w,h);
+    if (options.enhance && !prepared) await improveStoryPhoto(ctx,1080,1920);
+    await progress('در حال چیدمان عنوان، قیمت و امکانات…');
+    const [logo] = await Promise.all([
+      storyImage('/static/media/ahmadi/ahmadi-logo.webp?v=20261220'),
+      document.fonts.load('900 80px Vazirmatn','فروش'), document.fonts.load('500 40px Vazirmatn','متر')
+    ]);
+    const shade = ctx.createLinearGradient(0,0,0,1920);
+    for (const [stop,opacity] of [[0,1],[.09,.92],[.2,.7],[.35,0],[.54,0],[.68,.64],[.79,.93],[1,1]]) {
+      shade.addColorStop(stop,'rgba(3,24,51,'+opacity+')');
+    }
+    ctx.fillStyle=shade; ctx.fillRect(0,0,1080,1920);
+    ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.direction='rtl';
+    const white='#fff', gold='#eed9aa';
+    function label(value,x,y,size,weight,maxWidth) {
+      ctx.font=weight+' '+size+'px Vazirmatn, sans-serif';
+      ctx.fillStyle=white;
+      ctx.fillText(value,x,y,maxWidth);
+    }
+    // House/check monogram.
+    ctx.save(); ctx.translate(540,128); ctx.strokeStyle=white;
+    ctx.lineWidth=10; ctx.lineJoin='round'; ctx.lineCap='round';
+    ctx.stroke(new Path2D('M-34 -8 L-23 3 L4 -24 M15 -16 L34 3 M28 0 V23 H5 V9 M-26 14 V27 Q-26 38 -14 38 H24'));
+    ctx.restore();
+    ctx.direction='ltr';
+    label('M E L K E T A B R I Z',540,208,27,500,450);
+    ctx.direction='rtl';
+    const area = cardLocation(full);
+    const house = full.category_id === 'house_courtyard';
+    const kinds = {house_courtyard:'خانه',apartment:'آپارتمان',land_residential:'زمین مسکونی',shop:'مغازه'};
+    const kind = Object.hasOwn(kinds,full.category_id) ? kinds[full.category_id] : '';
+    const trade = String(full.title || '').match(/^(فروش|رهن و اجاره|اجاره|رهن)\s/)?.[1];
+    let title = kind && trade && area ? trade+' '+kind : String(full.title || 'آگهی ملکی').trim();
+    if (area && !title.includes(area) && title.length < 28) title += ' در ' + area;
+    title = faDigits(title);
+    ctx.font='900 78px Vazirmatn';
+    if (ctx.measureText(title).width > 1050) {
+      const words = title.split(/\s+/);
+      let split = 1;
+      while (split < words.length-1 && words.slice(0,split).join(' ').length < title.length/2-2) split++;
+      label(words.slice(0,split).join(' '),540,285,58,900,930);
+      label(words.slice(split).join(' '),540,354,58,900,930);
+    } else label(title,540,313,78,900,940);
+    const specs = cardSpecs(full);
+    const villa = /ویلایی/.test(full.title || '');
+    const primary = house ? [specs[0], Number(full.total_floors)>0 && full.total_floors+' طبقه',
+      [villa && 'ویلایی',full.direction,/تریپلکس/.test(full.title || '') && 'تریپلکس'].filter(Boolean).join(' ')] : [];
+    const features = [...new Set([...primary,...specs,full.direction,full.build_type,full.doc_type,
+      ...buildGalleryAmenities(full)].filter(Boolean).map(s=>faDigits(String(s).trim())))].slice(0,3);
+    ctx.font='500 41px Vazirmatn';
+    const sizes=features.map(s=>Math.min(390,ctx.measureText(s).width));
+    const gap=58;
+    let right=540+(sizes.reduce((a,b)=>a+b,0)+gap*(sizes.length-1))/2;
+    ctx.save(); ctx.translate(540,0);
+    ctx.scale(Math.min(1,465/Math.max(1,right-540)),1);ctx.translate(-540,0);
+    features.forEach((s,i)=>{
+      label(s,right-sizes[i]/2,438,41,500,sizes[i]);
+      right-=sizes[i]+gap;
+      if(i<features.length-1){ctx.fillStyle=gold;ctx.fillRect(right+gap/2,418,3,40);}
+    });
+    ctx.restore();
+    const price=cardPriceText(full) || 'قیمت اعلام نشده';
+    const unit=price.match(/\s+(تومان|ریال)$/)?.[1];
+    if(unit){
+      const amount=price.slice(0,-unit.length).trim();
+      ctx.font='900 100px Vazirmatn';
+      const width=Math.min(715,ctx.measureText(amount).width);
+      label(amount,640,1322,100,900,width);
+      label(unit,540-width/2,1328,52,500,175);
+    } else label(price,540,1322,88,900,920);
+    ctx.save();ctx.globalCompositeOperation='screen';
+    ctx.drawImage(logo,245,1400,174,174);ctx.restore();
+    ctx.fillStyle=gold;ctx.fillRect(460,1432,3,108);
+    ctx.direction='ltr';label('۰۹۱۴ ۳۱۴ ۸۷۱۷',666,1488,54,850,354);
+    ctx.direction='rtl';
+    label('برای اطلاعات بیشتر روی لینک زیر کلیک کنید',540,1631,39,500,920);
+    ctx.strokeStyle=gold;ctx.lineWidth=4;ctx.stroke(new Path2D('M526 1676 L540 1689 L554 1676'));
+    await progress('در حال آماده‌سازی تصویر برای دانلود…');
+    const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if (!blob) throw new Error('خروجی تصویر آماده نشد.');
+    return new Promise((resolve,reject)=>{
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
   }
 
+  let buildingStory = false;
   async function createStory(card, cardEl) {
-    if (!(await ensureStoryAuth())) return;
-    notice('در حال ساخت استوری…');
+    if (buildingStory) return;
+    buildingStory = true;
+    const loading = el('dialog',undefined,'story-build');
+    const status = el('p');
+    status.setAttribute('role','status');
+    loading.append(el('strong','ساخت استوری'),status);
+    loading.addEventListener('cancel',e=>e.preventDefault());
     try {
-      const dataUrl = await storyArtwork(card, cardEl);
-      try { await api('story/events', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({property_code: String(card && card.code || ''), action: 'story_create', result: 'success'})}); } catch (e) { /* ignore */ }
-      hideToast();
-      showStoryPreview(card, dataUrl);
+      if (!(await ensureStoryAuth())) return;
+      const options = await storyOptions();
+      if (!options) return;
+      document.body.append(loading);
+      loading.showModal();
+      const dataUrl = await storyArtwork(card,cardEl,async text=>{
+        status.textContent=text;
+        await storyYield();
+      },options);
+      loading.close();
+      showStoryPreview(card, dataUrl, options);
+      void api('story/events',{method:'POST',body:JSON.stringify({property_code:String(card.code),action:'story_create',result:'success'})}).catch(()=>{});
     } catch (error) {
-      notice('ساخت استوری ناموفق بود.');
-      void api('story/events', {method:'POST', body:JSON.stringify({
-        property_code:String(card.code), action:'story_create', result:'failure'
-      })}).catch(() => {});
+      notice('ساخت استوری انجام نشد. اتصال و عکس آگهی را بررسی و دوباره تلاش کنید.');
+      void api('story/events',{method:'POST',body:JSON.stringify({property_code:String(card.code),action:'story_create',result:'failure'})}).catch(()=>{});
+    } finally {
+      loading.remove();
+      buildingStory = false;
     }
   }
 
-  function showStoryPreview(card, dataUrl) {
+  function showStoryPreview(card, dataUrl, options) {
     const overlay = el('div', undefined, 'story-preview-overlay');
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
@@ -3326,6 +3541,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     const title = el('h2', 'استوری آماده شد', 'story-preview-title');
     title.id = 'story-preview-title';
     const subtitle = el('p', 'تصویر استوری را ذخیره کنید یا برای همین فایل لینک هوشمند بسازید.', 'story-preview-subtitle');
+    if (options.remove && !options.removed) subtitle.textContent = 'حذف مطمئن واترمارک ممکن نشد. نسخهٔ بدون حذف را می‌بینید.';
     box.append(title, subtitle);
     const img = document.createElement('img');
     img.src = dataUrl;
@@ -3734,7 +3950,12 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
           if (data.cache_state === 'preparing') text = 'دریافت فایل‌های این کمپین در حال انجام است؛ چند دقیقه دیگر دوباره سر بزنید.';
           message = {id: 'campaign-' + clean, role: 'assistant', content: title + '\n' + text, _campaign: true, _campaignId: clean};
         } else {
-          message = {id: 'campaign-' + clean, role: 'assistant', content: title + '\n' + count + ' فایل', cards: rows, _campaign: true, _campaignId: clean, _campaignTitle: title};
+          message = {
+            id: 'campaign-' + clean, role: 'assistant',
+            content: title + '\nفایل ' + faDigits(1) + ' از ' + count,
+            cards: [rows[0]], _campaign: true, _campaignId: clean, _campaignTitle: title,
+            _campaignRows: rows, _campaignIndex: 0
+          };
           void api(`c/${encodeURIComponent(clean)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'view'})}).catch(() => {});
         }
       }
@@ -4032,32 +4253,36 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         } else {
           image.loading = 'lazy';
         }
-        image.addEventListener('load', () => {
-          image.classList.add('is-loaded');
-          media.classList.remove('is-media-loading');
-        });
         // The full photo, shrunk by our server: the provider thumbnail is
         // small and looks soft on the card. It is only the fallback.
         const thumbUrl = String(getCardThumbnails(card, CARD_IMAGE_WIDTH)[0] || '');
         const mainUrl = String(getCardImages(card, CARD_IMAGE_WIDTH)[0] || '');
         const coverUrl = mainUrl || thumbUrl;
         const fallbackUrl = thumbUrl && mainUrl && mainUrl !== thumbUrl ? thumbUrl : '';
-        image.addEventListener('error', () => {
-          if (fallbackUrl && image.getAttribute('src') !== fallbackUrl) {
-            image.src = fallbackUrl;
-            return;
+        let coverAutoRetries = 0;
+        let coverManualRetries = 0;
+        let coverUsingFallback = false;
+        let coverRetryTimer = 0;
+        const clearCoverRetry = () => {
+          if (coverRetryTimer) {
+            window.clearTimeout(coverRetryTimer);
+            coverRetryTimer = 0;
           }
+        };
+        const showCoverError = () => {
+          clearCoverRetry();
           media.classList.add('is-empty');
           media.classList.remove('is-media-loading');
           image.hidden = true;
           if (!media.querySelector('.no-image-label')) {
             const wrap = el('span', undefined, 'no-image-box');
             const retryBtn = makeRetryButton('تلاش دوباره');
-            let coverRetries = 0;
             retryBtn.addEventListener('click', (event) => {
               event.stopPropagation();
-              if (coverRetries >= 2) return;
-              coverRetries += 1;
+              if (coverManualRetries >= 2) return;
+              coverManualRetries += 1;
+              coverAutoRetries = 0;
+              coverUsingFallback = false;
               media.classList.remove('is-empty');
               media.classList.add('is-media-loading');
               wrap.remove();
@@ -4067,6 +4292,38 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
             wrap.append(el('span', 'تصویر بارگذاری نشد', 'no-image-label'), retryBtn);
             media.append(wrap);
           }
+        };
+        const retryCover = () => {
+          clearCoverRetry();
+          if (coverAutoRetries < IMAGE_AUTO_RETRY_DELAYS.length) {
+            const delay = IMAGE_AUTO_RETRY_DELAYS[coverAutoRetries];
+            coverAutoRetries += 1;
+            coverRetryTimer = window.setTimeout(() => {
+              coverRetryTimer = 0;
+              if (!image.isConnected) return;
+              media.classList.add('is-media-loading');
+              media.classList.remove('is-empty');
+              image.hidden = false;
+              image.src = retryMediaUrl(coverUsingFallback ? fallbackUrl : coverUrl);
+            }, delay);
+            return;
+          }
+          if (fallbackUrl && !coverUsingFallback) {
+            coverUsingFallback = true;
+            coverAutoRetries = 0;
+            image.src = retryMediaUrl(fallbackUrl);
+            return;
+          }
+          showCoverError();
+        };
+        image.addEventListener('load', () => {
+          clearCoverRetry();
+          image.classList.add('is-loaded');
+          media.classList.remove('is-media-loading');
+        });
+        image.addEventListener('error', () => {
+          if (!image.getAttribute('src')) return;
+          retryCover();
         });
         image.src = coverUrl;
         if (image.complete && image.naturalWidth) {
@@ -4084,7 +4341,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       }
 
       const body = el('div', undefined, 'property-card-body');
+      if (message._campaign && !card.amenity_items?.length && card.amenities?.length) {
+        card.amenity_items = card.amenities;
+      }
       listingOverlay(card, media, body);
+      if (message._campaign) void completeCampaignCard(card, item, media, body);
       const feedbackEl = el('p', 'عالی! ❤️ این انتخاب رو برای پیشنهادهای بعدی در نظر می‌گیرم.', 'like-feedback');
       feedbackEl.hidden = !card.liked;
 
@@ -4157,7 +4418,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         media.append(shareBtn);
       }
       actions.append(details);
-      const hasNextProperty = Array.isArray(message._buttons)
+      const hasNextProperty = !message._exhausted && Array.isArray(message._buttons)
         && message._buttons.some((label) => String(label).replace(/^✓\s*/, '') === NEXT_PROPERTY_LABEL)
         && renderedIndex === message.cards.length;
       const nextBtn = el('button', 'فایل بعدی', hasNextProperty ? 'next-property-btn' : 'listing-jump');
@@ -4224,8 +4485,41 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       end.className = 'next-property-btn';
       end.dataset.storyNext = 'true';
     } else if (end && message._campaign) {
-      end.replaceChildren('بازگشت به کمپین‌ها');
-      end.onclick = () => setTab('campaigns');
+      const campaignRows = Array.isArray(message._campaignRows) ? message._campaignRows : [];
+      const campaignIndex = Number(message._campaignIndex || 0);
+      const hasNextCampaignFile = campaignRows.length > campaignIndex + 1;
+      end.className = 'next-property-btn';
+      end.disabled = false;
+      if (!hasNextCampaignFile) end.remove();
+      {
+        const start = el('button', 'شروع گفت‌وگوی جدید', 'campaign-start');
+        start.type = 'button';
+        start.append(icon('next'));
+        cards.append(start);
+        start.onclick = () => storyContact(async () => {
+          if (start.disabled) return;
+          start.disabled = true;
+          try {
+            await api('session', {method: 'DELETE'});
+            location.replace('/ai-chat');
+          } catch (error) {
+            start.disabled = false;
+            notice(error.message);
+          }
+        });
+      }
+      end.onclick = () => storyContact(() => {
+        message._campaignIndex = campaignIndex + 1;
+        // Campaign files accumulate like regular search results: keep every
+        // previous card and append the next file at the end.
+        message.cards = campaignRows.slice(0, campaignIndex + 2);
+        message.content = (message._campaignTitle || 'فایل‌های پیشنهادی') + '\nفایل '
+          + faDigits(campaignIndex + 2) + ' از ' + faDigits(campaignRows.length);
+        render(message);
+        const cardNodes = nodes.get(message.id)?.querySelectorAll('.property-card');
+        const newestCard = cardNodes && cardNodes.length ? cardNodes[cardNodes.length - 1] : null;
+        newestCard?.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
+      });
     } else if (end && message._sharedAd) {
       end.disabled = false;
       end.className = 'next-property-btn similar-files-btn';
@@ -4876,6 +5170,27 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     return {hidden, leader};
   }
 
+  function emptyReply(message) {
+    return message.role === 'assistant' && message.status !== 'generating'
+      && !String(message.content || '').trim() && !message.cards?.length && !message.buttons?.length;
+  }
+
+  function searchFailure(label, reason) {
+    const box = el('div', undefined, 'search-failed');
+    box.setAttribute('role', 'alert');
+    box.append(el('p', reason + ' فیلترهای جست‌وجو حفظ شده‌اند.'));
+    const button = el('button', 'تلاش مجدد', 'pd-retry-btn search-retry');
+    button.type = 'button';
+    button.onclick = () => {
+      if (busy || sendInFlightKey || !ready) return;
+      if (isNextPageLabel(label)) pendingNextCardScroll = true;
+      box.remove();
+      void send(label);
+    };
+    box.append(button);
+    return box;
+  }
+
   function resultsGroup() {
     const hidden = new Set();
     const merged = new Map();
@@ -4921,7 +5236,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         if (anchor && isNextPageLabel(text)) {
           hidden.add(message.id);
           const page = messages[i + 1];
-          if (page && page.role === 'assistant') {
+          if (page && page.role === 'assistant' && !emptyReply(page)) {
             hidden.add(page.id);
             mergePage(anchor, page);
             i += 1;
@@ -5036,6 +5351,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         if (!content.querySelector('.welcome-bubble')) {
           content.replaceChildren(createWelcomeBubble());
         }
+      } else if (message._campaignTitle) {
+        const header = el('header', undefined, 'campaign-heading');
+        header.append(el('span', 'منتخب ملک تبریز'), el('h2', message._campaignTitle),
+          el('small', 'فایل ' + faDigits(message._campaignIndex + 1) + ' از ' + faDigits(message._campaignRows.length)));
+        content.replaceChildren(header);
       } else if (message.content) {
         content.querySelector('.search-loading')?.remove();
         content.querySelector('.typing')?.remove();
@@ -5051,10 +5371,19 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         content.querySelector('.search-loading')?.remove();
         content.querySelector('.typing')?.remove();
         if (!mergedEntry) content.textContent = '';
-      } else if (Array.isArray(message.buttons) && message.buttons.length) {
-        content.textContent = '';
       } else {
-        content.textContent = 'پاسخی دریافت نشد.';
+        const index = messages.findIndex(item => item.id === message.id);
+        const previous = messages[index - 1];
+        const label = previous?.role === 'user' ? cleanChoiceLabel(previous.content) : '';
+        if (isSearchTrigger(label) || isNextPageLabel(label)) {
+          if (index === messages.length - 1) {
+            content.replaceChildren(searchFailure(label, 'دریافت فایل‌ها کامل نشد.'));
+          } else {
+            content.textContent = 'جست‌وجوی قبلی کامل نشد.';
+          }
+        } else {
+          content.textContent = 'پاسخی دریافت نشد.';
+        }
       }
 
       if (message.role === 'assistant' && !String(message.content || '').trim()
@@ -5467,11 +5796,20 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         await api('contact', {
           method: 'POST',
           body: JSON.stringify({
-            name,
-            mobile
+            name, mobile, edit: editingContact && !contactRequired
           })
         });
         storeContact(name, mobile);
+        if (editingContact) {
+          contactRequired = false;
+          editingContact = false;
+          closeContactDialog();
+          renderProfilePanel();
+          updateControls();
+          notice('اطلاعات ذخیره شد.');
+          void refreshStoryAccess(true, true);
+          return;
+        }
         if (afterStoryContact) {
           const resume = afterStoryContact;
           afterStoryContact = null;
@@ -5783,9 +6121,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         );
       }
     } catch (error) {
-      const wasSearch = isSearchTrigger(normalizedText);
+      const wasSearch = isSearchTrigger(normalizedText) || isNextPageLabel(normalizedText);
       activeSearchState = error.name === 'AbortError' ? 'cancelled' : wasSearch ? 'error' : '';
-      if (wasSearch) searchRetryText = normalizedText;
       answer.status = 'interrupted';
 
       if (error.name === 'AbortError') {
@@ -5801,18 +6138,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         sync({messages: previousMessages});
         if (wasSearch) {
           document.querySelector('.search-failed')?.remove();
-          const retryBox = el('div', undefined, 'search-failed');
-          retryBox.setAttribute('role', 'alert');
-          const msg = activeSearchState === 'cancelled' ? 'جست‌وجو لغو شد.' : 'جست‌وجو خطا داد.';
-          retryBox.append(el('p', `${msg} محله‌ها، بودجه و متراژ حفظ شدند.`));
-          const again = el('button', 'تلاش دوباره', 'pd-retry-btn search-retry');
-          again.type = 'button';
-          again.addEventListener('click', () => {
-            if (busy || sendInFlightKey) return;
-            send(searchRetryText || normalizedText || 'جست‌وجوی فایل‌ها');
-          });
-          retryBox.append(again);
-          list.append(retryBox);
+          list.append(searchFailure(normalizedText, error.name === 'AbortError'
+            ? 'جست‌وجو لغو شد.' : 'دریافت فایل‌ها کامل نشد.'));
           if (follow) alignLatestQuestion();
         }
 
@@ -5902,7 +6229,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         refreshInputMode();
       }
 
-      if (isNextPage && started && done) {
+      if (isNextPage && started && done && !emptyReply(answer)) {
         pendingBatchToken = '';
       }
       pendingChoiceLabel = '';
@@ -6283,6 +6610,103 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     panelFresh.set('visits', Date.now());
   }
 
+  async function shareCampaignLink(item) {
+    const clean = String(item.short_id || '').trim();
+    const url = item.public_url || (clean ? location.origin + '/ai-chat/c/' + encodeURIComponent(clean) : '');
+    if (!url) return;
+    const title = item.title || 'کمپین ملکی';
+    if (navigator.share) {
+      try { await navigator.share({title, url}); return; }
+      catch (error) { if (error && error.name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      notice('لینک کمپین کپی شد');
+    } catch (error) {
+      const field = document.createElement('textarea');
+      field.value = url; field.setAttribute('readonly', ''); field.style.position = 'fixed'; field.style.opacity = '0';
+      document.body.append(field); field.select();
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch (_) { /* clipboard unavailable */ }
+      field.remove();
+      if (copied) notice('لینک کمپین کپی شد');
+      else if (typeof window.prompt === 'function') window.prompt('لینک کمپین', url);
+    }
+  }
+
+  function fitCampaignFacts(card) {
+    if (!card) return;
+    card.querySelectorAll('.campaign-fact-value').forEach((node) => {
+      node.style.fontSize = '';
+      let size = 14;
+      let guard = 0;
+      while (node.scrollWidth > node.clientWidth + 1 && size > 9 && guard < 30) {
+        size -= 0.5;
+        node.style.fontSize = size.toFixed(1) + 'px';
+        guard += 1;
+      }
+    });
+  }
+
+  function campaignCard(item) {
+    const card = el('article', undefined, 'tab-card campaign-card');
+    const head = el('div', undefined, 'campaign-card-head');
+    const title = el('h3', undefined, 'tab-card-title campaign-card-title');
+    const rawTitle = String(item.title || 'کمپین ملکی').trim();
+    const highlight = rawTitle.match(/[0-9۰-۹][\s\S]*$/);
+    if (highlight && highlight.index > 0) {
+      title.append(document.createTextNode(rawTitle.slice(0, highlight.index)));
+      title.append(el('span', highlight[0], 'campaign-title-accent'));
+    } else {
+      title.textContent = rawTitle;
+    }
+    head.append(title);
+    const share = el('button', undefined, 'campaign-share');
+    share.type = 'button';
+    share.setAttribute('aria-label', 'اشتراک‌گذاری لینک کمپین');
+    share.title = 'اشتراک‌گذاری';
+    share.append(icon('shareNodes'));
+    share.addEventListener('click', (event) => { event.stopPropagation(); void shareCampaignLink(item); });
+    head.append(share);
+    card.append(head);
+
+    const facts = el('div', undefined, 'campaign-facts');
+    [
+      ['pin', 'منطقه', item.area_label || 'سراسر تبریز'],
+      ['ruler', 'متراژ', item.space_label || 'بدون محدودیت'],
+      ['wallet', 'بودجه', item.budget_label || 'بدون محدودیت']
+    ].forEach(([iconKey, label, value]) => {
+      const fact = el('div', undefined, 'campaign-fact');
+      const labelEl = el('span', undefined, 'campaign-fact-label');
+      labelEl.append(icon(iconKey), el('span', label));
+      fact.append(labelEl, el('b', value, 'campaign-fact-value'));
+      facts.append(fact);
+    });
+    card.append(facts);
+
+    const meta = el('div', undefined, 'campaign-meta');
+    const status = el('span', undefined, 'campaign-status');
+    status.append(el('i', undefined, 'campaign-dot'), el('span', faDigits(item.count || 0) + ' آگهی فعال'));
+    meta.append(status);
+    if (item.last_refresh_at) {
+      const updated = el('span', undefined, 'campaign-updated');
+      const dateText = faDigits(new Date(Number(item.last_refresh_at) * 1000).toLocaleDateString('fa-IR'));
+      updated.append(icon('clock'), el('span', 'به‌روزرسانی ' + dateText));
+      meta.append(updated);
+    }
+    card.append(meta);
+
+    const btn = el('button', 'مشاهده آگهی‌ها', 'tab-card-action');
+    btn.classList.add('campaign-cta');
+    btn.type = 'button';
+    btn.prepend(icon('next'));
+    btn.addEventListener('click', () => {
+      location.assign('/ai-chat?campaign=' + encodeURIComponent(item.short_id));
+    });
+    card.append(btn);
+    return card;
+  }
+
   async function renderCampaignsPanel() {
     const box = $('campaign-list');
     if (!box) return;
@@ -6301,22 +6725,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         return;
       }
       items.forEach((item) => {
-        const card = el('div', undefined, 'tab-card');
-        card.append(el('b', item.title || 'کمپین ملکی', 'tab-card-title'));
-        if (item.description) card.append(el('p', item.description, 'tab-card-sub'));
-        const meta = [
-          faDigits(item.count || 0) + ' آگهی',
-          item.status_label || 'فعال',
-          item.last_refresh_at ? ('به‌روزرسانی: ' + faDigits(new Date(Number(item.last_refresh_at) * 1000).toLocaleDateString('fa-IR'))) : ''
-        ].filter(Boolean);
-        card.append(el('p', meta.join(' · '), 'tab-card-sub'));
-        const btn = el('button', 'مشاهده آگهی‌ها', 'tab-card-action');
-        btn.type = 'button';
-        btn.addEventListener('click', () => {
-          location.assign('/ai-chat?campaign=' + encodeURIComponent(item.short_id));
-        });
-        card.append(btn);
+        const card = campaignCard(item);
         box.append(card);
+        window.requestAnimationFrame(() => fitCampaignFacts(card));
       });
     } catch (e) {
       box.replaceChildren();
@@ -6440,7 +6851,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       });
       const edit = el('button', undefined, 'history-edit');
       edit.type = 'button';
-      edit.textContent = '✎';
+      edit.append(icon('pencil'));
       edit.setAttribute('aria-label', 'ویرایش عنوان گفت‌وگو');
       edit.title = 'ویرایش عنوان';
       edit.addEventListener('click', () => {
@@ -6481,7 +6892,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       });
       const del = el('button', undefined, 'history-delete');
       del.type = 'button';
-      del.textContent = '🗑';
+      del.append(icon('trash'));
       del.setAttribute('aria-label', 'حذف گفت‌وگو');
       del.title = 'حذف گفت‌وگو';
       del.addEventListener('click', async () => {

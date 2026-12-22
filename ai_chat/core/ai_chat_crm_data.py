@@ -4,9 +4,11 @@ Reads the existing AI Chat SQLite store (``chat_customers``,
 ``chat_conversations``, ``chat_central_cases/suggestions/visits/groups``,
 ``chat_property_cards/likes``, ``sessions``, ``chat_activities``) instead
 of duplicating it. The central workspace ``org:melketabriz`` is the only
-scope; every customer must have granted the ``advisor_share`` consent
-(the same gate ``CentralCRM`` already uses) before any panel data about
-him is returned.
+scope. Manager/advisor CRM panels only return data about customers who
+granted the ``advisor_share`` consent (the same gate ``CentralCRM`` already
+uses). The superadmin command center is company-wide and covers every
+customer who has ever chatted; consent remains a per-customer flag there
+(it masks phone numbers unless ``phone_contact`` is granted).
 
 Only small additive tables live on the panel engine, because the AI Chat
 store has no concept of CRM-panel users:
@@ -435,6 +437,18 @@ class CRMData:
         return rows
 
     # -- public reads ----------------------------------------------------
+    def _advisor_contacts(self, db, subject, items):
+        if subject is None or not items:
+            return
+        assigned = set(self._assigned_customer_ids(subject))
+        ids = {row["customer_id"] for row in items} & assigned
+        ids = [cid for cid in ids if self._consented(db, cid)]
+        directory = cc_directory(self, db, ids)
+        for row in items:
+            entry = directory.get(row["customer_id"])
+            if entry:
+                row["contact"] = {key: entry[key] for key in ("name", "phone", "phone_status")}
+
     def customers(self, subject: str | None = None, q: str = "") -> dict:
         """Unique customers. ``subject=None`` -> manager (whole company)."""
         out = self._customers_impl(subject, q)
@@ -467,8 +481,9 @@ class CRMData:
                         keep.append(cid)
                 ids = keep
             assignment_map = self._customer_assignment_map(ids)
-            return {"ok": True, "source": "ai_chat",
-                    "items": self._customer_rows(db, ids, assignment_map)}
+            items = self._customer_rows(db, ids, assignment_map)
+            self._advisor_contacts(db, subject, items)
+            return {"ok": True, "source": "ai_chat", "items": items}
         finally:
             db.close()
 
@@ -487,6 +502,7 @@ class CRMData:
             if not row:
                 raise CRMDataError("not_found")
             profile = row[0]
+            self._advisor_contacts(db, subject, [profile])
             convs = [dict(r) for r in db.execute(
                 "SELECT id, created_at FROM chat_conversations "
                 "WHERE workspace=? AND customer_id=? ORDER BY created_at DESC",
@@ -671,6 +687,7 @@ class CRMData:
                 if needs.get("source_path") == "buy_sell" and flow.get("selected_path") == "buy_sell":
                     item["purchase"] = {k: flow.get(k) for k in ("property_type","area_name","area_names","budget_max","timing","motivation")}
                 items.append(item)
+            self._advisor_contacts(db, subject, items)
             return {"ok": True, "items": items}
         finally:
             db.close()
@@ -702,6 +719,7 @@ class CRMData:
                     v.setdefault("customer_id", cid)
                     items.append(v)
             items.sort(key=lambda x: x["created_at"] or 0, reverse=True)
+            self._advisor_contacts(db, subject, items)
             return {"ok": True, "source": "ai_chat", "items": items}
         finally:
             db.close()
@@ -1087,6 +1105,8 @@ class CRMData:
         if owner and tenant:
             return link
         auth_owner, auth_tenant = self.authoritative_arm_identity()
+        if (owner and owner != auth_owner) or (tenant and tenant != auth_tenant):
+            raise CRMDataError("advisor_workspace_mismatch")
         if owner is None:
             return self.link_owner("advisor", subject, auth_owner, now, arm_tenant_id=auth_tenant)
         if tenant is None:
@@ -1421,6 +1441,7 @@ def cc_directory(data, db, customer_ids, allow_phone_view=False) -> dict:
     out = {}
     if not ids:
         return out
+    requested = set(ids)
     consents: dict = {}
     if _cc_has_table(db, "chat_consents"):
         for r in db.execute(
@@ -1432,6 +1453,8 @@ def cc_directory(data, db, customer_ids, allow_phone_view=False) -> dict:
         for r in db.execute(
                 "SELECT customer_id, name_ciphertext FROM chat_customer_intake "
                 "WHERE workspace=? ORDER BY recorded_at", (_WS,)):
+            if str(r[0]) not in requested:
+                continue
             plain = _cc_decrypt(r[1], data)
             if plain and plain.strip():
                 names[str(r[0])] = plain.strip()
@@ -2194,11 +2217,22 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
                               "attribution": {"available": False, "note": "منبع جذب مشتری در CRM ثبت نمی‌شود."}}}
     try:
         consented = set(cc_consented_ids(db))
-        directory = cc_directory(data, db, sorted(consented))
+        # The superadmin command center covers every customer who has ever
+        # chatted, not only those who already granted ``advisor_share``
+        # (which is only requested on visit/sale submission). Otherwise new
+        # users never appear on the dashboard until they request a visit.
+        # Consent stays a per-customer flag: it still masks phone numbers in
+        # ``cc_directory`` and still gates the manager/advisor CRM panels.
+        scoped = {str(r[0]) for r in db.execute(
+            "SELECT DISTINCT customer_id FROM chat_conversations "
+            "WHERE workspace=? AND customer_id IS NOT NULL", (_WS,))}
+        if _cc_has_table(db, "chat_customers"):
+            scoped |= {str(r[0]) for r in db.execute("SELECT id FROM chat_customers")}
+        directory = cc_directory(data, db, sorted(scoped))
         staff = cc_staff_directory(data)
         arm_map = cc_advisor_arm_map(data)
         notes = cc_all_notes(data)
-        assignments = data._customer_assignment_map(sorted(consented))
+        assignments = data._customer_assignment_map(sorted(scoped))
         cards, liked_codes = cc_cards_map(db)
         area_names = cc_area_names(data)
         raw_demands = data.demands(subject=None).get("items") or []
@@ -2211,7 +2245,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
             "SELECT c.id,c.customer_id,c.created_at,c.session_id,a.outcome FROM chat_conversations c "
             "LEFT JOIN chat_central_cases a ON a.conversation_id=c.id "
             "WHERE c.workspace=? AND c.customer_id IS NOT NULL ORDER BY c.created_at DESC", (_WS,))]
-        all_convs = [c for c in all_convs if str(c["customer_id"]) in consented]
+        all_convs = [c for c in all_convs if str(c["customer_id"]) in scoped]
         conv_customer = {str(c["id"]): str(c["customer_id"]) for c in all_convs}
         conv_msg_stats: dict = {}
         session_msg_stats: dict = {}
@@ -2285,12 +2319,12 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
         notes_by_customer: dict = {}
         for n in notes:
             cid = str(n.get("customer_ref") or "")
-            if cid in consented:
+            if cid in scoped:
                 notes_by_customer.setdefault(cid, []).append(n)
                 if cid not in latest_note:
                     latest_note[cid] = n
         customers_out = []
-        for cid in sorted(consented):
+        for cid in sorted(scoped):
             info = directory.get(cid) or {}
             cl = convs_by_customer.get(cid, [])
             dl = sorted(demands_by_customer.get(cid, []), key=lambda x: float(x.get("updated_at") or 0), reverse=True)
@@ -2365,7 +2399,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
                 "outcome_fa": _fa_from_map(OUTCOME_FA, outcome, "نتیجه ثبت نشده"),
                 "visit_count": len(visits_by_customer.get(cid, [])),
             })
-        properties = cc_build_properties(db, conv_customer, consented, cards)
+        properties = cc_build_properties(db, conv_customer, scoped, cards)
         followups = cc_build_followups(notes, directory, staff)
         campaigns = []
         try:
@@ -2377,8 +2411,8 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
         except Exception:
             campaigns = []
         # ---- funnel: one unit (unique customers), cohort by first conversation ----
-        cohort = set(consented) if rng["key"] == "all" else {
-            cid for cid in consented if cid in first_conv and _in_range(first_conv[cid], start, end)}
+        cohort = set(scoped) if rng["key"] == "all" else {
+            cid for cid in scoped if cid in first_conv and _in_range(first_conv[cid], start, end)}
         started = {cid for cid in cohort if any(
             (_conv_ms(c).get("count") or 0) > 0
             for c in convs_by_customer.get(cid, []))}
@@ -2437,7 +2471,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
         funnel = {"stages": stages, "cohort": entry_n, "unit": "مشتری یکتا",
                   "empty": entry_n == 0,
                   "cohort_note": "گروه ورودی: مشتریانی که اولین گفتگوی آن‌ها در بازه انتخابی شکل گرفته است."
-                                 if rng["key"] != "all" else "گروه ورودی: همه مشتریان دارای مجوز اشتراک با مشاور."}
+                                 if rng["key"] != "all" else "گروه ورودی: همه مشتریان دارای گفتگو."}
         market = cc_market_from_demands(dem_range)
         # ---- trend ----
         buckets = _trend_buckets(rng)
@@ -2447,7 +2481,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
             bc = [c for c in all_convs if _in_range(c.get("created_at"), b_start, b_end)]
             bd = [d for d in demands if _in_range(d.get("updated_at") or d.get("created_at"), b_start, b_end)]
             bv = [v for v in visits if _in_range(v.get("requested_at"), b_start, b_end)]
-            new_c = sum(1 for cid in consented if cid in first_conv and _in_range(first_conv[cid], b_start, b_end))
+            new_c = sum(1 for cid in scoped if cid in first_conv and _in_range(first_conv[cid], b_start, b_end))
             trend.append({
                 "label": _bucket_label(b_start, hourly),
                 "customers": len({str(c["customer_id"]) for c in bc}),
@@ -2476,7 +2510,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
         kpis = {
             "customers": len(active_customers),
             "total_customers": len(consented),
-            "new_customers": sum(1 for cid in consented if cid in first_conv and _in_range(first_conv[cid], start, end)) if rng["key"] != "all" else len(consented),
+            "new_customers": sum(1 for cid in scoped if cid in first_conv and _in_range(first_conv[cid], start, end)) if rng["key"] != "all" else len(scoped),
             "conversations": len(conv_range),
             "demands": len(dem_range),
             "demand_customers": dem_customers,
@@ -2496,7 +2530,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
                     "SELECT action, details, customer_id, created_at FROM chat_activities "
                     "WHERE workspace=? ORDER BY id DESC LIMIT 300", (_WS,)):
                 cid = str(r[2] or "")
-                if cid not in consented:
+                if cid not in scoped:
                     continue
                 if not _in_range(r[3], start, end):
                     continue
@@ -2517,7 +2551,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
                 })
         for n in notes[:120]:
             cid = str(n.get("customer_ref") or "")
-            if cid not in consented or not _in_range(n.get("created_at"), start, end):
+            if cid not in scoped or not _in_range(n.get("created_at"), start, end):
                 continue
             info = directory.get(cid) or {}
             outcome, body = _cc_clean_note_body(n.get("body"))
@@ -2528,7 +2562,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
                 "customer_label": info.get("display_name") or ("مشتری ناشناس " + cc_short_code("م", cid)),
                 "time": n.get("created_at"),
             })
-        for cid in consented:
+        for cid in scoped:
             dl = demands_by_customer.get(cid, [])
             if dl:
                 info = directory.get(cid) or {}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>اسکن ۳۶۰ درجه | Advisor24</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="capture.css?v=bc1">
+<link rel="stylesheet" href="vendor/psv.bundle.css">
+</head>
+<body>
+<video id="capVideo" playsinline muted autoplay></video>
+<main aria-label="راهنمای اسکن">
+  <div id="capPoints" aria-hidden="true"></div>
+  <div id="capReticle" aria-hidden="true">
+    <svg viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="44"/>
+      <circle id="capRing" pathLength="100" cx="50" cy="50" r="44"/>
+    </svg>
+    <div id="capLevel" hidden></div>
+    <div id="capArrow" hidden>↑</div>
+  </div>
+</main>
+<header>
+  <button id="capExit" aria-label="خروج">×</button>
+  <div><h1 id="capRoom">فضای اول</h1><small id="capReadout">دوربین و حسگر خاموش</small></div>
+  <button id="capHelp" aria-label="راهنما">؟</button>
+</header>
+<canvas id="capMap" width="240" height="120" hidden aria-label="پوشش تقریبی؛ قسمت‌های مشکی اسکن نشده‌اند"></canvas>
+<footer>
+  <button id="capProcess" hidden>ادامهٔ ساخت</button>
+  <button id="capResults" hidden>نمایش نتیجه</button>
+  <p id="capHint" role="status">گوشی را روبه‌روی خود، هم‌سطح چشم بگیرید</p>
+  <div class="meter"><progress id="capProgress" value="0" max="1" aria-label="پیشرفت اسکن"></progress>
+  <span><b id="capDone">۰</b> از <span id="capTotal">—</span></span></div>
+  <div class="actions">
+    <button id="capStart">شروع اسکن</button>
+    <button id="capStop" hidden>توقف</button>
+    <button id="capShoot" hidden>ثبت تصویر</button>
+    <button id="capAgain" hidden>برداشت مجدد</button>
+  </div>
+</footer>
+<dialog id="capGuide">
+  <h2>راهنمای اسکن</h2>
+  <p>در یک نقطه بایستید. گوشی را عمودی بگیرید و آرام بچرخید. نقطهٔ سبز روشن را داخل حلقه بیاورید و خط تراز را افقی کنید. پس از پر شدن حلقه تصویر خودکار ثبت می‌شود. در جای خود، حول لنز بچرخید. نقشه فقط پیش‌نمایش پوشش است.</p>
+  <p>در حالت دستی جهت‌ها تقریبی‌اند و پوشش بررسی نمی‌شود. عکس‌ها در مرورگر ذخیره می‌شوند و برای ساخت نمای ۳۶۰ به سرور آزمایشی خصوصی ارسال می‌شوند.</p>
+  <form method="dialog"><button>متوجه شدم</button></form>
+</dialog>
+<section id="capBuild" hidden>
+  <h2>در حال ساخت تور مجازی شما</h2><p id="capStep" role="status"></p>
+  <div id="capViewer" hidden></div>
+  <nav><button id="capRepair" hidden>برداشت نقطهٔ ناقص</button>
+  <select id="capRooms" aria-label="انتخاب فضا" hidden></select>
+  <button id="capRetry" hidden>تلاش مجدد</button>
+  <button id="capSave" hidden>تأیید و ذخیره</button>
+  <button id="capNew" hidden>افزودن فضای جدید</button>
+  <button id="capBack">بازگشت</button></nav>
+</section>
+<script src="vendor/psv.bundle.min.js"></script>
+<script src="capture.js?v=bc1"></script>
+</body></html>

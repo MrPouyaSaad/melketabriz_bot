@@ -125,10 +125,20 @@ class AssignmentWithoutManualIdsTests(AuthTestBase):
             adv_app = self._app("advisor", env)
             adv_client = self.client(adv_app, "orbit-c9.advisor24.ir")
             acct = self.accounts_repo.get_by_username("advisor.no.ids")
-            self.accounts_repo.set_password(int(acct["id"]), "TestAdvisorPass1!", 1700000000)
-            login = adv_client.post("/api/auth/login", json={
-                "username": "advisor.no.ids", "password": "TestAdvisorPass1!"})
+            self.accounts_repo.set_password(int(acct["id"]), "TestAdvisorPass1!", 1700000000,
+                                            must_change=True)
+            credentials = {"username": "advisor.no.ids", "password": "TestAdvisorPass1!"}
+            def status():
+                rows = sa_client.get("/api/superadmin/advisors").json()["items"]
+                return next(a["status"] for a in rows if a["username"] == credentials["username"])
+            self.assertEqual(adv_client.post("/api/auth/login", json=credentials).status_code, 400)
+            self.assertEqual(status(), "pending_activation")
+            login = adv_client.post("/api/auth/login", json=dict(credentials,
+                new_password="UpdatedAdvisorPass2!", confirm_password="UpdatedAdvisorPass2!"))
             self.assertEqual(login.status_code, 200, login.text)
+            self.assertEqual(status(), "active")
+            manager_rows = mgr_client.get("/api/manager/advisors?q=").json()["items"]
+            self.assertEqual(next(a["status"] for a in manager_rows if a["username"] == credentials["username"]), "active")
             adv_headers = {"X-CSRF-Token": self.session_cookies(adv_client)["aiccrm_advisor_csrf"],
                            "Origin": "https://orbit-c9.advisor24.ir"}
             adv_visits = adv_client.get("/api/advisor/sections/visits").json()

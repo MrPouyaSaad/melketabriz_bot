@@ -422,7 +422,7 @@ def otp_verify(engine, phone: str, code: str, ip: str, now: int) -> str | None:
         conn.execute(story_sessions.insert().values(
             token_hash=_hash_token(raw), phone=phone,
             bale_user_id=str(row["bale_user_id"] or ""), scope="story",
-            created_at=int(now), expires_at=int(now) + 24 * 60 * 60,
+            created_at=int(now), expires_at=int(now) + SESSION_TTL,
             last_used_at=int(now), revoked=0))
     # update last_used
     with engine.begin() as conn:
@@ -432,7 +432,7 @@ def otp_verify(engine, phone: str, code: str, ip: str, now: int) -> str | None:
 
 
 # ---------------- sessions ----------------
-SESSION_TTL = 24 * 60 * 60
+SESSION_TTL = 30 * 24 * 60 * 60
 
 
 def session_validate(engine, raw_token: str, now: int) -> dict | None:

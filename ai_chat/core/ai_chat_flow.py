@@ -32,7 +32,15 @@ WELCOME_ALL = (
 INVALID = "ببخشید، می‌شه این مورد رو یه کم واضح‌تر بگی تا درست متوجه بشم؟ 🌷"
 PROPERTY_TYPES = {
     "آپارتمان": "apartment", "خانه ویلایی": "house", "زمین و کلنگی": "land",
-    "تجاری و اداری": "commercial", "سایر موارد": "other",
+    "مغازه / تجاری": "shop", "سایر موارد": "other",
+}
+# Older buyer prompts labelled the same category «تجاری و اداری»; keep it
+# accepted for in-flight chats, but persist the provider-supported «shop»
+# value so automatic search works.
+PROPERTY_TYPE_ALIASES = {
+    "تجاری و اداری": "shop",
+    "مغازه": "shop",
+    "تجاری": "shop",
 }
 # Seller-facing file categories (section 1 of the comprehensive seller
 # management spec). Values stay inside the canonical PROPERTY_TYPES set so
@@ -64,6 +72,7 @@ SELL_TYPE_OPTIONS.update({
     "صنعتی و سوله": "industrial", "پیش‌فروش و نیمه‌کاره": "presale",
 })
 SELL_TYPE_OPTIONS.update(PROPERTY_TYPES)
+SELL_TYPE_OPTIONS.update(PROPERTY_TYPE_ALIASES)
 # code -> Persian label (used when building the persisted sale request).
 SELL_PROPERTY_LABELS = dict(SALE_PROPERTY_LABELS_FA)
 PURCHASE = ["motivation", "property_type", "budget", "area", "timing", "results"]
@@ -530,10 +539,11 @@ def _parse_answer(step, answer):
         return {"sell_property_type": SELL_TYPE_OPTIONS[text],
                 "sell_property_label": text}
     if step in {"property_type", "owner_rent"}:
-        if text not in PROPERTY_TYPES:
+        value = PROPERTY_TYPES.get(text) or PROPERTY_TYPE_ALIASES.get(text)
+        if not value:
             return None
         field = {"property_type": "property_type", "owner_rent": "owner_property_type"}[step]
-        return {field: PROPERTY_TYPES[text]}
+        return {field: value}
     if step == "sell_area":
         # Seller types the property address themselves; the regional
         # category buttons are gone from this step.

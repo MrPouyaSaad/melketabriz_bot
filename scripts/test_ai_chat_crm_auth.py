@@ -1290,19 +1290,22 @@ class PanelLoginExperienceTests(AuthTestBase):
         self.assertIn('class="pw-eye" type="button" data-for="p"', html)
         self.assertIn("input.type=show?'text':'password'", html)
 
-    def test_panel_session_last_one_week(self):
+    def test_panel_session_thirty_days(self):
         from ai_chat.core.ai_chat_crm_auth import SESSION_IDLE_SECONDS, SESSION_TTL_SECONDS
 
-        self.assertEqual(SESSION_TTL_SECONDS, 7 * 24 * 60 * 60)
+        self.assertEqual(SESSION_TTL_SECONDS, 30 * 24 * 60 * 60)
         self.assertEqual(SESSION_IDLE_SECONDS, SESSION_TTL_SECONDS)
         client = self.client(self.manager_app)
         result = self.perform_login(client, "manager-1")
-        self.assertIn("Max-Age=604800", self.set_cookie_header(result, "aiccrm_manager_session"))
+        for path in ("/", "/login"):
+            response = client.get(path, follow_redirects=False)
+            self.assertEqual(response.headers.get("location"), "/panel")
+        self.assertIn("Max-Age=2592000", self.set_cookie_header(result, "aiccrm_manager_session"))
         with self.engine.begin() as conn:
             row = conn.execute(select(sessions_table)).mappings().first()
         self.assertIsNotNone(row)
         self.assertEqual(int(row["expires_at"]), int(row["idle_expires_at"]))
-        self.assertGreaterEqual(int(row["expires_at"]) - int(row["created_at"]), 7 * 24 * 60 * 60 - 2)
+        self.assertGreaterEqual(int(row["expires_at"]) - int(row["created_at"]), 30 * 24 * 60 * 60 - 2)
 
 
 if __name__ == "__main__":

@@ -268,6 +268,10 @@ class UnifiedBackendTests(unittest.TestCase):
             self.assertTrue(token)
             sess = story.session_validate(eng, token, int(time.time()))
             self.assertEqual(sess["phone"], "09121110000")
+            expiry = sess["expires_at"]
+            self.assertAlmostEqual(expiry - int(time.time()), 30*86400, delta=3)
+            self.assertIsNotNone(story.session_validate(eng, token, expiry-1))
+            self.assertIsNone(story.session_validate(eng, token, expiry))
             story.revoke_sessions_for_phone(eng, "09121110000", int(time.time()))
             self.assertIsNone(story.session_validate(eng, token, int(time.time())))
         finally:

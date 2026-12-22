@@ -44,6 +44,14 @@ def _parse_cards(text):
 
 
 class SequentialDeliveryTests(unittest.TestCase):
+    def test_all_selector_areas_survive_validation(self):
+        from ai_chat.core.ai_chat_flow import canonical_region_names, REGION_DISPLAY_NAMES
+        from ai_chat.core.ai_chat_crm import validate_requirements
+        for n in (28, len(canonical_region_names(REGION_DISPLAY_NAMES))):
+            ids = [str(i+1) for i in range(n)]
+            data = validate_requirements(dict(transaction="buy",area_ids=ids), require_transaction=True)
+            self.assertEqual(data["area_ids"], ids)
+
     def _setup(self):
         tmp = tempfile.TemporaryDirectory(prefix="ai-chat-sequential-")
         path = Path(tmp.name) / "chat.sqlite3"
@@ -115,6 +123,45 @@ class SequentialDeliveryTests(unittest.TestCase):
                      search_filters={})
         store.save_central_state(token, conversation_id, state)
         return token
+
+    def test_scripted_and_shared_use_only_minute_limits(self):
+        enter, exit_ = self._setup()
+        store, _ = enter()
+        try:
+            with TestClient(app, headers={"X-AI-Chat": "1"}) as client:
+                token = self._client_at_results(client, store)
+                with patch.object(store, "quota", wraps=store.quota) as quota:
+                    response = client.post("/ai-chat/messages", json={"message": "جست‌وجوی فایل‌ها"})
+                    self.assertEqual(_parse_cards(response.text), ["101"])
+                    self.assertEqual(client.get("/ai-chat/shared/invalid").status_code, 422)
+                    calls = [c.args for c in quota.call_args_list]
+                    self.assertEqual([(k.split(":")[0], n, t) for k,n,t in calls],
+                                     [("send-minute", 20, 60), ("shared-read", 60, 60)])
+                    for key, maximum, period in calls:
+                        for _ in range(maximum - 1):
+                            store.quota(key, maximum, period)
+                    for blocked in (client.post("/ai-chat/messages", json={"message": NEXT_PROPERTY_LABEL}),
+                                    client.get("/ai-chat/shared/invalid")):
+                        self.assertEqual(blocked.status_code, 429)
+                        self.assertEqual(blocked.headers["Retry-After"], "60")
+        finally:
+            exit_()
+
+    def test_session_poll_does_not_lose_card(self):
+        enter, exit_ = self._setup()
+        store, _ = enter()
+        try:
+            with TestClient(app, headers={"X-AI-Chat": "1"}) as client:
+                token = self._client_at_results(client, store)
+                messages, _, answer = store.begin(token, NEXT_PROPERTY_LABEL, "", CENTRAL_WORKSPACE)
+                self.assertTrue(client.get("/ai-chat/session").json()["active"])
+                answer.update(status="complete", cards=[PAGE_1[0]])
+                store.save(token, messages, answer, True)
+                again = client.get("/ai-chat/session").json()
+                self.assertEqual(again["messages"][-1]["cards"][0]["code"], "101")
+                self.assertFalse(again["active"])
+        finally:
+            exit_()
 
     def test_one_card_per_click_no_repeats_pagination_and_exact_end(self):
         enter, exit_ = self._setup()

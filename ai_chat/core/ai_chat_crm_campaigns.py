@@ -382,6 +382,76 @@ def build_filter_labels(filters: dict[str, Any], area_map: dict[str, str] | None
     return labels
 
 
+def _compact_toman(value: Any) -> str:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if number <= 0:
+        return ""
+    if number >= 1_000_000_000:
+        amount = f"{number / 1_000_000_000:.1f}".rstrip("0").rstrip(".")
+        return _fa(amount) + " میلیارد"
+    if number >= 1_000_000:
+        amount = f"{number / 1_000_000:.1f}".rstrip("0").rstrip(".")
+        return _fa(amount) + " میلیون"
+    return _fa_int(number)
+
+
+def _compact_measure(value: Any) -> str:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if number <= 0:
+        return ""
+    text = _fa(str(int(number))) if abs(number - round(number)) < 1e-9 else _fa(str(number))
+    return text + " متر"
+
+
+def _campaign_highlights(filters: dict[str, Any], area_map: dict[str, str] | None = None) -> dict[str, str]:
+    """Short human labels for the three campaign card highlights."""
+    filters = filters or {}
+    area_map = area_map or {}
+    if str(filters.get("mode") or "filters") == "codes":
+        return {"area_label": "سراسر تبریز", "space_label": "بدون محدودیت", "budget_label": "بدون محدودیت"}
+    area_ids = [str(x) for x in (filters.get("area_ids") or []) if str(x)]
+    area_label = "سراسر تبریز"
+    if area_ids and not filters.get("area_all_selected"):
+        names = [area_map.get(aid) for aid in area_ids if area_map.get(aid)]
+        if len(names) == 1:
+            area_label = names[0]
+        elif len(names) == 2:
+            area_label = "، ".join(names)
+        elif len(names) > 2:
+            area_label = names[0] + " و " + _fa_int(len(names) - 1) + " منطقه"
+        else:
+            area_label = _fa_int(len(area_ids)) + " منطقه"
+    low_s, high_s = filters.get("space_min"), filters.get("space_max")
+    if low_s is not None and float(low_s or 0) <= 1:
+        low_s = None
+    if low_s is None and high_s is None:
+        space_label = "بدون محدودیت"
+    elif low_s is not None and high_s is not None:
+        space_label = _compact_measure(low_s) + " تا " + _compact_measure(high_s)
+    elif high_s is not None:
+        space_label = "تا " + _compact_measure(high_s)
+    else:
+        space_label = "از " + _compact_measure(low_s)
+    low_p, high_p = filters.get("price_min"), filters.get("price_max")
+    if low_p is not None and float(low_p or 0) <= 1:
+        low_p = None
+    if low_p is None and high_p is None:
+        budget_label = "بدون محدودیت"
+    elif low_p is not None and high_p is not None:
+        budget_label = _compact_toman(low_p) + " تا " + _compact_toman(high_p)
+    elif high_p is not None:
+        budget_label = "تا " + _compact_toman(high_p)
+    else:
+        budget_label = "از " + _compact_toman(low_p)
+    return {"area_label": area_label, "space_label": space_label, "budget_label": budget_label}
+
+
 def _has_any_filter(filters: dict[str, Any]) -> bool:
     if str(filters.get("mode") or "filters") == "codes":
         return bool(filters.get("codes"))
@@ -396,6 +466,26 @@ def _has_any_filter(filters: dict[str, Any]) -> bool:
     return any(filters.get(key) is True for key in _FEATURES)
 
 
+def _public_media_url(value: Any) -> str:
+    """Join stored relative media paths to the public CDN once."""
+    url = str(value or "").strip()
+    if not url:
+        return ""
+    if url.startswith(("data:", "blob:")):
+        return url
+    try:
+        from core.property_engine.normalizer import _absolute
+        return str(_absolute(url) or "")
+    except Exception:
+        if url.startswith(("http://", "https://")):
+            return url
+        if url.startswith("//"):
+            return "https:" + url
+        from urllib.parse import quote
+        path = quote(url.lstrip("/"), safe="/%._-~:()@!$&'()*+,;=")
+        return "https://cdn.obizim.ir/" + path
+
+
 def _campaign_images(row: dict[str, Any]) -> tuple[list[str], list[str]]:
     images = row.get("images") if isinstance(row.get("images"), list) else []
     thumbs = row.get("thumbnails") if isinstance(row.get("thumbnails"), list) else []
@@ -405,10 +495,11 @@ def _campaign_images(row: dict[str, Any]) -> tuple[list[str], list[str]]:
         if isinstance(item, dict):
             preview = item.get("thumbnail") or preview
             item = item.get("image")
-        url = str(item or preview or "").strip()
+        url = _public_media_url(item or preview)
+        preview_url = _public_media_url(preview) or url
         if url and url not in urls:
             urls.append(url)
-            previews.append(str(preview or url).strip())
+            previews.append(preview_url)
             if len(urls) == 5:
                 break
     return urls, previews
@@ -1036,6 +1127,8 @@ class CampaignService:
         except Exception:
             return []
         out = []
+        area_map: dict[str, str] = {}
+        area_map_loaded = False
         for row in rows:
             status = str(row.get("status") or "").strip().lower()
             if status in ("draft", "inactive"):
@@ -1046,11 +1139,17 @@ class CampaignService:
             short_id = str(row.get("short_id") or "").strip()
             if not short_id:
                 continue
+            filters = _loads(row.get("filters_json"), {"mode": "filters"})
+            if not area_map_loaded and isinstance(filters.get("area_ids"), list) and filters.get("area_ids"):
+                area_map_loaded = True
+                try:
+                    area_map, _ = _area_directory(self.engine)
+                except Exception:
+                    area_map = {}
             count = 0
             snapshot_ok = False
             try:
                 from core import search_link_cache
-                filters = _loads(row.get("filters_json"), {"mode": "filters"})
                 environment = row_env
                 _status, cached, _ = search_link_cache.read_snapshot_rows(
                     CAMPAIGN_BOT_ID, short_id, filters, environment)
@@ -1080,6 +1179,7 @@ class CampaignService:
                     count = max(count, 1)
             if count <= 0:
                 continue
+            highlights = _campaign_highlights(filters, area_map)
             out.append({
                 "short_id": short_id,
                 "title": str(row.get("title") or "کمپین املاک"),
@@ -1089,6 +1189,10 @@ class CampaignService:
                 "status_label": ("فعال" if status in ("", "active", "published", "running")
                                  else "در حال برگزاری"),
                 "last_refresh_at": int(row["last_cache_refresh_at"]) if row.get("last_cache_refresh_at") else None,
+                "area_label": highlights["area_label"],
+                "space_label": highlights["space_label"],
+                "budget_label": highlights["budget_label"],
+                "public_url": campaign_link(short_id, self.env),
             })
         return out
 
@@ -1148,7 +1252,7 @@ def _background_refresh(engine, env: dict[str, str], campaign_id: int, token: st
 
 
 def refresh_due_campaigns(heartbeat: Callable[[], bool] | None = None) -> tuple[int, int, list[str]]:
-    """Nightly hook used by ``core.search_link_refresh.run_refresh``."""
+    """Scheduled hook used by ``core.search_link_refresh.run_refresh``."""
     from core.db import engine as default_engine
     service = CampaignService(default_engine, env=os.environ)
     service.ensure()
@@ -1160,7 +1264,9 @@ def refresh_due_campaigns(heartbeat: Callable[[], bool] | None = None) -> tuple[
             campaigns.c.is_active.is_(True),
             campaigns.c.status != "draft",
             campaigns.c.short_id.is_not(None),
-        ))).mappings().all()]
+        )).order_by(campaigns.c.id)).mappings().all()]
+    # Refresh campaigns strictly one at a time (never in parallel) so the
+    # source API is not hammered and each campaign keeps its own lease.
     for row in rows:
         if heartbeat is not None and not heartbeat():
             errors.append("lease lost during campaign refresh")
@@ -1171,7 +1277,7 @@ def refresh_due_campaigns(heartbeat: Callable[[], bool] | None = None) -> tuple[
             continue
         try:
             ok = service.refresh_campaign_sync(int(row["id"]),
-                                               actor={"name": "به‌روزرسانی شبانه", "subject": "system:nightly"})
+                                               actor={"name": "به‌روزرسانی خودکار", "subject": "system:scheduled"})
             if ok:
                 refreshed += 1
             else:

@@ -36,7 +36,32 @@ from ai_chat.core.ai_chat_flow import (NEXT_PROPERTY_LABEL, SEQUENTIAL_EXHAUSTED
                                take_result_batch, text_allowed_for_action, transition)
 from core.recommendation import PYRAMID_STAGES, build_taste_profile, cycle_fingerprint
 
+from ai_chat.web import pwa
+
 router = APIRouter()
+pwa.mount(router, "chat")
+
+
+@router.get("/ai-chat/manifest.webmanifest", include_in_schema=False)
+def chat_manifest(lang: str = "fa"):
+    fa = lang == "fa"
+    name = "احمدی ملک تبریز" if fa else "Ahmadi Melketabriz"
+    return JSONResponse({
+        "id": "/ai-chat", "name": name, "short_name": name,
+        "dir": "rtl" if fa else "ltr", "lang": "fa" if fa else "en",
+        "scope": "/ai-chat", "start_url": "/ai-chat", "display": "standalone",
+        "background_color": "#131314", "theme_color": "#131314",
+        "icons": [{"src": f"/ai-chat/icon-{size}.png", "sizes": f"{size}x{size}",
+                   "type": "image/png", "purpose": "any"} for size in (192, 512)],
+    }, media_type="application/manifest+json", headers=pwa.NO_CACHE)
+
+
+@router.get("/ai-chat/icon-{size}.png", include_in_schema=False)
+def chat_icon(size: int):
+    if size not in (180, 192, 512):
+        raise HTTPException(404)
+    return FileResponse(ROOT / "static" / f"icon-{size}.png", media_type="image/png")
+
 # Capability marker for clients/tests; the current delivery path is sequential-only.
 SEQUENTIAL_DELIVERY_ENABLED = True
 _budget_draft_locks = {}
@@ -244,12 +269,12 @@ async def page(request: Request):
     if story_key and not re.fullmatch(r"[a-f0-9]{32}", story_key.group(1)):
         return await story_link_page(request, story_key.group(1))
     await service_context(request)
-    response = FileResponse(
-        ROOT / "templates" / "ai_chat.html",
+    response = pwa.shell(
+        "chat",
         headers={
             **HEADERS,
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self' 'sha256-JbHrOcHr9PdhRcqha9v4t0XICcr5NXCFuk81URXREv0='; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; "
+                "default-src 'none'; worker-src 'self'; manifest-src 'self'; script-src 'self' 'sha256-JbHrOcHr9PdhRcqha9v4t0XICcr5NXCFuk81URXREv0='; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; "
                 "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),
@@ -281,17 +306,7 @@ async def campaign_public_page(request: Request, short_id: str):
     clean_id = _campaign_short_id(short_id)
     if not clean_id:
         raise HTTPException(404, "کمپین پیدا نشد.")
-    response = FileResponse(
-        ROOT / "templates" / "campaign_public.html",
-        headers={
-            **HEADERS,
-            "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self'; "
-                "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
-                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-            ),
-        },
-    )
+    response = RedirectResponse("/ai-chat?campaign=" + clean_id, status_code=302, headers={"Cache-Control": "no-store"})
     response.set_cookie(CAMPAIGN_COOKIE, clean_id, max_age=30 * TTL, httponly=True,
                         secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
     return response
@@ -706,11 +721,17 @@ async def register_contact(request: Request):
     try:
         result = await db_call("register_contact", token, workspace, name, mobile,
                                encryption_key=AI_CHAT_CONTACT_ENCRYPTION_KEY.encode(),
-                               index_key=AI_CHAT_CONTACT_INDEX_KEY.encode())
+                               index_key=AI_CHAT_CONTACT_INDEX_KEY.encode(), edit=data.get("edit") is True)
     except CRMError as exc:
+        if exc.detail["code"] == "verified_mobile":
+            raise HTTPException(409, "برای تغییر شماره تأییدشده با پشتیبانی تماس بگیرید.") from None
+        if exc.detail["code"] == "contact_conflict":
+            raise HTTPException(409, "امکان ثبت این شماره برای این حساب وجود ندارد.") from None
         if exc.detail["code"] in {"invalid_contact", "invalid_name"}:
             raise HTTPException(422, "نام یا شمارهٔ موبایل معتبر نیست.") from None
         raise HTTPException(409, "اطلاعات تماس برای این نشست قابل ثبت نیست.") from None
+    if result.get("mobile_changed") and request.cookies.get(STORY_SESSION_COOKIE):
+        return await story_session_logout(request)
     return JSONResponse(result, headers=HEADERS)
 
 
@@ -983,12 +1004,12 @@ async def shared_ad_page(request: Request, property_code: str):
     # A shared link opens the normal chat page. The client reads `?ad=`
     # (and this clean path) and shows that one card + details itself.
     await service_context(request)
-    return FileResponse(
-        ROOT / "templates" / "ai_chat.html",
+    return pwa.shell(
+        "chat",
         headers={
             **HEADERS,
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self' 'sha256-JbHrOcHr9PdhRcqha9v4t0XICcr5NXCFuk81URXREv0='; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; "
+                "default-src 'none'; worker-src 'self'; manifest-src 'self'; script-src 'self' 'sha256-JbHrOcHr9PdhRcqha9v4t0XICcr5NXCFuk81URXREv0='; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; "
                 "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),
@@ -1008,7 +1029,6 @@ async def shared_property(request: Request, property_code: str):
     """
     check_origin(request)
     await limit(request, "shared-read", 60, 60)
-    await limit(request, "shared-read-day", 600, 86400)
     workspace, _, _cookie = await service_context(request)
     if workspace != CENTRAL_WORKSPACE:
         raise HTTPException(404, "AI Chat unavailable")
@@ -1468,7 +1488,8 @@ async def message(request: Request):
     scripted_flow = bool(workspace == CENTRAL_WORKSPACE and os.getenv("AI_CHAT_SCRIPTED_FLOW_ENABLED") == "1"
                          and await db_call("central_flow_ready"))
     await limit(request, "send-minute", 20 if scripted_flow else 6, 60)
-    await limit(request, "send-day", 80, 86400)
+    if not scripted_flow:
+        await limit(request, "send-day", 80, 86400)
     if scripted_flow and retry:
         raise HTTPException(409, "برای جریان مرحله‌ای، پیام قبلی را با دکمه‌های مسیر اصلاح کنید.")
     if scripted_flow and text and not retry:
@@ -1479,8 +1500,9 @@ async def message(request: Request):
         if prior_state is not None and not text_allowed_for_action(text, prior_state):
             raise HTTPException(409, "برای ادامه، یکی از گزینه‌های نمایش‌داده‌شده را انتخاب کن.")
     try:
-        await db_call("quota", "session:" + ChatStore.digest(token), 40, 86400)
-        await db_call("quota", "global-day", 1000, 86400)
+        if not scripted_flow:
+            await db_call("quota", "session:" + ChatStore.digest(token), 40, 86400)
+            await db_call("quota", "global-day", 1000, 86400)
         messages, history, answer = await db_call("begin", token, text, retry, workspace, client_message_id or None)
     except ChatLimit:
         raise HTTPException(429, "سقف استفاده امروز تکمیل شده است.") from None
@@ -1601,6 +1623,11 @@ async def message(request: Request):
                                 parts = empty_stream()
                             elif result.get("search"):
                                 from apps.web.central_conversation import scripted_search_page
+                                # Legacy buyer chats stored «commercial» for the
+                                # shop category; the provider searches «shop».
+                                answers_map = next_state.get("collected_answers")
+                                if isinstance(answers_map, dict) and answers_map.get("property_type") == "commercial":
+                                    answers_map["property_type"] = "shop"
                                 answers_now = next_state.get("collected_answers") or {}
                                 needs = {key: answers_now.get(key) for key in
                                          ("budget_min", "budget_max", "area_min", "area_max", "property_type", "whole_city")}
@@ -1887,8 +1914,16 @@ async def story_access_me(request: Request):
     if len(token) >= 20:
         sess = await run_in_threadpool(session_validate, eng, token, now)
     if sess is not None and str(sess.get("phone") or "") == phone:
-        return JSONResponse({"status": "allowed", "phone": phone}, headers=HEADERS)
+        remaining = int(sess["expires_at"]) - now
+        response = JSONResponse({"status": "allowed", "phone": phone, "expires_in": remaining}, headers=HEADERS)
+        _set_story_cookie(response, request, token, remaining)
+        return response
     return JSONResponse({"status": "verification_required", "phone": phone}, headers=HEADERS)
+
+
+def _set_story_cookie(response, request, token, lifetime):
+    response.set_cookie(STORY_SESSION_COOKIE, token, max_age=lifetime, httponly=True,
+                        secure=request.url.scheme == "https", samesite="lax", path="/ai-chat")
 
 
 @router.post("/ai-chat/story/otp/request")
@@ -1976,7 +2011,7 @@ async def story_otp_verify(request: Request):
         data = {}
     phone = str((data or {}).get("phone") or "")
     code = str((data or {}).get("code") or "")
-    from ai_chat.core.ai_chat_story_access import normalize_phone, otp_verify
+    from ai_chat.core.ai_chat_story_access import SESSION_TTL, normalize_phone, otp_verify
     phone_n = normalize_phone(phone)
     if not phone_n:
         raise HTTPException(422, "شمارهٔ موبایل معتبر نیست.")
@@ -1988,10 +2023,8 @@ async def story_otp_verify(request: Request):
     if not raw:
         raise HTTPException(401, "کد اشتباه یا منقضی است.")
     response = JSONResponse({"status": "authenticated", "scope": "story",
-                             "expires_in": 24*60*60}, headers=HEADERS)
-    response.set_cookie(STORY_SESSION_COOKIE, raw, max_age=24*60*60,
-                        httponly=True, secure=request.url.scheme == "https",
-                        samesite="strict", path="/ai-chat")
+                             "expires_in": SESSION_TTL}, headers=HEADERS)
+    _set_story_cookie(response, request, raw, SESSION_TTL)
     return response
 
 
@@ -2028,6 +2061,65 @@ async def story_session_logout(request: Request):
     response = JSONResponse({"ok": True}, headers=HEADERS)
     response.delete_cookie(STORY_SESSION_COOKIE, path="/ai-chat")
     return response
+
+
+_story_photo_slot = asyncio.Lock()
+
+
+def _prepare_story_photo(raw, remove, enhance):
+    import io
+    import subprocess
+    import sys
+    from PIL import Image
+
+    with Image.open(io.BytesIO(raw)) as image:
+        if not (1000 <= image.height <= 1920 and abs(4 * image.width - 3 * image.height) <= 4):
+            return None
+    worker = Path(__file__).resolve().parents[1] / "core/story_photo/worker.py"
+    env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+    deps = Path("/opt/advisor24/production/shared/story-cv-v1")
+    if deps.is_dir():
+        env["PYTHONPATH"] = str(deps)
+    job = subprocess.run(
+        [sys.executable, str(worker), str(int(remove)), str(int(enhance))],
+        input=raw, capture_output=True, timeout=8, env=env,
+    )
+    if job.returncode == 2:
+        return None
+    if job.returncode or not job.stdout[1:].startswith(b"\x89PNG"):
+        raise RuntimeError("story worker failed")
+    return job.stdout
+
+
+@router.post("/ai-chat/story/photo")
+async def story_photo(request: Request, src: str, remove: bool, enhance: bool):
+    check_origin(request)
+    await limit(request, "story-photo", 12, 60)
+    token = request.cookies.get(STORY_SESSION_COOKIE, "")
+    eng = _story_engine()
+    from ai_chat.core.ai_chat_story_access import ensure_schema, session_validate
+    await run_in_threadpool(ensure_schema, eng)
+    now = int(time.time())
+    sess = await run_in_threadpool(session_validate, eng, token, now)
+    if sess is None:
+        raise HTTPException(401, "نشست منقضی شده؛ دوباره وارد شوید.")
+    await _require_story_phone(request, sess["phone"])
+    private = {"Cache-Control": "private, no-store"}
+    if not (remove or enhance):
+        return Response(status_code=204, headers=private)
+    original = await ai_chat_media(src, w="story")
+    if _story_photo_slot.locked():
+        return Response(status_code=503, headers=private)
+    async with _story_photo_slot:
+        try:
+            output = await run_in_threadpool(_prepare_story_photo, original.body, remove, enhance)
+        except Exception:
+            logger.exception("story photo unavailable")
+            return Response(status_code=503, headers=private)
+    if not output:
+        return Response(status_code=204, headers=private)
+    private["X-Story-Removed"] = str(output[0])
+    return Response(output[1:], media_type="image/png", headers=private)
 
 
 @router.post("/ai-chat/story/events")
@@ -2123,12 +2215,12 @@ async def story_link_create(request: Request):
 async def story_link_page(request: Request, link_id: str):
     await service_context(request)
     await limit(request, "story-page", 240, 60)
-    response = FileResponse(
-        ROOT / "templates" / "ai_chat.html",
+    response = pwa.shell(
+        "chat",
         headers={
             **HEADERS,
             "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self' 'sha256-JbHrOcHr9PdhRcqha9v4t0XICcr5NXCFuk81URXREv0='; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; "
+                "default-src 'none'; worker-src 'self'; manifest-src 'self'; script-src 'self' 'sha256-JbHrOcHr9PdhRcqha9v4t0XICcr5NXCFuk81URXREv0='; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; "
                 "connect-src 'self'; img-src 'self' data: https://cdn.obizim.ir; "
                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),

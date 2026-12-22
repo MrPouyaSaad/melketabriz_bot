@@ -66,11 +66,12 @@ def seed(tmp):
     chat_path = Path(tmp) / "chat.sqlite3"
     store = ChatStore(chat_path)
     migrate(store.path, target=len(MIGRATIONS))
+    contact_key = Fernet.generate_key().decode()
     patches = [
         __import__("unittest.mock", fromlist=["patch"]).patch.object(
             chat_routes, "store", return_value=store),
         __import__("unittest.mock", fromlist=["patch"]).patch.object(
-            chat_routes, "AI_CHAT_CONTACT_ENCRYPTION_KEY", Fernet.generate_key().decode()),
+            chat_routes, "AI_CHAT_CONTACT_ENCRYPTION_KEY", contact_key),
         __import__("unittest.mock", fromlist=["patch"]).patch.object(
             chat_routes, "AI_CHAT_CONTACT_INDEX_KEY", secrets.token_urlsafe(32)),
         __import__("unittest.mock", fromlist=["patch"]).patch.object(
@@ -97,12 +98,40 @@ def seed(tmp):
         "sell_price_max": 4_500_000_000, "sell_specs": "۱۲۵ متر، دو خواب، ساخت ۱۳۹۸، پارکینگ",
         "sell_timing": "هرچه زودتر", "source_path": "sell"})
     crm.assign_sale(sale["id"], 7, 11)
+    _db0 = sqlite3.connect(chat_path)
+    conversation_id, customer_id = _db0.execute(
+        "SELECT c.id, c.customer_id FROM chat_conversations c "
+        "JOIN chat_central_sale_requests s ON s.conversation_id=c.id WHERE s.id=?",
+        (sale["id"],)).fetchone()
+    _db0.close()
+
+    # A second advisor in the SAME ARM tenant (owner 8) with their own sale:
+    # advisor1 must never see this sale or this customer.
+    client2 = TestClient(chat_app, headers={"X-AI-Chat": "1"})
+    client2.get("/ai-chat/session")
+    token2 = client2.cookies.get("advisor24_org_chat_session")
+    assert client2.post("/ai-chat/contact", json={"name": "مشتری دوم", "mobile": "09121112233"}).status_code == 200
+    for purpose in ("advisor_share", "phone_contact", "viewing"):
+        assert client2.post("/ai-chat/organization/consent", json={
+            "purpose": purpose, "version": "melketabriz-visit-v1", "grant": True}).status_code == 200
+    crm.save_needs(token2, {"transaction": "buy", "budget_max": 12_000_000_000,
+                            "property_type": "house"},
+                   {"flow_answers": {"motivation": "خرید ویلا"}, "contact_method": "chat"})
+    sale2 = crm.save_sale_request(token2, {
+        "sell_property_type": "villa", "sell_property_label": "ویلای دوبلکس ائل‌گلی",
+        "sell_area_names": ["ائل گلی"], "sell_price_min": 9_000_000_000,
+        "sell_price_max": 9_000_000_000, "sell_specs": "۲۶۰ متر، چهار خواب، استخر",
+        "sell_timing": "تا سه ماه آینده", "source_path": "sell"})
+    crm.assign_sale(sale2["id"], 8, 11)
+    client2.close()
 
     # One assigned visit with purchase timing in its outbox requirements.
     db = sqlite3.connect(chat_path)
-    row = db.execute("SELECT id, customer_id FROM chat_conversations WHERE workspace='org:melketabriz'").fetchone()
-    conversation_id, customer_id = row
     visit_id = "v" + secrets.token_hex(15)
+    db.execute("INSERT INTO chat_property_cards(workspace,conversation_id,property_code,card_json,sent_at) VALUES(?,?,?,?,?)",
+               ("org:melketabriz", conversation_id, "123456789",
+                '{"code":"123456789","title":"آپارتمان ۱۲۵ متری رشدیه","area_name":"رشدیه","price":4500000000,"images":[],"rooms":2,"space":125}',
+                time.time()))
     db.execute("INSERT INTO chat_central_visits(id,workspace,conversation_id,customer_id,property_code,status,advisor_tenant_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
                (visit_id, "org:melketabriz", conversation_id, customer_id, "123456789", "assigned", 11, time.time()))
     db.execute("INSERT INTO chat_central_visit_outbox(visit_id,requirements,status,attempts,next_attempt_at,updated_at,reporter_route) VALUES(?,?,?,?,?,?,?)",
@@ -114,6 +143,7 @@ def seed(tmp):
 
     env = {
         "BOT_ENVIRONMENT": "test",
+        "AI_CHAT_CONTACT_ENCRYPTION_KEY": contact_key,
         "AI_CHAT_CRM_TOKEN_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         "AI_CHAT_DB_PATH": str(chat_path),
         "AI_CHAT_CRM_ADVISOR_OIDC_ISSUER": "https://idp.example/realms/advisor24-ai-chat-crm",
@@ -128,6 +158,11 @@ def seed(tmp):
     from ai_chat.core.ai_chat_crm_reporter import notify_sale_assigned, notify_visit_assigned
     notify_sale_assigned(engine2, subject, sale_id=sale["id"], now=1700000006)
     notify_visit_assigned(engine2, subject, visit_id=visit_id, now=1700000007)
+    from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository
+    AdvisorWorkRepository(engine2).create_note(subject, {
+        "kind": "call_result", "customer_ref": customer_id,
+        "body": "تماس گرفته شد؛ مشتری برای بازدید آخر هفته هماهنگ است.",
+        "next_followup_at": int(time.time()) + 86400}, int(time.time()))
     app = create_app("advisor", repository=AuthRepository(engine2), accounts=accounts, env=env)
     web = TestClient(app, base_url="http://orbit-c9.advisor24.ir")
     login = web.post("/api/auth/login", json={"username": "advisor1", "password": "AdvisorPass123!"})
@@ -138,7 +173,9 @@ def seed(tmp):
     client.close()
     for item in reversed(patches):
         item.stop()
-    return app, cookies, (engine, engine2)
+    meta = {"customer_id": customer_id, "sale_id": sale["id"], "other_sale_id": sale2["id"],
+            "property_code": "123456789", "other_customer_name": "مشتری دوم", "other_property": "ویلای دوبلکس ائل‌گلی"}
+    return app, cookies, (engine, engine2), meta
 
 
 OVERFLOW_JS = """() => {
@@ -161,7 +198,7 @@ OVERFLOW_JS = """() => {
 
 def main():
     tmp = tempfile.TemporaryDirectory()
-    app, cookies, engines = seed(tmp.name)
+    app, cookies, engines, meta = seed(tmp.name)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT,
                                            log_level="error", access_log=False))
     threading.Thread(target=server.run, daemon=True).start()
@@ -226,6 +263,77 @@ def main():
                     sale_notice = page.evaluate("""() => document.querySelector('#page-notifications')
                         ?.textContent.includes('تخصیص فایل فروش') || false""")
                     check(f"{width}px sale notification label", sale_notice)
+                    # Advisor sees only their own assigned sale (same-tenant isolation).
+                    sales = page.evaluate("""async () => {
+                      const r = await fetch('/api/advisor/sections/sales', {cache:'no-store'});
+                      return await r.json();
+                    }""")
+                    check(f"{width}px sales scoped to advisor",
+                          sales.get('ok') and len(sales.get('items', [])) == 1
+                          and sales['items'][0].get('sale_id') == meta['sale_id'],
+                          str([i.get('sale_id') for i in sales.get('items', [])]))
+                    visible = page.evaluate("""() => [...document.querySelectorAll('.page')]
+                        .map(p => p.textContent).join(' ')""")
+                    raw_leaks = [label for label, value in (
+                        ('customer_id', meta['customer_id']), ('sale_id', meta['sale_id']),
+                        ('other_sale_id', meta['other_sale_id']), ('SELL-', 'SELL-'),
+                        ('property_code', meta['property_code']),
+                        ('other_customer', meta['other_customer_name']),
+                        ('other_property', meta['other_property']))
+                        if value and value in visible]
+                    check(f"{width}px no raw ids or foreign sales in advisor pages",
+                          not raw_leaks, str(raw_leaks))
+                    check(f"{width}px customer name is readable", 'مشتری نمونه' in visible)
+                    if width == 390:
+                        # Customer profile view
+                        page.evaluate("window.go('customers')")
+                        page.wait_for_selector('#list-customers .customer-card')
+                        page.click('#list-customers .customer-card')
+                        page.wait_for_selector('#list-customers .profile-hero')
+                        page.wait_for_timeout(300)
+                        page.screenshot(path=str(OUT / f"{width}-customer-profile.png"), full_page=False)
+                        prof = page.evaluate(OVERFLOW_JS)
+                        check(f"{width}px customer profile no overflow", prof["docOverflow"] <= 0, str(prof["offenders"][:3]))
+                        prof_text = page.evaluate("() => document.querySelector('#list-customers').textContent")
+                        check(f"{width}px customer profile readable",
+                              'مشتری نمونه' in prof_text and 'آپارتمان ۱۲۵ متری رشدیه' in prof_text
+                              and meta['customer_id'] not in prof_text and '123456789' not in prof_text)
+                        # Visit result modal
+                        page.evaluate("window.go('dashboard')")
+                        page.wait_for_selector('#dashPriority .btn.primary')
+                        page.click('#dashPriority .btn.primary')
+                        page.wait_for_selector('#modal:not([hidden]) #visitResultForm')
+                        page.wait_for_timeout(250)
+                        page.screenshot(path=str(OUT / f"{width}-visit-result-modal.png"), full_page=False)
+                        box = page.evaluate("""() => { const r = document.querySelector('#modal .sheet').getBoundingClientRect();
+                            return {left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top),
+                                    bottom: Math.round(r.bottom), w: innerWidth, h: innerHeight}; }""")
+                        check(f"{width}px visit result modal fits viewport",
+                              box["left"] >= -1 and box["right"] <= box["w"] + 1 and box["bottom"] <= box["h"] + 1, str(box))
+                        page.keyboard.press('Escape')
+                        page.wait_for_selector('#modal[hidden]', state='attached')
+                        # New note modal
+                        page.evaluate("window.go('tasks')")
+                        page.wait_for_selector('#newNoteBtn')
+                        page.wait_for_timeout(200)
+                        page.click('#newNoteBtn')
+                        page.wait_for_selector('#modal:not([hidden]) #noteForm')
+                        page.wait_for_timeout(200)
+                        page.screenshot(path=str(OUT / f"{width}-note-modal.png"), full_page=False)
+                        note_options = page.evaluate("() => [...document.querySelectorAll('#noteCustomer option')].map(o => o.textContent)")
+                        check(f"{width}px note modal lists readable customers",
+                              'مشتری نمونه' in note_options and not any(meta['customer_id'] in o for o in note_options),
+                              str(note_options))
+                        page.keyboard.press('Escape')
+                        page.wait_for_selector('#modal[hidden]', state='attached')
+                        # Menu sheet with all sections
+                        page.click('#menuBtn')
+                        page.wait_for_selector('#menuSheet:not([hidden])')
+                        page.wait_for_timeout(200)
+                        page.screenshot(path=str(OUT / f"{width}-menu-sheet.png"), full_page=False)
+                        menu_items = page.evaluate("() => document.querySelectorAll('#menuSheet .menu-item').length")
+                        check(f"{width}px menu sheet lists all sections", menu_items == len(PAGES), str(menu_items))
+                        page.keyboard.press('Escape')
                     check(f"{width}px no JS errors", not errors, str(errors[:2]))
                     ctx.close()
             finally:

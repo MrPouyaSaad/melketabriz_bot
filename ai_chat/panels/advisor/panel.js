@@ -1,150 +1,603 @@
+/* Advisor panel — mobile-first, simplified and human readable.
+   Advisors never see raw database ids/codes: every card renders Persian
+   labels and friendly names produced by the advisor view layer. */
 const $=id=>document.getElementById(id);
 const csrf=(document.cookie.split('; ').find(c=>c.startsWith('aiccrm_advisor_csrf='))||'').split('=')[1]||'';
 const H={'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(csrf)};
 const fa=n=>Number(n||0).toLocaleString('fa-IR');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const empty=(t,s='')=>`<div class="empty"><iconify-icon icon="lucide:inbox"></iconify-icon><div>${esc(t)}</div><div style="font-size:12px">${esc(s)}</div></div>`;
-const KIND_FA={note:'یادداشت',call_result:'نتیجه تماس',visit_result:'نتیجه بازدید',followup:'پیگیری'};
-const visitStatusFa=s=>({'PENDING':'در انتظار بررسی','PENDING_ASSIGNMENT':'در انتظار تخصیص کارشناس','UNASSIGNED':'در انتظار تخصیص مشاور','ASSIGNED':'ارجاع‌شده به مشاور','SCHEDULED':'بازدید هماهنگ‌شده','COMPLETED':'انجام‌شده','CANCELLED':'لغوشده','NO_RESULT':'بدون نتیجه','NO_SHOW':'مشتری حاضر نشد'}[String(s||'').toUpperCase()]||String(s||'—'));
-const outcomeFa=s=>({'liked':'مشتری ملک را پسندید','not_liked':'مشتری ملک را نپسندید','negotiating':'در حال مذاکره','needs_other':'نیازمند معرفی ملک دیگر','not_visited':'بازدید انجام نشد','no_answer':'مشتری پاسخگو نبود','cancelled':'مشتری منصرف شد'}[String(s||'').toLowerCase()]||String(s||'—'));
+const FA_DIGITS='۰۱۲۳۴۵۶۷۸۹',AR_DIGITS='٠١٢٣٤٥٦٧٨٩';
+const toAscii=v=>String(v??'').replace(/[۰-۹٠-٩]/g,d=>{let i=FA_DIGITS.indexOf(d);if(i<0)i=AR_DIGITS.indexOf(d);return String(i)});
+const norm=v=>toAscii(v).toLowerCase();
 const dtFa=ts=>{if(!ts)return'—';try{return new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(ts*1000))}catch(e){return'—'}};
-const PAGES=[
- ['dashboard','داشبورد','lucide:layout-grid','اصلی',true,'داشبورد'],
- ['notifications','اعلان‌ها','lucide:bell','اصلی',false],
- ['customers','مشتریان من','lucide:users','اصلی',true,'مشتریان'],
- ['conversations','مکالمات AI','lucide:messages-square','اصلی',false],
- ['demands','تقاضاها','lucide:clipboard-list','عملیات',false],
- ['sales','فایل‌های فروش','lucide:house','عملیات',true,'فروش'],['visits','بازدیدها','lucide:calendar-range','عملیات',true,'بازدیدها'],
- ['tasks','وظایف و پیگیری','lucide:check-square','عملیات',true,'وظایف'],
- ['ads','آگهی‌ها','lucide:building-2','ابزار',false],
- ['report','گزارش من','lucide:pie-chart','ابزار',false],
- ['profile','پروفایل','lucide:circle-user-round','ابزار',true,'پروفایل'],
-];
-(function renderNav(){
- let html='',last='';
- for(const[k,l,i,g]of PAGES){if(g!==last){if(last)html+='</div>';html+=`<div class="nav-group"><div class="nav-group-title">${g}</div>`;last=g;}
-  html+=`<button data-page="${k}"><iconify-icon icon="${i}"></iconify-icon>${l}</button>`;}
- html+='</div>';$('nav').innerHTML=html;
- $('morePages').replaceChildren(...PAGES.map(([key,label])=>new Option(label,key)));
- $('morePages').onchange=e=>go(e.target.value);
- $('bottomNav').innerHTML=PAGES.filter(p=>p[4]).map(p=>`<button data-page="${p[0]}"><iconify-icon icon="${p[2]}"></iconify-icon>${p[5]||p[1]}</button>`).join('');
-})();
-const LOADERS={};
-function go(k,load=true){
- if(!PAGES.some(row=>row[0]===k))k=PAGES[0][0];
- if($('morePages'))$('morePages').value=k;
+const dateFa=ts=>{if(!ts)return'—';try{return new Intl.DateTimeFormat('fa-IR',{day:'numeric',month:'long'}).format(new Date(ts*1000))}catch(e){return'—'}};
+const timeFa=ts=>{if(!ts)return'';try{return new Intl.DateTimeFormat('fa-IR',{hour:'2-digit',minute:'2-digit'}).format(new Date(ts*1000))}catch(e){return''}};
+const sameDay=(a,b)=>a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
+const whenFa=ts=>{if(!ts)return'—';const d=new Date(ts*1000),now=new Date(),tm=timeFa(ts);if(sameDay(d,now))return'امروز، ساعت '+tm;const t=new Date(now);t.setDate(now.getDate()+1);if(sameDay(d,t))return'فردا، ساعت '+tm;return dateFa(ts)+'، ساعت '+tm};
+const todayStart=()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime()/1000};
+const weekStart=()=>{const n=new Date();return (new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime()-((n.getDay()+1)%7)*86400000)/1000};
+const nowSec=()=>Math.floor(Date.now()/1000);
 
+const PAGES=[
+ {key:'dashboard',label:'داشبورد',short:'خانه',icon:'lucide:house',group:'اصلی',nav:true},
+ {key:'visits',label:'بازدیدهای من',short:'بازدیدها',icon:'lucide:calendar-range',group:'کارهای من',nav:true},
+ {key:'sales',label:'فایل‌های فروش من',short:'فروش',icon:'lucide:house',group:'کارهای من',nav:true},
+ {key:'customers',label:'مشتریان من',short:'مشتریان',icon:'lucide:users',group:'کارهای من',nav:true},
+ {key:'tasks',label:'وظایف و پیگیری',short:'وظایف',icon:'lucide:check-square',group:'کارهای من',nav:true},
+ {key:'notifications',label:'اعلان‌ها',icon:'lucide:bell',group:'اصلی'},
+ {key:'conversations',label:'مکالمات مشتریان',icon:'lucide:messages-square',group:'مشتریان'},
+ {key:'demands',label:'تقاضاها',icon:'lucide:clipboard-list',group:'مشتریان'},
+ {key:'ads',label:'آگهی‌های اشتراکی',icon:'lucide:building-2',group:'ابزارها'},
+ {key:'report',label:'گزارش عملکرد',icon:'lucide:pie-chart',group:'ابزارها'},
+ {key:'profile',label:'پروفایل من',icon:'lucide:circle-user-round',group:'ابزارها'},
+];
+const LOADERS={};
+let currentPage='dashboard';
+const S={me:null,dash:null,customers:[],visits:[],sales:[],demands:[],conversations:[],ads:[],notes:[],notifs:[],
+ filter:{visits:0,sales:0,customers:0,conversations:0,demands:0,tasks:0},q:{},profileVisits:[],profileCustomerId:null};
+
+/* ---------- small UI helpers ---------- */
+const TONES={green:'tone-green',blue:'tone-blue',orange:'tone-orange',red:'tone-red',purple:'tone-purple',muted:'tone-muted'};
+function pill(text,tone='muted',icon=''){return `<span class="pill ${TONES[tone]||tone}">${icon?`<iconify-icon icon="${icon}"></iconify-icon>`:''}${esc(text)}</span>`}
+function emptyState(icon,title,sub='',action=''){return `<div class="empty-state"><iconify-icon icon="${icon}"></iconify-icon><div class="t">${esc(title)}</div>${sub?`<div class="s">${esc(sub)}</div>`:''}${action||''}</div>`}
+function avatar(name){const t=String(name||'م').trim().replace(/^مشتری\s*ناشناس\s*/,'م');return `<span class="avatar">${esc(t.slice(0,1)||'م')}</span>`}
+function phoneDigits(p){return toAscii(p).replace(/[^0-9]/g,'')}
+function phoneLink(c){if(!c||!c.phone)return'';const d=phoneDigits(c.phone);if(!/^09\d{9}$/.test(d))return'';return `<a class="btn call" href="tel:${d}"><iconify-icon icon="lucide:phone-call"></iconify-icon>تماس</a>`}
+function personRow(c,opts={}){
+ c=c||{};
+ const name=c.display_name||c.customer_label||'مشتری';
+ const meta=[];
+ if(c.phone)meta.push(`<bdi class="ltr">${esc(c.phone)}</bdi>`);
+ else if(c.phone_status==='restricted')meta.push('شماره تماس در دسترس نیست');
+ else meta.push('شماره ثبت نشده');
+ if(c.mobile_verified)meta.push('موبایل تأییدشده');
+ return `<div class="person-row">${avatar(name)}<div class="person-main"><div class="person-name">${esc(name)}</div><div class="person-meta">${meta.join(' · ')}</div></div>${opts.call===false?'':`<div class="person-actions">${phoneLink(c)}</div>`}</div>`;
+}
+function propertyBlock(p,opts={}){
+ if(!p)return '';
+ const meta=[];
+ if(p.area)meta.push(`<span><iconify-icon icon="lucide:map-pin"></iconify-icon>${esc(p.area)}</span>`);
+ if(p.space_text)meta.push(`<span>${esc(p.space_text)}</span>`);
+ if(!opts.priceBig&&p.price_text)meta.push(`<span class="price-text">${esc(p.price_text)}</span>`);
+ return `<div class="property-box"><div class="prop-title">${esc(p.title||'فایل ملکی')}</div>${opts.priceBig?`<div class="price-big">${esc(p.price_text||'')}</div>`:''}${meta.length?`<div class="prop-meta">${meta.join('')}</div>`:''}</div>`;
+}
+function propertyChips(items){
+ if(!items||!items.length)return '';
+ return `<div class="spec-chips">${items.map(it=>{const pr=(it&&it.property)||it||{};const bits=[pr.title||'فایل ملکی'];if(pr.area)bits.push(pr.area);if(pr.price_text)bits.push(pr.price_text);return `<span class="spec-chip">${esc(bits.join(' · '))}</span>`}).join('')}</div>`;
+}
+
+/* ---------- navigation ---------- */
+function renderNav(){
+ const groups=[];
+ PAGES.forEach(p=>{const g=groups.find(x=>x.name===p.group);if(g)g.items.push(p);else groups.push({name:p.group,items:[p]})});
+ $('nav').innerHTML=groups.map(g=>`<div class="nav-group"><div class="nav-group-title">${esc(g.name)}</div>${g.items.map(p=>`<button type="button" data-page="${p.key}"><iconify-icon icon="${p.icon}"></iconify-icon>${esc(p.label)}</button>`).join('')}</div>`).join('');
+ $('bottomNav').innerHTML=PAGES.filter(p=>p.nav).map(p=>`<button type="button" data-page="${p.key}"><iconify-icon icon="${p.icon}"></iconify-icon>${esc(p.short||p.label)}</button>`).join('');
+ $('menuSheetBody').innerHTML=groups.map(g=>`<div class="menu-group-title">${esc(g.name)}</div><div class="menu-list">${g.items.map(p=>`<button type="button" class="menu-item" data-page="${p.key}"><iconify-icon icon="${p.icon}"></iconify-icon>${esc(p.label)}</button>`).join('')}</div>`).join('');
+}
+function go(k,load=true){
+ if(!PAGES.some(p=>p.key===k))k='dashboard';
+ currentPage=k;
  document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===k));
  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+k));
- const pg=PAGES.find(p=>p[0]===k); if($('crumbCur'))$('crumbCur').textContent=pg?pg[1]:'';
- location.hash=k; $('content').scrollTop=0;
+ const pg=PAGES.find(p=>p.key===k);
+ if($('crumbCur'))$('crumbCur').textContent=pg.label;
+ if($('pageTitle'))$('pageTitle').textContent=pg.label;
+ document.title='مشاور24 | '+pg.label;
+ try{history.replaceState(null,'','#'+k)}catch(e){}
+ $('content').scrollTop=0;
+ closeMenu();closeModal();
  if(load)openPanelPage(k);
 }
 window.go=go;
-document.addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(b)go(b.dataset.page)});
-try{$('todayLabel').textContent=new Intl.DateTimeFormat('fa-IR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date());}catch(e){}
+
+/* ---------- sheets / modal ---------- */
+function openMenu(){$('menuSheet').hidden=false}
+function closeMenu(){$('menuSheet').hidden=true}
+function openModal(title,html){$('modalTitle').textContent=title;$('modalBody').innerHTML=html;$('modal').hidden=false;const f=$('modalBody').querySelector('input,select,textarea');if(f)setTimeout(()=>{try{f.focus({preventScroll:true})}catch(e){}},60)}
+function closeModal(){$('modal').hidden=true}
+
+/* ---------- filters ---------- */
+function passesQuery(row,fields,q){
+ const needle=norm(q).trim();if(!needle)return true;
+ return norm(fields.map(f=>typeof f==='function'?f(row):row[f]||'').join(' ')).includes(needle);
+}
+function renderCurrent(){const map={visits:renderVisits,sales:renderSales,customers:renderCustomers,conversations:renderConversations,demands:renderDemands,tasks:renderTasks,ads:renderAds};const fn=map[currentPage];if(fn)fn()}
+function refreshCurrent(){
+ if(currentPage==='customers'&&S.profileCustomerId){openMyCustomer(S.profileCustomerId);return}
+ openPanelPage(currentPage);
+}
+
 /* ---------- dashboard ---------- */
-function noteRow(n){return `<div class="note-row"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="badge b-s">${esc(KIND_FA[n.kind]||n.kind)}</span><span style="font-size:12px;color:#71717A">${dtFa(n.created_at)}</span>${n.customer_ref?`<span class="badge" dir="ltr">${esc(n.customer_ref)}</span>`:''}</div><div style="margin-top:6px;white-space:pre-wrap">${esc(n.body||'—')}</div>${n.next_followup_at?`<div style="font-size:12px;color:#FB923C;margin-top:4px">پیگیری بعدی: ${dtFa(n.next_followup_at)}</div>`:''}</div>`}
+const VISIT_STATUS_FA={pending_assignment:'در انتظار تخصیص',pending:'در انتظار بررسی',assigned:'در انتظار بازدید',scheduled:'زمان‌بندی‌شده',completed:'انجام‌شده',cancelled:'لغوشده',no_result:'بدون نتیجه',rejected:'ردشده',failed:'ناموفق',expired:'منقضی'};
+const VISIT_TONE={assigned:'blue',scheduled:'blue',pending:'orange',pending_assignment:'orange',completed:'green',cancelled:'muted',no_result:'muted',rejected:'red',failed:'red',expired:'muted'};
+const visitStatusFa=v=>VISIT_STATUS_FA[String(v&&v.status||'').toLowerCase()]||(v&&v.status_fa)||'در انتظار بررسی';
+const NOTE_TONE={note:'blue',call_result:'blue',visit_result:'green',followup:'orange'};
+const NOTIF_LABELS={visit_assigned:'تخصیص بازدید',customer_assigned:'تخصیص مشتری',sale_assigned:'تخصیص فایل فروش',daily_report:'گزارش روزانه',overdue_followup:'پیگیری سررسیدشده',new_visit:'درخواست بازدید جدید',new_sale:'درخواست فروش جدید',nofile_demand:'تقاضای بدون فایل',visit_result:'نتیجه بازدید',followup_due:'پیگیری سررسیدشده',visit_request:'درخواست بازدید'};
+const notifLabel=kind=>NOTIF_LABELS[kind]||((typeof notificationLabel==='function'&&notificationLabel(kind))||'اعلان');
+
+function applyMe(){
+ const p=S.me||{};
+ const name=[p.first_name,p.last_name].filter(Boolean).join(' ').trim()||p.username||'مشاور';
+ if($('sideName'))$('sideName').textContent=name;
+ if($('sideAvatar'))$('sideAvatar').textContent=avatar(name).replace(/<[^>]+>/g,'');
+ if($('dashName'))$('dashName').textContent=name;
+}
+function setNotifDot(n){const dot=$('notifDot');if(dot)dot.hidden=!(Number(n)>0)}
+
+function visitCard(v,opts={}){
+ const st=String(v.status||'').toLowerCase(),tone=VISIT_TONE[st]||'muted';
+ const when=v.scheduled_at?whenFa(v.scheduled_at):'هنوز مشخص نشده';
+ const hasResult=!!v.result_body;
+ const result=hasResult?`<div class="result-box">${pill('نتیجه ثبت‌شده','green','lucide:check-circle-2')}<div class="result-text">${esc(v.result_body)}</div></div>`:'';
+ const action=v.can_record_result?`<div class="item-actions"><button class="btn primary" type="button" onclick="openVisitResult('${esc(v.visit_id)}')"><iconify-icon icon="lucide:clipboard-check"></iconify-icon> ثبت نتیجه بازدید</button></div>`:'';
+ return `<article class="item-card${opts.priority?' priority':''}">
+  <div class="item-head">${pill('بازدید','blue','lucide:calendar-range')}${pill(visitStatusFa(v),tone)}<time>${dtFa(v.requested_at||v.created_at)}</time></div>
+  ${opts.showPerson===false?'':personRow({display_name:v.customer_label,phone:v.phone,phone_status:v.phone_status})}
+  ${propertyBlock({title:v.property_title,area:v.property_area,price_text:v.property_price_text})}
+  <div class="info-grid">
+   <div class="info-item"><span class="info-label">زمان بازدید</span><span class="info-value ${v.scheduled_at?'green':''}">${esc(when)}</span></div>
+   <div class="info-item"><span class="info-label">مهلت خرید مشتری</span><span class="info-value">${esc(v.purchase_timing||'ثبت نشده')}</span></div>
+  </div>
+  ${v.schedule_note?`<p class="manager-note">یادداشت هماهنگی: ${esc(v.schedule_note)}</p>`:''}
+  ${result}${action}
+ </article>`;
+}
+
+function saleCard(s,opts={}){
+ const tone=s.stage_group==='won'?'green':(s.stage_group==='closed'?'muted':'blue');
+ let specs='';
+ if(s.specs_list&&s.specs_list.length){
+  if(s.specs_list.length>1||s.specs_list[0].length<=28)specs=`<div class="spec-chips">${s.specs_list.map(x=>`<span class="spec-chip">${esc(x)}</span>`).join('')}</div>`;
+  else specs=`<p class="spec-text">${esc(s.specs_text)}</p>`;
+ }else if(s.specs_text)specs=`<p class="spec-text">${esc(s.specs_text)}</p>`;
+ const p=s.purchase;
+ const purchase=p?`<div class="sub-block"><div class="sub-title">درخواست خرید هم‌زمان</div><div class="sub-body">${esc([p.property_type_fa?'خرید '+p.property_type_fa:'',p.area_text?'در '+p.area_text:'',p.budget_text?'بودجه تا '+p.budget_text:'',p.timing?'مهلت خرید '+p.timing:''].filter(Boolean).join('، ')||'در حال تکمیل اطلاعات')}</div></div>`:'';
+ const cust=s.customer||{};
+ const call=(cust.phone&&opts.call!==false)?`<div class="item-actions"><a class="btn ghost" href="tel:${phoneDigits(cust.phone)}"><iconify-icon icon="lucide:phone-call"></iconify-icon> تماس با مشتری</a></div>`:'';
+ return `<article class="item-card${opts.priority?' priority-sale':''}">
+  <div class="item-head">${pill(s.kind_fa||'فروش',s.both?'purple':'green','lucide:house')}${pill(s.stage_fa||'ثبت اولیه',tone)}<time>${dateFa(s.created_at)}</time></div>
+  <div class="property-box">
+   <div class="prop-title">${esc(s.property_label||'فایل ملکی')}</div>
+   <div class="prop-address">${esc(s.area_text||'')}</div>
+   <div class="price-big">${esc(s.price_text||'نیازمند کارشناسی قیمت')}</div>
+  </div>
+  ${specs}
+  <div class="info-grid">
+   <div class="info-item"><span class="info-label">مهلت فروش</span><span class="info-value">${esc(s.timing||'ثبت نشده')}</span></div>
+   <div class="info-item"><span class="info-label">مشتری</span><span class="info-value">${esc(cust.display_name||'—')}</span></div>
+  </div>
+  ${purchase}${call}
+ </article>`;
+}
+
+function noteRow(n){
+ const overdue=n.next_followup_at&&n.next_followup_at<nowSec();
+ return `<div class="note-row">
+  <div class="note-head">${pill(n.kind_fa||'یادداشت',NOTE_TONE[n.kind]||'muted')}${n.customer_label?pill(n.customer_label,'muted'):''}<time>${dtFa(n.created_at)}</time></div>
+  <div class="note-body">${esc(n.body||'—')}</div>
+  ${n.next_followup_at?`<span class="note-followup${overdue?' overdue':''}"><iconify-icon icon="lucide:alarm-clock"></iconify-icon> پیگیری: ${dtFa(n.next_followup_at)}</span>`:''}
+ </div>`;
+}
+const noteCard=n=>`<article class="note-card">${noteRow(n)}</article>`;
+
+function priorityData(d){
+ const visits=((d&&d.visits)||[]).filter(v=>v.can_record_result);
+ const sched=visits.filter(v=>v.scheduled_at).sort((a,b)=>a.scheduled_at-b.scheduled_at);
+ const unsched=visits.filter(v=>!v.scheduled_at).sort((a,b)=>(b.requested_at||b.created_at||0)-(a.requested_at||a.created_at||0));
+ const sales=((d&&d.sales)||[]).filter(s=>s.stage_group==='active').sort((a,b)=>(b.created_at||0)-(a.created_at||0));
+ return {visits:[...sched,...unsched],sales};
+}
+function renderDashboard(){
+ const d=S.dash;if(!d)return;
+ const {visits,sales}=priorityData(d);
+ const total=visits.length+sales.length;
+ const badge=$('dashHeroBadge');
+ if(badge){badge.hidden=!total;badge.innerHTML=total?`<iconify-icon icon="lucide:check-square"></iconify-icon>${fa(total)} کار باز`:''}
+ const visShow=visits.slice(0,4),saleShow=sales.slice(0,3);
+ let html=`<div class="section-head"><div class="section-title"><iconify-icon icon="lucide:target"></iconify-icon> اولویت‌های من</div>${total?`<span class="section-count">${fa(total)} مورد</span>`:''}</div>`;
+ if(!total){
+  html+=emptyState('lucide:check-circle-2','فعلاً کار بازی ندارید','بازدیدها و فایل‌های فروشی که به شما تخصیص داده شود، همین‌جا نمایش داده می‌شود.');
+ }else{
+  if(visShow.length){
+   html+=`<div class="section-head" style="margin-top:4px"><div class="section-title" style="font-size:13px"><iconify-icon icon="lucide:calendar-range"></iconify-icon> بازدیدهای پیش رو</div>${visits.length>visShow.length?`<button class="btn link" type="button" data-goto="visits">${fa(visits.length-visShow.length)} بازدید دیگر</button>`:''}</div>`;
+   html+=visShow.map(v=>visitCard(v,{priority:true})).join('');
+  }
+  if(saleShow.length){
+   html+=`<div class="section-head" style="margin-top:10px"><div class="section-title" style="font-size:13px"><iconify-icon icon="lucide:house"></iconify-icon> فایل‌های فروش در جریان</div>${sales.length>saleShow.length?`<button class="btn link" type="button" data-goto="sales">${fa(sales.length-saleShow.length)} فایل دیگر</button>`:''}</div>`;
+   html+=saleShow.map(s=>saleCard(s,{priority:true,call:false})).join('');
+  }
+ }
+ $('dashPriority').innerHTML=html;
+
+ const st=d.stats||{};
+ const tiles=[
+  ['بازدیدهای من',st.visits_total,`${fa(st.visits_completed||0)} انجام‌شده`,'lucide:calendar-range','ic-blue','visits'],
+  ['فایل‌های فروش فعال',st.sales_active,`از ${fa(st.sales_total||0)} فایل`,'lucide:house','ic-green','sales'],
+  ['مشتریان من',st.customers,`${fa(st.demands||0)} تقاضا`,'lucide:users','ic-purple','customers'],
+  ['پیگیری سررسید',st.due_followups,`${fa(st.my_notes||0)} یادداشت`,'lucide:alarm-clock','ic-orange','tasks'],
+ ];
+ $('dashStats').innerHTML=`<div class="section-head"><div class="section-title"><iconify-icon icon="lucide:bar-chart-3"></iconify-icon> اعداد و ارقام</div></div>
+  <div class="stat-grid">${tiles.map(([label,val,sub,icon,cls,page])=>`<button type="button" class="stat-tile" data-goto="${page}"><span class="stat-tile-ic ${cls}"><iconify-icon icon="${icon}"></iconify-icon></span><span class="stat-tile-text"><span class="stat-tile-val">${fa(val||0)}</span><span class="stat-tile-label">${esc(label)}</span><span class="stat-tile-sub">${esc(sub)}</span></span></button>`).join('')}</div>`;
+
+ $('ovFollowups').innerHTML=(d.upcoming||[]).length?d.upcoming.map(noteRow).join(''):emptyState('lucide:alarm-clock','پیگیری پیش رویی ندارید','با ثبت زمان پیگیری برای هر یادداشت یا نتیجه تماس، اینجا نمایش داده می‌شود.');
+ $('ovNotes').innerHTML=(d.recent_notes||[]).length?d.recent_notes.map(noteRow).join(''):emptyState('lucide:sticky-note','هنوز یادداشتی ثبت نشده است','از بخش «وظایف و پیگیری» اولین یادداشت یا نتیجه تماس را ثبت کنید.');
+ setNotifDot(d.unread_notifications);
+}
 async function loadDashboard(){
- const [{d},{d:vd}]=await Promise.all([api('/api/advisor/overview'),api('/api/advisor/sections/visits')]);
+ const [{d},{d:me}]=await Promise.all([api('/api/advisor/dashboard'),api('/api/advisor/profile')]);
+ if(me&&me.ok&&me.profile){S.me=me.profile;applyMe()}
  if(!d||d.failed)return;
- if(!d.ok){$('ovStats').innerHTML=empty('دادهٔ داشبورد در دسترس نیست.');return}
- $('ovStats').innerHTML=[['مشتریان اختصاص‌یافته',d.assigned_customers,'lucide:users','ic-green'],['مکالمات باز مشتریان من',d.open_conversations,'lucide:messages-square','ic-blue'],['کل درخواست‌های بازدید',d.visits_total,'lucide:calendar-range','ic-blue'],['بازدید جدید',d.visits_new,'lucide:calendar-plus','ic-orange'],['در انتظار هماهنگی',d.visits_pending,'lucide:calendar-clock','ic-orange'],['بازدید زمان‌بندی‌شده',d.visits_scheduled,'lucide:calendar-check','ic-blue'],['بازدید انجام‌شده',d.visits_completed,'lucide:calendar-check-2','ic-green'],['لغوشده',d.visits_cancelled,'lucide:calendar-x','ic-orange'],['بدون نتیجه',d.visits_no_result,'lucide:calendar-question','ic-orange'],['نتیجهٔ ثبت‌شده',d.visit_results_recorded,'lucide:clipboard-check','ic-green'],['نرخ تبدیل بازدید',(d.visit_conversion_rate||0)+'٪','lucide:trending-up','ic-green'],['پیگیری‌های سررسیدشده',d.due_followups,'lucide:alarm-clock','ic-orange'],['تقاضاهای فعال مشتریان من',d.active_demands,'lucide:clipboard-list','ic-green'],['یادداشت‌های ثبت‌شده توسط من',d.my_notes,'lucide:sticky-note','ic-blue']]
-  .map(([l,v,ic,cls])=>`<div class="stat"><div class="stat-ic ${cls}"><iconify-icon icon="${ic}"></iconify-icon></div><div class="stat-label">${l}</div><div class="stat-val">${typeof v==='string'?esc(v):fa(v)}</div></div>`).join('');
- $('ovFollowups').innerHTML=(d.upcoming||[]).length?d.upcoming.map(noteRow).join(''):empty('پیگیری پیش رویی ندارم.','با ثبت زمان پیگیری بعدی برای هر یادداشت یا نتیجه تماس، اینجا دیده می‌شود.');
- $('ovNotes').innerHTML=(d.recent_notes||[]).length?d.recent_notes.map(noteRow).join(''):empty('هنوز یادداشتی ثبت نشده است.','از بخش «وظایف و پیگیری» اولین یادداشت یا نتیجه تماس را ثبت کنید.');
- if(!vd||vd.failed)return;
- const vitems=(vd&&vd.items)||[];
- $('ovVisits').innerHTML=vitems.length?vitems.slice(0,8).map(v=>`<div class="note-row"><span class="badge b-p">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#A1A1AA">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div>مهلت خرید مشتری: ${esc(v.purchase_timing||'ثبت نشده')}</div><div style="font-size:12px;color:#A1A1AA;margin-top:4px">زمان هماهنگ‌شده: ${dtFa(v.scheduled_at)}${v.manager_note? ' · توضیحات مدیر: '+esc(v.manager_note):''}</div><div class="row" style="margin-top:6px"><button class="btn small" onclick="go('visits')">مشاهده جزئیات</button></div></div>`).join(''):empty('درخواست بازدیدی ثبت نشده است.','درخواست‌های ارجاع‌شده به شما اینجا دیده می‌شوند.');
+ S.dash=d;
+ if($('dashDate'))$('dashDate').textContent=new Intl.DateTimeFormat('fa-IR',{weekday:'long',day:'numeric',month:'long'}).format(new Date());
+ renderDashboard();
 }
 LOADERS.dashboard=loadDashboard;
-/* ---------- phase 9: my notifications center (own rows only) ---------- */
-async function loadMyNotifs(){const el=$('list-notifications'); const {d}=await api('/api/advisor/notifications'); if(!d||d.failed)return; const items=d.items||[]; const u=$('notifUnread'); if(u)u.textContent=d.unread?fa(d.unread)+' خوانده‌نشده':'';
- el.innerHTML=items.length?items.map(n=>`<div class="note-row" style="${n.read_at?'opacity:.65':''}"><span class="badge ${n.read_at?'':'b-s'}">${esc(notificationLabel(n.kind))}</span> <b>${esc(n.title)}</b> <span style="color:#71717A">${dtFa(n.created_at)}</span><div style="margin-top:6px;font-size:13px">${esc(n.body)}</div><div class="row" style="margin-top:6px">${n.link_path?`<button class="btn small" onclick="go('${esc(n.link_path)}')">مشاهده در بخش مربوطه</button>`:''}${n.read_at?'':`<button class="btn small ghost" onclick="notifRead(${n.id})">علامت خوانده‌شدن</button>`}</div></div>`).join(''):empty('اعلان ثبت‌شده‌ای ندارید.', 'تخصیص مشتری و بازدید و پیگیری‌های عقب‌افتادهٔ شما اینجا دیده می‌شوند.');}
-LOADERS.notifications=loadMyNotifs;
-window.notifRead=async id=>{const {r}=await api('/api/advisor/notifications/'+id+'/read',{method:'POST'}); if(r.ok){toast('وضعیت اعلان به‌روز شد.');loadMyNotifs();}};
-window.notifReadAll=async()=>{const {r}=await api('/api/advisor/notifications/read-all',{method:'POST'}); if(r.ok){toast('وضعیت اعلان به‌روز شد.');loadMyNotifs();}};
-/* ---------- phase 8: assigned AI Chat data only ---------- */
-const shortId=s=>{s=String(s||'');return s.length>18?s.slice(0,12)+'…':s};
-const reqText=r=>{if(!r)return'—';const p=[];const m={buy:'خرید',rent:'اجاره',transaction:'نوع معامله',property_type:'نوع ملک',budget_max:'حداکثر بودجه',budget_min:'حداقل بودجه',area_min:'حداقل متراژ',area_max:'حداکثر متراژ',rooms_min:'حداقل اتاق',rooms_max:'حداکثر اتاق'};for(const[k,v]of Object.entries(r)){if(v===null||v===''||v===false||(Array.isArray(v)&&!v.length))continue;p.push((m[k]||k)+' = '+(Array.isArray(v)?fa(v.length):esc(v)))}return p.length?p.join(' · '):'دارای تقاضا است.'};
-const outcomeForm=cid=>`<div class="note-row"><b>ثبت نتیجه</b><div class="row" style="margin-top:8px"><select id="ok-${cid}"><option value="call">نتیجه تماس</option><option value="visit">نتیجه بازدید</option><option value="negotiation">مذاکره</option><option value="deal">معامله</option></select><input id="ob-${cid}" placeholder="متن نتیجه…"><input type="datetime-local" id="on-${cid}" aria-label="پیگیری بعدی"><button class="btn small" onclick="recordOutcome('${cid}')">ثبت</button></div></div>`;
-const visitResultForm=cid=>`<div class="note-row"><b>ثبت نتیجه بازدید</b><div class="row" style="margin-top:8px"><select id="vr-${cid}"><option value="liked">مشتری ملک را پسندید</option><option value="not_liked">مشتری ملک را نپسندید</option><option value="negotiating">در حال مذاکره</option><option value="needs_other">نیازمند معرفی ملک دیگر</option><option value="not_visited">بازدید انجام نشد</option><option value="no_answer">مشتری پاسخگو نبود</option><option value="cancelled">مشتری منصرف شد</option></select><input id="vrn-${cid}" placeholder="دلیل یا توضیحات"><input type="datetime-local" id="vrf-${cid}" aria-label="پیگیری بعدی"><button class="btn small" onclick="recordVisitResult('${cid}')">ثبت</button></div></div>`;
-window.recordVisitResult=async cid=>{const res=($('vr-'+cid)||{}).value||'liked'; const note=($('vrn-'+cid)||{}).value||''; const ndt=($('vrf-'+cid)||{}).value; let nxt=0; if(ndt){const t=Date.parse(ndt); if(!isNaN(t))nxt=Math.floor(t/1000);} const labels={liked:'مشتری ملک را پسندید',not_liked:'مشتری ملک را نپسندید',negotiating:'در حال مذاکره',needs_other:'نیازمند معرفی ملک دیگر',not_visited:'بازدید انجام نشد',no_answer:'مشتری پاسخگو نبود',cancelled:'مشتری منصرف شد'}; const {r,d}=await api('/api/advisor/outcomes',{method:'POST',body:JSON.stringify({kind:'visit',customer_id:cid,body:labels[res]+(note?' — '+note:''),next_followup_at:nxt})}); toast(r.ok?'نتیجه ثبت شد.':'خطا: '+((d&&d.detail)||r.status)); if(r.ok&&location.hash==='#dashboard')loadDashboard();};
-window.recordOutcome=async cid=>{const kind=($('ok-'+cid)||{}).value||'call'; const body=($('ob-'+cid)||{}).value||''; const ndt=($('on-'+cid)||{}).value; let nxt=0; if(ndt){const t=Date.parse(ndt); if(!isNaN(t))nxt=Math.floor(t/1000);} const {r,d}=await api('/api/advisor/outcomes',{method:'POST',body:JSON.stringify({kind,customer_id:cid,body,next_followup_at:nxt})}); toast(r.ok?'نتیجه ثبت شد.':'خطا: '+((d&&d.detail)||r.status)); if(r.ok&&location.hash==='#dashboard')loadDashboard();};
-const shareForm=cid=>`<div class="note-row"><b>اشتراک آگهی با مشتری</b><div class="row" style="margin-top:8px"><input id="sc-${cid}" placeholder="کد ملک" dir="ltr"><input id="sn-${cid}" placeholder="یادداشت (اختیاری)"><button class="btn small" onclick="shareAd('${cid}')">اشتراک</button></div></div>`;
-window.shareAd=async cid=>{const {r,d}=await api('/api/advisor/ads/share',{method:'POST',body:JSON.stringify({customer_id:cid,property_code:($('sc-'+cid)||{}).value||'',note:($('sn-'+cid)||{}).value||''})}); toast(r.ok?'آگهی اشتراک‌گذاری شد.':'خطا: '+((d&&d.detail)||r.status)); if(r.ok&&location.hash==='#ads')LOADERS.ads();};
+
+/* ---------- visits ---------- */
+function renderVisits(){
+ const el=$('list-visits');const mode=S.filter.visits||0;const q=(S.q.visits||'').trim();
+ const t0=todayStart(),w0=weekStart();
+ const list=(S.visits||[]).filter(v=>{
+  const when=v.scheduled_at||v.requested_at||v.created_at||0;
+  if(mode===1&&!(when>=t0&&when<t0+86400))return false;
+  if(mode===2&&!(when>=w0&&when<w0+604800))return false;
+  if(mode===3&&!v.can_record_result)return false;
+  return passesQuery(v,['customer_label','property_title','property_area','purchase_timing','result_body',v=>visitStatusFa(v)],q);
+ });
+ const sorted=[...list].sort((a,b)=>{
+  const pa=a.can_record_result?0:1,pb=b.can_record_result?0:1;if(pa!==pb)return pa-pb;
+  if(pa===0){const sa=a.scheduled_at||0,sb=b.scheduled_at||0;if(sa&&sb)return sa-sb;if(sa!==sb)return sb-sa}
+  return (b.requested_at||b.created_at||0)-(a.requested_at||a.created_at||0);
+ });
+ el.innerHTML=sorted.length?sorted.map(v=>visitCard(v,{priority:v.can_record_result})).join(''):
+  emptyState('lucide:calendar-x',mode===3?'بازدیدی نیاز به اقدام شما ندارد':'بازدیدی در این فیلتر پیدا نشد',mode===0?'درخواست‌های بازدیدی که مدیر به شما تخصیص دهد اینجا نمایش داده می‌شود.':'فیلتر یا جست‌وجو را تغییر دهید.');
+}
+async function loadVisits(){const {d}=await api('/api/advisor/sections/visits');if(!d||d.failed)return;S.visits=d.items||[];renderVisits()}
+LOADERS.visits=loadVisits;
+
+/* ---------- sales ---------- */
+function renderSales(){
+ const el=$('list-sales');const mode=S.filter.sales||0;const q=(S.q.sales||'').trim();
+ const list=(S.sales||[]).filter(s=>{
+  if(mode===1&&s.stage_group!=='active')return false;
+  if(mode===2&&s.stage_group==='active')return false;
+  return passesQuery(s,['property_label','area_text','timing','specs_text','stage_fa','kind_fa',s=>(s.customer||{}).display_name],q);
+ });
+ el.innerHTML=list.length?list.map(s=>saleCard(s)).join(''):
+  emptyState('lucide:house',mode===0?'هنوز فایل فروشی به شما تخصیص داده نشده است':'فایلی در این فیلتر پیدا نشد','فقط فایل‌هایی که مدیر به شما تخصیص دهد در این بخش نمایش داده می‌شود.');
+}
+async function loadSalesList(){const {d}=await api('/api/advisor/sections/sales');if(!d||d.failed)return;S.sales=d.items||[];renderSales()}
+LOADERS.sales=loadSalesList;
+
+/* ---------- customers ---------- */
+function renderCustomers(){
+ const el=$('list-customers');const mode=S.filter.customers||0;const q=(S.q.customers||'').trim();
+ S.profileCustomerId=null;$('page-customers').classList.remove('profile-mode');
+ const list=(S.customers||[]).filter(c=>{
+  if(mode===1&&!(c.mobile_verified||c.phone_verified))return false;
+  if(mode===2&&(c.mobile_verified||c.phone_verified))return false;
+  return passesQuery(c,['display_name','name','phone','customer_code','demand_summary','customer_id'],q);
+ });
+ if(!list.length){
+  el.innerHTML=emptyState('lucide:users',(S.customers||[]).length?'مشتری‌ای با این مشخصات پیدا نشد':'مشتری اختصاص‌یافته‌ای ندارید','مشتریانی که مدیر به شما اختصاص دهد در این بخش نمایش داده می‌شوند.');
+  return;
+ }
+ el.innerHTML=list.map(c=>{
+  const st=c.latest_visit?`<span class="mini-stat">آخرین بازدید: ${esc(visitStatusFa(c.latest_visit))}</span>`:'';
+  return `<article class="item-card customer-card" role="button" tabindex="0" onclick="openMyCustomer('${esc(c.customer_id)}')">
+   ${personRow(c,{call:false})}
+   ${c.demand_summary?`<p class="demand-line">${esc(c.demand_summary)}</p>`:'<p class="demand-line" style="color:var(--dim)">تقاضایی برای این مشتری ثبت نشده است.</p>'}
+   <div class="mini-stats"><span class="mini-stat">${fa(c.demands)} تقاضا</span><span class="mini-stat">${fa(c.visits)} بازدید</span><span class="mini-stat">${fa(c.conversations)} مکالمه</span>${st}</div>
+   <div class="item-head" style="margin:10px 0 0"><time>آخرین گفتگو: ${dtFa(c.last_conversation_at)}</time><span class="card-link">مشاهده پرونده <iconify-icon icon="lucide:chevron-left"></iconify-icon></span></div>
+  </article>`;
+ }).join('');
+}
+async function loadCustomers(){const {d}=await api('/api/advisor/sections/customers');if(!d||d.failed)return;S.customers=d.items||[];renderCustomers()}
+LOADERS.customers=loadCustomers;
+
 async function openMyCustomer(cid){
  const {r,d}=await api('/api/advisor/customers/'+encodeURIComponent(cid));
- const el=$('list-customers'); if(!el||!r)return; if(r.ok)go('customers',false);
- if(!r.ok||!d.ok){el.innerHTML=empty('پروفایل مشتری اختصاص‌یافته در دسترس نیست.');return}
+ if(!r||!r.ok||!d||!d.ok){if($('list-customers')&&currentPage==='customers'){$('list-customers').innerHTML=emptyState('lucide:user-x','پرونده این مشتری در دسترس نیست')+`<button class="btn small ghost" type="button" data-goto="customers" style="margin-top:10px">بازگشت به فهرست مشتریان</button>`}return}
+ go('customers',false);
+ $('page-customers').classList.add('profile-mode');
+ S.profileCustomerId=cid;
  const p=d.profile||{};
- const demands=(p.demand_requests||[]).map(x=>`<div class="note-row"><b>تقاضا</b> <span style="color:#71717A">${dtFa(x.created_at)}</span><div style="margin-top:6px;font-size:13px">${esc(reqText(x.requirements))}</div><div style="font-size:12px;color:#71717A;margin-top:4px">فایل مناسب: ${x.has_matching_files?fa((x.suggested_codes||[]).length)+' فایل':'— ندارد'}</div></div>`).join('')||empty('تقاضایی برای این مشتری ثبت نشده است.');
- const visits=(p.visits||[]).map(v=>`<div class="note-row"><b>درخواست بازدید</b> <span class="badge">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#71717A">${dtFa(v.created_at)}</span><div style="margin-top:4px" dir="ltr">${esc(v.property_code||'')}</div><div>مهلت خرید مشتری: ${esc(v.purchase_timing||'ثبت نشده')}</div></div>`).join('')||empty('درخواست بازدیدی ثبت نشده است.');
+ S.profileVisits=p.visits||[];
+ const demands=(p.demand_requests||[]).map(x=>`<article class="item-card">
+   <div class="item-head">${pill('تقاضا','blue','lucide:clipboard-list')}${x.has_matching_files?pill('دارای فایل مناسب','green'):pill('بدون فایل مناسب','orange')}<time>${dtFa(x.created_at)}</time></div>
+   <p class="demand-line" style="margin-top:0;color:#E4E4E7;font-size:13.5px">${esc(x.summary||'تقاضای ثبت‌شده')}</p>
+   ${x.suggested_properties&&x.suggested_properties.length?`<div class="spec-chips">${x.suggested_properties.map(pr=>`<span class="spec-chip">${esc([pr.title,pr.area,pr.price_text].filter(Boolean).join(' · '))}</span>`).join('')}</div>`:'<p class="person-meta" style="margin-top:8px">هنوز فایل مناسبی برای این تقاضا پیدا نشده است.</p>'}
+  </article>`).join('')||emptyState('lucide:clipboard-list','تقاضایی برای این مشتری ثبت نشده است');
+ const visits=S.profileVisits.length?S.profileVisits.map(v=>visitCard(v,{showPerson:false,priority:v.can_record_result})).join(''):emptyState('lucide:calendar-x','بازدیدی برای این مشتری ثبت نشده است');
  const ads=p.suggested_ads||{};
- const adsHtml=`<div class="note-row"><b>آگهی‌های معرفی‌شده</b><div dir="ltr" style="margin-top:4px">${(ads.suggested||[]).map(a=>esc(a.code)).join('، ')||'—'}</div></div><div class="note-row"><b>آگهی‌های مشاهده‌شده</b><div dir="ltr" style="margin-top:4px">${(ads.seen||[]).map(a=>esc(a.code)+' ('+dtFa(a.at)+')').join('، ')||'—'}</div></div><div class="note-row"><b>آگهی‌های پسندیده‌شده</b><div dir="ltr" style="margin-top:4px">${(ads.liked||[]).map(a=>esc(a.code)).join('، ')||'—'}</div></div>`;
- el.innerHTML=`<div class="note-row"><button class="btn small ghost" onclick="LOADERS.customers()">بازگشت به فهرست</button> <b>مشتری من</b> <span dir="ltr">${esc(p.customer_id)}</span> <span class="badge ${p.phone_verified?'b-s':'b-f'}">موبایل تأییدشده: ${p.phone_verified?'بله':'خیر'}</span></div>${demands}<h3>آگهی‌ها</h3>${adsHtml}<h3>درخواست‌های بازدید</h3>${visits}${outcomeForm(p.customer_id)}${shareForm(p.customer_id)}`;
+ const adBlocks=[['فایل‌های معرفی‌شده',ads.suggested],['فایل‌های مشاهده‌شده',ads.seen],['فایل‌های پسندیده‌شده',ads.liked]];
+ const adsHtml=adBlocks.some(([,items])=>(items||[]).length)
+  ? adBlocks.filter(([,items])=>(items||[]).length).map(([title,items])=>`<div class="section-head" style="margin:6px 2px 2px"><div class="section-title" style="font-size:13px">${title}</div></div>${propertyChips(items)}`).join('')
+  : emptyState('lucide:building-2','هنوز فایلی برای این مشتری معرفی نشده است');
+ const feed=(p.activity_feed||[]).slice(0,5).map(a=>`<div class="note-row"><div class="note-head">${pill(a.action_fa||'فعالیت','muted')}<time>${dtFa(a.created_at)}</time></div></div>`).join('');
+ const el=$('list-customers');
+ el.innerHTML=`
+  <div class="profile-hero">
+   ${avatar(p.display_name)}
+   <div class="person-main"><div class="profile-name">${esc(p.display_name||'مشتری')}</div>
+    <div class="profile-meta">${p.phone?`<bdi class="ltr">${esc(p.phone)}</bdi>`:'شماره تماس ثبت نشده'}${p.mobile_verified?' · موبایل تأییدشده':''}${p.customer_code?` · کد مشتری: ${esc(p.customer_code)}`:''}</div></div>
+   <div class="person-actions">${phoneLink(p)}</div>
+  </div>
+  <button class="btn small ghost" type="button" data-goto="customers"><iconify-icon icon="lucide:arrow-right"></iconify-icon> بازگشت به فهرست مشتریان</button>
+  <div class="section-head"><div class="section-title"><iconify-icon icon="lucide:clipboard-list"></iconify-icon> تقاضاهای مشتری</div></div>
+  ${demands}
+  <div class="section-head"><div class="section-title"><iconify-icon icon="lucide:calendar-range"></iconify-icon> بازدیدها</div></div>
+  ${visits}
+  <div class="section-head"><div class="section-title"><iconify-icon icon="lucide:building-2"></iconify-icon> فایل‌های معرفی‌شده</div></div>
+  ${adsHtml}
+  <div class="section-head"><div class="section-title"><iconify-icon icon="lucide:phone-call"></iconify-icon> ثبت نتیجه پیگیری</div></div>
+  <form id="outcomeForm" class="note-card">
+   <div class="form-row">
+    <div class="field"><label for="okKind">نوع نتیجه</label><select id="okKind"><option value="call">نتیجه تماس</option><option value="visit">نتیجه بازدید</option><option value="negotiation">مذاکره</option><option value="deal">معامله</option></select></div>
+    <div class="field"><label for="okNext">پیگیری بعدی (اختیاری)</label><input id="okNext" type="datetime-local"></div>
+   </div>
+   <div class="field"><label for="okBody">توضیحات</label><textarea id="okBody" rows="3" placeholder="خلاصه گفتگو، نتیجه یا اقدام بعدی…"></textarea></div>
+   <button class="btn primary block" type="submit"><iconify-icon icon="lucide:save"></iconify-icon> ثبت نتیجه</button>
+  </form>
+  <div class="section-head"><div class="section-title"><iconify-icon icon="lucide:send"></iconify-icon> اشتراک آگهی با مشتری</div></div>
+  <form id="shareForm" class="note-card">
+   <div class="field"><label for="scCode">کد آگهی</label><input id="scCode" placeholder="مثلاً ۱۲۳۴۵۶" inputmode="numeric"></div>
+   <div class="field"><label for="scNote">یادداشت برای خودتان (اختیاری)</label><input id="scNote" placeholder="مثلاً مورد علاقه مشتری"></div>
+   <button class="btn ghost block" type="submit"><iconify-icon icon="lucide:send"></iconify-icon> اشتراک آگهی</button>
+  </form>
+  ${feed?`<div class="section-head"><div class="section-title"><iconify-icon icon="lucide:history"></iconify-icon> آخرین فعالیت‌ها</div></div><div class="card">${feed}</div>`:''}
+ `;
+ const of=$('outcomeForm');
+ if(of)of.onsubmit=async e=>{
+  e.preventDefault();
+  const kind=$('okKind').value,body=($('okBody').value||'').trim(),ndt=$('okNext').value;
+  if(!body){toast('توضیحات را وارد کنید.',true);return}
+  let nxt=0;if(ndt){const t=Date.parse(ndt);if(!isNaN(t))nxt=Math.floor(t/1000)}
+  const {r}=await api('/api/advisor/outcomes',{method:'POST',body:JSON.stringify({kind,customer_id:cid,body,next_followup_at:nxt})});
+  if(r&&r.ok){toast('نتیجه ثبت شد.');openMyCustomer(cid)}
+ };
+ const sf=$('shareForm');
+ if(sf)sf.onsubmit=async e=>{
+  e.preventDefault();
+  const code=toAscii(($('scCode').value||'').trim()),note=($('scNote').value||'').trim();
+  if(!code){toast('کد آگهی را وارد کنید.',true);return}
+  const {r}=await api('/api/advisor/ads/share',{method:'POST',body:JSON.stringify({customer_id:cid,property_code:code,note})});
+  if(r&&r.ok){toast('آگهی برای مشتری ثبت شد.');$('scCode').value='';$('scNote').value=''}
+ };
 }
 window.openMyCustomer=openMyCustomer;
-async function openMyConv(idv){
- const {r,d}=await api('/api/advisor/conversations/'+encodeURIComponent(idv));
- const el=$('list-conversations'); if(!el||!r)return; if(r.ok)go('conversations',false);
- if(!r.ok||!d.ok){el.innerHTML=empty('تاریخچهٔ مکالمه در دسترس نیست.');return}
- const c=d.detail||{}; const msgs=(c.messages||[]).map(m=>`<div class="note-row"><span class="badge ${m.role==='user'?'b-p':'b-s'}">${m.role==='user'?'مشتری':'دستیار'}</span><div style="white-space:pre-wrap;margin-top:6px">${esc(m.content||'')}</div></div>`).join('')||empty('پیام مکالمه در دسترس نیست.', c.expired_session?'نشست این مکالمه منقضی شده است.':'');
- el.innerHTML=`<div class="note-row"><button class="btn small ghost" onclick="LOADERS.conversations()">بازگشت به فهرست</button> <b>مکالمه</b> <span dir="ltr">${esc(c.conversation_id)}</span> <span style="color:#71717A">${dtFa(c.created_at)}</span></div><div class="note-row"><b>تقاضا</b><div style="margin-top:4px;font-size:13px">${esc(reqText(c.requirements))}</div></div>${msgs}`;
+
+/* ---------- visit result modal ---------- */
+function findVisit(id){return (S.visits||[]).find(v=>v.visit_id===id)||((S.dash&&S.dash.visits)||[]).find(v=>v.visit_id===id)||(S.profileVisits||[]).find(v=>v.visit_id===id)}
+const VISIT_OUTCOMES=[['liked','مشتری ملک را پسندید'],['not_liked','مشتری ملک را نپسندید'],['negotiating','در حال مذاکره'],['needs_other','نیازمند معرفی ملک دیگر'],['not_visited','بازدید انجام نشد'],['no_answer','مشتری پاسخگو نبود'],['cancelled','مشتری منصرف شد']];
+window.openVisitResult=function(visitId){
+ const v=findVisit(visitId)||{};
+ openModal('ثبت نتیجه بازدید',`
+  <div class="property-box" style="margin:0 0 12px"><div class="prop-title">${esc(v.property_title||'بازدید')}</div>
+   <div class="prop-meta">${v.customer_label?`<span>${esc(v.customer_label)}</span>`:''}${v.property_area?`<span>${esc(v.property_area)}</span>`:''}</div></div>
+  <form id="visitResultForm" class="stack" style="gap:0">
+   <div class="field"><label for="vrOutcome">نتیجه بازدید</label><select id="vrOutcome">${VISIT_OUTCOMES.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></div>
+   <div class="field"><label for="vrNote">توضیحات (اختیاری)</label><textarea id="vrNote" rows="3" placeholder="علاقه مشتری، بودجه اعلام‌شده، علت رد یا تأیید…"></textarea></div>
+   <div class="field"><label for="vrNext">پیگیری بعدی (اختیاری)</label><input id="vrNext" type="datetime-local"></div>
+   <button class="btn primary block" type="submit"><iconify-icon icon="lucide:save"></iconify-icon> ثبت نتیجه</button>
+  </form>`);
+ const form=$('visitResultForm');
+ if(form)form.onsubmit=async e=>{
+  e.preventDefault();
+  const outcome=$('vrOutcome').value,label=(VISIT_OUTCOMES.find(o=>o[0]===outcome)||['',''])[1];
+  const note=($('vrNote').value||'').trim(),ndt=$('vrNext').value;
+  let nxt=0;if(ndt){const t=Date.parse(ndt);if(!isNaN(t))nxt=Math.floor(t/1000)}
+  const body='[id:'+visitId+'] '+label+(note?' — '+note:'');
+  const {r}=await api('/api/advisor/outcomes',{method:'POST',body:JSON.stringify({kind:'visit',customer_id:v.customer_id||'',body,next_followup_at:nxt})});
+  if(r&&r.ok){closeModal();toast('نتیجه بازدید ثبت شد.');refreshCurrent()}
+ };
+};
+
+/* ---------- conversations ---------- */
+function renderConversations(){
+ const el=$('list-conversations');const mode=S.filter.conversations||0;const q=(S.q.conversations||'').trim();
+ const list=(S.conversations||[]).filter(c=>{
+  if(mode===1&&!c.outcome)return false;
+  if(mode===2&&c.outcome)return false;
+  return passesQuery(c,['outcome_fa',c=>(c.customer||{}).display_name,(c.customer||{}).customer_code],q);
+ });
+ el.innerHTML=list.length?list.map(c=>`<article class="item-card">
+   ${personRow(c.customer||{}, {call:false})}
+   <div class="item-head" style="margin:10px 0 0">${pill('گفتگو','blue','lucide:messages-square')}${c.outcome_fa?pill(c.outcome_fa,'green'):pill('بدون نتیجه','muted')}<time>${dtFa(c.created_at)}</time></div>
+   <div class="item-actions"><button class="btn ghost" type="button" onclick="openMyConv('${esc(c.conversation_id)}')"><iconify-icon icon="lucide:message-square-text"></iconify-icon> مشاهده گفتگو</button></div>
+  </article>`).join(''):emptyState('lucide:messages-square',(S.conversations||[]).length?'مکالمه‌ای با این مشخصات پیدا نشد':'مکالمه‌ای ثبت نشده است','گفتگوهای مشتریان شما با دستیار هوشمند اینجا نمایش داده می‌شود.');
+}
+async function loadConversations(){const {d}=await api('/api/advisor/sections/conversations');if(!d||d.failed)return;S.conversations=d.items||[];renderConversations()}
+LOADERS.conversations=loadConversations;
+
+async function openMyConv(id){
+ const {r,d}=await api('/api/advisor/conversations/'+encodeURIComponent(id));
+ if(!r||!r.ok||!d||!d.ok){if(currentPage==='conversations'){$('list-conversations').innerHTML=emptyState('lucide:message-square-off','تاریخچه این گفتگو در دسترس نیست')+`<button class="btn small ghost" type="button" data-goto="conversations" style="margin-top:10px">بازگشت به فهرست مکالمات</button>`}return}
+ go('conversations',false);
+ const c=d.detail||{};
+ const msgs=(c.messages||[]).map(m=>{const isCustomer=m.role==='user';return `<div class="bubble-row ${isCustomer?'customer':'assistant'}"><div><div class="bubble-meta">${isCustomer?'مشتری':'دستیار هوشمند'}</div><div class="bubble">${esc(m.content||'')}</div></div></div>`}).join('');
+ const ads=c.suggested_ads||{};
+ const adItems=[...(ads.suggested||[]),...(ads.seen||[]),...(ads.liked||[])];
+ const el=$('list-conversations');
+ el.innerHTML=`
+  <div class="profile-hero">${avatar((c.customer||{}).display_name)}<div class="person-main"><div class="profile-name">${esc((c.customer||{}).display_name||'مشتری')}</div><div class="profile-meta">${dtFa(c.created_at)}</div></div></div>
+  <button class="btn small ghost" type="button" data-goto="conversations"><iconify-icon icon="lucide:arrow-right"></iconify-icon> بازگشت به فهرست مکالمات</button>
+  ${c.summary?`<div class="card"><div class="card-head"><h2><iconify-icon icon="lucide:clipboard-list"></iconify-icon> خلاصه تقاضای مشتری</h2></div><p class="demand-line" style="margin:0">${esc(c.summary)}</p></div>`:''}
+  <div class="section-head"><div class="section-title"><iconify-icon icon="lucide:messages-square"></iconify-icon> گفتگو</div></div>
+  ${msgs||emptyState('lucide:message-square-off','پیامی در این گفتگو ثبت نشده است',c.expired_session?'نشست این گفتگو منقضی شده است.':'')}
+  ${adItems.length?`<div class="section-head"><div class="section-title"><iconify-icon icon="lucide:building-2"></iconify-icon> فایل‌های معرفی‌شده در گفتگو</div></div>${propertyChips(adItems)}`:''}
+ `;
 }
 window.openMyConv=openMyConv;
-async function loadMyCustomers(){const el=$('list-customers'); const q=($('custQ')||{}).value||''; const {d}=await api('/api/advisor/sections/customers?q='+encodeURIComponent(q)); if(!d||d.failed)return; const items=filterRows('customers',d.items||[]);
- el.innerHTML=items.length?items.map(c=>`<div class="note-row"><span dir="ltr">${esc(shortId(c.customer_id))}</span> <span class="badge ${c.phone_verified?'b-s':'b-f'}">${c.phone_verified?'موبایل تأییدشده':'بدون موبایل تأییدشده'}</span> <span style="color:#71717A">آخرین مکالمه: ${dtFa(c.last_conversation_at)}</span><div style="margin-top:6px;font-size:13px">${fa(c.conversations)} مکالمه · ${fa(c.demands)} تقاضا · ${fa(c.visits)} بازدید</div><div class="row" style="margin-top:6px"><button class="btn small" onclick="openMyCustomer('${esc(c.customer_id)}')">مشاهده پروفایل مشتری</button></div></div>`).join(''):empty(d.source==='unavailable'?'منبع داده در دسترس نیست.':'مشتری اختصاص‌یافته‌ای ندارم.', d.scope?'فقط مشتریان تخصیص‌یافته به شما نمایش داده می‌شوند.':'');}
-LOADERS.customers=loadMyCustomers;
-async function loadMyDemands(){const el=$('list-demands'); const {d}=await api('/api/advisor/sections/demands'); if(!d||d.failed)return; const items=filterRows('demands',d.items||[]);
- const row=x=>`<div class="note-row"><span dir="ltr">${esc(shortId(x.customer_id))}</span> <span class="badge ${x.has_matching_files?'b-s':'b-p'}">${x.has_matching_files?'دارای فایل مناسب':'بدون فایل مناسب'}</span><div style="margin-top:6px;font-size:13px">${esc(reqText(x.requirements))}</div><div style="font-size:12px;color:#71717A;margin-top:4px">به‌روزرسانی: ${dtFa(x.updated_at)}</div></div>`;
- el.innerHTML=items.length?items.map(row).join(''):empty(d.source==='unavailable'?'منبع تقاضاها در دسترس نیست.':'تقاضای فعالی برای مشتریان من ثبت نشده است.');}
-LOADERS.demands=loadMyDemands;
-async function loadMyVisits(){const el=$('list-visits'); const {d}=await api('/api/advisor/sections/visits'); if(!d||d.failed)return; const items=filterRows('visits',d.items||[]);
- el.innerHTML=items.length?items.map(v=>`<div class="note-row"><span class="badge">${esc(visitStatusFa(v.request_status||v.status))}</span> <span style="color:#71717A">${dtFa(v.created_at)}</span><div style="margin-top:6px" dir="ltr">${esc(v.property_code||'')}</div><div>مهلت خرید مشتری: ${esc(v.purchase_timing||'ثبت نشده')}</div><div style="font-size:12px;color:#71717A;margin-top:4px">زمان هماهنگ‌شده: ${dtFa(v.scheduled_at)}</div>${visitResultForm(v.customer_id||'')}</div>`).join(''):empty(d.source==='unavailable'?'منبع بازدیدها در دسترس نیست.':'درخواست بازدیدی برای مشتریان من ثبت نشده است.');}
-LOADERS.sales=()=>loadSales('advisor');
-LOADERS.visits=loadMyVisits;
-async function loadMyConvs(){const el=$('list-conversations'); const {d}=await api('/api/advisor/sections/conversations'); if(!d||d.failed)return; const items=filterRows('conversations',d.items||[]);
- el.innerHTML=items.length?items.map(c=>`<div class="note-row"><span dir="ltr">${esc(shortId(c.conversation_id))}</span> <span style="color:#71717A">${dtFa(c.created_at)}</span><div style="font-size:12px;color:#71717A;margin-top:4px">مشتری: <span dir="ltr">${esc(shortId(c.customer_id))}</span></div><div class="row" style="margin-top:6px"><button class="btn small" onclick="openMyConv('${esc(c.conversation_id)}')">تاریخچه مکالمه</button></div></div>`).join(''):empty(d.source==='unavailable'?'منبع مکالمات در دسترس نیست.':'مکالمه‌ای برای مشتریان من ثبت نشده است.');}
-LOADERS.conversations=loadMyConvs;
-async function loadMyAds(){const el=$('list-ads'); const {d}=await api('/api/advisor/sections/ads'); if(!d||d.failed)return; const items=filterRows('ads',d.items||[]);
- el.innerHTML=items.length?items.map(a=>`<div class="note-row"><span dir="ltr">${esc(a.property_code||'')}</span> <span style="color:#71717A">${dtFa(a.created_at)}</span><div style="font-size:12px;color:#71717A;margin-top:4px">مشتری: <span dir="ltr">${esc(shortId(a.customer_id||''))}</span>${a.note?' · '+esc(a.note):''}</div></div>`).join(''):empty('اشتراک‌گذاری آگهی ثبت‌شده‌ای ندارم.', 'آگهی‌های معرفی‌شده، مشاهده‌شده و پسندیده‌شده در پروفایل هر مشتری نمایش داده می‌شوند.');}
-LOADERS.ads=loadMyAds;
-async function loadMyReport(){const el=$('list-report'); const {d}=await api('/api/advisor/sections/report'); if(!d||d.failed)return;
- el.innerHTML=d.ok?`<div class="note-row"><b>گزارش عملکرد من (فقط مشتریان اختصاص‌یافته)</b><div style="margin-top:8px;font-size:13px;line-height:2">مشتری: ${fa(d.customers)} · تقاضا: ${fa(d.demands)} · مکالمه: ${fa(d.open_conversations)} · بازدید: ${fa(d.visits_total)} · تقاضای بدون فایل: ${fa(d.without_files)}</div><div style="font-size:12px;color:#71717A">وضعیت بازدیدها: ${esc(Object.entries(d.visit_status_counts||{}).map(([k,v])=>visitStatusFa(k)+' = '+fa(v)).join('، ')||'—')}</div></div>`:empty('گزارش در دسترس نیست.');}
-LOADERS.report=loadMyReport;/* ---------- tasks & notes (own rows only) ---------- */
-async function loadTasks(){
- const {d}=await api('/api/advisor/notes'); if(!d||d.failed)return;
- const items=d.items||[];
- $('taskList').innerHTML=items.length?items.map(noteRow).join(''):empty('هنوز یادداشت یا وظیفه‌ای ثبت نشده است.','با فرم بالا اولین یادداشت، نتیجه تماس یا زمان پیگیری بعدی را ثبت کنید.');
+
+/* ---------- demands ---------- */
+function renderDemands(){
+ const el=$('list-demands');const mode=S.filter.demands||0;const q=(S.q.demands||'').trim();
+ const list=(S.demands||[]).filter(x=>{
+  if(mode===1&&!x.has_matching_files)return false;
+  if(mode===2&&x.has_matching_files)return false;
+  return passesQuery(x,['summary',(x.customer||{}).display_name,(x.customer||{}).phone],q);
+ });
+ el.innerHTML=list.length?list.map(x=>`<article class="item-card">
+   <div class="item-head">${pill('تقاضا','blue','lucide:clipboard-list')}${x.has_matching_files?pill('دارای فایل مناسب','green'):pill('بدون فایل مناسب','orange')}<time>${dtFa(x.updated_at)}</time></div>
+   ${personRow(x.customer||{}, {call:true})}
+   <p class="demand-line">${esc(x.summary||'تقاضای ثبت‌شده')}</p>
+   ${x.suggested_properties&&x.suggested_properties.length?propertyChips(x.suggested_properties):''}
+  </article>`).join(''):emptyState('lucide:clipboard-list',(S.demands||[]).length?'تقاضایی با این مشخصات پیدا نشد':'تقاضای فعالی برای مشتریان شما ثبت نشده است','وقتی مشتری نیاز خود را در چت ثبت کند، خلاصه آن به زبان ساده اینجا نمایش داده می‌شود.');
 }
+async function loadDemands(){const {d}=await api('/api/advisor/sections/demands');if(!d||d.failed)return;S.demands=d.items||[];renderDemands()}
+LOADERS.demands=loadDemands;
+
+/* ---------- tasks / notes ---------- */
+function renderTasks(){
+ const el=$('taskList');const mode=S.filter.tasks||0;const q=(S.q.tasks||'').trim();
+ const t0=todayStart(),now=nowSec();
+ const list=(S.notes||[]).filter(n=>{
+  const nf=n.next_followup_at||0;
+  if(mode===1){const ref=nf||n.created_at||0;if(!(ref>=t0&&ref<t0+86400))return false}
+  if(mode===2&&!(nf&&nf<now))return false;
+  return passesQuery(n,['body','customer_label','kind_fa'],q);
+ });
+ el.innerHTML=list.length?list.map(noteCard).join(''):emptyState('lucide:check-square',(S.notes||[]).length?'یادداشتی با این مشخصات پیدا نشد':'هنوز یادداشت یا پیگیری‌ای ثبت نشده است','با دکمه «ثبت جدید» اولین یادداشت، نتیجه تماس یا زمان پیگیری را ثبت کنید.');
+}
+async function loadTasks(){const {d}=await api('/api/advisor/notes');if(!d||d.failed)return;S.notes=d.items||[];renderTasks()}
 LOADERS.tasks=loadTasks;
-async function submitNote(form,kindOverride){
- const fd=new FormData(form);
- let nxt=0; const ndt=fd.get('next_dt');
- if(ndt){const t=Date.parse(ndt); if(!isNaN(t))nxt=Math.floor(t/1000);}
- if(!fd.get('body')?.trim() && (kindOverride||fd.get('kind'))!=='followup')return toast('متن را وارد کنید.',true);
- if(fd.get('kind')==='followup'&&!nxt)return toast('زمان پیگیری را مشخص کنید.',true);
- const payload={kind:kindOverride||fd.get('kind')||'note',customer_ref:String(fd.get('customer_ref')||'').trim(),body:String(fd.get('body')||'').trim(),next_followup_at:nxt};
- const {r,d}=await api('/api/advisor/notes',{method:'POST',body:JSON.stringify(payload)});
- if(r.ok){toast('ثبت شد.');form.reset();go(location.hash.slice(1));}
- else toast('خطا: '+(d.detail||r.status));
+
+async function openNoteModal(){
+ if(!(S.customers||[]).length){
+  try{const {d}=await api('/api/advisor/sections/customers');if(d&&d.ok)S.customers=d.items||[]}catch(e){}
+ }
+ const options='<option value="">بدون مشتری</option>'+(S.customers||[]).map(c=>`<option value="${esc(c.customer_id)}">${esc(c.display_name)}</option>`).join('');
+ openModal('ثبت یادداشت و پیگیری',`
+  <form id="noteForm" class="stack" style="gap:0">
+   <div class="form-row">
+    <div class="field"><label for="noteKind">نوع ثبت</label><select id="noteKind"><option value="note">یادداشت</option><option value="call_result">نتیجه تماس</option><option value="visit_result">نتیجه بازدید</option><option value="followup">پیگیری</option></select></div>
+    <div class="field"><label for="noteCustomer">مشتری</label><select id="noteCustomer">${options}</select></div>
+   </div>
+   <div class="field"><label for="noteBody">متن</label><textarea id="noteBody" rows="4" placeholder="یادداشت، نتیجه تماس یا خلاصه بازدید…"></textarea></div>
+   <div class="field"><label for="noteNext">زمان پیگیری بعدی (اختیاری)</label><input id="noteNext" type="datetime-local"></div>
+   <button class="btn primary block" type="submit"><iconify-icon icon="lucide:save"></iconify-icon> ثبت</button>
+  </form>`);
+ const form=$('noteForm');
+ if(form)form.onsubmit=async e=>{
+  e.preventDefault();
+  const kind=$('noteKind').value,body=($('noteBody').value||'').trim(),ndt=$('noteNext').value,customer_ref=$('noteCustomer').value||'';
+  if(!body&&kind!=='followup'){toast('متن را وارد کنید.',true);return}
+  let nxt=0;if(ndt){const t=Date.parse(ndt);if(!isNaN(t))nxt=Math.floor(t/1000)}
+  if(kind==='followup'&&!nxt){toast('زمان پیگیری را مشخص کنید.',true);return}
+  const {r}=await api('/api/advisor/notes',{method:'POST',body:JSON.stringify({kind,customer_ref,body,next_followup_at:nxt})});
+  if(r&&r.ok){closeModal();toast('ثبت شد.');refreshCurrent()}
+ };
 }
-$('noteForm').onsubmit=e=>{e.preventDefault();submitNote(e.target);};
-$('visitForm').onsubmit=e=>{e.preventDefault();submitNote(e.target,'visit_result');};
+
+/* ---------- ads ---------- */
+function renderAds(){
+ const el=$('list-ads');const q=(S.q.ads||'').trim();
+ const list=(S.ads||[]).filter(a=>passesQuery(a,['note',a=>(a.customer||{}).display_name,(a.property||{}).title,(a.property||{}).area],q));
+ el.innerHTML=list.length?list.map(a=>`<article class="item-card">
+   <div class="item-head">${pill('آگهی اشتراکی','purple','lucide:send')}<time>${dtFa(a.created_at)}</time></div>
+   ${propertyBlock(a.property||{})}
+   <div class="item-head" style="margin:10px 0 0">${personRow(a.customer||{}, {call:false})}</div>
+   ${a.note?`<p class="manager-note">${esc(a.note)}</p>`:''}
+  </article>`).join(''):emptyState('lucide:building-2',(S.ads||[]).length?'آگهی‌ای با این مشخصات پیدا نشد':'آگهی اشتراکی ثبت نشده است','آگهی‌هایی که از پرونده هر مشتری برای او می‌فرستید اینجا نمایش داده می‌شود.');
+}
+async function loadAds(){const {d}=await api('/api/advisor/sections/ads');if(!d||d.failed)return;S.ads=d.items||[];renderAds()}
+LOADERS.ads=loadAds;
+
+/* ---------- report ---------- */
+async function loadReport(){
+ const {d}=await api('/api/advisor/sections/report');if(!d||d.failed)return;
+ const el=$('list-report');
+ const breakdown=d.visit_breakdown||[];
+ const total=Math.max(1,Number(d.visits_total||0));
+ const bars=breakdown.length?breakdown.map(b=>`<div class="bar-row"><span class="bar-label">${esc(b.label)}</span><span class="bar-track"><span class="bar-fill" style="width:${Math.round(Number(b.count||0)*100/total)}%"></span></span><span class="bar-val">${fa(b.count)}</span></div>`).join(''):emptyState('lucide:calendar-x','هنوز بازدیدی ثبت نشده است');
+ const rows=[['مشتریان من',d.customers],['تقاضاهای ثبت‌شده',d.demands],['تقاضاهای بدون فایل مناسب',d.without_files],['مکالمات مشتریان',d.open_conversations],['بازدید در انتظار اقدام',d.visits_pending],['بازدید زمان‌بندی‌شده',d.visits_scheduled],['بازدید لغوشده',d.visits_cancelled],['فایل‌های فروش (کل)',d.sales_total],['فایل‌های فروش معامله‌شده',d.sales_won]];
+ el.innerHTML=`
+  <div class="report-hero">
+   <div class="report-big"><div class="v">${fa(d.visits_total||0)}</div><div class="l">کل بازدیدهای من</div></div>
+   <div class="report-big"><div class="v green">${fa(d.visits_completed||0)}</div><div class="l">بازدید انجام‌شده</div></div>
+   <div class="report-big"><div class="v blue">${fa(d.visit_conversion_rate||0)}٪</div><div class="l">نرخ تبدیل بازدید</div></div>
+   <div class="report-big"><div class="v">${fa(d.sales_active||0)}</div><div class="l">فایل فروش در جریان</div></div>
+  </div>
+  <div class="card"><div class="card-head"><h2><iconify-icon icon="lucide:bar-chart-3"></iconify-icon> وضعیت بازدیدها</h2></div>${bars}</div>
+  <div class="info-list">${rows.map(([k,v])=>`<div class="info-row"><span class="k">${esc(k)}</span><span class="v">${fa(v||0)}</span></div>`).join('')}</div>`;
+}
+LOADERS.report=loadReport;
+
+/* ---------- notifications ---------- */
+const NOTIF_META={daily_report:['lucide:bar-chart-3','blue'],visit_request:['lucide:calendar-plus','orange'],visit_result:['lucide:clipboard-check','green'],customer_assignment:['lucide:user-plus','green'],visit_assignment:['lucide:calendar-check','blue'],sale_assigned:['lucide:house','green'],followup_due:['lucide:alarm-clock','orange'],demand_no_match:['lucide:clipboard-list','orange'],new_visit:['lucide:calendar-plus','orange'],new_sale:['lucide:house','green'],nofile_demand:['lucide:clipboard-list','orange'],overdue_followup:['lucide:alarm-clock','red']};
+async function loadNotifications(){
+ const {d}=await api('/api/advisor/notifications');if(!d||d.failed)return;
+ S.notifs=d.items||[];setNotifDot(d.unread);
+ const el=$('list-notifications');
+ el.innerHTML=S.notifs.length?S.notifs.map(n=>{
+  const [icon,tone]=NOTIF_META[n.kind]||['lucide:bell','blue'];const unread=!n.read_at;
+  return `<article class="note-card notif-card${unread?' unread':''}">
+   <div class="person-row"><span class="notif-icon ic-${tone}"><iconify-icon icon="${icon}"></iconify-icon></span>
+    <div class="person-main"><div class="note-head">${pill(notifLabel(n.kind),tone)}${unread?pill('جدید','green'):''}<time>${dtFa(n.created_at)}</time></div>
+     <div class="notif-title">${esc(n.title)}</div><div class="notif-body">${esc(n.body)}</div></div></div>
+   ${(n.link_path||unread)?`<div class="item-actions">${n.link_path?`<button class="btn small" type="button" data-goto="${esc(n.link_path)}">مشاهده</button>`:''}${unread?`<button class="btn small ghost" type="button" onclick="notifRead(${Number(n.id)})">علامت خوانده‌شدن</button>`:''}</div>`:''}
+  </article>`;
+ }).join(''):emptyState('lucide:inbox','اعلان جدیدی ندارید','تخصیص مشتری، بازدید و فایل فروش و پیگیری‌های سررسیدشده اینجا نمایش داده می‌شود.');
+}
+LOADERS.notifications=loadNotifications;
+window.notifRead=async id=>{const {r}=await api('/api/advisor/notifications/'+Number(id)+'/read',{method:'POST'});if(r&&r.ok){toast('اعلان خوانده شد.');loadNotifications()}};
+window.notifReadAll=async()=>{const {r}=await api('/api/advisor/notifications/read-all',{method:'POST'});if(r&&r.ok){toast('همه اعلان‌ها خوانده شدند.');loadNotifications()}};
 
 /* ---------- profile ---------- */
+const ACCOUNT_STATUS={active:'فعال',disabled:'غیرفعال',pending_activation:'در انتظار فعال‌سازی'};
 LOADERS.profile=async()=>{
- const {d}=await api('/api/advisor/profile'); if(!d||d.failed)return;
- if(!d.ok){$('profileBody').innerHTML=empty('پروفایل در دسترس نیست.');return}
- const p=d.profile||{};
- $('profileBody').innerHTML=`<table><tbody>
- ${[['نام کاربری',p.username,'ltr'],['نام',p.first_name],['نام خانوادگی',p.last_name],['موبایل',p.mobile,'ltr'],['وضعیت حساب',({active:'فعال',disabled:'غیرفعال',pending_activation:'در انتظار فعال‌سازی'})[p.status]||p.status]].map(([l,v,dir])=>`<tr><td style="color:#71717A;width:140px">${l}</td><td ${dir==='ltr'?'dir="ltr"':''}>${esc(v||'—')}</td></tr>`).join('')}
- </tbody></table><div style="color:#71717A;font-size:12px;margin-top:10px">تغییر اطلاعات حساب از پنل مشاور انجام نمی‌شود؛ در صورت نیاز با مدیر سامانه در تماس باشید.</div>`;
- if(p.first_name||p.last_name)$('sideName').textContent=((p.first_name||'')+' '+(p.last_name||'')).trim()||p.username||'مشاور';
+ const {d}=await api('/api/advisor/profile');if(!d||d.failed)return;
+ const el=$('profileBody');
+ if(!d.ok){el.innerHTML=emptyState('lucide:user-x','پروفایل در دسترس نیست');return}
+ const p=d.profile||{};S.me=p;applyMe();
+ const name=[p.first_name,p.last_name].filter(Boolean).join(' ').trim()||p.username||'مشاور';
+ el.innerHTML=`
+  <div class="profile-hero">${avatar(name)}<div class="person-main"><div class="profile-name">${esc(name)}</div><div class="profile-meta">مشاور املاک</div></div></div>
+  <div class="info-list">
+   <div class="info-row"><span class="k">نام کاربری</span><span class="v ltr">${esc(p.username||'—')}</span></div>
+   <div class="info-row"><span class="k">شماره موبایل</span><span class="v ltr">${esc(p.mobile||'—')}</span></div>
+   <div class="info-row"><span class="k">وضعیت حساب</span><span class="v">${esc(ACCOUNT_STATUS[p.status]||p.status||'—')}</span></div>
+  </div>
+  <div class="card"><p class="person-meta" style="margin:0">اطلاعات حساب توسط مدیر سامانه ثبت می‌شود. برای تغییر نام یا شماره با مدیر در تماس باشید.</p></div>`;
 };
-async function logout(){const{r}=await api('/api/auth/logout',{method:'POST'});if(r.ok)location.replace('/login');}
-$('logoutBtn').onclick=logout; const lb=$('logoutBtnSide'); if(lb)lb.onclick=logout;
-bindPanelControls();
-go(PAGES.some(p=>p[0]===location.hash.slice(1))?location.hash.slice(1):'dashboard');
+
+/* ---------- logout & events ---------- */
+async function logout(){const {r}=await api('/api/auth/logout',{method:'POST'});if(r&&r.ok)location.replace('/login')}
+function bindEvents(){
+ document.addEventListener('click',e=>{
+  const pageBtn=e.target.closest('[data-page]');
+  if(pageBtn){go(pageBtn.dataset.page);return}
+  const goto=e.target.closest('[data-goto]');
+  if(goto){go(goto.dataset.goto);return}
+  const chip=e.target.closest('.chips [data-index]');
+  if(chip){
+   const key=chip.closest('[data-filters]').dataset.filters;
+   S.filter[key]=Number(chip.dataset.index||0);
+   chip.closest('[data-filters]').querySelectorAll('.chip').forEach(c=>c.classList.toggle('active',c===chip));
+   renderCurrent();
+   return;
+  }
+  if(e.target.closest('[data-close-sheet]')||e.target===$('menuSheet')){closeMenu();return}
+  if(e.target.closest('[data-close-modal]')||e.target===$('modal')){closeModal();return}
+  if(e.target.closest('[data-refresh]')){openPanelPage(currentPage);return}
+ });
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();closeModal()}});
+ document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('customer-card')){e.preventDefault();e.target.click()}});
+ const searchMap={visitQ:'visits',saleQ:'sales',custQ:'customers',convQ:'conversations',demandQ:'demands',taskQ:'tasks',adQ:'ads'};
+ Object.entries(searchMap).forEach(([id,key])=>{
+  const input=$(id);if(!input)return;
+  input.addEventListener('input',debounce(()=>{S.q[key]=input.value;if(currentPage===key)renderCurrent()},140));
+ });
+ $('notifBtn').onclick=()=>go('notifications');
+ $('menuBtn').onclick=openMenu;
+ $('newNoteBtn').onclick=openNoteModal;
+ $('logoutBtn').onclick=logout;
+ const lb=$('logoutBtnSide');if(lb)lb.onclick=logout;
+}
+
+renderNav();
+bindEvents();
+try{$('todayLabel').textContent=new Intl.DateTimeFormat('fa-IR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date())}catch(e){}
+go(PAGES.some(p=>p.key===location.hash.slice(1))?location.hash.slice(1):'dashboard');
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

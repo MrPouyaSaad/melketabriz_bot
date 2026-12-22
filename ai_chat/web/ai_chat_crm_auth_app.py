@@ -1343,33 +1343,42 @@ form.onsubmit=async e=>{{
             _eng = getattr(repository, "engine", None)
             return _CD(_eng, environment)
 
+        def _adv_view():
+            from ai_chat.core.ai_chat_crm_advisor_view import AdvisorView as _AV
+            return _AV(_adv_data())
+
+        @app.get("/api/advisor/dashboard")
+        def advisor_dashboard(context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
+            """Assignments-first dashboard: my visits, my sale files, then numbers."""
+            return _adv_view().dashboard(context.subject, int(clock()))
+
         @app.get("/api/advisor/sections/{name}")
         def advisor_section(name: str, q: str = "", context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
             if name not in _ADV_SECTIONS:
                 raise AuthError(404, "section not found")
-            data = _adv_data()
+            view = _adv_view()
             subj = context.subject
             if name == "customers":
-                return data.customers(subject=subj, q=q)
+                return view.customers(subj, q=q)
             if name == "conversations":
-                return data.conversations(subject=subj, q=q)
+                return view.conversations(subj, q=q)
             if name == "demands":
-                return data.demands(subject=subj)
+                return view.demands(subj)
             if name == "sales":
-                return data.sale_requests(subject=subj)
+                return view.sales(subj)
             if name == "visits":
-                return data.visits(subject=subj)
+                return view.visits(subj)
             if name == "ads":
-                return data.list_shares(advisor_subject=subj)
+                return view.ads(subj)
             if name == "report":
-                return data.report(subject=subj)
+                return view.report(subj)
             raise AuthError(404, "section not found")
 
         @app.get("/api/advisor/customers/{customer_id}")
         def advisor_customer_detail(customer_id: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
-                return _adv_data().customer_profile(customer_id, subject=context.subject)
+                return _adv_view().customer_profile(customer_id, subject=context.subject)
             except _DE as exc:
                 _code = str(exc)
                 raise AuthError(403 if _code == "not_assigned" else 404, _code) from None
@@ -1378,7 +1387,7 @@ form.onsubmit=async e=>{{
         def advisor_conversation_detail(conversation_id: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
-                return _adv_data().conversation_detail(conversation_id, subject=context.subject)
+                return _adv_view().conversation_detail(conversation_id, subject=context.subject)
             except _DE as exc:
                 _code = str(exc)
                 raise AuthError(403 if _code == "not_assigned" else 404, _code) from None
@@ -1487,7 +1496,7 @@ form.onsubmit=async e=>{{
 
         @app.get("/api/advisor/notes")
         def advisor_notes(context: SessionContext = Depends(permission_dependency("cases.followup_assigned"))):
-            return {"ok": True, "items": _work_for(context).list_notes(context.subject)}
+            return _adv_view().notes(context.subject)
 
         def _work_for(context: SessionContext):
             from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR

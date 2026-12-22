@@ -643,25 +643,55 @@ class CRMData:
         from core.central_customer import format_sale_price_text
         link = self.arm_link_for("advisor", subject) if subject else None
         tenant = link.get("arm_tenant_id") if link else None
-        if subject is not None and not tenant:
+        owner = link.get("arm_owner_id") if link else None
+        if subject is not None and not tenant and owner is None:
             return {"ok": True, "items": []}
         db = self._connect()
         try:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE name='chat_central_sale_requests'").fetchone():
                 return {"ok": False, "source": "unavailable", "items": []}
+            has_assignments = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_sale_assignments'"
+            ).fetchone() is not None
+            if has_assignments:
+                # Per-advisor scope: the owner recorded in chat_central_sale_assignments
+                # is the authoritative assignment. Several advisors can share one ARM
+                # tenant, so filtering by tenant alone leaked every advisor's sales.
+                # Rows without an assignment record (legacy) fall back to the tenant.
+                rows = db.execute("""
+                    SELECT s.id,s.customer_id,s.created_at,s.advisor_tenant_id,s.workflow_status,
+                           s.requirements,c.preferences,o.status AS delivery,
+                           sa.owner_id AS assigned_owner_id
+                    FROM chat_central_sale_requests s
+                    JOIN chat_consents a ON a.customer_id=s.customer_id AND a.workspace=s.workspace
+                        AND a.purpose='advisor_share' AND a.notice_version='melketabriz-visit-v1'
+                        AND a.withdrawn_at IS NULL
+                    LEFT JOIN chat_central_cases c ON c.conversation_id=s.conversation_id
+                    LEFT JOIN chat_central_sale_outbox o ON o.sale_id=s.id
+                    LEFT JOIN chat_central_sale_assignments sa ON sa.sale_id=s.id
+                    WHERE s.workspace=? AND (
+                        ? IS NULL
+                        OR (sa.owner_id IS NOT NULL AND sa.owner_id=?)
+                        OR (sa.sale_id IS NULL AND s.advisor_tenant_id=?)
+                    )
+                    GROUP BY s.id ORDER BY s.created_at DESC
+                """, (_WS, owner, owner, tenant)).fetchall()
+            else:
+                rows = db.execute("""
+                    SELECT s.id,s.customer_id,s.created_at,s.advisor_tenant_id,s.workflow_status,
+                           s.requirements,c.preferences,o.status AS delivery,
+                           NULL AS assigned_owner_id
+                    FROM chat_central_sale_requests s
+                    JOIN chat_consents a ON a.customer_id=s.customer_id AND a.workspace=s.workspace
+                        AND a.purpose='advisor_share' AND a.notice_version='melketabriz-visit-v1'
+                        AND a.withdrawn_at IS NULL
+                    LEFT JOIN chat_central_cases c ON c.conversation_id=s.conversation_id
+                    LEFT JOIN chat_central_sale_outbox o ON o.sale_id=s.id
+                    WHERE s.workspace=? AND (? IS NULL OR s.advisor_tenant_id=?)
+                    GROUP BY s.id ORDER BY s.created_at DESC
+                """, (_WS, tenant, tenant)).fetchall()
             items = []
-            for row in db.execute("""
-                SELECT s.id,s.customer_id,s.created_at,s.advisor_tenant_id,s.workflow_status,
-                       s.requirements,c.preferences,o.status AS delivery
-                FROM chat_central_sale_requests s
-                JOIN chat_consents a ON a.customer_id=s.customer_id AND a.workspace=s.workspace
-                    AND a.purpose='advisor_share' AND a.notice_version='melketabriz-visit-v1'
-                    AND a.withdrawn_at IS NULL
-                LEFT JOIN chat_central_cases c ON c.conversation_id=s.conversation_id
-                LEFT JOIN chat_central_sale_outbox o ON o.sale_id=s.id
-                WHERE s.workspace=? AND (? IS NULL OR s.advisor_tenant_id=?)
-                GROUP BY s.id ORDER BY s.created_at DESC
-            """, (_WS, tenant, tenant)):
+            for row in rows:
                 item = dict(row)
                 item["sale_id"] = item.pop("id")
                 needs = _loads(item.pop("requirements"), {})
@@ -936,12 +966,17 @@ class CRMData:
         by_status: dict = {}
         for v in items:
             by_status[v["request_status"]] = by_status.get(v["request_status"], 0) + 1
+        try:
+            sales_total = len(self.sale_requests(subject=subject).get("items") or [])
+        except Exception:
+            sales_total = 0
         return {"ok": True, "source": base.get("source", "ai_chat"),
                 "customers": base.get("customers", 0), "demands": base.get("demands", 0),
                 "open_conversations": base.get("open_conversations", 0),
                 "visits_total": base.get("visits_total", 0),
                 "visits_today": base.get("visits_today", 0),
                 "without_files": base.get("without_files", 0),
+                "sales_total": sales_total,
                 "visit_status_counts": by_status}
 
     # -- writes (panel engine only) ---------------------------------------

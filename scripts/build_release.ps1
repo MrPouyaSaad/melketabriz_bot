@@ -182,6 +182,7 @@ $featureModules = @{
             "ai_chat\core\ai_chat_crm_superadmin.py",
             "ai_chat\core\ai_chat_crm_advisors.py",
             "ai_chat\core\ai_chat_crm_advisor_work.py",
+            "ai_chat\core\ai_chat_crm_advisor_view.py",
             "ai_chat\core\ai_chat_crm_data.py",
             "ai_chat\core\ai_chat_crm_campaigns.py",
             "core\search_link_cache.py",

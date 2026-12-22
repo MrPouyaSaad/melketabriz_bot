@@ -1,4 +1,4 @@
-﻿/* =========================================================
+/* =========================================================
    دستیار هوشمند مهندس احمدی — ai-chat.js
    مدیریت گفت‌وگو، استریم پاسخ، کارت‌های ملک و نشست کاربر
    ========================================================= */
@@ -3416,8 +3416,8 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     ctx.drawImage(photo,(1080-w)/2,(1920-h)/2,w,h);
     if (options.enhance && !prepared) await improveStoryPhoto(ctx,1080,1920);
     await progress('در حال چیدمان عنوان، قیمت و امکانات…');
-    const [logo] = await Promise.all([
-      storyImage('/static/media/ahmadi/ahmadi-logo.webp?v=20261220'),
+    const [frame] = await Promise.all([
+      storyImage('/static/media/ahmadi/story-frame.png'),
       document.fonts.load('900 80px Vazirmatn','فروش'), document.fonts.load('500 40px Vazirmatn','متر')
     ]);
     const shade = ctx.createLinearGradient(0,0,0,1920);
@@ -3432,14 +3432,9 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       ctx.fillStyle=white;
       ctx.fillText(value,x,y,maxWidth);
     }
-    // House/check monogram.
-    ctx.save(); ctx.translate(540,128); ctx.strokeStyle=white;
-    ctx.lineWidth=10; ctx.lineJoin='round'; ctx.lineCap='round';
-    ctx.stroke(new Path2D('M-34 -8 L-23 3 L4 -24 M15 -16 L34 3 M28 0 V23 H5 V9 M-26 14 V27 Q-26 38 -14 38 H24'));
-    ctx.restore();
-    ctx.direction='ltr';
-    label('M E L K E T A B R I Z',540,208,27,500,450);
-    ctx.direction='rtl';
+    // Keep both supplied marks at their native resolution and leave room for the listing.
+    ctx.drawImage(frame,0,282,1080,288,0,0,1080,288);
+    ctx.drawImage(frame,0,1270,1080,650,0,1180,1080,650);
     const area = cardLocation(full);
     const house = full.category_id === 'house_courtyard';
     const kinds = {house_courtyard:'خانه',apartment:'آپارتمان',land_residential:'زمین مسکونی',shop:'مغازه'};
@@ -3478,16 +3473,14 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     const unit=price.match(/\s+(تومان|ریال)$/)?.[1];
     if(unit){
       const amount=price.slice(0,-unit.length).trim();
-      ctx.font='900 100px Vazirmatn';
+      ctx.font='900 74px Vazirmatn';
       const width=Math.min(715,ctx.measureText(amount).width);
-      label(amount,640,1322,100,900,width);
-      label(unit,540-width/2,1328,52,500,175);
-    } else label(price,540,1322,88,900,920);
-    ctx.save();ctx.globalCompositeOperation='screen';
-    ctx.drawImage(logo,245,1400,174,174);ctx.restore();
-    ctx.fillStyle=gold;ctx.fillRect(460,1432,3,108);
-    ctx.direction='ltr';label('۰۹۱۴ ۳۱۴ ۸۷۱۷',666,1488,54,850,354);
-    ctx.direction='rtl';
+      ctx.font='500 38px Vazirmatn';
+      const unitWidth=Math.min(160,ctx.measureText(unit).width);
+      const gap=18;
+      label(amount,540+(unitWidth+gap)/2,1322,74,900,width);
+      label(unit,540-(width+gap)/2,1328,38,500,unitWidth);
+    } else label(price,540,1322,66,900,920);
     label('برای اطلاعات بیشتر روی لینک زیر کلیک کنید',540,1631,39,500,920);
     ctx.strokeStyle=gold;ctx.lineWidth=4;ctx.stroke(new Path2D('M526 1676 L540 1689 L554 1676'));
     await progress('در حال آماده‌سازی تصویر برای دانلود…');

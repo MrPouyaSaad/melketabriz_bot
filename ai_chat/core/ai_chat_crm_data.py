@@ -655,31 +655,120 @@ class CRMData:
         finally:
             db.close()
 
+    def _sale_scope(self, subject: str, link: dict | None) -> dict:
+        """Resolve per-advisor sale ownership for one CRM subject.
+
+        ARM owner/tenant ids are shared by every advisor of one office, so they
+        cannot identify a single advisor.  The authoritative source is the CRM
+        assignment history (entity_type='sale'); a sale that predates history is
+        matched through its customer's latest CRM assignment.  ARM ids remain a
+        legacy fallback only while that owner/tenant maps to one advisor.
+        """
+        scope = {"hash": subject_hash(subject), "sale_owner": {},
+                 "customer_owner": {}, "shared_arm": False}
+        if self.engine is None:
+            return scope
+        self.ensure_schema()
+        with self.engine.begin() as conn:
+            for r in conn.execute(
+                select(assignment_history.c.entity_id, assignment_history.c.advisor_subject,
+                       assignment_history.c.created_at, assignment_history.c.id)
+                .where(assignment_history.c.entity_type == "sale")
+                .order_by(assignment_history.c.created_at, assignment_history.c.id)
+            ).fetchall():
+                scope["sale_owner"][str(r[0])] = str(r[1] or "")
+            for r in conn.execute(
+                select(customer_assignments.c.customer_id, customer_assignments.c.advisor_subject_hash,
+                       customer_assignments.c.created_at, customer_assignments.c.id)
+                .order_by(customer_assignments.c.created_at, customer_assignments.c.id)
+            ).fetchall():
+                scope["customer_owner"][str(r[0])] = str(r[1] or "")
+            if link and link.get("arm_owner_id") is not None:
+                q = select(owner_links.c.subject_hash).where(and_(
+                    owner_links.c.panel == "advisor",
+                    owner_links.c.arm_owner_id == int(link["arm_owner_id"])))
+                if link.get("arm_tenant_id") is not None:
+                    q = q.where(owner_links.c.arm_tenant_id == int(link["arm_tenant_id"]))
+                subjects = {str(x[0]) for x in conn.execute(q).fetchall()}
+                scope["shared_arm"] = len(subjects) > 1
+        return scope
+
     def sale_requests(self, subject=None):
         from core.central_customer import format_sale_price_text
         link = self.arm_link_for("advisor", subject) if subject else None
         tenant = link.get("arm_tenant_id") if link else None
-        if subject is not None and not tenant:
-            return {"ok": True, "items": []}
+        owner = link.get("arm_owner_id") if link else None
+        scope = self._sale_scope(subject, link) if subject is not None else None
         db = self._connect()
         try:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE name='chat_central_sale_requests'").fetchone():
                 return {"ok": False, "source": "unavailable", "items": []}
+            has_assignments = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_central_sale_assignments'"
+            ).fetchone() is not None
+            if has_assignments:
+                # Rows carry the ARM assignment record; per-advisor visibility is
+                # decided below from CRM ownership (shared ARM ids are ambiguous).
+                rows = db.execute("""
+                    SELECT s.id,s.customer_id,s.created_at,s.advisor_tenant_id,s.workflow_status,
+                           s.status,s.requirements,c.preferences,o.status AS delivery,
+                           sa.owner_id AS assigned_owner_id,
+                           sa.advisor_tenant_id AS assigned_tenant_id
+                    FROM chat_central_sale_requests s
+                    JOIN chat_consents a ON a.customer_id=s.customer_id AND a.workspace=s.workspace
+                        AND a.purpose='advisor_share' AND a.notice_version='melketabriz-visit-v1'
+                        AND a.withdrawn_at IS NULL
+                    LEFT JOIN chat_central_cases c ON c.conversation_id=s.conversation_id
+                    LEFT JOIN chat_central_sale_outbox o ON o.sale_id=s.id
+                    LEFT JOIN chat_central_sale_assignments sa ON sa.sale_id=s.id
+                    WHERE s.workspace=?
+                    GROUP BY s.id ORDER BY s.created_at DESC
+                """, (_WS,)).fetchall()
+            else:
+                rows = db.execute("""
+                    SELECT s.id,s.customer_id,s.created_at,s.advisor_tenant_id,s.workflow_status,
+                           s.status,s.requirements,c.preferences,o.status AS delivery,
+                           NULL AS assigned_owner_id, NULL AS assigned_tenant_id
+                    FROM chat_central_sale_requests s
+                    JOIN chat_consents a ON a.customer_id=s.customer_id AND a.workspace=s.workspace
+                        AND a.purpose='advisor_share' AND a.notice_version='melketabriz-visit-v1'
+                        AND a.withdrawn_at IS NULL
+                    LEFT JOIN chat_central_cases c ON c.conversation_id=s.conversation_id
+                    LEFT JOIN chat_central_sale_outbox o ON o.sale_id=s.id
+                    WHERE s.workspace=?
+                    GROUP BY s.id ORDER BY s.created_at DESC
+                """, (_WS,)).fetchall()
             items = []
-            for row in db.execute("""
-                SELECT s.id,s.customer_id,s.created_at,s.advisor_tenant_id,s.workflow_status,
-                       s.requirements,c.preferences,o.status AS delivery
-                FROM chat_central_sale_requests s
-                JOIN chat_consents a ON a.customer_id=s.customer_id AND a.workspace=s.workspace
-                    AND a.purpose='advisor_share' AND a.notice_version='melketabriz-visit-v1'
-                    AND a.withdrawn_at IS NULL
-                LEFT JOIN chat_central_cases c ON c.conversation_id=s.conversation_id
-                LEFT JOIN chat_central_sale_outbox o ON o.sale_id=s.id
-                WHERE s.workspace=? AND (? IS NULL OR s.advisor_tenant_id=?)
-                GROUP BY s.id ORDER BY s.created_at DESC
-            """, (_WS, tenant, tenant)):
+            for row in rows:
                 item = dict(row)
                 item["sale_id"] = item.pop("id")
+                status = str(item.pop("status", "") or "")
+                assigned_tenant = item.pop("assigned_tenant_id", None)
+                if subject is not None:
+                    if status != "assigned":
+                        continue
+                    sale_id = item["sale_id"]
+                    customer_id = str(item.get("customer_id") or "")
+                    if sale_id in scope["sale_owner"]:
+                        if scope["sale_owner"][sale_id] != subject:
+                            continue
+                    elif customer_id in scope["customer_owner"]:
+                        if scope["customer_owner"][customer_id] != scope["hash"]:
+                            continue
+                    else:
+                        # Legacy row without CRM ownership: only unambiguous ARM
+                        # links may see it, never a shared office identity.
+                        if scope["shared_arm"]:
+                            continue
+                        assigned_owner = item.get("assigned_owner_id")
+                        if owner is not None and assigned_owner is not None:
+                            if int(assigned_owner) != int(owner):
+                                continue
+                        elif tenant is not None and assigned_tenant is not None:
+                            if int(assigned_tenant) != int(tenant):
+                                continue
+                        else:
+                            continue
                 needs = _loads(item.pop("requirements"), {})
                 flow = _loads(item.pop("preferences"), {}).get("flow_answers") or {}
                 item["sale"] = needs
@@ -954,12 +1043,17 @@ class CRMData:
         by_status: dict = {}
         for v in items:
             by_status[v["request_status"]] = by_status.get(v["request_status"], 0) + 1
+        try:
+            sales_total = len(self.sale_requests(subject=subject).get("items") or [])
+        except Exception:
+            sales_total = 0
         return {"ok": True, "source": base.get("source", "ai_chat"),
                 "customers": base.get("customers", 0), "demands": base.get("demands", 0),
                 "open_conversations": base.get("open_conversations", 0),
                 "visits_total": base.get("visits_total", 0),
                 "visits_today": base.get("visits_today", 0),
                 "without_files": base.get("without_files", 0),
+                "sales_total": sales_total,
                 "visit_status_counts": by_status}
 
     # -- writes (panel engine only) ---------------------------------------
@@ -983,6 +1077,13 @@ class CRMData:
             if existing:
                 return {"customer_id": customer_id, "advisor_username": advisor_username,
                         "assigned_at": existing["created_at"], "duplicate": True}
+            # A customer belongs to one advisor at a time: reassigning moves the
+            # customer (and removes the previous advisor's scope) instead of
+            # leaving a second row that keeps the old advisor seeing them.
+            conn.execute(customer_assignments.delete().where(and_(
+                customer_assignments.c.customer_id == customer_id,
+                customer_assignments.c.advisor_subject_hash != subject_hash(advisor_subject),
+            )))
             conn.execute(customer_assignments.insert().values(
                 customer_id=customer_id,
                 advisor_subject_hash=subject_hash(advisor_subject),

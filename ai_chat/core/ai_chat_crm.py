@@ -696,12 +696,12 @@ class ChatCRM:
                     reason="same_mobile_different_name",
                 )
             # Attach the asserted mobile identity (verified_at stays 0).
+            own_identity = db.execute(
+                "SELECT identity_key FROM chat_identities WHERE workspace=? AND customer_id=? "
+                "AND identity_kind='mobile'",
+                (workspace, customer_id),
+            ).fetchone()
             if not conflict:
-                own_identity = db.execute(
-                    "SELECT identity_key FROM chat_identities WHERE workspace=? AND customer_id=? "
-                    "AND identity_kind='mobile'",
-                    (workspace, customer_id),
-                ).fetchone()
                 if own_identity is None:
                     db.execute(
                         """INSERT OR IGNORE INTO chat_identities (workspace, customer_id, identity_kind, identity_key,
@@ -714,6 +714,24 @@ class ChatCRM:
                         "WHERE workspace=? AND customer_id=? AND identity_kind='mobile'",
                         (mobile_key, mobile_ciphertext, workspace, customer_id),
                     )
+            elif own_identity is None:
+                # Same mobile with a different asserted name: never claim the
+                # primary mobile identity key (that would let one name hijack
+                # the other's CRM file). But leaving the new customer with no
+                # identity at all produced phantom "no phone" duplicates in
+                # the superadmin directory. Store a conflict-scoped key so
+                # the asserted number stays visible and auditable.
+                conflict_key = hmac.new(
+                    index_key,
+                    json.dumps([workspace, "mobile_conflict", mobile, customer_id],
+                               ensure_ascii=False).encode(),
+                    hashlib.sha256,
+                ).hexdigest()
+                db.execute(
+                    """INSERT OR IGNORE INTO chat_identities (workspace, customer_id, identity_kind, identity_key,
+                       contact_ciphertext, verified_at) VALUES (?,?,?,?,?,?)""",
+                    (workspace, customer_id, "mobile", conflict_key, mobile_ciphertext, 0),
+                )
             if edit:
                 return {"ok": True, "mobile_changed": changed}
             return {"ok": True, "contact_required": False,

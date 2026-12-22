@@ -678,26 +678,12 @@ form.onsubmit=async e=>{{
         @app.get("/api/manager/overview")
         def manager_overview(context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
             from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository as _AR
+            from ai_chat.core.ai_chat_crm_manager_view import ManagerView as _MV
             _eng = getattr(repository, "engine", None)
-            counts = {"customers": 0, "demands": 0, "visits_today": 0,
-                      "open_conversations": 0, "due_tasks": 0, "active_advisors": 0}
-            recent: list = []
-            source = "unavailable"
+            advisor_rows: list = []
             if _eng is not None:
-                _repo = _AR(_eng)
-                _all = [a for a in _repo.list("") if a.get("created_by_subject") == context.subject]
-                counts["active_advisors"] = sum(1 for a in _all if a["status"] == "active")
-                recent = _all[:5]
-                from ai_chat.core.ai_chat_crm_data import CRMData as _CD
-                _ov = _CD(_eng, environment).overview()
-                source = _ov.get("source", "unavailable")
-                for _k, _v in _ov.items():
-                    if _k not in {"ok", "source"}:
-                        counts[_k] = _v
-                from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository
-                subjects = {a["keycloak_subject"]: a["username"] for a in _all if a.get("keycloak_subject")}
-                counts["due_tasks"] = AdvisorWorkRepository(_eng).manager_followups(subjects, due_at=int(clock()))
-            return {"ok": True, **counts, "recent_advisors": recent, "source": source}
+                advisor_rows = [a for a in _AR(_eng).list("") if a.get("created_by_subject") == context.subject]
+            return _MV(_data()).overview(advisor_rows=advisor_rows, now=int(clock()))
 
         _SECTIONS = {"conversations", "customers", "demands", "sales", "visits", "tasks", "ads", "campaigns", "reports", "ai"}
 
@@ -716,34 +702,35 @@ form.onsubmit=async e=>{{
             if name not in _SECTIONS:
                 raise AuthError(404, "section not found")
             data = _data()
+            from ai_chat.core.ai_chat_crm_manager_view import ManagerView as _MV
+            view = _MV(data)
             if name == "customers":
-                return data.customers(q=q)
+                return view.customers(q=q)
             if name == "demands":
-                return data.demands()
+                return view.demands()
             if name == "sales":
-                return data.sale_requests()
+                return view.sales()
             if name == "visits":
-                return data.visits()
+                return view.visits()
             if name == "conversations":
-                return data.conversations(q=q)
+                return view.conversations(q=q)
             if name in {"tasks", "ads"}:
                 if not can(context, "cases.followup"):
                     raise AuthError(403, "insufficient permission")
                 from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository
-                from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository
                 engine = repository.engine
                 subjects = {a["keycloak_subject"]: a["username"] for a in AdvisorRepository(engine).list("")
                             if a.get("created_by_subject") == context.subject and a.get("keycloak_subject")}
                 if name == "ads":
-                    return data.list_shares(managed_subjects=subjects)
-                return {"ok": True, "items": AdvisorWorkRepository(engine).manager_followups(subjects)}
+                    return view.ads(subjects)
+                return view.tasks(subjects)
             if name == "campaigns":
                 if not can(context, "campaigns.manage"):
                     raise AuthError(403, "insufficient permission")
                 from ai_chat.core.ai_chat_crm_campaigns import CampaignService as _CS
                 return _CS(getattr(repository, "engine", None), environment).list()
             if name == "reports":
-                return data.report()
+                return view.report()
             if name == "ai":
                 return {"ok": True, "source": "ai_chat", "items": [], "note": "کیفیت مکالمات از تاریخچهٔ کامل هر مکالمه در مرکز مکالمات بررسی می‌شود."}
             raise AuthError(404, "section not found")
@@ -751,16 +738,18 @@ form.onsubmit=async e=>{{
         @app.get("/api/manager/customers/{customer_id}")
         def manager_customer_detail(customer_id: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_manager_view import ManagerView as _MV
             try:
-                return _data().customer_profile(customer_id)
+                return _MV(_data()).customer_profile(customer_id)
             except _DE as exc:
                 _raise_data(exc)
 
         @app.get("/api/manager/conversations/{conversation_id}")
         def manager_conversation_detail(conversation_id: str, context: SessionContext = Depends(permission_dependency("panel.manager.access"))):
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
+            from ai_chat.core.ai_chat_crm_manager_view import ManagerView as _MV
             try:
-                return _data().conversation_detail(conversation_id)
+                return _MV(_data()).conversation_detail(conversation_id)
             except _DE as exc:
                 _raise_data(exc)
 
@@ -808,12 +797,22 @@ form.onsubmit=async e=>{{
             try:
                 with crm.transaction(write=False) as db:
                     row = crm._sale_row(db, sale_id)
-                assign = crm.reassign_sale if row["status"] == "assigned" else crm.assign_sale
-                if row["advisor_tenant_id"] != tenant:
-                    assign(sale_id, arm_owner, tenant)
+                # Advisors of one office share the same ARM owner/tenant, so a
+                # same-tenant assignment must still be re-recorded to move the
+                # sale (and its CRM history) to the chosen advisor.
+                reassign = row["status"] == "assigned"
+                if reassign:
+                    crm.reassign_sale(sale_id, arm_owner, tenant)
+                else:
+                    crm.assign_sale(sale_id, arm_owner, tenant)
             except CRMError:
                 raise AuthError(409, "امکان تخصیص این فایل وجود ندارد.") from None
             data.assign_customer(row["customer_id"], target["keycloak_subject"], target["username"], context.username, int(clock()))
+            try:
+                data.record_assignment("sale", sale_id, target["keycloak_subject"], target["username"],
+                                       context.username, "reassign" if reassign else "assign", int(clock()))
+            except Exception:
+                pass
             _reporter_notify("sale_assigned", advisor_subject=target["keycloak_subject"],
                              advisor_bale_id=target.get("bale_user_id") or "", sale_id=sale_id)
             await _reporter_flush()
@@ -1340,33 +1339,42 @@ form.onsubmit=async e=>{{
             _eng = getattr(repository, "engine", None)
             return _CD(_eng, environment)
 
+        def _adv_view():
+            from ai_chat.core.ai_chat_crm_advisor_view import AdvisorView as _AV
+            return _AV(_adv_data())
+
+        @app.get("/api/advisor/dashboard")
+        def advisor_dashboard(context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
+            """Assignments-first dashboard: my visits, my sale files, then numbers."""
+            return _adv_view().dashboard(context.subject, int(clock()))
+
         @app.get("/api/advisor/sections/{name}")
         def advisor_section(name: str, q: str = "", context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
             if name not in _ADV_SECTIONS:
                 raise AuthError(404, "section not found")
-            data = _adv_data()
+            view = _adv_view()
             subj = context.subject
             if name == "customers":
-                return data.customers(subject=subj, q=q)
+                return view.customers(subj, q=q)
             if name == "conversations":
-                return data.conversations(subject=subj, q=q)
+                return view.conversations(subj, q=q)
             if name == "demands":
-                return data.demands(subject=subj)
+                return view.demands(subj)
             if name == "sales":
-                return data.sale_requests(subject=subj)
+                return view.sales(subj)
             if name == "visits":
-                return data.visits(subject=subj)
+                return view.visits(subj)
             if name == "ads":
-                return data.list_shares(advisor_subject=subj)
+                return view.ads(subj)
             if name == "report":
-                return data.report(subject=subj)
+                return view.report(subj)
             raise AuthError(404, "section not found")
 
         @app.get("/api/advisor/customers/{customer_id}")
         def advisor_customer_detail(customer_id: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
-                return _adv_data().customer_profile(customer_id, subject=context.subject)
+                return _adv_view().customer_profile(customer_id, subject=context.subject)
             except _DE as exc:
                 _code = str(exc)
                 raise AuthError(403 if _code == "not_assigned" else 404, _code) from None
@@ -1375,7 +1383,7 @@ form.onsubmit=async e=>{{
         def advisor_conversation_detail(conversation_id: str, context: SessionContext = Depends(permission_dependency("customers.read_assigned"))):
             from ai_chat.core.ai_chat_crm_data import CRMDataError as _DE
             try:
-                return _adv_data().conversation_detail(conversation_id, subject=context.subject)
+                return _adv_view().conversation_detail(conversation_id, subject=context.subject)
             except _DE as exc:
                 _code = str(exc)
                 raise AuthError(403 if _code == "not_assigned" else 404, _code) from None
@@ -1485,7 +1493,7 @@ form.onsubmit=async e=>{{
 
         @app.get("/api/advisor/notes")
         def advisor_notes(context: SessionContext = Depends(permission_dependency("cases.followup_assigned"))):
-            return {"ok": True, "items": _work_for(context).list_notes(context.subject)}
+            return _adv_view().notes(context.subject)
 
         def _work_for(context: SessionContext):
             from ai_chat.core.ai_chat_crm_advisor_work import AdvisorWorkRepository as _WR
@@ -2536,250 +2544,54 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
     @app.get("/api/superadmin/users")
     def superadmin_users(request: Request, q: str = "",
                          context: SessionContext = _perm("superadmin.dashboard.read")):
-        from ai_chat.core.ai_chat_crm_data import _WS, cc_directory, cc_staff_directory
-        data = _cc_data()
-        db = data._connect()
-        try:
-            staff_names = {k: (v.get("name") or k) for k, v in cc_staff_directory(data).items()}
-            try:
-                ids = [r[0] for r in db.execute("SELECT id FROM chat_customers ORDER BY created_at")]
-            except Exception:
-                ids = []
-            if not ids:
-                ids = [r[0] for r in db.execute(
-                    "SELECT DISTINCT customer_id FROM chat_conversations "
-                    "WHERE workspace=? AND customer_id IS NOT NULL", (_WS,))]
-            directory = cc_directory(data, db, ids, allow_phone_view=True)
-            consented = set()
-            try:
-                consented = set(r[0] for r in db.execute(
-                    "SELECT DISTINCT customer_id FROM chat_consents WHERE workspace=? "
-                    "AND purpose='advisor_share' AND notice_version='melketabriz-visit-v1' "
-                    "AND withdrawn_at IS NULL", (_WS,)))
-            except Exception:
-                consented = set()
-            assignment_map = data._customer_assignment_map(ids)
-            conv_counts = {}
-            for r in db.execute(
-                    "SELECT customer_id, COUNT(*) c, MAX(created_at) last_at, MIN(created_at) first_at "
-                    "FROM chat_conversations WHERE workspace=? AND customer_id IS NOT NULL "
-                    "GROUP BY customer_id", (_WS,)):
-                conv_counts[r["customer_id"]] = (r["c"], r["last_at"], r["first_at"])
-            created_map = {}
-            try:
-                for r in db.execute("SELECT id, created_at FROM chat_customers"):
-                    created_map[r[0]] = r[1]
-            except Exception:
-                created_map = {}
-            msg_counts = {}
-            try:
-                for r in db.execute(
-                        "SELECT c.customer_id, COUNT(*) c FROM chat_messages m "
-                        "JOIN chat_conversations c ON c.id=m.conversation_id "
-                        "WHERE c.workspace=? AND c.customer_id IS NOT NULL GROUP BY c.customer_id", (_WS,)):
-                    msg_counts[r[0]] = r[1]
-            except Exception:
-                msg_counts = {}
-            viewed_counts = {}
-            try:
-                for r in db.execute(
-                        "SELECT c.customer_id, COUNT(DISTINCT p.property_code) c FROM chat_property_cards p "
-                        "JOIN chat_conversations c ON c.id=p.conversation_id "
-                        "WHERE c.workspace=? AND c.customer_id IS NOT NULL GROUP BY c.customer_id", (_WS,)):
-                    viewed_counts[r[0]] = r[1]
-            except Exception:
-                viewed_counts = {}
-            likes_counts = {}
-            try:
-                for r in db.execute(
-                        "SELECT c.customer_id, COUNT(DISTINCT p.property_code) c FROM chat_property_likes p "
-                        "JOIN chat_conversations c ON c.id=p.conversation_id "
-                        "WHERE c.workspace=? AND c.customer_id IS NOT NULL GROUP BY c.customer_id", (_WS,)):
-                    likes_counts[r[0]] = r[1]
-            except Exception:
-                likes_counts = {}
-            items = []
-            now = float(clock())
-            today_start = None
-            month_start = None
-            try:
-                import datetime as _dtmod
-                _nowdt = _dtmod.datetime.utcfromtimestamp(now)
-                today_start = _dtmod.datetime(_nowdt.year, _nowdt.month, _nowdt.day).timestamp()
-                month_start = _dtmod.datetime(_nowdt.year, _nowdt.month, 1).timestamp()
-            except Exception:
-                today_start = now - 86400
-                month_start = now - 30 * 86400
-            kpi_total = len(ids)
-            kpi_today = 0
-            kpi_month = 0
-            kpi_active = 0
-            kpi_returning = 0
-            kpi_no_conv = 0
-            kpi_converted = 0
-            for cid in ids:
-                info = directory.get(cid) or {}
-                cc = conv_counts.get(cid, (0, None, None))
-                conv_n = cc[0] if isinstance(cc, tuple) else 0
-                last_at = cc[1] if isinstance(cc, tuple) else None
-                first_at = cc[2] if isinstance(cc, tuple) else None
-                created_at = created_map.get(cid) or first_at or 0
-                if created_at and created_at >= today_start:
-                    kpi_today += 1
-                if created_at and created_at >= month_start:
-                    kpi_month += 1
-                if conv_n == 0:
-                    kpi_no_conv += 1
-                if last_at and last_at >= (now - 30 * 86400):
-                    kpi_active += 1
-                if first_at and first_at < today_start and conv_n > 0 and last_at and last_at >= today_start:
-                    kpi_returning += 1
-                if cid in consented:
-                    kpi_converted += 1
-                asg = assignment_map.get(cid)
-                item = {
-                    "customer_id": cid,
-                    "customer_code": info.get("customer_code") or str(cid)[:8],
-                    "customer_label": info.get("display_name") or ("کاربر ناشناس " + str(cid)[:6]),
-                    "customer_name": info.get("name"),
-                    "phone": info.get("phone"),
-                    "phone_status": info.get("phone_status") or "not_recorded",
-                    "mobile_verified": bool(info.get("mobile_verified")),
-                    "contact_type": ("verified" if info.get("mobile_verified") else
-                                     ("asserted" if info.get("phone") else "none")),
-                    "channel": "AI Chat",
-                    "consents": info.get("consents") or [],
-                    "is_crm_customer": cid in consented,
-                    "conversations": conv_n,
-                    "messages": msg_counts.get(cid, 0),
-                    "viewed_files": viewed_counts.get(cid, 0),
-                    "likes": likes_counts.get(cid, 0),
-                    "demands": 0,
-                    "visits": 0,
-                    "last_activity_at": last_at,
-                    "first_activity_at": first_at,
-                    "created_at": created_at,
-                    "assigned_to": ((staff_names.get(str(asg.get("advisor_username") or ""))
-                                     or asg.get("advisor_username")) if asg else "تخصیص نیافته"),
-                    "advisor_relation": (asg.get("advisor_username") if asg else "تخصیص نیافته"),
-                    "customer_status": ("مشتری CRM" if cid in consented else "ثبت‌شده"),
-                }
-                if q:
-                    ql = q.strip().lower()
-                    hay = (item["customer_label"] + " " + (item["phone"] or "") + " " + item["customer_code"]).lower()
-                    if ql not in hay:
-                        continue
-                items.append(item)
-            # demands/visits counts from central
-            try:
-                for r in db.execute(
-                        "SELECT chat_conversations.customer_id AS cid, COUNT(*) c "
-                        "FROM chat_central_cases JOIN chat_conversations "
-                        "ON chat_conversations.id=chat_central_cases.conversation_id "
-                        "WHERE chat_conversations.workspace=? "
-                        "GROUP BY chat_conversations.customer_id", (_WS,)):
-                    for it in items:
-                        if it["customer_id"] == r["cid"]:
-                            it["demands"] = r["c"]
-            except Exception:
-                pass
-            try:
-                for r in db.execute(
-                        "SELECT customer_id, COUNT(*) c FROM chat_central_visits "
-                        "WHERE workspace=? GROUP BY customer_id", (_WS,)):
-                    for it in items:
-                        if it["customer_id"] == r["customer_id"]:
-                            it["visits"] = r["c"]
-            except Exception:
-                pass
-            kpis = {
-                "total": kpi_total,
-                "today": kpi_today,
-                "month": kpi_month,
-                "active": kpi_active,
-                "returning": kpi_returning,
-                "no_conversation": kpi_no_conv,
-                "converted": kpi_converted,
-            }
-            return {"ok": True, "source": "ai_chat", "items": items, "kpis": kpis}
-        finally:
-            db.close()
+        from ai_chat.core.ai_chat_crm_superadmin_users import SuperadminUsersView
+        return SuperadminUsersView(_cc_data(), clock=clock).users(q)
 
     @app.get("/api/superadmin/users/{user_id}")
     def superadmin_user_detail(user_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
-        from ai_chat.core.ai_chat_crm_data import (cc_customer_detail, CRMDataError as _DE, _WS,
-                                                   cc_directory, cc_short_code, OUTCOME_FA, _fa_from_map)
+        from ai_chat.core.ai_chat_crm_data import cc_customer_detail, CRMDataError as _DE
+        from ai_chat.core.ai_chat_crm_superadmin_users import SuperadminUsersView, _phone_state
+        view = SuperadminUsersView(_cc_data(), clock=clock)
+        merged = view.group_for(user_id)
+        canonical = merged["customer_id"] if merged else user_id
         try:
-            return cc_customer_detail(_cc_data(), user_id)
+            result = cc_customer_detail(_cc_data(), canonical)
         except _DE:
-            data = _cc_data()
-            db = data._connect()
-            try:
-                directory = cc_directory(data, db, [user_id], allow_phone_view=True)
-                info = directory.get(user_id) or {}
-                conv_rows = db.execute(
-                    "SELECT c.id, c.created_at, a.outcome FROM chat_conversations c "
-                    "LEFT JOIN chat_central_cases a ON a.conversation_id=c.id "
-                    "WHERE c.workspace=? AND c.customer_id=? ORDER BY c.created_at DESC",
-                    (_WS, user_id)).fetchall()
-                conv_n = len(conv_rows)
-                msg_counts = {}
-                try:
-                    for r in db.execute(
-                            "SELECT m.conversation_id, COUNT(*) c FROM chat_messages m "
-                            "JOIN chat_conversations c ON c.id=m.conversation_id "
-                            "WHERE c.workspace=? AND c.customer_id=? GROUP BY m.conversation_id",
-                            (_WS, user_id)):
-                        msg_counts[str(r[0])] = int(r[1])
-                except Exception:
-                    msg_counts = {}
-                conversations_list = []
-                timeline = []
-                for r in conv_rows:
-                    cid_conv = str(r["id"])
-                    code = cc_short_code("گ", cid_conv)
-                    created = r["created_at"]
-                    conversations_list.append({
-                        "conversation_id": cid_conv, "conversation_code": code,
-                        "customer_id": user_id, "customer_label": info.get("display_name") or "",
-                        "created_at": created, "topic": "نیاز استخراج نشده است",
-                        "message_count": msg_counts.get(cid_conv, 0), "messages_available": True,
-                        "outcome_fa": _fa_from_map(OUTCOME_FA, r["outcome"], "نتیجه ثبت نشده"),
-                        "suggested_count": 0, "has_matching_files": False,
-                        "unanswered": False, "has_requirements": False,
-                    })
-                    timeline.append({"time": created, "icon": "lucide:messages-square",
-                                     "title": "گفتگوی " + code, "detail": ""})
-                last_activity = max([float(x["created_at"] or 0) for x in conversations_list] + [0]) or None
-                profile = {
-                    "customer_id": user_id,
-                    "customer_code": info.get("customer_code") or str(user_id)[:8],
-                    "customer_label": info.get("display_name") or ("کاربر ناشناس " + str(user_id)[:6]),
-                    "customer_name": info.get("name"),
-                    "phone": info.get("phone"),
-                    "phone_status": info.get("phone_status") or "not_recorded",
-                    "primary_need": "تقاضایی ثبت نشده است",
-                    "budget_text": "ثبت نشده",
-                    "areas_text": "ثبت نشده",
-                    "conversations": conv_n,
-                    "demands": 0,
-                    "visits": 0,
-                    "last_activity_at": last_activity,
-                    "assigned_to": "تخصیص نیافته",
-                    "status_fa": "ثبت‌شده",
-                    "is_registered_user": True,
-                    "demands_list": [],
-                    "visits_list": [],
-                    "conversations_list": conversations_list,
-                    "followups": [],
-                    "suggested_ads": {"suggested": [], "seen": [], "liked": []},
-                    "timeline": sorted(timeline, key=lambda x: -float(x.get("time") or 0)),
-                    "activities": [],
-                }
-                return {"ok": True, "source": "ai_chat", "profile": profile,
-                        "advisors": []}
-            finally:
-                db.close()
+            profile = view.profile(user_id)
+            if profile is None:
+                raise AuthError(404, "not_found") from None
+            return {"ok": True, "source": "ai_chat", "profile": profile, "advisors": []}
+        profile = result.get("profile") or {}
+        # Harmonise the consented 360° profile with the users list vocabulary.
+        if merged:
+            profile.update({
+                "phone": merged["phone"],
+                "phone_status": merged["phone_status"],
+                "phone_state": merged["phone_state"],
+                "phone_state_fa": merged["phone_state_fa"],
+                "phone_conflict": bool(merged.get("phone_conflict")),
+                "mobile_verified": merged["mobile_verified"],
+                "consents": merged["consents"],
+                "status_key": merged["status_key"],
+                "status_fa": merged["status_fa"],
+                "followup_fa": merged["followup_fa"],
+                "is_crm_customer": merged["is_crm_customer"],
+                "is_registered_user": not merged["is_crm_customer"],
+                "conversations": merged["conversations"],
+                "demands": merged["demands"],
+                "visits": merged["visits"],
+                "assigned_to": merged["assigned_to"],
+                "advisor_username": merged["advisor_relation"],
+            })
+        else:
+            state, _ = _phone_state({"phone": profile.get("phone"),
+                                     "phone_status": profile.get("phone_status"),
+                                     "mobile_verified": profile.get("mobile_verified")})
+            profile["phone_state"] = state
+            profile["status_key"] = "crm"
+            profile["is_registered_user"] = False
+        result["profile"] = profile
+        return result
 
     @app.get("/api/superadmin/conversations/{conversation_id}")
     def superadmin_conversation_detail(conversation_id: str, context: SessionContext = _perm("superadmin.dashboard.read")):
@@ -2944,11 +2756,10 @@ def _register_superadmin_routes(app, repository, environment, clock, current_ses
             raise AuthError(404, "sale not found")
         _reassign = str(_row[1]) == "assigned"
         try:
+            # Same-tenant reassignment still has to update the owner record so
+            # the sale moves to the newly selected advisor (shared ARM office).
             if _reassign:
-                if _row[2] == arm_tenant:
-                    result = {"id": sale_id, "status": "assigned", "advisor_tenant_id": arm_tenant, "duplicate": True}
-                else:
-                    result = _crm.reassign_sale(sale_id, arm_owner, arm_tenant)
+                result = _crm.reassign_sale(sale_id, arm_owner, arm_tenant)
             else:
                 result = _crm.assign_sale(sale_id, arm_owner, arm_tenant)
         except _CE as exc:

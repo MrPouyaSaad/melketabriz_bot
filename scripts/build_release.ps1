@@ -45,10 +45,21 @@ $featureModules = @{
         requiredFiles = @(
             "ai_chat\web\ai_chat_app.py",
             "ai_chat\web\ai_chat_routes.py",
+            "ai_chat\web\pwa.py",
+            "ai_chat\panels\pwa.js",
+            "assets\images\web\media\ahmadi\story-frame.png",
+            "ai_chat\web\static\icon-180.png",
+            "ai_chat\web\static\icon-192.png",
+            "ai_chat\web\static\icon-512.png",
+            "ai_chat\core\story_photo\worker.py",
+            "ai_chat\core\story_photo\m750.npz",
+            "ai_chat\core\story_photo\m810.npz",
+            "ai_chat\core\story_photo\model.npz",
             "ai_chat\web\templates\ai_chat.html",
             "ai_chat\web\static\css\ai-chat.css",
             "ai_chat\web\static\js\ai-chat.js",
             "assets\images\web\media\ahmadi\ahmadi.webp",
+            "ai_chat\panels\sw.js",
             "ai_chat\core\ai_chat_provider.py",
             "ai_chat\core\ai_chat_store.py",
             "ai_chat\core\ai_chat_story_access.py",
@@ -106,7 +117,19 @@ $featureModules = @{
             "ai_chat\web\static\js\html2canvas.min.js",
             "ai_chat\web\ai_chat_crm_auth_app.py",
             "ai_chat\web\ai_chat_tour_routes.py",
+            "ai_chat\core\tour_jobs.py",
+            "ai_chat\core\tour_stitch.py",
             "ai_chat\web\ai_chat_routes.py",
+            "ai_chat\web\pwa.py",
+            "ai_chat\panels\pwa.js",
+            "assets\images\web\media\ahmadi\story-frame.png",
+            "ai_chat\web\static\icon-180.png",
+            "ai_chat\web\static\icon-192.png",
+            "ai_chat\web\static\icon-512.png",
+            "ai_chat\core\story_photo\worker.py",
+            "ai_chat\core\story_photo\m750.npz",
+            "ai_chat\core\story_photo\m810.npz",
+            "ai_chat\core\story_photo\model.npz",
             "ai_chat\web\templates\campaign_public.html",
             "ai_chat\web\static\css\campaign-public.css",
             "ai_chat\web\static\js\campaign-public.js",
@@ -185,6 +208,9 @@ $featureModules = @{
             "ai_chat\core\ai_chat_crm_advisors.py",
             "ai_chat\core\ai_chat_crm_advisor_work.py",
             "ai_chat\core\ai_chat_crm_tours.py",
+            "ai_chat\core\ai_chat_crm_advisor_view.py",
+            "ai_chat\core\ai_chat_crm_manager_view.py",
+            "ai_chat\core\ai_chat_crm_superadmin_users.py",
             "ai_chat\core\ai_chat_crm_data.py",
             "ai_chat\core\ai_chat_crm_campaigns.py",
             "core\search_link_cache.py",
@@ -450,7 +476,14 @@ try {
         $outputStream.Dispose()
         $outputStream = $null
 
-        $digest = (Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $stream = [System.IO.File]::OpenRead($OutputPath)
+        try {
+            $digest = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "").ToLowerInvariant()
+        } finally {
+            $stream.Dispose()
+            $sha.Dispose()
+        }
         $checksumStream = [System.IO.File]::Open(
             $checksumPath, [System.IO.FileMode]::CreateNew,
             [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)

@@ -7,7 +7,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/panel-assets/manager/panel.css">
 <link rel="stylesheet" href="/panel-assets/panel-feedback.css">
-<link rel="stylesheet" href="/superadmin-assets/panel.css">
+<link rel="stylesheet" href="/superadmin-assets/panel.css?v=4">
 <link rel="stylesheet" href="/panel-assets/campaigns/campaigns.css">
 </head><body>
 <div class="layout">
@@ -49,9 +49,9 @@
 
   <section class="page" id="page-customers"><div class="page-head"><div><h1>مشتریان</h1><p class="sub">فهرست مشتریان با نیاز، بودجه، منطقه و آخرین فعالیت</p></div><button class="btn small ghost" id="custReset" type="button"><iconify-icon icon="lucide:rotate-ccw"></iconify-icon> پاک‌کردن فیلتر</button></div><div class="card"><div class="list-toolbar"><input id="custQ" placeholder="جستجوی نام، کد یا شماره تماس..."><select id="custFilter"><option value="all">همه مشتریان</option><option value="nofollow">بدون پیگیری</option><option value="visit">دارای بازدید</option><option value="active">فعال در بازه</option><option value="assigned">دارای مشاور</option><option value="unassigned">بدون مشاور</option></select></div><div id="custBody"></div></div></section>
 
-  <section class="page" id="page-users"><div class="page-head"><div><h1>کاربران AI Chat</h1><p class="sub">تمام افرادی که در AI Chat ثبت‌نام کرده‌اند</p></div></div><div id="rangeUsers"></div><div class="card"><div class="list-toolbar"><input id="usersQ" placeholder="جستجوی نام یا شماره موبایل..."><select id="usersFilter"><option value="all">همه کاربران</option><option value="crm">تبدیل‌شده به مشتری CRM</option><option value="notcrm">هنوز مشتری CRM نشده</option><option value="active">فعال (۳۰ روز)</option><option value="new">کاربران جدید</option></select></div><div id="usersKpis" style="margin-bottom:12px"></div><div id="usersBody"></div></div></section>
+  <section class="page" id="page-users"><div class="page-head"><div><h1>کاربران AI Chat</h1><p class="sub">فهرست یکتای کاربران ثبت‌نام‌شده، وضعیت شماره موبایل و رضایت</p></div><button class="btn small ghost" id="usersReset" type="button"><iconify-icon icon="lucide:rotate-ccw"></iconify-icon> پاک‌کردن فیلتر</button></div><div id="usersKpis" style="margin-bottom:12px"></div><div class="card"><div class="list-toolbar"><input id="usersQ" placeholder="جستجوی نام، شماره موبایل یا کد کاربر..."><select id="usersFilter"><option value="all">همه کاربران</option><option value="crm">مشتری CRM (رضایت داده)</option><option value="registered">ثبت‌نام‌شده</option><option value="verified">شماره تأیید‌شده</option><option value="asserted">شماره اظهارشده</option><option value="nophone">بدون شماره</option><option value="active">فعال (۳۰ روز)</option><option value="new">جدید (۷ روز)</option></select></div><div id="usersBody"></div></div></section>
 
-  <section class="page" id="page-customer-detail"><div class="page-head"><div><h1>پروفایل مشتری</h1><p class="sub">نمای کامل ۳۶۰ درجه از مشتری، تقاضاها، مکالمات، فایل‌ها و بازدیدها</p></div><button class="btn small ghost" id="cdBack" type="button"><iconify-icon icon="lucide:arrow-right"></iconify-icon> بازگشت به مشتریان</button></div><div id="cdBody"></div></section>
+  <section class="page" id="page-customer-detail"><div class="page-head"><div><h1>پروفایل مشتری</h1><p class="sub">نمای کامل ۳۶۰ درجه از مشتری، تقاضاها، مکالمات، فایل‌ها و بازدیدها</p></div><button class="btn small ghost" id="cdBack" type="button"><iconify-icon icon="lucide:arrow-right"></iconify-icon> <span id="cdBackLabel">بازگشت به مشتریان</span></button></div><div id="cdBody"></div></section>
 
   <section class="page" id="page-conversations"><div class="page-head"><div><h1>مرکز مکالمات</h1><p class="sub">فهرست گفتگوها و پنل مطالعه متن گفتگو</p></div></div><div class="conv-layout"><div class="card" style="margin-bottom:0"><div class="list-toolbar"><input id="convQ" placeholder="جستجوی مشتری، موضوع یا نتیجه..."></div><div class="conv-list" id="convList"></div></div><div class="card chat-panel" id="convDetail" style="margin-bottom:0"></div></div></section>
 
@@ -111,5 +111,5 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/panel-assets/lucide-icons.js?v=1"></script>
 <script src="/panel-assets/campaigns/campaigns.js"></script>
-<script src="/superadmin-assets/panel.js?v=6"></script>
+<script src="/superadmin-assets/panel.js?v=7"></script>
 </body></html>

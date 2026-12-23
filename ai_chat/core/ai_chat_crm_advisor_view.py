@@ -15,7 +15,7 @@ import time
 from ai_chat.core.ai_chat_crm_data import (
     AMENITY_FA, CRMDataError, CRMDataUnavailable, NOTE_KIND_FA, PROPERTY_TYPE_FA,
     TRANSACTION_FA, VISIT_STATUS_FA, _WS, _fa, _fa_from_map, _loads,
-    _measure_range, cc_area_names, cc_cards_map, cc_directory, cc_enrich_visits,
+    _measure_range, cc_area_names, cc_cards_map, cc_visit_cards, cc_directory, cc_enrich_visits,
     cc_short_code, cc_toman, cc_toman_range, cc_visit_schedules,
 )
 
@@ -363,7 +363,7 @@ class AdvisorView:
             return {**base, "items": scoped}
         try:
             directory = cc_directory(self.data, db, ids)
-            cards, _ = cc_cards_map(db)
+            cards = cc_visit_cards(db, scoped)
             notes = self._work_notes(subject)
             schedules = cc_visit_schedules(self.data)
             enriched = cc_enrich_visits(self.data, db, scoped, directory, cards, notes, {}, {}, schedules)

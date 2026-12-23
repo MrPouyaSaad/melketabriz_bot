@@ -565,8 +565,9 @@ class CRMData:
             c["liked"] = c["code"] in liked_codes
         return {"suggested": suggested, "seen": seen_cards, "liked": liked}
 
-    def _visits_for_customer(self, db, customer_id: str) -> list[dict]:
-        amap = self._visit_assignment_map(db)
+    def _visits_for_customer(self, db, customer_id: str, amap=None) -> list[dict]:
+        if amap is None:
+            amap = self._visit_assignment_map(db)
         out = []
         groups = {}
         has_groups = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
@@ -802,7 +803,7 @@ class CRMData:
                     continue
                 if not self._consented(db, cid):
                     continue
-                for v in self._visits_for_customer(db, cid):
+                for v in self._visits_for_customer(db, cid, amap):
                     if allowed_visits is not None and v["visit_id"] not in allowed_visits:
                         continue
                     v.setdefault("customer_id", cid)
@@ -1664,16 +1665,36 @@ def _cc_clean_note_body(body: str) -> tuple:
     return None, text
 
 
-def cc_cards_map(db) -> tuple:
+def cc_visit_cards(db, visits):
+    codes = {str(v.get("property_code") or "") for v in visits}
+    codes.update(str(p.get("code") or "") for v in visits
+                 for p in (v.get("properties") or []) if isinstance(p, dict))
+    codes.discard("")
+    return cc_cards_map(db, codes)[0]
+
+
+def cc_cards_map(db, codes=None) -> tuple:
     cards: dict = {}
-    if not _cc_has_table(db, "chat_property_cards"):
+    if (codes is not None and not codes) or not _cc_has_table(db, "chat_property_cards"):
         return cards, set()
+    # Rank narrow rows before reading the potentially large JSON payload.
+    # Preserve the last inserted card when timestamps tie, plus legacy
+    # rows whose code is only available in the JSON.
+    args = [_WS]
+    condition = ""
+    if codes is not None and len(codes) <= 900:
+        condition = f" AND (property_code IN ({_qmark(codes)}) OR property_code='')"
+        args.extend(codes)
     for r in db.execute(
-            "SELECT property_code, card_json FROM chat_property_cards "
-            "WHERE workspace=? ORDER BY sent_at", (_WS,)):
+            "WITH ranked AS (SELECT rowid AS rid, property_code, sent_at, "
+            "ROW_NUMBER() OVER (PARTITION BY property_code ORDER BY sent_at DESC, rowid DESC) AS pos "
+            "FROM chat_property_cards WHERE workspace=?" + condition + ") "
+            "SELECT c.property_code, c.card_json FROM ranked r "
+            "JOIN chat_property_cards c ON c.rowid=r.rid "
+            "WHERE r.pos=1 OR r.property_code='' ORDER BY r.sent_at, r.rid", args):
         card = _loads(r[1], {}) or {}
         code = str(r[0] or card.get("code") or "")
-        if not code:
+        if not code or (codes is not None and code not in codes):
             continue
         images = card.get("images") or []
         price = card.get("price")
@@ -1692,7 +1713,7 @@ def cc_cards_map(db) -> tuple:
             "floor_text": card.get("floor_text") or "",
         }
     liked = set()
-    if _cc_has_table(db, "chat_property_likes"):
+    if codes is None and _cc_has_table(db, "chat_property_likes"):
         for r in db.execute("SELECT DISTINCT property_code FROM chat_property_likes WHERE workspace=?", (_WS,)):
             liked.add(str(r[0]))
     return cards, liked

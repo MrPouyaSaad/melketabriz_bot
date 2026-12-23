@@ -21,7 +21,7 @@ from ai_chat.core.ai_chat_crm_advisor_view import (
 )
 from ai_chat.core.ai_chat_crm_data import (
     NOTE_KIND_FA, PROPERTY_TYPE_FA, VISIT_STATUS_FA, CRMDataUnavailable, _WS, _fa_from_map,
-    _loads, assignment_history, cc_advisor_arm_map, cc_all_notes, cc_area_names, cc_cards_map,
+    _loads, assignment_history, cc_advisor_arm_map, cc_all_notes, cc_area_names, cc_cards_map, cc_visit_cards,
     cc_directory, cc_enrich_visits, cc_toman, cc_visit_schedules,
     customer_assignments, select, subject_hash,
 )
@@ -353,7 +353,8 @@ class ManagerView:
         except CRMDataUnavailable:
             return base
         try:
-            directory, cards = self._directory(db, ids, cards=True)
+            directory, _ = self._directory(db, ids)
+            cards = cc_visit_cards(db, items)
             notes = cc_all_notes(self.data)
             schedules = cc_visit_schedules(self.data)
             arm_map = cc_advisor_arm_map(self.data)

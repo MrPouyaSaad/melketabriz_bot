@@ -7138,3 +7138,11 @@ dialog.story-build[open] {
 .story-options button {font:inherit; border:0; background:transparent; color:white; min-height:44px; cursor:pointer; border-radius:14px}
 .story-options button:first-of-type {background:#fff; color:#061b35; font-weight:800}
 .story-build:not(.story-options)::before {animation:none}}
+.story-options form {min-width:0;grid-template-columns:minmax(0,1fr)}
+.story-options .story-photos {margin:0;padding:0;border:0;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;max-height:28dvh;overflow-y:auto}
+.story-photos legend {font-size:14px;text-align:right;padding-bottom:8px}
+.story-options .story-photos label {position:relative;padding:0;overflow:hidden;aspect-ratio:1;border:2px solid transparent;border-radius:12px}
+.story-photos img {width:100%;height:100%;object-fit:cover}
+.story-photos input[type=radio] {appearance:auto;position:absolute;right:5px;bottom:5px;margin:0;width:18px;height:18px;accent-color:#e6c27f}
+.story-photos label:has(:checked) {border-color:#eed9aa}
+.story-photos label:focus-within {outline:2px solid white;outline-offset:-4px}

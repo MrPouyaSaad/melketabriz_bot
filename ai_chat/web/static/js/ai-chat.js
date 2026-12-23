@@ -3330,12 +3330,30 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     ctx.putImageData(frame, 0, 0);
   }
 
-  function storyOptions() {
+  function storyOptions(sources) {
     const dialog = el('dialog',undefined,'story-build story-options');
     dialog.setAttribute('aria-label','تنظیمات استوری');
     const form = el('form');
     form.method = 'dialog';
     form.append(el('strong','تنظیمات استوری'));
+    const gallery = el('fieldset', undefined, 'story-photos');
+    gallery.append(el('legend','انتخاب عکس استوری'));
+    sources.forEach((url,index)=>{
+      const tile = el('label');
+      const radio = el('input');
+      radio.type = 'radio';
+      radio.name = 'photo';
+      radio.value = String(index);
+      radio.checked = index === 0;
+      const image = el('img');
+      image.alt = 'عکس ' + faDigits(index+1);
+      image.loading = 'lazy';
+      image.src = url.startsWith(MEDIA_PROXY_PATH)
+        ? url.replace(/&w=[^&]*/g,'') + '&w=' + THUMB_IMAGE_WIDTH : url;
+      tile.append(radio,image);
+      gallery.append(tile);
+    });
+    form.append(gallery);
     function option(text) {
       const row = el('label');
       const input = el('input');
@@ -3358,7 +3376,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     return new Promise(resolve => {
       dialog.onclose = () => {
         dialog.remove();
-        resolve(dialog.returnValue === 'start' && {remove:remove.checked, enhance:enhance.checked});
+        resolve(dialog.returnValue === 'start' && {source:sources[form.elements.namedItem('photo').value], remove:remove.checked, enhance:enhance.checked});
       };
       dialog.showModal();
     });
@@ -3387,25 +3405,18 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     } finally { clearTimeout(timer); }
   }
 
-  async function storyArtwork(card, cardEl, progress, options) {
-    await progress('در حال دریافت عکس اصلی و مشخصات ملک…');
-    const details = await fetchPropertyDetails(card.code).catch(() => null);
-    const full = {...card};
-    for (const [key, value] of Object.entries(details || {})) {
-      if (value != null && value !== '' && (!Array.isArray(value) || value.length)) full[key] = value;
+  async function storyArtwork(full, progress, options) {
+    const url = options.source;
+    let photo;
+    if ((options.remove || options.enhance) && url.startsWith(MEDIA_PROXY_PATH)) {
+      await progress(options.remove ? 'در حال بررسی واترمارک و پردازش عکس…' : 'در حال تنظیم نور و وضوح تصویر…');
+      photo = await preparedPhoto(url, options).catch(()=>null);
     }
-    const sources = [...getCardImages(full).slice(0,2), getCardImages(card)[0], cardEl?.querySelector('img')?.src];
-    let photo, prepared = false;
-    for (const url of new Set(sources.filter(Boolean))) {
-      if ((options.remove || options.enhance) && url.startsWith(MEDIA_PROXY_PATH)) {
-        await progress(options.remove ? 'در حال بررسی واترمارک و پردازش عکس…' : 'در حال تنظیم نور و وضوح تصویر…');
-        photo = await preparedPhoto(url, options).catch(()=>null);
-        if (photo) { prepared = true; break; }
-      }
-      const src = url.startsWith(MEDIA_PROXY_PATH) ? url.replace(/&w=[^&]*/g, '') + '&w=story' : url;
-      try { photo = await storyImage(src); break; } catch { /* try the next original */ }
+    const prepared = Boolean(photo);
+    if (!photo) {
+      await progress('در حال دریافت عکس انتخاب‌شده…');
+      photo = await storyImage(url.startsWith(MEDIA_PROXY_PATH) ? url.replace(/&w=[^&]*/g, '') + '&w=story' : url);
     }
-    if (!photo) throw new Error('عکس ملک دریافت نشد.');
     await progress('در حال آماده‌سازی عکس…');
     const canvas = document.createElement('canvas');
     canvas.width = 1080; canvas.height = 1920;
@@ -3481,8 +3492,6 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       label(amount,540+(unitWidth+gap)/2,1322,74,900,width);
       label(unit,540-(width+gap)/2,1328,38,500,unitWidth);
     } else label(price,540,1322,66,900,920);
-    label('برای اطلاعات بیشتر روی لینک زیر کلیک کنید',540,1631,39,500,920);
-    ctx.strokeStyle=gold;ctx.lineWidth=4;ctx.stroke(new Path2D('M526 1676 L540 1689 L554 1676'));
     await progress('در حال آماده‌سازی تصویر برای دانلود…');
     const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if (!blob) throw new Error('خروجی تصویر آماده نشد.');
@@ -3505,11 +3514,27 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     loading.addEventListener('cancel',e=>e.preventDefault());
     try {
       if (!(await ensureStoryAuth())) return;
-      const options = await storyOptions();
-      if (!options) return;
       document.body.append(loading);
+      status.textContent = 'در حال دریافت عکس‌های آگهی…';
       loading.showModal();
-      const dataUrl = await storyArtwork(card,cardEl,async text=>{
+      const details = await fetchPropertyDetails(card.code).catch(() => null);
+      const full = {...card};
+      for (const [key, value] of Object.entries(details || {})) {
+        if (value != null && value !== '' && (!Array.isArray(value) || value.length)) full[key] = value;
+      }
+      const urls = [...(Array.isArray(full.images) ? full.images : []),
+        ...(Array.isArray(card.images) ? card.images : [])];
+      const sources = [...new Set(urls.filter(Boolean).map(url=>mediaUrl(url)))];
+      if (!sources.length) {
+        const fallback = full.image_url || card.image_url || cardEl?.querySelector('img')?.src;
+        if (!fallback) throw new Error('عکس آگهی موجود نیست');
+        sources.push(mediaUrl(fallback));
+      }
+      loading.close();
+      const options = await storyOptions(sources);
+      if (!options) return;
+      loading.showModal();
+      const dataUrl = await storyArtwork(full,async text=>{
         status.textContent=text;
         await storyYield();
       },options);

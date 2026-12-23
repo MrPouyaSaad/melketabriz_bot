@@ -2073,7 +2073,7 @@ def _prepare_story_photo(raw, remove, enhance):
     from PIL import Image
 
     with Image.open(io.BytesIO(raw)) as image:
-        if not (1000 <= image.height <= 1920 and abs(4 * image.width - 3 * image.height) <= 4):
+        if image.width * image.height > 16_000_000:
             return None
     worker = Path(__file__).resolve().parents[1] / "core/story_photo/worker.py"
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
@@ -2108,14 +2108,18 @@ async def story_photo(request: Request, src: str, remove: bool, enhance: bool):
     if not (remove or enhance):
         return Response(status_code=204, headers=private)
     original = await ai_chat_media(src, w="story")
-    if _story_photo_slot.locked():
-        return Response(status_code=503, headers=private)
-    async with _story_photo_slot:
+    try:
+        await asyncio.wait_for(_story_photo_slot.acquire(), timeout=6)
+    except asyncio.TimeoutError:
+        return Response(status_code=503, headers={**private, "Retry-After": "2"})
+    try:
         try:
             output = await run_in_threadpool(_prepare_story_photo, original.body, remove, enhance)
         except Exception:
             logger.exception("story photo unavailable")
             return Response(status_code=503, headers=private)
+    finally:
+        _story_photo_slot.release()
     if not output:
         return Response(status_code=204, headers=private)
     private["X-Story-Removed"] = str(output[0])

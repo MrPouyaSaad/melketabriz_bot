@@ -1,5 +1,7 @@
 """Isolated story worker. Requires numpy and opencv-python-headless."""
 import sys
+import io
+from PIL import Image, ImageOps
 from pathlib import Path
 import numpy as np
 import cv2 as cv
@@ -60,18 +62,31 @@ def finish(r,mask):
   out=out+(mean-out)*conf[:,:,None]
  return out
 def enhance(img):
- ycc=cv.cvtColor(img,cv.COLOR_BGR2YCrCb)
- y=ycc[:,:,0].astype('float32')
- yy=cv.bilateralFilter(y,5,12,2)
- local=cv.createCLAHE(clipLimit=1.6,tileGridSize=(8,8)).apply(yy.astype('uint8')).astype('float32')
- base=.66*y+.34*yy
- shade=np.clip(145-np.percentile(y,50),9,42)
- t=base/255
- lift=shade*(4*t*(1-t))*(1.15-.88*t)
- sharp=np.clip(yy-blur(yy,1.35),-13,13)
- final=base+lift+.22*(local-base)+.45*sharp
- ycc[:,:,0]=np.clip(final,0,255).astype('uint8')
- return cv.cvtColor(ycc,cv.COLOR_YCrCb2BGR)
+    # Work in luminance, with a soft shoulder to retain bright window detail.
+    ycc = cv.cvtColor(img, cv.COLOR_BGR2YCrCb)
+    y = ycc[:, :, 0]
+    median = np.median(y[::5, ::5])
+    strength = float(np.clip((175 - median) / 112, .12, .68))
+    t = np.arange(256, dtype=np.float32) / 255
+    curve = t + strength * t * (1 - t) * (1.55 - 1.15 * t)
+    toned = cv.LUT(y, np.rint(255 * curve).astype(np.uint8))
+    clean = cv.bilateralFilter(toned, 5, 14, 2)
+    base = cv.addWeighted(toned, .6, clean, .4, 0)
+    local = cv.createCLAHE(clipLimit=1.8, tileGridSize=(10, 10)).apply(base)
+    detail = cv.subtract(clean, blur(clean, 1.35), dtype=cv.CV_16S)
+    detail[np.abs(detail) < 3] = 0
+    np.clip(detail, -12, 12, out=detail)
+    # Limit haloing near the ends of the tonal range.
+    detail[(base < 15) | (base > 239)] = 0
+    lighting = cv.resize(base, (96, 96), interpolation=cv.INTER_AREA)
+    lighting = cv.resize(blur(lighting, 5), (base.shape[1], base.shape[0]))
+    contrast = cv.addWeighted(base, 1.12, lighting, -.12, 0)
+    result = cv.addWeighted(contrast, .72, local, .28, 0)
+    ycc[:, :, 0] = cv.addWeighted(result, 1, detail, .8, 0, dtype=cv.CV_8U)
+    for channel in (1, 2):
+        ycc[:,:,channel] = cv.LUT(ycc[:,:,channel], np.clip(128 + (np.arange(256)-128)*1.07,0,255).round().astype(np.uint8))
+    return cv.cvtColor(ycc, cv.COLOR_YCrCb2BGR)
+
 
 def restore_patch(img,root):
  w=img.shape[1]
@@ -87,7 +102,28 @@ def restore_patch(img,root):
   return -float((np.sum(dx*np.diff(g,axis=1))+np.sum(dy*np.diff(g,axis=0)))/(np.sum(dx*dx)+np.sum(dy*dy)))
  if not .68<score(y)<1.32:raise ValueError('Watermark mismatch; keep original')
  out=finish(predict(r,a,mask,net).round(),mask)
- if abs(score(gray(out)))>.14:raise ValueError('Residual; keep original')
+ # On textured photos the learned correction can suppress real edges.
+ # Blend with the analytical inverse of the translucent overlay, then
+ # recheck the residual using the same acceptance threshold.
+ residual=score(gray(out))
+ if residual>.14:
+  inverse=np.minimum(255,r*np.exp(a[:,:,None]))
+  inverse=np.where(mask[:,:,None]>0,inverse,r)
+  inv_score=score(gray(inverse))
+  if inv_score < residual:
+   amount=np.clip((residual-.075)/(residual-inv_score),0,1)
+   out=((1-amount)*out+amount*inverse).astype(np.float32)
+ # Strong scene edges can dominate the ordinary gradient score. Bound
+ # their influence and require independent evidence of the original mark.
+ def bounded_score(lum):
+  g=np.log(lum.clip(8))
+  gradients=[np.diff(a,axis=k) for k in (0,1)]
+  norm=sum((d*np.clip(d,-.4,.4)).sum() for d in gradients)
+  return -sum((d*np.clip(np.diff(g,axis=k),-.4,.4)).sum()
+              for k,d in enumerate(gradients))/norm
+ if abs(score(gray(out)))>.14:
+  if bounded_score(y)<.72 or abs(bounded_score(gray(out)))>.14:
+   raise ValueError('Residual; keep original')
  return out.clip(0,255).round().astype('uint8'), mask
 
 
@@ -100,9 +136,25 @@ def process(img, root):
 
     # Match the trained template in normalized coordinates. Only composite
     # the masked pixels back at source resolution, respecting pixel centers.
-    normalized = cv.resize(img, (810, 1080), interpolation=cv.INTER_AREA)
-    repaired, mask = restore_patch(normalized, root)
-    sx, sy = w / 810, h / 1080
+    # Search around the optical center without distorting non-portrait photos.
+    for scale in dict.fromkeys((max(w,h)/1080, min(w,h)/810)):
+        if scale < .5 or 410*scale > w or 160*scale > h:
+            continue
+        matrix = np.float32([[scale,0,(w-1)/2-404.5*scale],
+                             [0,scale,(h-1)/2-539.5*scale]])
+        if abs(4*w-3*h) <= 4 and h >= 1080:
+            normalized = cv.resize(img, (810,1080), interpolation=cv.INTER_AREA)
+        else:
+            normalized = cv.warpAffine(img, matrix, (810,1080),
+                                       flags=cv.INTER_LINEAR | cv.WARP_INVERSE_MAP)
+        try:
+            repaired, mask = restore_patch(normalized, root)
+            break
+        except ValueError:
+            continue
+    else:
+        raise ValueError("No matching watermark")
+    sx = sy = scale
     rx, ry = round(205 * sx), round(80 * sy)
     patch = result[h//2-ry:h//2+ry, w//2-rx:w//2+rx]
     transform = np.float32([[sx, 0, w/2-(w//2-rx)-204.5*sx-.5],
@@ -115,8 +167,16 @@ def process(img, root):
 
 
 if __name__ == "__main__":
-    photo = cv.imdecode(np.frombuffer(sys.stdin.buffer.read(), np.uint8), cv.IMREAD_COLOR)
-    if photo is None or not (1000 <= photo.shape[0] <= 1920 and abs(4*photo.shape[1]-3*photo.shape[0]) <= 4):
+    raw = sys.stdin.buffer.read()
+    with Image.open(io.BytesIO(raw)) as src:
+        if src.width * src.height > 16_000_000:
+            sys.exit(2)
+        if src.width * src.height > 4_200_000:
+            src.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+            photo = cv.cvtColor(np.asarray(ImageOps.exif_transpose(src).convert("RGB")), cv.COLOR_RGB2BGR)
+        else:
+            photo = cv.imdecode(np.frombuffer(raw, np.uint8), cv.IMREAD_COLOR)
+    if photo is None or photo.shape[0]*photo.shape[1] > 4200000:
         sys.exit(2)
     removed = False
     if sys.argv[1] == "1":

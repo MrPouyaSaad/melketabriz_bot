@@ -3386,12 +3386,15 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     const src = new URL(url, location.href).searchParams.get('src');
     const params = new URLSearchParams({src, remove:options.remove, enhance:options.enhance});
     const controller = new AbortController();
-    const timer = setTimeout(()=>controller.abort(), 22000);
+    const timer = setTimeout(()=>controller.abort(), 40000);
     try {
       const response = await fetch('/ai-chat/story/photo?' + params, {
         method:'POST', headers, signal:controller.signal, cache:'no-store'
       });
-      if (response.status !== 200 || !response.headers.get('content-type')?.startsWith('image/png')) return;
+      if (response.status === 204) return;
+      if (response.status !== 200 || !response.headers.get('content-type')?.startsWith('image/png')) {
+        throw new Error('story processing unavailable');
+      }
       const blob = await response.blob();
       const data = await new Promise((resolve,reject)=>{
         const reader = new FileReader();
@@ -3410,7 +3413,12 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     let photo;
     if ((options.remove || options.enhance) && url.startsWith(MEDIA_PROXY_PATH)) {
       await progress(options.remove ? 'در حال بررسی واترمارک و پردازش عکس…' : 'در حال تنظیم نور و وضوح تصویر…');
-      photo = await preparedPhoto(url, options).catch(()=>null);
+      try {
+        photo = await preparedPhoto(url, options);
+      } catch {
+        options.processingFailed = true;
+        await progress('پردازش سرور کامل نشد. در حال آماده‌سازی نسخهٔ جایگزین…');
+      }
     }
     const prepared = Boolean(photo);
     if (!photo) {
@@ -3560,6 +3568,11 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     title.id = 'story-preview-title';
     const subtitle = el('p', 'تصویر استوری را ذخیره کنید یا برای همین فایل لینک هوشمند بسازید.', 'story-preview-subtitle');
     if (options.remove && !options.removed) subtitle.textContent = 'حذف مطمئن واترمارک ممکن نشد. نسخهٔ بدون حذف را می‌بینید.';
+    if (options.processingFailed) {
+      subtitle.textContent = 'پردازش سرور کامل نشد. ' +
+        (options.remove ? 'حذف واترمارک انجام نشد. ' : '') +
+        (options.enhance ? 'نور تصویر در مرورگر تنظیم شد. ' : '') + 'دوباره تلاش کنید.';
+    }
     box.append(title, subtitle);
     const img = document.createElement('img');
     img.src = dataUrl;

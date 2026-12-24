@@ -5,9 +5,15 @@ const faNum=s=>String(s??'').replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
 const fa=n=>{ try{ const v=Number(n); if(!isFinite(v)) return '—'; return v.toLocaleString('fa-IR'); }catch(e){ return '—'; } };
 const fa1=n=>{ if(n===null||n===undefined||n===''||!isFinite(Number(n))) return '—'; const v=Number(n); return faNum(Number.isInteger(v)?String(v):v.toFixed(1)); };
 const pct=v=> (v===null||v===undefined||!isFinite(Number(v))) ? '—' : fa1(v)+'٪';
-function dtFa(ts){ if(!ts) return '—'; try{ let n=Number(ts); if(!isFinite(n)||n<=0) return '—'; if(n>1e12) n=n/1000; return new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(n*1000)); }catch(e){ return '—'; } }
-function dateFa(ts){ if(!ts) return '—'; try{ let n=Number(ts); if(n>1e12) n=n/1000; return new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium'}).format(new Date(n*1000)); }catch(e){ return '—'; } }
-function shortDate(ts){ if(!ts) return '—'; try{ let n=Number(ts); if(n>1e12) n=n/1000; return new Intl.DateTimeFormat('fa-IR',{month:'short',day:'numeric'}).format(new Date(n*1000)); }catch(e){ return '—'; } }
+/* PERF: Intl.DateTimeFormat construction is expensive and dtFa/dateFa/shortDate
+   are called dozens of times per render (often inside loops). Reuse one
+   formatter instance per option set — output is byte-for-byte identical. */
+const DTF_FULL=new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeStyle:'short'});
+const DTF_DATE=new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium'});
+const DTF_SHORT=new Intl.DateTimeFormat('fa-IR',{month:'short',day:'numeric'});
+function dtFa(ts){ if(!ts) return '—'; try{ let n=Number(ts); if(!isFinite(n)||n<=0) return '—'; if(n>1e12) n=n/1000; return DTF_FULL.format(new Date(n*1000)); }catch(e){ return '—'; } }
+function dateFa(ts){ if(!ts) return '—'; try{ let n=Number(ts); if(n>1e12) n=n/1000; return DTF_DATE.format(new Date(n*1000)); }catch(e){ return '—'; } }
+function shortDate(ts){ if(!ts) return '—'; try{ let n=Number(ts); if(n>1e12) n=n/1000; return DTF_SHORT.format(new Date(n*1000)); }catch(e){ return '—'; } }
 function toLocalInput(ts){ if(!ts) return ''; let n=Number(ts); if(!isFinite(n)||n<=0) return ''; if(n>1e12) n=n/1000; const d=new Date(n*1000); const p=x=>String(x).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes()); }
 function csrf(){ const m=document.cookie.match(/(?:^|;\s*)aiccrm_superadmin_csrf=([^;]+)/); return m?decodeURIComponent(m[1]):''; }
 
@@ -134,7 +140,7 @@ function trendChart(points){
   if(!points||!points.length) return emptyBlock('داده‌ای در بازه انتخابی ثبت نشده است');
   const W=680,H=230,P={l:42,r:14,t:14,b:34};
   const series=[
-    {key:'conversations',label:'مکالمات',color:'#3B82F6'},
+    {key:'conversations',label:'مکالمات',color:(getComputedStyle(document.documentElement).getPropertyValue('--accent')||'').trim()||'#3B82F6'},
     {key:'demands',label:'تقاضاها',color:'#F97316'},
     {key:'new_customers',label:'مشتریان جدید',color:'#10B981'}
   ];

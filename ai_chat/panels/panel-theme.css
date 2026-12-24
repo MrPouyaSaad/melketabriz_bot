@@ -1,0 +1,292 @@
+/* ==========================================================================
+   Advisor24 panels — shared NEON theme
+   One theme for manager / superadmin / advisor; only the primary accent
+   colour differs per panel. Loaded last in every panel shell so it can
+   refine the shared base styles (manager/advisor panel.css) and add the
+   neon glow layer on top of the existing design tokens.
+
+   Accent identity:
+     manager    → electric blue    #3B82F6
+     superadmin → neon violet      #8B5CF6
+     advisor    → neon cyan        #06B6D4
+   ========================================================================== */
+
+/* ---------- 1. per-panel accent palettes ---------- */
+html[data-panel="manager"]{
+  --accent:#3B82F6;--accent2:#2563EB;--accent-text:#93C5FD;
+  --accent-deep:#1D4ED8;--accent-bright:#60A5FA;--accent-rgb:59,130,246;
+}
+html[data-panel="superadmin"]{
+  --accent:#8B5CF6;--accent2:#7C3AED;--accent-text:#C4B5FD;
+  --accent-deep:#6D28D9;--accent-bright:#A78BFA;--accent-rgb:139,92,246;
+}
+html[data-panel="advisor"]{
+  --accent:#06B6D4;--accent2:#0891B2;--accent-text:#67E8F9;
+  --accent-deep:#0E7490;--accent-bright:#22D3EE;--accent-rgb:6,182,212;
+}
+html[data-panel="manager"][data-theme="light"]{--accent-text:#1D4ED8;--accent-bright:#2563EB;}
+html[data-panel="advisor"][data-theme="light"]{--accent-text:#0E7490;--accent-bright:#0891B2;}
+
+/* ---------- 2. derived tokens (dark defaults) ---------- */
+html[data-panel]{
+  --accent-soft:rgba(var(--accent-rgb),.14);
+  --accent-border:rgba(var(--accent-rgb),.46);
+  --g1:rgba(var(--accent-rgb),.07);
+  --g2:rgba(var(--accent-rgb),.14);
+  --g3:rgba(var(--accent-rgb),.28);
+  --g4:rgba(var(--accent-rgb),.50);
+  --g5:rgba(var(--accent-rgb),.80);
+  --neon-border:rgba(var(--accent-rgb),.22);
+  --card-shadow:0 0 0 1px var(--g1),0 18px 40px -32px rgba(0,0,0,.85),0 0 30px -20px var(--g4);
+  --card-shadow-hover:0 0 0 1px var(--g2),0 18px 42px -28px rgba(0,0,0,.85),0 0 34px -12px var(--g4);
+  --modal-shadow:0 30px 80px -20px rgba(0,0,0,.78),0 0 0 1px var(--g1),0 0 60px -24px var(--g5);
+}
+html[data-panel][data-theme="light"]{
+  --accent-soft:rgba(var(--accent-rgb),.10);
+  --accent-border:rgba(var(--accent-rgb),.42);
+  --g1:rgba(var(--accent-rgb),.04);
+  --g2:rgba(var(--accent-rgb),.08);
+  --g3:rgba(var(--accent-rgb),.14);
+  --g4:rgba(var(--accent-rgb),.22);
+  --g5:rgba(var(--accent-rgb),.38);
+  --neon-border:rgba(var(--accent-rgb),.18);
+  --card-shadow:0 0 0 1px var(--g1),0 14px 30px -26px rgba(15,23,42,.30),0 0 24px -22px var(--g4);
+  --card-shadow-hover:0 0 0 1px var(--g2),0 16px 34px -24px rgba(15,23,42,.34),0 0 26px -18px var(--g4);
+  --modal-shadow:0 26px 70px -22px rgba(15,23,42,.38),0 0 0 1px var(--g1),0 0 40px -28px var(--g4);
+}
+
+/* ---------- 3. ambient canvas ---------- */
+.main{
+  background:
+    radial-gradient(900px 420px at 92% -12%,var(--g2),transparent 66%),
+    radial-gradient(760px 420px at 4% 112%,var(--g1),transparent 66%),
+    var(--bg);
+}
+::selection{background:rgba(var(--accent-rgb),.38);color:var(--heading)}
+::-webkit-scrollbar-thumb{background:rgba(var(--accent-rgb),.34);border-radius:10px}
+::-webkit-scrollbar-thumb:hover{background:rgba(var(--accent-rgb),.55)}
+
+/* ---------- 4. sidebar / brand / navigation ---------- */
+.sidebar{
+  background:linear-gradient(180deg,rgba(var(--accent-rgb),.08),transparent 28%),var(--sidebar);
+  border-left-color:var(--neon-border);
+  box-shadow:0 0 0 1px var(--g1),0 0 46px -20px var(--g4);
+}
+.side-head{border-bottom-color:var(--neon-border)}
+.brand-icon{
+  box-shadow:0 0 0 1px var(--accent-border),0 0 18px var(--g4),0 0 44px -10px var(--g5);
+}
+.brand-name{text-shadow:0 0 18px var(--g3)}
+.side-sub{color:var(--dim)}
+.nav button{transition:background .16s ease,color .16s ease,box-shadow .16s ease}
+.nav button:hover{background:linear-gradient(90deg,var(--g1),transparent 85%);color:var(--heading)}
+.nav button.active{
+  background:linear-gradient(90deg,var(--g2),var(--g1) 55%,transparent);
+  color:var(--accent-text);
+  box-shadow:inset -3px 0 0 0 var(--accent),0 0 22px -8px var(--g4);
+  text-shadow:0 0 14px var(--g3);
+}
+.nav button.active iconify-icon{color:var(--accent-text);filter:drop-shadow(0 0 6px var(--g5))}
+.user-card{background:linear-gradient(180deg,var(--g1),var(--user-card-bg));border-color:var(--neon-border)}
+.user-card:hover{border-color:var(--accent-border);box-shadow:0 0 20px -10px var(--g4)}
+.avatar{
+  background:linear-gradient(135deg,rgba(var(--accent-rgb),.34),rgba(167,139,250,.26));
+  box-shadow:0 0 0 1px var(--accent-border),0 0 16px -4px var(--g4);
+}
+
+/* ---------- 5. topbar ---------- */
+.topbar{
+  border-bottom-color:var(--neon-border);
+  box-shadow:0 1px 0 0 var(--g2),0 14px 36px -28px var(--g5);
+}
+.crumb .cur{color:var(--accent-text)}
+.date-pill{border-color:var(--neon-border);box-shadow:inset 0 0 14px -10px var(--g4)}
+.date-pill iconify-icon{filter:drop-shadow(0 0 6px var(--g4))}
+.icon-btn{transition:background .15s,color .15s,box-shadow .15s}
+.icon-btn:hover{box-shadow:0 0 18px -8px var(--g4)}
+.bell-btn .notif-dot{box-shadow:0 0 0 2px var(--bg),0 0 10px rgba(239,68,68,.9)}
+
+/* ---------- 6. headings & hero ---------- */
+.page-head h1{
+  background:linear-gradient(90deg,var(--heading) 30%,var(--accent-text));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.section-title iconify-icon,.card h2 iconify-icon{filter:drop-shadow(0 0 8px var(--g4))}
+.section-count{box-shadow:0 0 16px -6px var(--g4);text-shadow:0 0 10px var(--g3)}
+.hero{
+  background:
+    radial-gradient(420px 180px at 88% 0%,var(--g3),transparent 72%),
+    linear-gradient(135deg,var(--g2),var(--g1) 55%,var(--hero-end));
+  border-color:var(--neon-border);
+  box-shadow:0 0 0 1px var(--g1),0 18px 40px -28px var(--g5),inset 0 1px 0 rgba(255,255,255,.06);
+}
+.hero-badge{border-color:var(--accent-border);box-shadow:0 0 16px -8px var(--g4)}
+.profile-hero{
+  background:
+    radial-gradient(320px 140px at 90% 0%,var(--g3),transparent 72%),
+    linear-gradient(135deg,var(--g2),var(--hero-end2));
+  border-color:var(--neon-border);
+  box-shadow:0 0 0 1px var(--g1),0 18px 40px -28px var(--g5);
+}
+
+/* ---------- 7. cards / tiles ---------- */
+.card,.item-card,.note-card,.report-big,.info-list,.cmp-stat,.cmp-table-wrap{
+  border-color:var(--neon-border);
+  box-shadow:var(--card-shadow);
+  transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease;
+}
+.item-card.priority{
+  border-color:var(--accent-border);
+  background:linear-gradient(180deg,var(--g2),var(--surface) 46%);
+  box-shadow:0 0 0 1px var(--g1),0 0 30px -16px var(--g4);
+}
+.item-card.priority-sale{border-color:rgba(59,130,246,.32);background:linear-gradient(180deg,rgba(59,130,246,.07),var(--surface) 46%)}
+.stat-tile:hover,.item-card:hover,.note-card:hover,.user-card:hover,.rec-card:hover,
+.cmp-stat:hover,.pick-item:hover,.health-dot:hover{
+  border-color:var(--accent-border);
+  box-shadow:var(--card-shadow-hover);
+}
+.stat-tile-ic,.stat-ic,.notif-icon,.alert-ic,.cmp-stat-ic{filter:drop-shadow(0 0 8px var(--g4))}
+.stat-tile-val,.stat-val,.report-big .v,.cmp-stat-val,.price-big{text-shadow:0 0 18px var(--g2)}
+.price-big,.price-text,.card-link{text-shadow:0 0 14px var(--g3)}
+.sub-block{
+  border-right-color:rgba(var(--accent-rgb),.6);
+  background:linear-gradient(90deg,var(--g1),transparent 80%);
+}
+.sub-title{color:var(--accent-text)}
+.notif-card.unread{border-color:var(--accent-border);background:linear-gradient(180deg,var(--g2),var(--surface) 60%)}
+.info-value.green,.result-box .result-text{text-shadow:0 0 14px rgba(16,185,129,.35)}
+
+/* ---------- 8. chips / pills / tabs ---------- */
+.chip.active,.pill.active,.cmp-tab.active,.cmp-cat-opt.active,.menu-item.active{
+  background:linear-gradient(135deg,var(--g2),var(--g1));
+  border-color:var(--accent-border);
+  color:var(--accent-text);
+  box-shadow:0 0 16px -6px var(--g4),inset 0 0 14px -10px var(--g5);
+  text-shadow:0 0 12px var(--g3);
+}
+.chip:hover,.pill:hover,.cmp-tab:hover{border-color:var(--accent-border);color:var(--accent-text)}
+.cmp-cat-opt.active{box-shadow:0 0 0 3px var(--g1),0 0 20px -8px var(--g4)}
+.cmp-ibtn{transition:border-color .15s,color .15s,background .15s,box-shadow .15s}
+.cmp-ibtn:hover{border-color:var(--accent-border);color:var(--accent-text);background:var(--accent-soft);box-shadow:0 0 14px -6px var(--g4)}
+.cmp-copy:hover{box-shadow:0 0 14px -6px var(--g4)}
+.cmp-menu-node:hover{border-color:var(--accent-border)}
+
+/* ---------- 9. buttons ---------- */
+.btn{transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+.btn:not(.ghost):not(.small):not(.danger):not(.link):not(.call){
+  background:linear-gradient(135deg,var(--accent2),var(--accent));
+  box-shadow:0 0 0 1px var(--g2),0 10px 26px -12px var(--g5),0 0 22px -10px var(--g4);
+}
+.btn:not(.ghost):not(.small):not(.danger):not(.link):not(.call):hover{
+  background:linear-gradient(135deg,var(--accent),var(--accent-bright));
+  box-shadow:0 0 0 1px var(--g3),0 12px 30px -10px var(--g5),0 0 30px -8px var(--g5);
+}
+.btn.ghost:hover,.btn.small:hover{border-color:var(--accent-border);color:var(--accent-text);box-shadow:0 0 16px -8px var(--g4)}
+.btn.danger:hover{box-shadow:0 0 16px -8px rgba(239,68,68,.6)}
+.btn.link{text-shadow:0 0 12px var(--g3)}
+
+/* ---------- 10. forms & focus ---------- */
+input:focus,select:focus,textarea:focus,.search input:focus,
+.cmp-toolbar input:focus,.cmp-toolbar select:focus,
+.cmp-field input:focus,.cmp-field select:focus,.cmp-field textarea:focus{
+  border-color:var(--accent);
+  box-shadow:0 0 0 3px var(--g2),0 0 22px -6px var(--g4);
+}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.jp-panel{box-shadow:var(--card-shadow)}
+.jp-day.today{border-color:var(--accent-border);color:var(--accent-text);box-shadow:0 0 12px -6px var(--g4)}
+.jp-day.sel{background:var(--accent2);border-color:var(--accent2);box-shadow:0 0 16px -6px var(--g5)}
+
+/* ---------- 11. progress, charts, timeline ---------- */
+.bar-fill:not(.green):not(.orange):not(.purple){
+  background:linear-gradient(90deg,var(--accent2),var(--accent-bright));
+  box-shadow:0 0 14px -2px var(--g5);
+}
+.bar-fill.green{box-shadow:0 0 14px -2px rgba(16,185,129,.75)}
+.bar-fill.orange{box-shadow:0 0 14px -2px rgba(249,115,22,.75)}
+.bar-fill.purple{box-shadow:0 0 14px -2px rgba(139,92,246,.75)}
+.bar-track{box-shadow:inset 0 0 8px rgba(0,0,0,.35)}
+.funnel-fill{
+  background:linear-gradient(90deg,rgba(var(--accent-rgb),.9),rgba(var(--accent-rgb),.5));
+  box-shadow:0 0 22px -6px var(--g5),inset 0 1px 0 rgba(255,255,255,.22);
+}
+.tl-item:before{background:var(--accent);box-shadow:0 0 10px var(--g5)}
+.conv-card:hover{border-color:var(--accent-border)}
+.conv-card.active{border-color:var(--accent);background:var(--g1);box-shadow:0 0 0 1px var(--g2),0 0 22px -10px var(--g4)}
+.rec-card.highlight{border-color:var(--accent-border);box-shadow:0 0 0 2px var(--g1),0 0 34px -14px var(--g4)}
+.uc-phone:hover{border-color:var(--accent-border);color:var(--accent-text);box-shadow:0 0 16px -8px var(--g4)}
+.uc-phone iconify-icon{color:var(--accent-bright)}
+.health-dot i{box-shadow:0 0 10px rgba(16,185,129,.9)}
+
+/* ---------- 12. bottom nav (mobile) ---------- */
+.bottom-nav{
+  border-top-color:var(--neon-border);
+  box-shadow:0 -14px 36px -26px var(--g5);
+}
+.bottom-nav button{position:relative}
+.bottom-nav button.active{
+  color:var(--accent-text);
+  background:radial-gradient(60% 90% at 50% 120%,var(--g3),transparent 75%);
+  text-shadow:0 0 12px var(--g3);
+}
+.bottom-nav button.active::before{
+  content:"";position:absolute;top:2px;left:24%;right:24%;height:2px;border-radius:99px;
+  background:var(--accent);box-shadow:0 0 10px 1px var(--g5);
+}
+.bottom-nav button.active iconify-icon{filter:drop-shadow(0 0 8px var(--g5))}
+
+/* ---------- 13. sheets / modals / toast ---------- */
+.sheet,.modal,.cmp-modal{border-color:var(--neon-border);box-shadow:var(--modal-shadow)}
+.sheet-head,.cmp-modal-head,.cmp-modal-foot,.modal-head{border-color:var(--neon-border)}
+.cmp-modal-close:hover{border-color:var(--accent-border);color:var(--accent-text);box-shadow:0 0 14px -6px var(--g4)}
+.toast{border-color:var(--accent-border);box-shadow:0 12px 34px -12px var(--g5),0 0 0 1px var(--g1)}
+
+/* ---------- 14. semantic icon helpers shared across panels ---------- */
+.ic-emerald{background:rgba(16,185,129,.12);color:var(--tone-green-text)}
+.ic-red{background:rgba(239,68,68,.12);color:var(--tone-red-text)}
+
+/* ---------- 15. light theme keeps the accent but drops heavy glow ---------- */
+html[data-theme="light"] .brand-name,
+html[data-theme="light"] .nav button.active,
+html[data-theme="light"] .chip.active,
+html[data-theme="light"] .pill.active,
+html[data-theme="light"] .cmp-tab.active,
+html[data-theme="light"] .cmp-cat-opt.active,
+html[data-theme="light"] .section-count,
+html[data-theme="light"] .stat-tile-val,
+html[data-theme="light"] .stat-val,
+html[data-theme="light"] .report-big .v,
+html[data-theme="light"] .cmp-stat-val,
+html[data-theme="light"] .price-big,
+html[data-theme="light"] .price-text,
+html[data-theme="light"] .card-link,
+html[data-theme="light"] .btn.link,
+html[data-theme="light"] .bottom-nav button.active{text-shadow:none}
+html[data-theme="light"] .nav button.active iconify-icon,
+html[data-theme="light"] .section-title iconify-icon,
+html[data-theme="light"] .card h2 iconify-icon,
+html[data-theme="light"] .stat-tile-ic,
+html[data-theme="light"] .stat-ic,
+html[data-theme="light"] .notif-icon,
+html[data-theme="light"] .alert-ic,
+html[data-theme="light"] .cmp-stat-ic,
+html[data-theme="light"] .date-pill iconify-icon,
+html[data-theme="light"] .bottom-nav button.active iconify-icon{filter:none}
+html[data-theme="light"] .page-head h1{background:linear-gradient(90deg,var(--heading) 45%,var(--accent-text))}
+html[data-theme="light"] .brand-icon,
+html[data-theme="light"] .avatar{box-shadow:0 0 0 1px var(--accent-border)}
+html[data-theme="light"] .btn:not(.ghost):not(.small):not(.danger):not(.link):not(.call){
+  box-shadow:0 8px 20px -12px var(--g5);
+}
+html[data-theme="light"] .btn:not(.ghost):not(.small):not(.danger):not(.link):not(.call):hover{
+  box-shadow:0 10px 24px -10px var(--g5);
+}
+html[data-theme="light"] .bar-fill:not(.green):not(.orange):not(.purple){box-shadow:none}
+html[data-theme="light"] .bottom-nav button.active::before{box-shadow:none}
+
+/* ---------- 16. reduced motion ---------- */
+@media(prefers-reduced-motion:reduce){
+  .btn,.card,.item-card,.note-card,.stat-tile,.chip,.pill,.nav button,.icon-btn{transition:none!important}
+}

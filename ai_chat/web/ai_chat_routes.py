@@ -321,10 +321,11 @@ async def campaign_list_public(request: Request):
         from core.db import engine as panel_engine
         service = CampaignService(panel_engine, env=os.environ)
         items = await run_in_threadpool(service.public_list)
+        categories = await run_in_threadpool(service.public_menu, items)
     except Exception:
         logger.exception("campaign list failed")
         raise HTTPException(503, "دریافت کمپین‌ها ممکن نشد.") from None
-    return JSONResponse({"ok": True, "items": items}, headers=HEADERS)
+    return JSONResponse({"ok": True, "items": items, "categories": categories}, headers=HEADERS)
 
 
 @router.get("/ai-chat/c/{short_id}/data")

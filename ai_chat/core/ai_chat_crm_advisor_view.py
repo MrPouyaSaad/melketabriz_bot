@@ -220,26 +220,19 @@ class AdvisorView:
             directory = cc_directory(self.data, db, ids)
             cards, _ = cc_cards_map(db)
             area_names = cc_area_names(self.data)
-            for cid in ids:
-                row = db.execute(
-                    "SELECT a.requirements,a.updated_at FROM chat_central_cases a "
-                    "JOIN chat_conversations c ON c.id=a.conversation_id "
-                    "WHERE c.workspace=? AND c.customer_id=? "
-                    "ORDER BY a.updated_at DESC LIMIT 1", (_WS, cid)).fetchone()
-                if row:
-                    latest_demand[cid] = requirements_text(_loads(row["requirements"], {}), area_names)
-                vrow = db.execute(
-                    "SELECT v.id,v.property_code,v.status,v.created_at FROM chat_central_visits v "
-                    "WHERE v.workspace=? AND v.customer_id=? "
-                    "ORDER BY v.created_at DESC LIMIT 1", (_WS, cid)).fetchone()
-                if vrow:
-                    latest_visit[cid] = {
-                        "visit_id": vrow["id"],
-                        "property": _property_view(cards, vrow["property_code"]),
-                        "status": vrow["status"],
-                        "status_fa": _fa_from_map(VISIT_STATUS_FA, vrow["status"], "در انتظار بررسی"),
-                        "created_at": vrow["created_at"],
-                    }
+            # PERF: two bulk queries instead of 2 queries per customer.
+            from ai_chat.core.ai_chat_crm_data import cc_latest_demand_visit
+            demand_raw, visit_rows = cc_latest_demand_visit(db, ids)
+            for cid, req_json in demand_raw.items():
+                latest_demand[cid] = requirements_text(_loads(req_json, {}), area_names)
+            for cid, vrow in visit_rows.items():
+                latest_visit[cid] = {
+                    "visit_id": vrow["id"],
+                    "property": _property_view(cards, vrow["property_code"]),
+                    "status": vrow["status"],
+                    "status_fa": _fa_from_map(VISIT_STATUS_FA, vrow["status"], "در انتظار بررسی"),
+                    "created_at": vrow["created_at"],
+                }
         finally:
             db.close()
         out = []

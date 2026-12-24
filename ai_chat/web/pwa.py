@@ -4,11 +4,12 @@ from hashlib import sha256
 from pathlib import Path
 import re
 
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 ROOT = Path(__file__).resolve().parents[1]
 PANELS = ROOT / "panels"
 WEB = ROOT / "web"
+PANEL_IMAGES = ROOT.parent / "assets" / "images" / "panels"
 NO_CACHE = {"Cache-Control": "no-store"}
 
 
@@ -28,6 +29,15 @@ def version(panel):
             files.extend(sorted(directory.glob("*.js")))
             files.extend(sorted(directory.glob("*.css")))
             files.extend(sorted(directory.glob("*.html")))
+        # Include PWA icon/logo images so replacing them bumps the release rev
+        # and forces browsers / installed PWAs to refresh their cached icons.
+        images_dir = PANEL_IMAGES / panel
+        if images_dir.is_dir():
+            files.extend(sorted(images_dir.rglob("*.png")))
+            files.extend(sorted(images_dir.rglob("*.webp")))
+        manifest = PANELS / panel / "manifest.webmanifest"
+        if manifest.is_file():
+            files.append(manifest)
     digest = sha256()
     for path in files:
         stat = path.stat()
@@ -42,11 +52,28 @@ def shell(panel, html=None, headers=None):
         html = template.read_text(encoding="utf-8")
     rev = version(panel)
     prefix = "/ai-chat" if chat else ""
-    html = re.sub(r'((?:src|href)="/(?:panel-assets|superadmin-assets|static)/[^"?]+\.(?:css|js))(?:\?[^"]*)?"',
+    # Version every panel asset (styles, scripts, icons, manifests, logos) so
+    # cached PWA icons/favicons refresh as soon as the logo files change.
+    exts = r"(?:css|js)" if chat else r"(?:css|js|png|webp|webmanifest)"
+    html = re.sub(r'((?:src|href)="/(?:panel-assets|superadmin-assets|static)/[^"?]+\.' + exts + r')(?:\?[^"]*)?"',
                   lambda m: m[1] + '?v=' + rev + '"', html)
     script = f'<script src="{prefix}/pwa.js?v={rev}" data-release="{rev}" data-app="{panel}"></script>'
     html = html.replace("</head>", script + "</head>", 1)
     return HTMLResponse(html, headers={**(headers or {}), **NO_CACHE})
+
+
+def manifest(panel):
+    """Serve a panel webmanifest with versioned icon URLs so installed PWAs
+    refresh their home-screen icon on logo changes."""
+    import json
+    data = json.loads((PANELS / panel / "manifest.webmanifest").read_text(encoding="utf-8"))
+    rev = version(panel)
+    for icon in data.get("icons", []):
+        src = icon.get("src", "")
+        if src.startswith("/panel-assets/"):
+            icon["src"] = src + ("&" if "?" in src else "?") + "v=" + rev
+    return Response(json.dumps(data, ensure_ascii=False),
+                    media_type="application/manifest+json", headers=NO_CACHE)
 
 
 def mount(app, panel):

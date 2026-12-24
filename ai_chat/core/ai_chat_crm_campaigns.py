@@ -28,6 +28,7 @@ from ai_chat.core.ai_chat_crm_data import (
     CRMDataError,
     campaign_entries,
     campaign_history,
+    campaign_submenus,
     campaigns,
     ensure_campaign_schema,
 )
@@ -47,6 +48,20 @@ _CONSTRUCT_LABELS = {"complex": "مجتمع", "personal": "شخصی‌ساز", "
 _DEED_LABELS = {"sixdong": "شش‌دانگ"}
 _TRADE_LABELS = {"خرید": "خرید", "رهن و اجاره": "رهن و اجاره"}
 _PTYPE_LABELS = {"آپارتمان": "آپارتمان", "خانه": "خانه ویلایی", "مغازه": "مغازه"}
+# Top-level campaign categories shown in the panels and in the user-facing menu.
+# The list is fixed; submenus under each category are managed by admins.
+CAMPAIGN_CATEGORIES: tuple[dict[str, str], ...] = (
+    {"value": "golden", "label": "فایل‌های طلایی"},
+    {"value": "apartment", "label": "آپارتمان"},
+    {"value": "house", "label": "خانه و حیاط"},
+    {"value": "shop", "label": "مغازه"},
+    {"value": "villa", "label": "ویلا"},
+)
+_CATEGORY_LABELS = {item["value"]: item["label"] for item in CAMPAIGN_CATEGORIES}
+_CATEGORY_ORDER = tuple(item["value"] for item in CAMPAIGN_CATEGORIES)
+_CATEGORY_BY_LABEL = {item["label"]: item["value"] for item in CAMPAIGN_CATEGORIES}
+_CATEGORY_PTYPE = {"apartment": "آپارتمان", "house": "خانه", "shop": "مغازه"}
+_SUBMENU_MAX_DEPTH = 2
 _STATUS_FA = {
     "draft": "پیش‌نویس",
     "active": "فعال",
@@ -102,6 +117,44 @@ def _dump(value) -> str:
 
 def _text(value, maximum: int = 1000) -> str:
     return str(value or "").strip()[:maximum]
+
+
+def normalize_category(value: Any, *, allow_empty: bool = False) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        if allow_empty:
+            return ""
+        raise CampaignError("دسته‌بندی کمپین را انتخاب کنید.")
+    if raw in _CATEGORY_LABELS:
+        return raw
+    if raw in _CATEGORY_BY_LABEL:
+        return _CATEGORY_BY_LABEL[raw]
+    raise CampaignError("دسته‌بندی کمپین معتبر نیست.")
+
+
+def infer_category(filters: Mapping[str, Any] | None, explicit: Any = "") -> str:
+    """Resolve a campaign category: explicit choice, else ptype, else golden."""
+    if str(explicit or "").strip():
+        return normalize_category(explicit)
+    ptype = str((filters or {}).get("ptype") or "").strip()
+    for key, value in _CATEGORY_PTYPE.items():
+        if ptype == value:
+            return key
+    return "golden"
+
+
+def _category_label(category: str) -> str:
+    return _CATEGORY_LABELS.get(category, _CATEGORY_LABELS["golden"])
+
+
+def _int_or_none(value: Any):
+    if value in (None, "", 0, "0"):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        raise CampaignError("منوی انتخاب‌شده معتبر نیست.") from None
+    return parsed if parsed > 0 else None
 
 
 def _number(value, *, integer: bool = False):
@@ -184,6 +237,7 @@ def filter_options(engine=None) -> dict[str, Any]:
         "deed_types": [{"value": value, "label": label} for value, label in _DEED_LABELS.items()],
         "construct_types": [{"value": value, "label": label} for value, label in _CONSTRUCT_LABELS.items()],
         "features": [{"value": value, "label": label} for value, label in _FEATURE_LABELS.items()],
+        "categories": [{"value": item["value"], "label": item["label"]} for item in CAMPAIGN_CATEGORIES],
         "areas": [{"value": aid, "label": name} for aid, name in area_map.items()],
         "region_groups": groups,
         "area_source_error": area_state.get("error") if not area_map else None,
@@ -598,6 +652,150 @@ class CampaignService:
         except Exception:
             pass
 
+    def _submenu_rows(self, *, include_inactive: bool = True) -> list[dict[str, Any]]:
+        stmt = select(campaign_submenus).order_by(
+            campaign_submenus.c.category, campaign_submenus.c.sort_order, campaign_submenus.c.id)
+        if not include_inactive:
+            stmt = stmt.where(campaign_submenus.c.is_active.is_(True))
+        with self.engine.begin() as conn:
+            rows = [dict(r) for r in conn.execute(stmt).mappings().all()]
+        counts: dict[int, int] = {}
+        try:
+            with self.engine.begin() as conn:
+                for (sid,) in conn.execute(select(campaigns.c.submenu_id).where(
+                        campaigns.c.deleted_at.is_(None), campaigns.c.submenu_id.is_not(None))).all():
+                    counts[int(sid)] = counts.get(int(sid), 0) + 1
+        except Exception:
+            counts = {}
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            category = str(row.get("category") or "")
+            if category not in _CATEGORY_LABELS:
+                continue
+            out.append({
+                "id": int(row["id"]),
+                "category": category,
+                "category_label": _category_label(category),
+                "parent_id": int(row["parent_id"]) if row.get("parent_id") else None,
+                "title": str(row.get("title") or ""),
+                "sort_order": int(row.get("sort_order") or 0),
+                "is_active": bool(row.get("is_active")),
+                "campaign_count": counts.get(int(row["id"]), 0),
+                "created_at": int(row.get("created_at") or 0),
+                "updated_at": int(row.get("updated_at") or 0),
+            })
+        return out
+
+    def _submenu_map(self) -> dict[int, dict[str, Any]]:
+        return {row["id"]: row for row in self._submenu_rows(include_inactive=True)}
+
+    def _submenu_by_id(self, submenu_id) -> dict[str, Any]:
+        sid = _int_or_none(submenu_id)
+        if not sid:
+            raise CampaignError("زیرمنو یافت نشد.", 404)
+        with self.engine.begin() as conn:
+            row = conn.execute(select(campaign_submenus).where(
+                campaign_submenus.c.id == sid)).mappings().first()
+        if not row:
+            raise CampaignError("زیرمنو یافت نشد.", 404)
+        return dict(row)
+
+    def _validate_submenu_for_campaign(self, category: str, submenu_id) -> int | None:
+        sid = _int_or_none(submenu_id)
+        if not sid:
+            return None
+        row = self._submenu_by_id(sid)
+        if str(row.get("category") or "") != category:
+            raise CampaignError("منوی انتخاب‌شده متعلق به این دسته‌بندی نیست.")
+        with self.engine.begin() as conn:
+            child = conn.execute(select(campaign_submenus.c.id).where(
+                campaign_submenus.c.parent_id == sid)).first()
+        if child:
+            raise CampaignError("این منو خودش زیرمنو دارد؛ کمپین را به زیرمنوی نهایی وصل کنید.")
+        return sid
+
+    def submenus(self) -> dict[str, Any]:
+        self.ensure()
+        return {"ok": True, "items": self._submenu_rows(include_inactive=True),
+                "categories": [{"value": item["value"], "label": item["label"]} for item in CAMPAIGN_CATEGORIES]}
+
+    def create_submenu(self, actor: Mapping[str, Any], data: dict[str, Any],
+                       now: int | None = None) -> dict[str, Any]:
+        self.ensure()
+        now = int(now or _now())
+        data = data if isinstance(data, dict) else {}
+        category = normalize_category(data.get("category"))
+        title = _text(data.get("title"), 200)
+        if len(title) < 2:
+            raise CampaignError("عنوان منو را وارد کنید (حداقل ۲ نویسه).")
+        parent_id = _int_or_none(data.get("parent_id"))
+        if parent_id:
+            parent = self._submenu_by_id(parent_id)
+            if str(parent.get("category") or "") != category:
+                raise CampaignError("منوی والد متعلق به این دسته‌بندی نیست.")
+            if parent.get("parent_id"):
+                raise CampaignError("فقط دو سطح منو پشتیبانی می‌شود؛ منوی سطح دوم نمی‌تواند فرزند داشته باشد.")
+        raw_order = data.get("sort_order")
+        if raw_order in (None, ""):
+            siblings = [r for r in self._submenu_rows()
+                        if r["category"] == category and r["parent_id"] == parent_id]
+            sort_order = (max(r["sort_order"] for r in siblings) + 1) if siblings else 1
+        else:
+            try:
+                sort_order = int(raw_order)
+            except (TypeError, ValueError):
+                raise CampaignError("ترتیب نمایش باید عدد باشد.") from None
+        is_active = bool(data.get("is_active", True))
+        _actor_fields(actor)
+        with self.engine.begin() as conn:
+            result = conn.execute(campaign_submenus.insert().values(
+                category=category, parent_id=parent_id, title=title,
+                sort_order=sort_order, is_active=is_active, created_at=now, updated_at=now))
+            new_id = int(result.inserted_primary_key[0])
+        item = next((r for r in self._submenu_rows(include_inactive=True) if r["id"] == new_id), None)
+        return {"ok": True, "item": item}
+
+    def update_submenu(self, actor: Mapping[str, Any], submenu_id, data: dict[str, Any],
+                       now: int | None = None) -> dict[str, Any]:
+        self.ensure()
+        now = int(now or _now())
+        data = data if isinstance(data, dict) else {}
+        row = self._submenu_by_id(submenu_id)
+        values: dict[str, Any] = {"updated_at": now}
+        if "title" in data:
+            title = _text(data.get("title"), 200)
+            if len(title) < 2:
+                raise CampaignError("عنوان منو را وارد کنید (حداقل ۲ نویسه).")
+            values["title"] = title
+        if "sort_order" in data:
+            try:
+                values["sort_order"] = int(data.get("sort_order") or 0)
+            except (TypeError, ValueError):
+                raise CampaignError("ترتیب نمایش باید عدد باشد.") from None
+        if "is_active" in data:
+            values["is_active"] = bool(data.get("is_active"))
+        _actor_fields(actor)
+        with self.engine.begin() as conn:
+            conn.execute(update(campaign_submenus).where(
+                campaign_submenus.c.id == int(row["id"])).values(**values))
+        item = next((r for r in self._submenu_rows(include_inactive=True) if r["id"] == int(row["id"])), None)
+        return {"ok": True, "item": item}
+
+    def delete_submenu(self, actor: Mapping[str, Any], submenu_id, now: int | None = None) -> dict[str, Any]:
+        self.ensure()
+        now = int(now or _now())
+        row = self._submenu_by_id(submenu_id)
+        sid = int(row["id"])
+        with self.engine.begin() as conn:
+            child = conn.execute(select(campaign_submenus.c.id).where(
+                campaign_submenus.c.parent_id == sid)).first()
+            if child:
+                raise CampaignError("ابتدا زیرمنوهای این منو را حذف کنید.")
+            detached = conn.execute(update(campaigns).where(
+                campaigns.c.submenu_id == sid).values(submenu_id=None, updated_at=now)).rowcount or 0
+            conn.execute(campaign_submenus.delete().where(campaign_submenus.c.id == sid))
+        return {"ok": True, "deleted": True, "id": sid, "detached": int(detached)}
+
     def _row_by_id(self, campaign_id) -> dict[str, Any]:
         try:
             cid = int(campaign_id)
@@ -632,17 +830,41 @@ class CampaignService:
             return "inactive"
         return "active"
 
-    def _present(self, row: Mapping[str, Any]) -> dict[str, Any]:
+    def _present(self, row: Mapping[str, Any], submenu_map: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
         status_key = self._status_key(row)
         filters = _loads(row.get("filters_json"), {"mode": "filters"})
         labels = _loads(row.get("filter_labels_json"), [])
         if not isinstance(labels, list):
             labels = []
+        stored_category = str(row.get("category") or "").strip()
+        category = stored_category if stored_category in _CATEGORY_LABELS else infer_category(filters)
+        submenu_id = _int_or_none(row.get("submenu_id"))
+        submenu_title = ""
+        submenu_path: list[str] = []
+        submenu_active = False
+        if submenu_id:
+            if submenu_map is None:
+                try:
+                    submenu_map = self._submenu_map()
+                except Exception:
+                    submenu_map = {}
+            node = (submenu_map or {}).get(submenu_id)
+            if node:
+                parent = (submenu_map or {}).get(node.get("parent_id")) if node.get("parent_id") else None
+                submenu_path = ([str(parent["title"])] if parent else []) + [str(node["title"])]
+                submenu_title = str(node["title"])
+                submenu_active = bool(node.get("is_active"))
         public_link = campaign_link(str(row.get("short_id") or ""), self.env) if not row.get("deleted_at") else ""
         return {
             "id": int(row["id"]),
             "title": str(row.get("title") or "کمپین بدون نام"),
             "description": str(row.get("description") or ""),
+            "category": category,
+            "category_label": _category_label(category),
+            "submenu_id": submenu_id,
+            "submenu_title": submenu_title,
+            "submenu_path": submenu_path,
+            "submenu_active": submenu_active,
             "filters": filters,
             "filter_labels": labels,
             "builder": str(row.get("created_by_name") or row.get("created_by") or "—"),
@@ -670,7 +892,8 @@ class CampaignService:
             "deleted_at": int(row["deleted_at"]) if row.get("deleted_at") else None,
         }
 
-    def list(self, *, include_deleted: bool = False, creator: str = "") -> dict[str, Any]:
+    def list(self, *, include_deleted: bool = False, creator: str = "",
+             category: str = "") -> dict[str, Any]:
         self.ensure()
         stmt = select(campaigns).order_by(campaigns.c.created_at.desc(), campaigns.c.id.desc())
         if not include_deleted:
@@ -679,7 +902,14 @@ class CampaignService:
             rows = [dict(r) for r in conn.execute(stmt).mappings().all()]
         if creator:
             rows = [r for r in rows if str(r.get("created_by_name") or r.get("created_by") or "") == creator]
-        items = [self._present(r) for r in rows]
+        submenu_map = self._submenu_map()
+        items = [self._present(r, submenu_map) for r in rows]
+        category_filter = ""
+        if str(category or "").strip() and str(category).strip() in _CATEGORY_LABELS:
+            category_filter = str(category).strip()
+        if category_filter:
+            items = [x for x in items if x["category"] == category_filter]
+        by_category = {key: sum(1 for x in items if x["category"] == key) for key in _CATEGORY_ORDER}
         summary = {
             "total": len(items),
             "active": sum(1 for x in items if x["status"] == "active"),
@@ -689,6 +919,9 @@ class CampaignService:
             "files": sum(x["cache_count"] for x in items),
             "entries": sum(x["entry_count"] for x in items),
             "chat_entries": sum(x["chat_entry_count"] for x in items),
+            "by_category": by_category,
+            "categories": [{"value": item["value"], "label": item["label"],
+                            "count": by_category.get(item["value"], 0)} for item in CAMPAIGN_CATEGORIES],
         }
         creators: dict[str, dict[str, Any]] = {}
         for item in items:
@@ -734,7 +967,7 @@ class CampaignService:
     def detail(self, campaign_id, *, include_rows: bool = True) -> dict[str, Any]:
         self.ensure()
         row = self._row_by_id(campaign_id)
-        item = self._present(row)
+        item = self._present(row, self._submenu_map())
         if include_rows:
             rows: list[dict[str, Any]] = []
             try:
@@ -752,7 +985,9 @@ class CampaignService:
 
     def options(self) -> dict[str, Any]:
         self.ensure()
-        return filter_options(self.engine)
+        options = filter_options(self.engine)
+        options["submenus"] = self._submenu_rows(include_inactive=True)
+        return options
 
     def preview_count(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.ensure()
@@ -803,6 +1038,8 @@ class CampaignService:
         filters, labels = validate_filters(self.engine, payload)
         if not draft and not _has_any_filter(filters):
             raise CampaignError("حداقل یک فیلتر انتخاب کنید تا کمپین قابل دریافت باشد.")
+        category = infer_category(filters, data.get("category"))
+        submenu_id = self._validate_submenu_for_campaign(category, data.get("submenu_id"))
         subject, username, display_name = _actor_fields(actor)
         short_id = ""
         for _ in range(8):
@@ -823,6 +1060,7 @@ class CampaignService:
                     slug=slug, title=title, code=single_code, created_by=username,
                     created_at=now, short_id=short_id, description=description,
                     filters_json=_dump(filters), filter_labels_json=_dump(labels),
+                    category=category, submenu_id=submenu_id,
                     environment=str(self.env.get("BOT_ENVIRONMENT") or "production")[:20],
                     status=status, is_active=not draft,
                     created_by_subject=subject, created_by_name=display_name,
@@ -832,7 +1070,9 @@ class CampaignService:
                 ))
                 campaign_id = int(result.inserted_primary_key[0])
                 self._history_add(conn, campaign_id, "created", display_name, subject,
-                                  "کمپین به‌صورت پیش‌نویس ذخیره شد" if draft else "کمپین ایجاد شد", now)
+                                  ("کمپین به‌صورت پیش‌نویس در دسته «" + _category_label(category) + "» ذخیره شد")
+                                  if draft else
+                                  ("کمپین در دسته «" + _category_label(category) + "» ایجاد شد"), now)
         except IntegrityError:
             raise CampaignError("ثبت کمپین با تداخل انجام نشد؛ دوباره تلاش کنید.", 503) from None
         refresh = None
@@ -864,9 +1104,27 @@ class CampaignService:
         is_draft = str(row.get("status") or "draft") == "draft"
         if not is_draft and not _has_any_filter(new_filters):
             raise CampaignError("حداقل یک فیلتر انتخاب کنید تا کمپین قابل دریافت باشد.")
+        old_category = (str(row.get("category") or "").strip()
+                        if str(row.get("category") or "").strip() in _CATEGORY_LABELS
+                        else infer_category(old_filters))
+        new_category = old_category
+        if "category" in data and str(data.get("category") or "").strip():
+            new_category = normalize_category(data.get("category"))
+        old_submenu_id = _int_or_none(row.get("submenu_id"))
+        if "submenu_id" in data:
+            new_submenu_id = self._validate_submenu_for_campaign(new_category, data.get("submenu_id"))
+        elif old_submenu_id:
+            try:
+                new_submenu_id = self._validate_submenu_for_campaign(new_category, old_submenu_id)
+            except CampaignError:
+                new_submenu_id = None
+        else:
+            new_submenu_id = None
+        placement_changed = (new_category != old_category) or (new_submenu_id != old_submenu_id)
         subject, username, display_name = _actor_fields(actor)
         values: dict[str, Any] = {
             "title": title, "description": description,
+            "category": new_category, "submenu_id": new_submenu_id,
             "updated_by": display_name, "updated_at": now,
         }
         if filters_changed:
@@ -879,8 +1137,13 @@ class CampaignService:
             conn.execute(update(campaigns).where(and_(
                 campaigns.c.id == int(row["id"]), campaigns.c.deleted_at.is_(None))).values(**values))
             action = "filters_updated" if filters_changed else "edited"
-            self._history_add(conn, int(row["id"]), action, display_name, subject,
-                              "فیلترها تغییر کرد و دریافت فایل‌ها آغاز می‌شود" if filters_changed else "اطلاعات کمپین ویرایش شد", now)
+            if filters_changed:
+                detail_text = "فیلترها تغییر کرد و دریافت فایل‌ها آغاز می‌شود"
+            elif placement_changed:
+                detail_text = "دسته‌بندی یا منوی کمپین تغییر کرد (دسته «" + _category_label(new_category) + "»)"
+            else:
+                detail_text = "اطلاعات کمپین ویرایش شد"
+            self._history_add(conn, int(row["id"]), action, display_name, subject, detail_text, now)
         refresh = None
         if filters_changed and not is_draft and row.get("is_active"):
             refresh = self.start_refresh(int(row["id"]), actor=actor, now=now)
@@ -1095,12 +1358,17 @@ class CampaignService:
         labels = _loads(row.get("filter_labels_json"), [])
         if not isinstance(labels, list):
             labels = []
+        category = str(row.get("category") or "").strip()
+        if category not in _CATEGORY_LABELS:
+            category = infer_category(filters)
 
         return {
             "ok": True,
             "state": "active",
             "title": str(row.get("title") or "کمپین املاک"),
             "description": str(row.get("description") or ""),
+            "category": category,
+            "category_label": _category_label(category),
             "filter_labels": [str(x) for x in labels],
             "cache_state": cache_state,
             "count": len(rows),
@@ -1129,6 +1397,7 @@ class CampaignService:
         out = []
         area_map: dict[str, str] = {}
         area_map_loaded = False
+        submenu_map = self._submenu_map()
         for row in rows:
             status = str(row.get("status") or "").strip().lower()
             if status in ("draft", "inactive"):
@@ -1180,10 +1449,26 @@ class CampaignService:
             if count <= 0:
                 continue
             highlights = _campaign_highlights(filters, area_map)
+            category = str(row.get("category") or "").strip()
+            if category not in _CATEGORY_LABELS:
+                category = infer_category(filters)
+            submenu_id = _int_or_none(row.get("submenu_id"))
+            submenu_title = ""
+            submenu_path: list[str] = []
+            if submenu_id and submenu_id in submenu_map:
+                node = submenu_map[submenu_id]
+                parent = submenu_map.get(node.get("parent_id")) if node.get("parent_id") else None
+                submenu_path = ([str(parent["title"])] if parent else []) + [str(node["title"])]
+                submenu_title = str(node["title"])
             out.append({
                 "short_id": short_id,
                 "title": str(row.get("title") or "کمپین املاک"),
                 "description": str(row.get("description") or ""),
+                "category": category,
+                "category_label": _category_label(category),
+                "submenu_id": submenu_id,
+                "submenu_title": submenu_title,
+                "submenu_path": submenu_path,
                 "count": count,
                 "status": status or "active",
                 "status_label": ("فعال" if status in ("", "active", "published", "running")
@@ -1195,6 +1480,73 @@ class CampaignService:
                 "public_url": campaign_link(short_id, self.env),
             })
         return out
+
+    def public_menu(self, items: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        """Two-level dropdown menu tree for users; empty campaigns/submenus are hidden."""
+        if items is None:
+            items = self.public_list()
+        try:
+            self.ensure()
+            submenus = self._submenu_rows(include_inactive=True)
+        except Exception:
+            submenus = []
+        by_category: dict[str, list[dict[str, Any]]] = {}
+        for item in items or []:
+            by_category.setdefault(str(item.get("category") or "golden"), []).append(item)
+        menu: list[dict[str, Any]] = []
+        for category in _CATEGORY_ORDER:
+            cat_items = by_category.get(category) or []
+            cat_submenus = [s for s in submenus if s["category"] == category]
+            active_ids = {s["id"] for s in cat_submenus if s["is_active"]}
+            known_parents = {s["id"] for s in cat_submenus if not s["parent_id"]}
+            parents = [s for s in cat_submenus if not s["parent_id"] or s["parent_id"] not in known_parents]
+            children_by_parent: dict[int, list[dict[str, Any]]] = {}
+            for s in cat_submenus:
+                if s["parent_id"]:
+                    children_by_parent.setdefault(s["parent_id"], []).append(s)
+            direct: list[dict[str, Any]] = []
+            attached: dict[int, list[dict[str, Any]]] = {}
+            for item in cat_items:
+                sid = _int_or_none(item.get("submenu_id"))
+                if sid and sid in active_ids:
+                    attached.setdefault(sid, []).append(item)
+                else:
+                    # Campaigns without an active submenu stay visible directly under their category.
+                    direct.append(item)
+            submenu_nodes: list[dict[str, Any]] = []
+            for parent in parents:
+                if not parent["is_active"]:
+                    continue
+                own = attached.get(parent["id"], [])
+                child_nodes: list[dict[str, Any]] = []
+                for child in children_by_parent.get(parent["id"], []):
+                    if not child["is_active"]:
+                        continue
+                    child_items = attached.get(child["id"], [])
+                    if not child_items:
+                        continue
+                    child_nodes.append({
+                        "id": child["id"], "title": child["title"], "count": len(child_items),
+                        "campaigns": child_items, "children": [],
+                    })
+                if not own and not child_nodes:
+                    continue
+                submenu_nodes.append({
+                    "id": parent["id"], "title": parent["title"],
+                    "count": len(own) + sum(node["count"] for node in child_nodes),
+                    "campaigns": own, "children": child_nodes,
+                })
+            total_count = len(direct) + sum(node["count"] for node in submenu_nodes)
+            if total_count <= 0:
+                continue
+            menu.append({
+                "value": category,
+                "label": _category_label(category),
+                "count": total_count,
+                "campaigns": direct,
+                "submenus": submenu_nodes,
+            })
+        return menu
 
     def record_event(self, short_id: str, event_type: str, *, visitor_token: str = "",
                      session_token: str = "") -> bool:

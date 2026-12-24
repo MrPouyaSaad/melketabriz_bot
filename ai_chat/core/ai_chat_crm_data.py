@@ -28,6 +28,8 @@ honest empty states instead of failing. No fake data is ever returned.
 """
 from __future__ import annotations
 
+import bisect
+import functools
 import hashlib
 import json
 import math
@@ -81,6 +83,8 @@ campaigns = Table(
     Column("description", Text, nullable=False, server_default=""),
     Column("filters_json", Text, nullable=False, server_default="{}"),
     Column("filter_labels_json", Text, nullable=False, server_default="[]"),
+    Column("category", String(40), nullable=False, server_default="", index=True),
+    Column("submenu_id", Integer, nullable=True, index=True),
     Column("environment", String(20), nullable=False, server_default="production"),
     Column("status", String(24), nullable=False, server_default="draft"),
     Column("is_active", Boolean, nullable=False, server_default="1"),
@@ -123,6 +127,17 @@ campaign_entries = Table(
     Column("dedupe_key", String(128), nullable=False, unique=True),
     Column("created_at", Integer, nullable=False),
 )
+campaign_submenus = Table(
+    "ai_chat_crm_campaign_submenus", _metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("category", String(40), nullable=False, default="", index=True),
+    Column("parent_id", Integer, nullable=True, index=True),
+    Column("title", String(200), nullable=False, default=""),
+    Column("sort_order", Integer, nullable=False, server_default="0"),
+    Column("is_active", Boolean, nullable=False, server_default="1"),
+    Column("created_at", Integer, nullable=False, server_default="0"),
+    Column("updated_at", Integer, nullable=False, server_default="0"),
+)
 assignment_history = Table(
     "ai_chat_crm_assignment_history", _metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
@@ -134,7 +149,7 @@ assignment_history = Table(
     Column("action", String(24), nullable=False, default="assign"),
     Column("created_at", Integer, nullable=False),
 )
-TABLES = (owner_links, customer_assignments, shares, campaigns, campaign_history, campaign_entries, assignment_history)
+TABLES = (owner_links, customer_assignments, shares, campaigns, campaign_submenus, campaign_history, campaign_entries, assignment_history)
 
 OUTCOME_KINDS = ("call", "visit", "negotiation", "deal")
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{2,63}$")
@@ -194,6 +209,15 @@ def _qmark(ids: list[str]) -> str:
 
 
 _schema_lock = threading.Lock()
+# PERF: cache the sqlite_master required-table probe per (path, mtime, size).
+# Every CRMData read opens a fresh read-only connection; re-probing sqlite_master
+# on each of those connections dominated short reads with real data. Keying on
+# mtime_ns + size keeps correctness when the DB file is recreated/migrated.
+_CONNECT_PROBE_CACHE: dict = {}
+_CONNECT_PROBE_LOCK = threading.Lock()
+_REQUIRED_TABLES = {"chat_customers", "chat_conversations", "chat_central_cases",
+                    "chat_central_suggestions", "chat_central_visits"}
+_IN_CHUNK = 850  # safe bound for SQLite IN(...) parameter lists
 
 
 def ensure_campaign_schema(engine) -> None:
@@ -293,16 +317,31 @@ class CRMData:
 
     def _connect(self) -> sqlite3.Connection:
         path = self.db_path()
-        if not os.path.isfile(path):
-            raise CRMDataUnavailable("ai_chat_db_missing")
+        try:
+            st = os.stat(path)
+        except OSError:
+            raise CRMDataUnavailable("ai_chat_db_missing") from None
+        # PERF: avoid the full sqlite_master scan on every connection; the
+        # read-only AI Chat store's required tables are keyed by file identity.
+        probe_key = (path, st.st_mtime_ns, st.st_size)
+        with _CONNECT_PROBE_LOCK:
+            ok = _CONNECT_PROBE_CACHE.get(probe_key)
+            if len(_CONNECT_PROBE_CACHE) > 64:
+                _CONNECT_PROBE_CACHE.clear()
+        if ok is None:
+            db = sqlite3.connect("file:%s?mode=ro" % path.replace("\\", "/"), uri=True, timeout=5)
+            try:
+                db.row_factory = sqlite3.Row
+                names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                ok = _REQUIRED_TABLES <= names
+            finally:
+                db.close()
+            with _CONNECT_PROBE_LOCK:
+                _CONNECT_PROBE_CACHE[probe_key] = ok
+        if not ok:
+            raise CRMDataUnavailable("ai_chat_tables_missing")
         db = sqlite3.connect("file:%s?mode=ro" % path.replace("\\", "/"), uri=True, timeout=5)
         db.row_factory = sqlite3.Row
-        names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        required = {"chat_customers", "chat_conversations", "chat_central_cases",
-                    "chat_central_suggestions", "chat_central_visits"}
-        if not required <= names:
-            db.close()
-            raise CRMDataUnavailable("ai_chat_tables_missing")
         return db
 
     def available(self) -> bool:
@@ -326,11 +365,23 @@ class CRMData:
         if self.engine is None or not customer_ids:
             return {}
         self.ensure_schema()
+        wanted = {str(c) for c in customer_ids}
         out = {}
+        # PERF: for small scopes, filter in SQL rather than reading the whole
+        # assignments table; for large scopes a single full scan is cheapest.
+        chunks = ([list(wanted)[i:i + _IN_CHUNK] for i in range(0, len(wanted), _IN_CHUNK)]
+                  if len(wanted) <= 64 else None)
         with self.engine.begin() as conn:
-            rows = conn.execute(select(customer_assignments)).mappings().all()
+            if chunks is None:
+                rows = conn.execute(select(customer_assignments)).mappings().all()
+            else:
+                rows = []
+                for chunk in chunks:
+                    rows.extend(conn.execute(
+                        select(customer_assignments)
+                        .where(customer_assignments.c.customer_id.in_(chunk))).mappings().all())
         for r in rows:
-            if r["customer_id"] in customer_ids:
+            if str(r["customer_id"]) in wanted:
                 out.setdefault(r["customer_id"], {
                     "advisor_username": r["advisor_username"],
                     "assigned_by": r["assigned_by"],
@@ -384,6 +435,28 @@ class CRMData:
             "SELECT 1 FROM chat_consents WHERE workspace=? AND customer_id=? "
             "AND purpose='advisor_share' AND notice_version='melketabriz-visit-v1' "
             "AND withdrawn_at IS NULL", (_WS, customer_id)).fetchone() is not None
+
+    @staticmethod
+    def _consented_set(db, customer_ids) -> set:
+        """PERF: bulk replacement for N per-customer `_consented` queries.
+
+        Same predicate as `_consented`, evaluated in chunked IN(...) queries so
+        dashboards with thousands of customers issue a handful of queries
+        instead of one per customer.
+        """
+        ids = list(dict.fromkeys(str(c) for c in customer_ids if c is not None))
+        if not ids:
+            return set()
+        out: set = set()
+        for i in range(0, len(ids), _IN_CHUNK):
+            chunk = ids[i:i + _IN_CHUNK]
+            ph = _qmark(chunk)
+            for r in db.execute(
+                    f"SELECT DISTINCT customer_id FROM chat_consents WHERE workspace=? "
+                    f"AND purpose='advisor_share' AND notice_version='melketabriz-visit-v1' "
+                    f"AND withdrawn_at IS NULL AND customer_id IN ({ph})", (_WS, *chunk)):
+                out.add(str(r[0]))
+        return out
 
     # -- summary builders ------------------------------------------------
     def _customer_rows(self, db, customer_ids: list[str], assignment_map: dict) -> list[dict]:
@@ -442,7 +515,9 @@ class CRMData:
             return
         assigned = set(self._assigned_customer_ids(subject))
         ids = {row["customer_id"] for row in items} & assigned
-        ids = [cid for cid in ids if self._consented(db, cid)]
+        # PERF: one bulk consent query instead of one per customer.
+        consented = self._consented_set(db, ids)
+        ids = [cid for cid in ids if str(cid) in consented]
         directory = cc_directory(self, db, ids)
         for row in items:
             entry = directory.get(row["customer_id"])
@@ -468,15 +543,24 @@ class CRMData:
                     "WHERE workspace=? AND customer_id IS NOT NULL", (_WS,))]
             else:
                 ids = self._assigned_customer_ids(subject)
-            ids = [cid for cid in ids if self._consented(db, cid)]
+            # PERF: bulk consent check + bulk identity key lookup (one query
+            # per chunk instead of one query per customer).
+            consented = self._consented_set(db, ids)
+            ids = [cid for cid in ids if str(cid) in consented]
             if q:
                 ql = q.strip().lower()
+                keys_by_cid: dict = {}
+                for start in range(0, len(ids), _IN_CHUNK):
+                    chunk = ids[start:start + _IN_CHUNK]
+                    ph = _qmark(chunk)
+                    for r in db.execute(
+                            f"SELECT customer_id, identity_key FROM chat_identities "
+                            f"WHERE workspace=? AND customer_id IN ({ph})", (_WS, *chunk)):
+                        keys_by_cid.setdefault(str(r["customer_id"]), set()).add(r["identity_key"].lower())
                 keep = []
                 for cid in ids:
-                    keys = {r["identity_key"].lower() for r in db.execute(
-                        "SELECT identity_key FROM chat_identities WHERE workspace=? AND customer_id=?",
-                        (_WS, cid))}
-                    keys.add(cid.lower())
+                    keys = keys_by_cid.get(str(cid), set())
+                    keys.add(str(cid).lower())
                     if any(ql in k for k in keys):
                         keep.append(cid)
                 ids = keep
@@ -565,18 +649,38 @@ class CRMData:
             c["liked"] = c["code"] in liked_codes
         return {"suggested": suggested, "seen": seen_cards, "liked": liked}
 
+    @staticmethod
+    def _compose_visit_row(r, groups: dict, timing: dict, amap: dict) -> dict:
+        g = groups.get(r["id"])
+        return {
+            "purchase_timing": timing.get(r["id"]),
+            "visit_id": r["id"], "conversation_id": r["conversation_id"],
+            "property_code": r["property_code"], "status": r["status"],
+            "request_status": (g["status"] if g else r["status"]),
+            "advisor_tenant_id": r["advisor_tenant_id"],
+            "created_at": r["created_at"],
+            "completed_at": (g["completed_at"] if g else None),
+            "properties": (g["properties"] if g else [{"code": r["property_code"]}]),
+            "assignment": amap.get(r["id"]),
+        }
+
+    @staticmethod
+    def _visit_group_select(db) -> str | None:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                      "AND name='chat_central_visit_groups'").fetchone() is None:
+            return None
+        _gcols = {row[1] for row in db.execute("PRAGMA table_info(chat_central_visit_groups)")}
+        return ("SELECT visit_id,status,created_at" +
+                (",completed_at" if "completed_at" in _gcols else ",NULL AS completed_at"))
+
     def _visits_for_customer(self, db, customer_id: str, amap=None) -> list[dict]:
         if amap is None:
             amap = self._visit_assignment_map(db)
-        out = []
         groups = {}
-        has_groups = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
-                                 "AND name='chat_central_visit_groups'").fetchone() is not None
-        if has_groups:
-            _gcols = {row[1] for row in db.execute("PRAGMA table_info(chat_central_visit_groups)")}
-            _gsel = "SELECT visit_id,status,created_at" + (",completed_at" if "completed_at" in _gcols else ",NULL AS completed_at")
+        gsel = self._visit_group_select(db)
+        if gsel:
             for r in db.execute(
-                    _gsel + " FROM chat_central_visit_groups "
+                    gsel + " FROM chat_central_visit_groups "
                     "WHERE workspace=? AND customer_id=?", (_WS, customer_id)):
                 groups[r["visit_id"]] = {"status": r["status"], "created_at": r["created_at"],
                                          "completed_at": r["completed_at"],
@@ -589,22 +693,67 @@ class CRMData:
             timing = {r[0]: _loads(r[1], {}).get("purchase_timing") for r in db.execute(
                 "SELECT o.visit_id,o.requirements FROM chat_central_visit_outbox o "
                 "JOIN chat_central_visits v ON v.id=o.visit_id WHERE v.customer_id=?", (customer_id,))}
-        for r in db.execute(
+        return [self._compose_visit_row(r, groups, timing, amap) for r in db.execute(
                 "SELECT id,conversation_id,property_code,status,advisor_tenant_id,created_at "
                 "FROM chat_central_visits WHERE workspace=? AND customer_id=? ORDER BY created_at DESC",
-                (_WS, customer_id)):
-            g = groups.get(r["id"])
-            out.append({
-                "purchase_timing": timing.get(r["id"]),
-                "visit_id": r["id"], "conversation_id": r["conversation_id"],
-                "property_code": r["property_code"], "status": r["status"],
-                "request_status": (g["status"] if g else r["status"]),
-                "advisor_tenant_id": r["advisor_tenant_id"],
-                "created_at": r["created_at"],
-                "completed_at": (g["completed_at"] if g else None),
-                "properties": (g["properties"] if g else [{"code": r["property_code"]}]),
-                "assignment": amap.get(r["id"]),
-            })
+                (_WS, customer_id))]
+
+    def _visits_for_customers(self, db, customer_ids: list[str], amap: dict) -> list[dict]:
+        """PERF: bulk equivalent of `_visits_for_customer` across many customers.
+
+        Replaces 5-6 queries per customer (including a per-group visit_items
+        N+1) with a constant number of chunked IN(...) queries. Iteration order
+        and row contents match calling `_visits_for_customer` for each sorted
+        customer id in turn.
+        """
+        cids = sorted({str(c) for c in customer_ids if c is not None})
+        if not cids:
+            return []
+        groups: dict = {}
+        gsel = self._visit_group_select(db)
+        if gsel:
+            for start in range(0, len(cids), _IN_CHUNK):
+                chunk = cids[start:start + _IN_CHUNK]
+                ph = _qmark(chunk)
+                for r in db.execute(
+                        gsel + " FROM chat_central_visit_groups "
+                        f"WHERE workspace=? AND customer_id IN ({ph})", (_WS, *chunk)):
+                    groups[r["visit_id"]] = {"status": r["status"], "created_at": r["created_at"],
+                                             "completed_at": r["completed_at"], "properties": []}
+            vids = list(groups)
+            for start in range(0, len(vids), _IN_CHUNK):
+                chunk = vids[start:start + _IN_CHUNK]
+                ph = _qmark(chunk)
+                for r in db.execute(
+                        f"SELECT visit_id,summary_json FROM chat_central_visit_items "
+                        f"WHERE visit_id IN ({ph}) ORDER BY selected_at,property_code", tuple(chunk)):
+                    g = groups.get(r["visit_id"])
+                    if g is not None:
+                        g["properties"].append(json.loads(r["summary_json"]))
+        timing: dict = {}
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='chat_central_visit_outbox'").fetchone():
+            for start in range(0, len(cids), _IN_CHUNK):
+                chunk = cids[start:start + _IN_CHUNK]
+                ph = _qmark(chunk)
+                for r in db.execute(
+                        "SELECT o.visit_id,o.requirements FROM chat_central_visit_outbox o "
+                        f"JOIN chat_central_visits v ON v.id=o.visit_id WHERE v.customer_id IN ({ph})",
+                        tuple(chunk)):
+                    timing[r[0]] = _loads(r[1], {}).get("purchase_timing")
+        rows_by_cid: dict = {}
+        for start in range(0, len(cids), _IN_CHUNK):
+            chunk = cids[start:start + _IN_CHUNK]
+            ph = _qmark(chunk)
+            for r in db.execute(
+                    "SELECT id,customer_id,conversation_id,property_code,status,advisor_tenant_id,created_at "
+                    f"FROM chat_central_visits WHERE workspace=? AND customer_id IN ({ph})",
+                    (_WS, *chunk)):
+                rows_by_cid.setdefault(str(r["customer_id"]), []).append(r)
+        out = []
+        for cid in cids:
+            rows = sorted(rows_by_cid.get(cid, ()), key=lambda x: float(x["created_at"] or 0), reverse=True)
+            for r in rows:
+                out.append((cid, self._compose_visit_row(r, groups, timing, amap)))
         return out
 
     def _activities(self, db, customer_id: str) -> list[dict]:
@@ -630,18 +779,39 @@ class CRMData:
                     "WHERE workspace=? AND customer_id IS NOT NULL", (_WS,))]
             else:
                 ids = self._assigned_customer_ids(subject)
-            ids = [cid for cid in ids if self._consented(db, cid)]
+            # PERF: the old per-customer loop scanned chat_conversations once
+            # per customer (O(customers * conversations)) and issued one
+            # suggestions query per case. Batch both into chunked IN(...) reads
+            # while keeping the exact row order of the original queries.
+            consented = self._consented_set(db, ids)
+            ids = [cid for cid in ids if str(cid) in consented]
+            cases_by_cid: dict = {}
+            conv_ids: list = []
+            for start in range(0, len(ids), _IN_CHUNK):
+                chunk = ids[start:start + _IN_CHUNK]
+                ph = _qmark(chunk)
+                for c in db.execute(
+                        f"SELECT c.customer_id,c.id,c.created_at,a.requirements,a.preferences,a.outcome,a.updated_at "
+                        f"FROM chat_central_cases a JOIN chat_conversations c "
+                        f"ON c.id=a.conversation_id WHERE c.workspace=? AND c.customer_id IN ({ph})",
+                        (_WS, *chunk)):
+                    cases_by_cid.setdefault(str(c["customer_id"]), []).append(c)
+                    conv_ids.append(c["id"])
+            sugg_by_key: dict = {}
+            for start in range(0, len(conv_ids), _IN_CHUNK):
+                chunk = conv_ids[start:start + _IN_CHUNK]
+                ph = _qmark(chunk)
+                for r in db.execute(
+                        f"SELECT conversation_id,needs_updated_at,property_code,created_at "
+                        f"FROM chat_central_suggestions WHERE conversation_id IN ({ph})", tuple(chunk)):
+                    sugg_by_key.setdefault((r["conversation_id"], r["needs_updated_at"]), []).append(
+                        (r["created_at"], r["property_code"]))
             items = []
             for cid in ids:
-                for c in db.execute(
-                        "SELECT c.id,c.created_at,a.requirements,a.preferences,a.outcome,a.updated_at "
-                        "FROM chat_central_cases a JOIN chat_conversations c "
-                        "ON c.id=a.conversation_id WHERE c.workspace=? AND c.customer_id=?",
-                        (_WS, cid)):
-                    codes = [r[0] for r in db.execute(
-                        "SELECT property_code FROM chat_central_suggestions "
-                        "WHERE conversation_id=? AND needs_updated_at=? ORDER BY created_at,property_code",
-                        (c["id"], c["updated_at"]))]
+                for c in cases_by_cid.get(str(cid), ()):
+                    raw_sugg = sugg_by_key.get((c["id"], c["updated_at"]), ())
+                    codes = [code for _, code in sorted(
+                        raw_sugg, key=lambda x: (float(x[0] or 0), str(x[1] or "")))]
                     items.append({
                         "conversation_id": c["id"], "customer_id": cid,
                         "created_at": c["created_at"],
@@ -795,19 +965,20 @@ class CRMData:
             allowed_visits = None
             if arm_owner_id is not None:
                 allowed_visits = {vid for vid, a in amap.items() if a["owner_id"] == arm_owner_id}
-            items = []
-            for cid in sorted({r[0] for r in db.execute(
+            cids = sorted({r[0] for r in db.execute(
                     "SELECT DISTINCT customer_id FROM chat_central_visits WHERE workspace=?",
-                    (_WS,))}):
-                if allowed_customers is not None and cid not in allowed_customers:
+                    (_WS,))})
+            if allowed_customers is not None:
+                cids = [cid for cid in cids if cid in allowed_customers]
+            # PERF: bulk consent check + bulk visit assembly.
+            consented = self._consented_set(db, cids)
+            cids = [cid for cid in cids if str(cid) in consented]
+            items = []
+            for cid, v in self._visits_for_customers(db, cids, amap):
+                if allowed_visits is not None and v["visit_id"] not in allowed_visits:
                     continue
-                if not self._consented(db, cid):
-                    continue
-                for v in self._visits_for_customer(db, cid, amap):
-                    if allowed_visits is not None and v["visit_id"] not in allowed_visits:
-                        continue
-                    v.setdefault("customer_id", cid)
-                    items.append(v)
+                v.setdefault("customer_id", cid)
+                items.append(v)
             items.sort(key=lambda x: x["created_at"] or 0, reverse=True)
             self._advisor_contacts(db, subject, items)
             return {"ok": True, "source": "ai_chat", "items": items}
@@ -835,9 +1006,11 @@ class CRMData:
                     f"FROM chat_conversations c LEFT JOIN chat_central_cases a ON a.conversation_id=c.id "
                     f"WHERE c.workspace=? AND c.customer_id IN ({_qmark(ids)}) "
                     f"ORDER BY c.created_at DESC LIMIT 200", (_WS, *ids)).fetchall()
+            # PERF: bulk consent check instead of one query per row.
+            consented = self._consented_set(db, [r["customer_id"] for r in rows])
             items = []
             for r in rows:
-                if not self._consented(db, r["customer_id"]):
+                if str(r["customer_id"]) not in consented:
                     continue
                 items.append({"conversation_id": r["id"], "customer_id": r["customer_id"],
                               "created_at": r["created_at"], "outcome": r["outcome"],
@@ -1060,6 +1233,7 @@ class CRMData:
     # -- writes (panel engine only) ---------------------------------------
     def assign_customer(self, customer_id: str, advisor_subject: str,
                         advisor_username: str, assigned_by: str, now: int) -> dict:
+        _bump_snapshot_cache()
         self.ensure_schema()
         try:
             db = self._connect()
@@ -1096,6 +1270,7 @@ class CRMData:
     # -- share / suggest (suggestion writes reuse CentralCRM.suggest) -----
     def suggest_ads(self, conversation_id: str, codes: list[str], updated_at) -> dict:
         """Reuse the existing suggestion writer (version-bound)."""
+        _bump_snapshot_cache()
         from ai_chat.core.ai_chat_store import ChatStore
         from core.central_customer import CentralCRM
         from ai_chat.core.ai_chat_crm import CRMError
@@ -1108,6 +1283,7 @@ class CRMData:
 
     def share_ad(self, customer_id: str, code: str, advisor_subject: str,
                  note: str, now: int) -> dict:
+        _bump_snapshot_cache()
         code = str(code or "").strip()
         if not _CODE.fullmatch(code):
             raise CRMDataError("invalid_property_code")
@@ -1138,6 +1314,7 @@ class CRMData:
     # -- ARM owner links --------------------------------------------------
     def link_owner(self, panel: str, subject: str, arm_owner_id: int, now: int,
                    arm_tenant_id: int | None = None) -> dict:
+        _bump_snapshot_cache()
         try:
             owner = int(arm_owner_id)
         except (TypeError, ValueError):
@@ -1231,6 +1408,7 @@ class CRMData:
 
     def record_assignment(self, entity_type: str, entity_id: str, advisor_subject: str,
                          advisor_username: str, assigned_by: str, action: str, now: int) -> None:
+        _bump_snapshot_cache()
         self.ensure_schema()
         with self.engine.begin() as conn:
             conn.execute(assignment_history.insert().values(
@@ -1255,6 +1433,7 @@ class CRMData:
 
     # -- campaigns / link builder ----------------------------------------
     def create_campaign(self, slug: str, title: str, code: str, created_by: str, now: int) -> dict:
+        _bump_snapshot_cache()
         slug = str(slug or "").strip().lower()
         if not _SLUG.fullmatch(slug):
             raise CRMDataError("invalid_slug")
@@ -1439,7 +1618,10 @@ def _fa_from_map(mapping, key, fallback="نامشخص"):
     return mapping.get(k, mapping.get(str(key), fallback))
 
 
+@functools.lru_cache(maxsize=40000)
 def cc_short_code(prefix, *parts):
+    # PERF: pure hash+format helper recomputed many times per customer across
+    # snapshot sections; memoize by arguments (bounded, thread-safe).
     raw = "|".join(str(p or "") for p in parts)
     n = int(hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8], 16) % 10000
     return prefix + "-" + _fa(f"{n:04d}")
@@ -1492,6 +1674,10 @@ def cc_area_names(data) -> dict:
     return names
 
 
+_FERNET_CACHE: dict = {}
+_FERNET_LOCK = threading.Lock()
+
+
 def _cc_decrypt(cipher, data):
     if not cipher:
         return None
@@ -1505,8 +1691,17 @@ def _cc_decrypt(cipher, data):
     if not key:
         return None
     try:
-        from cryptography.fernet import Fernet
-        return Fernet(key.encode()).decrypt(str(cipher).encode()).decode()
+        # PERF: Fernet(key) validates/derives the signing and encryption keys
+        # on every instantiation; cc_directory decrypts one cipher per customer.
+        with _FERNET_LOCK:
+            fer = _FERNET_CACHE.get(key)
+            if fer is None:
+                from cryptography.fernet import Fernet
+                fer = Fernet(key.encode())
+                if len(_FERNET_CACHE) > 16:
+                    _FERNET_CACHE.clear()
+                _FERNET_CACHE[key] = fer
+        return fer.decrypt(str(cipher).encode()).decode()
     except Exception:
         return None
 
@@ -1620,20 +1815,32 @@ def cc_staff_directory(data) -> dict:
     return out
 
 
-def cc_advisor_arm_map(data) -> dict:
-    """ARM owner id -> advisor display name (for visit assignments)."""
+def cc_advisor_arm_map(data, staff: dict | None = None) -> dict:
+    """ARM owner id -> advisor display name (for visit assignments).
+
+    ``staff`` may be passed to reuse an already-built ``cc_staff_directory`` so
+    the advisor table is loaded only once per snapshot. All owner links are
+    fetched in one query instead of one engine transaction per advisor.
+    """
     out = {}
     try:
-        from ai_chat.core.ai_chat_crm_advisors import AdvisorRepository
-        for a in AdvisorRepository(data.engine).list(""):
-            subj = a.get("keycloak_subject") or ""
+        if data.engine is None:
+            return out
+        staff = cc_staff_directory(data) if staff is None else staff
+        if not staff:
+            return out
+        data.ensure_schema()
+        with data.engine.begin() as conn:
+            links = {str(r[0]): r[1] for r in conn.execute(
+                select(owner_links.c.subject_hash, owner_links.c.arm_owner_id)
+                .where(owner_links.c.panel == "advisor")).fetchall()}
+        for st in staff.values():
+            subj = st.get("subject") or ""
             if not subj:
                 continue
-            owner = data.arm_owner_for("advisor", subj)
+            owner = links.get(subject_hash(subj))
             if owner:
-                nm = (str(a.get("first_name") or "") + " " + str(a.get("last_name") or "")).strip()
-                out[int(owner)] = {"name": nm or str(a.get("username") or ""),
-                                   "username": a.get("username") or ""}
+                out[int(owner)] = {"name": st["name"], "username": st.get("username") or ""}
     except Exception:
         pass
     return out
@@ -2094,6 +2301,37 @@ def cc_market_from_demands(demands: list) -> dict:
     }
 
 
+def cc_latest_demand_visit(db, customer_ids) -> tuple[dict, dict]:
+    """PERF: bulk replacement for per-customer latest-demand/visit N+1 loops.
+
+    Returns ``(customer_id -> requirements_json, customer_id -> visit_row)``,
+    keeping the first row seen on timestamp ties to match the original
+    ``ORDER BY ... DESC LIMIT 1`` over SQLite's scan order.
+    """
+    ids = [c for c in dict.fromkeys(customer_ids) if c is not None]
+    demand: dict = {}
+    visit: dict = {}
+    for start in range(0, len(ids), _IN_CHUNK):
+        chunk = ids[start:start + _IN_CHUNK]
+        ph = _qmark(chunk)
+        for r in db.execute(
+                f"SELECT c.customer_id,a.requirements,a.updated_at FROM chat_central_cases a "
+                f"JOIN chat_conversations c ON c.id=a.conversation_id "
+                f"WHERE c.workspace=? AND c.customer_id IN ({ph})", (_WS, *chunk)):
+            ts = float(r["updated_at"] or 0)
+            prev = demand.get(r["customer_id"])
+            if prev is None or ts > prev[0]:
+                demand[r["customer_id"]] = (ts, r["requirements"])
+        for r in db.execute(
+                f"SELECT customer_id,id,property_code,status,created_at FROM chat_central_visits "
+                f"WHERE workspace=? AND customer_id IN ({ph})", (_WS, *chunk)):
+            ts = float(r["created_at"] or 0)
+            prev = visit.get(r["customer_id"])
+            if prev is None or ts > prev["created_at"]:
+                visit[r["customer_id"]] = {**dict(r), "created_at": ts}
+    return ({cid: v[1] for cid, v in demand.items()}, visit)
+
+
 def cc_parse_range(range_key, date_from="", date_to="", now=None) -> dict:
     now = time.time() if now is None else float(now)
     key = str(range_key or "all").strip().lower()
@@ -2215,16 +2453,19 @@ def cc_build_properties(db, conv_customer: dict, consented: set, cards: dict) ->
 
 
 def cc_build_followups(notes: list, directory: dict, staff: dict) -> list:
+    # PERF: build the subject -> display-name lookup once instead of scanning
+    # the whole staff dict for every note.
+    subject_author: dict = {}
+    for st in staff.values():
+        subject_author.setdefault(st.get("subject"), st["name"])
     out = []
     for n in notes:
         cid = str(n.get("customer_ref") or "")
         info = directory.get(cid) or {}
         subject = str(n.get("advisor_subject") or "")
         author = "سوپرادمین" if subject.startswith("superadmin:") else "مشاور"
-        for st in staff.values():
-            if st.get("subject") == subject:
-                author = st["name"]
-                break
+        if subject in subject_author:
+            author = subject_author[subject]
         kind_fa = _fa_from_map(NOTE_KIND_FA, n.get("kind"), "یادداشت")
         outcome, body = _cc_clean_note_body(n.get("body"))
         if outcome:
@@ -2312,7 +2553,73 @@ def cc_build_alerts(active_customers, customers_without_followup, dem_range, vis
     return alerts
 
 
+_CC_SNAP_CACHE: dict = {}
+_CC_SNAP_LOCK = threading.Lock()
+_CC_SNAP_VERSION = 0
+_CC_SNAP_CACHE_TTL = 0.75  # seconds; bound staleness for concurrent panel requests
+
+
+def _bump_snapshot_cache() -> None:
+    """Invalidate cached command-center snapshots after a panel write."""
+    global _CC_SNAP_VERSION
+    with _CC_SNAP_LOCK:
+        _CC_SNAP_VERSION += 1
+        _CC_SNAP_CACHE.clear()
+
+
+def _cc_fingerprint(data) -> str:
+    """Cheap file-identity fingerprint for both SQLite stores."""
+    parts = []
+    engine_url = getattr(getattr(data.engine, "url", None), "database", None)
+    for p in (data.db_path(), engine_url):
+        try:
+            if p and os.path.isfile(str(p)):
+                st = os.stat(str(p))
+                parts.extend([str(p), str(st.st_mtime_ns), str(st.st_size)])
+                wal = str(p) + "-wal"
+                if os.path.isfile(wal):
+                    wst = os.stat(wal)
+                    parts.extend([str(wst.st_mtime_ns), str(wst.st_size)])
+        except OSError:
+            pass
+    return "|".join(parts)
+
+
 def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> dict:
+    """Cached entry point for the superadmin command-center aggregation.
+
+    Every superadmin read endpoint (overview, sections, market-intelligence,
+    funnel, analytics, customer/conversation detail) calls this function, so a
+    short-lived cache keyed on both SQLite store fingerprints lets a burst of
+    parallel panel requests share one computation. Write methods bump the
+    cache version, and file mtimes/sizes guard against external writes.
+    """
+    now = time.time() if now is None else float(now)
+    ttl = _CC_SNAP_CACHE_TTL
+    key = None
+    if ttl > 0:
+        key = (data.db_path(), _cc_fingerprint(data), str(range_key or "all"),
+               str(date_from or ""), str(date_to or ""),
+               int((now + _IRAN_OFFSET) // 86400), _CC_SNAP_VERSION)
+        with _CC_SNAP_LOCK:
+            entry = _CC_SNAP_CACHE.get(key)
+            if entry and entry[0] > time.monotonic():
+                rng = cc_parse_range(range_key, date_from, date_to, now)
+                out = dict(entry[1])
+                out["generated_at"] = int(now)
+                out["range"] = {"key": rng["key"], "label": rng["label"],
+                                "from": rng["start"], "to": rng["end"]}
+                return out
+    result = _cc_snapshot_impl(data, range_key, date_from, date_to, now)
+    if key is not None:
+        with _CC_SNAP_LOCK:
+            if len(_CC_SNAP_CACHE) > 8:
+                _CC_SNAP_CACHE.clear()
+            _CC_SNAP_CACHE[key] = (time.monotonic() + ttl, result)
+    return result
+
+
+def _cc_snapshot_impl(data, range_key="all", date_from="", date_to="", now=None) -> dict:
     rng = cc_parse_range(range_key, date_from, date_to, now)
     start, end, now = rng["start"], rng["end"], rng["now"]
     base = {"ok": True, "generated_at": int(now),
@@ -2352,7 +2659,7 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
             scoped |= {str(r[0]) for r in db.execute("SELECT id FROM chat_customers")}
         directory = cc_directory(data, db, sorted(scoped))
         staff = cc_staff_directory(data)
-        arm_map = cc_advisor_arm_map(data)
+        arm_map = cc_advisor_arm_map(data, staff)
         notes = cc_all_notes(data)
         assignments = data._customer_assignment_map(sorted(scoped))
         cards, liked_codes = cc_cards_map(db)
@@ -2596,21 +2903,55 @@ def cc_snapshot(data, range_key="all", date_from="", date_to="", now=None) -> di
                                  if rng["key"] != "all" else "گروه ورودی: همه مشتریان دارای گفتگو."}
         market = cc_market_from_demands(dem_range)
         # ---- trend ----
+        # PERF: assign every record to its bucket once via binary search
+        # instead of repeatedly scanning all conversations / demands / visits /
+        # customers for each of the (up to ~60) time buckets.
         buckets = _trend_buckets(rng)
         hourly = rng["key"] in ("today", "yesterday")
+        b_starts = [b[0] for b in buckets]
+        b_ends = [b[1] for b in buckets]
+        tb_conv: list = [[] for _ in buckets]
+        tb_dem: list = [[] for _ in buckets]
+        tb_vis: list = [[] for _ in buckets]
+        tb_new = [0] * len(buckets)
+
+        def _bucket_idx(ts) -> int:
+            try:
+                v = float(ts or 0)
+            except (TypeError, ValueError):
+                return -1
+            i = bisect.bisect_right(b_starts, v) - 1
+            if i < 0 or v >= b_ends[i]:
+                return -1
+            return i
+
+        for c in all_convs:
+            i = _bucket_idx(c.get("created_at"))
+            if i >= 0:
+                tb_conv[i].append(c)
+        for d in demands:
+            i = _bucket_idx(d.get("updated_at") or d.get("created_at"))
+            if i >= 0:
+                tb_dem[i].append(d)
+        for v in visits:
+            i = _bucket_idx(v.get("requested_at"))
+            if i >= 0:
+                tb_vis[i].append(v)
+        for cid, ts in first_conv.items():
+            if cid in scoped:
+                i = _bucket_idx(ts)
+                if i >= 0:
+                    tb_new[i] += 1
         trend = []
-        for b_start, b_end in buckets:
-            bc = [c for c in all_convs if _in_range(c.get("created_at"), b_start, b_end)]
-            bd = [d for d in demands if _in_range(d.get("updated_at") or d.get("created_at"), b_start, b_end)]
-            bv = [v for v in visits if _in_range(v.get("requested_at"), b_start, b_end)]
-            new_c = sum(1 for cid in scoped if cid in first_conv and _in_range(first_conv[cid], b_start, b_end))
+        for idx, (b_start, _b_end) in enumerate(buckets):
+            bc = tb_conv[idx]
             trend.append({
                 "label": _bucket_label(b_start, hourly),
                 "customers": len({str(c["customer_id"]) for c in bc}),
-                "new_customers": new_c,
+                "new_customers": tb_new[idx],
                 "conversations": len(bc),
-                "demands": len(bd),
-                "visits": len(bv),
+                "demands": len(tb_dem[idx]),
+                "visits": len(tb_vis[idx]),
             })
         # ---- customers without follow-up (in range) ----
         no_follow = []

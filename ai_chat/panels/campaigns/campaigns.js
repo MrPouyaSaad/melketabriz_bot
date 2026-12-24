@@ -13,13 +13,14 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c];
     });
   }
+  var _DTF_FULL = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short" });
   function dtFa(ts) {
     if (!ts) return "—";
     try {
       var n = Number(ts);
       if (n > 1e12) n = n / 1000;
       if (!isFinite(n) || n <= 0) return "—";
-      return new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(n * 1000));
+      return _DTF_FULL.format(new Date(n * 1000));
     } catch (e) { return "—"; }
   }
   function numberFa(value) {
@@ -48,6 +49,11 @@
   var DEEDS = [{ value: "sixdong", label: "شش‌دانگ" }];
   var TRADES = [{ value: "خرید", label: "خرید" }, { value: "رهن و اجاره", label: "رهن و اجاره" }];
   var PTYPES = [{ value: "آپارتمان", label: "آپارتمان" }, { value: "خانه", label: "خانه ویلایی" }, { value: "مغازه", label: "مغازه" }];
+  var CATEGORY_ICON = { golden: "lucide:sparkles", apartment: "lucide:building-2", house: "lucide:house", shop: "lucide:store", villa: "lucide:tree-palm" };
+  var DEFAULT_CATEGORIES = [
+    { value: "golden", label: "فایل‌های طلایی" }, { value: "apartment", label: "آپارتمان" },
+    { value: "house", label: "خانه و حیاط" }, { value: "shop", label: "مغازه" }, { value: "villa", label: "ویلا" }
+  ];
 
   function splitCodes(text) {
     var out = [], seen = {};
@@ -65,7 +71,7 @@
 
   function defaultForm() {
     return {
-      title: "", description: "", codesMode: false, codesText: "",
+      title: "", description: "", category: "golden", submenu_id: "", codesMode: false, codesText: "",
       trade: "", ptype: "", construct_types: [], deed_types: [],
       area_ids: [], area_group_ids: [], area_all_selected: false,
       areaSearch: "",
@@ -80,6 +86,8 @@
     var f = defaultForm();
     f.title = item.title || "";
     f.description = item.description || "";
+    f.category = item.category || "golden";
+    f.submenu_id = item.submenu_id ? String(item.submenu_id) : "";
     var filters = item.filters || {};
     if (filters.mode === "codes") {
       f.codesMode = true;
@@ -143,11 +151,12 @@
     return '<span class="cmp-badge ' + cls + '">' + extra + " " + esc(label) + "</span>";
   }
 
-  function renderChips(labels) {
+  function renderChips(labels, total) {
     if (!labels || !labels.length) return "";
+    var extra = (total == null ? labels.length : total) - labels.length;
     return '<div class="cmp-chip-row">' + labels.map(function (label) {
       return '<span class="cmp-mini-chip">' + esc(label) + "</span>";
-    }).join("") + "</div>";
+    }).join("") + (extra > 0 ? '<span class="cmp-mini-chip cmp-mini-more">+' + numberFa(extra) + "</span>" : "") + "</div>";
   }
 
   function CampaignController(root, config) {
@@ -167,11 +176,37 @@
       summary: {},
       creators: [],
       filter: "all",
+      categoryFilter: "all",
+      menuCategory: "golden",
       search: "",
       showDeleted: false,
       modalOpen: false,
       timer: null
     };
+
+    function categories() {
+      var list = (state.options && state.options.categories) || [];
+      return list.length ? list : DEFAULT_CATEGORIES;
+    }
+
+    function categoryMeta(value) {
+      var key = String(value || "golden");
+      var found = categories().filter(function (item) { return item.value === key; })[0];
+      return found || { value: "golden", label: "فایل‌های طلایی" };
+    }
+
+    function categoryIcon(value) {
+      return CATEGORY_ICON[String(value || "golden")] || "lucide:folder";
+    }
+
+    function submenuList() {
+      return (state.options && state.options.submenus) || [];
+    }
+
+    function submenuLabelPath(item) {
+      var parent = item.parent_id ? submenuList().filter(function (row) { return Number(row.id) === Number(item.parent_id); })[0] : null;
+      return (parent ? parent.title + " / " : "") + item.title;
+    }
 
     async function call(path, opts) {
       var result = await ctx.request(ctx.base + path, opts || {});
@@ -186,20 +221,28 @@
 
     function rootEl(selector) { return ctx.root.querySelector(selector); }
 
+    function shortDate(value) {
+      if (!value) return "";
+      return String(dtFa(value)).split(" ")[0];
+    }
+
     function skeleton() {
       ctx.root.innerHTML =
         '<div class="cmp-root">' +
           '<div class="cmp-top">' +
             '<div class="cmp-top-title"><h2>مدیریت کمپین‌ها</h2><p>کمپین‌های واقعی، لینک اختصاصی و کش فایل‌ها</p></div>' +
-            '<button type="button" class="btn small" data-act="new">کمپین جدید</button>' +
+            '<div class="cmp-top-actions">' +
+              '<button type="button" class="btn small ghost" data-act="menus">مدیریت منوها</button>' +
+              '<button type="button" class="btn small" data-act="new">کمپین جدید</button>' +
+            '</div>' +
           '</div>' +
           '<div id="cmpStats" class="cmp-stats"></div>' +
           '<div class="cmp-toolbar">' +
             '<input id="cmpSearch" type="search" placeholder="جستجو در نام کمپین، سازنده یا فیلتر..." aria-label="جستجوی کمپین">' +
-            '<select id="cmpStatus" aria-label="فیلتر وضعیت"><option value="all">همه وضعیت‌ها</option><option value="active">فعال</option><option value="inactive">غیرفعال</option><option value="preparing">در حال دریافت</option><option value="error">خطا</option><option value="draft">پیش‌نویس</option><option value="deleted">حذف‌شده</option></select>' +
-            '<label class="cmp-tab" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cmpDeleted" style="width:14px;height:14px"> نمایش حذف‌شده‌ها</label>' +
+            '<label class="cmp-tab cmp-deleted-toggle"><input type="checkbox" id="cmpDeleted"> نمایش حذف‌شده‌ها</label>' +
           '</div>' +
           '<div id="cmpTabs" class="cmp-tabs"></div>' +
+          '<div id="cmpCats" class="cmp-tabs cmp-cat-tabs" aria-label="فیلتر دسته‌بندی"></div>' +
           '<div id="cmpListArea" class="cmp-loading">در حال دریافت کمپین‌ها...</div>' +
           (ctx.showCreators ? '<div id="cmpCreatorsWrap"><div class="cmp-section-title">عملکرد سازندگان</div><div id="cmpCreators" class="cmp-creators"></div></div>' : '') +
         '</div>';
@@ -208,11 +251,13 @@
 
     function bindRootEvents() {
       var search = rootEl("#cmpSearch");
-      var status = rootEl("#cmpStatus");
       var deleted = rootEl("#cmpDeleted");
       if (search) search.addEventListener("input", function () { state.search = search.value; renderList(); });
-      if (status) status.addEventListener("change", function () { state.filter = status.value; renderList(); });
       if (deleted) deleted.addEventListener("change", function () { state.showDeleted = deleted.checked; loadList(); });
+      // The panel re-runs the loader every time the page is opened; never stack
+      // click listeners on the same root or one click would open two modals.
+      if (ctx.root.__cmpClickHandler) ctx.root.removeEventListener("click", ctx.root.__cmpClickHandler);
+      ctx.root.__cmpClickHandler = handleRootClick;
       ctx.root.addEventListener("click", handleRootClick);
     }
 
@@ -236,6 +281,7 @@
         state.creators = data.creators || [];
         renderStats();
         renderTabs();
+        renderCats();
         renderList();
         renderCreators();
         schedulePoll();
@@ -281,15 +327,46 @@
       });
     }
 
+    function renderCats() {
+      var box = rootEl("#cmpCats");
+      if (!box) return;
+      var summaryCats = (state.summary && state.summary.categories) || [];
+      var counts = {};
+      summaryCats.forEach(function (item) { counts[item.value] = item.count || 0; });
+      var total = 0;
+      Object.keys(counts).forEach(function (key) { total += Number(counts[key] || 0); });
+      var html = '<button type="button" class="cmp-tab ' + (state.categoryFilter === "all" ? "active" : "") + '" data-cat-filter="all">همه دسته‌ها <span style="opacity:.7">' + numberFa(total) + '</span></button>';
+      html += categories().map(function (cat) {
+        var on = state.categoryFilter === cat.value;
+        return '<button type="button" class="cmp-tab cmp-cat-tab cat-' + esc(cat.value) + (on ? " active" : "") + '" data-cat-filter="' + esc(cat.value) + '"><iconify-icon icon="' + categoryIcon(cat.value) + '"></iconify-icon>' + esc(cat.label) + ' <span style="opacity:.7">' + numberFa(counts[cat.value] || 0) + '</span></button>';
+      }).join("");
+      box.innerHTML = html;
+      box.querySelectorAll("[data-cat-filter]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          state.categoryFilter = button.getAttribute("data-cat-filter") || "all";
+          renderCats();
+          renderList();
+        });
+      });
+    }
+
     function filteredItems() {
       var query = (state.search || "").trim().toLowerCase();
       return (state.items || []).filter(function (item) {
         if (state.filter !== "all" && item.status !== state.filter) return false;
         if (state.filter === "inactive" && item.status !== "inactive" && item.status !== "draft") return false;
+        if (state.categoryFilter !== "all" && item.category !== state.categoryFilter) return false;
         if (!query) return true;
-        var haystack = [item.title, item.builder, item.description, (item.filter_labels || []).join(" ")].join(" ").toLowerCase();
+        var haystack = [item.title, item.builder, item.description, item.category_label,
+          (item.submenu_path || []).join(" "), (item.filter_labels || []).join(" ")].join(" ").toLowerCase();
         return haystack.indexOf(query) !== -1;
       });
+    }
+
+    function categoryBadge(item) {
+      var key = item.category || "golden";
+      var label = item.category_label || categoryMeta(key).label;
+      return '<span class="cmp-cat-badge cat-' + esc(key) + '"><iconify-icon icon="' + categoryIcon(key) + '"></iconify-icon>' + esc(label) + '</span>';
     }
 
     function renderList() {
@@ -305,26 +382,32 @@
           ? '<div class="cmp-progress"><i></i></div><div class="cmp-sub">در حال دریافت فایل‌ها...</div>'
           : "";
         var link = item.public_url || item.link || "";
-        var chips = renderChips((item.filter_labels || []).slice(0, 4));
+        var allLabels = item.filter_labels || [];
+        var chips = renderChips(allLabels.slice(0, 3), allLabels.length);
+        var refreshDate = item.last_cache_refresh_at ? shortDate(item.last_cache_refresh_at) : "—";
+        var attemptDate = shortDate(item.last_cache_attempt_at);
         var creator = item.created_by_name || item.builder || "—";
+        var menuPath = (item.submenu_path && item.submenu_path.length ? item.submenu_path : (item.submenu_title ? [item.submenu_title] : [])).join(" / ");
+        var copyBtn = '<button type="button" class="cmp-copy" data-act="copy" data-link="' + esc(link) + '" ' + (link ? '' : 'disabled') + '>' + (link ? 'کپی لینک' : 'لینک ندارد') + '</button>';
         return '<tr data-id="' + item.id + '">' +
-          '<td><div class="cmp-name">' + esc(item.title || "کمپین بدون نام") + '</div>' + chips + (item.description ? '<div class="cmp-sub">' + esc(item.description) + '</div>' : '') + '</td>' +
-          '<td><div class="cmp-name" style="font-size:12px">' + esc(creator) + '</div><div class="cmp-sub">' + (item.created_at ? "ایجاد: " + dtFa(item.created_at) : "") + '</div></td>' +
+          '<td><div class="cmp-name">' + esc(item.title || "کمپین بدون نام") + '</div>' +
+            '<div class="cmp-row-meta">' + categoryBadge(item) + (menuPath ? '<span class="cmp-sub">منو: ' + esc(menuPath) + '</span>' : '') + copyBtn + '</div>' +
+            chips + (item.description ? '<div class="cmp-sub cmp-desc">' + esc(item.description) + '</div>' : '') + '</td>' +
+          '<td><div class="cmp-name" style="font-size:12px">' + esc(creator) + '</div><div class="cmp-sub">' + (item.created_at ? "ایجاد: " + shortDate(item.created_at) : "") + '</div></td>' +
           '<td><div class="cmp-name" style="font-size:15px">' + numberFa(item.file_count || 0) + '</div><div class="cmp-sub">' + numberFa(item.entry_count || 0) + " بازدید</div></td>" +
           '<td>' + statusBadge(item.status) + progress + (item.cache_error ? '<div class="cmp-sub" style="color:#FCA5A5">' + esc(item.cache_error) + '</div>' : '') + '</td>' +
-          '<td><div class="cmp-sub">' + (item.last_cache_refresh_at ? dtFa(item.last_cache_refresh_at) : "—") + '</div>' + (item.last_cache_attempt_at ? '<div class="cmp-sub">تلاش: ' + dtFa(item.last_cache_attempt_at) + '</div>' : '') + '</td>' +
-          '<td><button type="button" class="cmp-copy" data-act="copy" data-link="' + esc(link) + '" ' + (link ? '' : 'disabled') + '>' + (link ? 'کپی لینک' : 'لینک ندارد') + '</button></td>' +
+          '<td><div class="cmp-name" style="font-size:12px">' + refreshDate + '</div>' + (attemptDate ? '<div class="cmp-sub">تلاش: ' + attemptDate + '</div>' : '') + '</td>' +
           '<td><div class="cmp-actions">' +
             '<button type="button" class="btn small ghost" data-act="detail" data-id="' + item.id + '">مشاهده</button>' +
             '<button type="button" class="btn small" data-act="edit" data-id="' + item.id + '">ویرایش</button>' +
-            '<button type="button" class="btn small ghost" data-act="refresh" data-id="' + item.id + '">به‌روزرسانی</button>' +
-            (item.status === "deleted" ? '' : '<button type="button" class="btn small ghost" data-act="toggle" data-id="' + item.id + '" data-active="' + (item.is_active ? "0" : "1") + '">' + (item.is_active ? "غیرفعال‌سازی" : "فعال‌سازی") + '</button>') +
-            '<button type="button" class="btn small danger" data-act="delete" data-id="' + item.id + '">حذف</button>' +
+            '<button type="button" class="cmp-ibtn" data-act="refresh" data-id="' + item.id + '" title="به‌روزرسانی فایل‌ها" aria-label="به‌روزرسانی فایل‌ها"><iconify-icon icon="lucide:refresh-cw"></iconify-icon></button>' +
+            (item.status === "deleted" ? '' : '<button type="button" class="cmp-ibtn" data-act="toggle" data-id="' + item.id + '" data-active="' + (item.is_active ? "0" : "1") + '" title="' + (item.is_active ? "غیرفعال‌سازی کمپین" : "فعال‌سازی کمپین") + '" aria-label="' + (item.is_active ? "غیرفعال‌سازی کمپین" : "فعال‌سازی کمپین") + '"><iconify-icon icon="lucide:' + (item.is_active ? "pause" : "play") + '"></iconify-icon></button>') +
+            '<button type="button" class="cmp-ibtn danger" data-act="delete" data-id="' + item.id + '" title="حذف کمپین" aria-label="حذف کمپین"><iconify-icon icon="lucide:trash-2"></iconify-icon></button>' +
           '</div></td>' +
         '</tr>';
       }).join("");
       area.innerHTML = '<div class="cmp-table-wrap"><table class="cmp-table"><thead><tr>' +
-        '<th>نام کمپین</th><th>سازنده</th><th>فایل‌ها</th><th>وضعیت</th><th>آخرین به‌روزرسانی</th><th>لینک</th><th>عملیات</th>' +
+        '<th>نام کمپین</th><th>سازنده</th><th>فایل‌ها</th><th>وضعیت</th><th>آخرین به‌روزرسانی</th><th>عملیات</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
 
@@ -355,11 +438,13 @@
     }
 
     function handleRootClick(event) {
+      if (state.modalOpen) return;
       var target = event.target.closest("[data-act]");
       if (!target) return;
       var action = target.getAttribute("data-act");
       var id = Number(target.getAttribute("data-id") || 0);
       if (action === "new") { openModal(null); return; }
+      if (action === "menus") { openMenusModal(); return; }
       if (action === "detail" && id) { openDetail(id); return; }
       if (action === "edit" && id) { openEdit(id); return; }
       if (action === "refresh" && id) { refreshCampaign(id); return; }
@@ -527,6 +612,24 @@
         renderStep();
       }
 
+      function submenuOptions(category, selected) {
+        var all = submenuList().filter(function (row) { return row.category === category; });
+        var parentIds = {};
+        all.forEach(function (row) { if (row.parent_id) parentIds[Number(row.parent_id)] = true; });
+        var leaves = all.filter(function (row) {
+          return !parentIds[Number(row.id)] && (row.is_active || String(row.id) === String(selected));
+        });
+        var html = '<option value="">بدون منو — نمایش مستقیم زیر دسته</option>';
+        leaves.forEach(function (row) {
+          html += '<option value="' + esc(row.id) + '" ' + (String(selected || "") === String(row.id) ? "selected" : "") + '>' +
+            esc(submenuLabelPath(row)) + (row.is_active ? "" : " (غیرفعال)") + '</option>';
+        });
+        if (selected && !leaves.some(function (row) { return String(row.id) === String(selected); })) {
+          html += '<option value="' + esc(selected) + '" selected>منوی نامعتبر — انتخاب دوباره</option>';
+        }
+        return html;
+      }
+
       function renderStep() {
         renderPills();
         var body = modal.querySelector("#cmpStepBody");
@@ -535,6 +638,16 @@
         if (step === 1) {
           html = '<div class="cmp-form-grid">' +
             '<div class="cmp-field"><label>نام کمپین</label><input type="text" data-f="title" value="' + esc(form.title) + '" placeholder="مثلاً کمپین آپارتمان‌های مرکز شهر"><div class="hint">نامی که در فهرست و جزئیات کمپین نمایش داده می‌شود.</div></div>' +
+            '<div class="cmp-field"><label>دسته‌بندی کمپین</label>' +
+              '<div class="cmp-cat-picker" id="cmpCatPicker">' + categories().map(function (cat) {
+                var active = form.category === cat.value;
+                return '<button type="button" class="cmp-cat-opt cat-' + esc(cat.value) + (active ? " active" : "") + '" data-pick-cat="' + esc(cat.value) + '"><iconify-icon icon="' + categoryIcon(cat.value) + '"></iconify-icon><span>' + esc(cat.label) + '</span></button>';
+              }).join("") + '</div>' +
+              '<div class="hint">دسته‌بندی مشخص می‌کند این کمپین در کدام بخش از منوی کاربر نمایش داده شود.</div>' +
+            '</div>' +
+            '<div class="cmp-field"><label>منوی نمایش (اختیاری)</label><select data-f="submenu_id">' + submenuOptions(form.category, form.submenu_id) + '</select>' +
+              '<div class="hint">می‌توانید کمپین را به منوی نهایی این دسته وصل کنید، یا بدون منو مستقیماً زیر خود دسته نمایش دهید. منوها از دکمه «مدیریت منوها» ساخته می‌شوند.</div>' +
+            '</div>' +
             '<div class="cmp-field"><label>توضیحات (اختیاری)</label><textarea data-f="description" placeholder="هدف کمپین، مخاطب یا توضیح کوتاه">' + esc(form.description) + '</textarea></div>' +
             '<div class="cmp-note">فیلتر سال ساخت در مسیر جستجوی واقعی منبع پشتیبانی نمی‌شود و در فرم نمایش داده نمی‌شود.</div>' +
             '<div class="cmp-field"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-f="codesMode" ' + (form.codesMode ? "checked" : "") + ' style="width:15px;height:15px"> استفاده از کدهای آگهی به‌جای فیلترها (پیشرفته)</label>' +
@@ -624,7 +737,7 @@
           }
         });
         body.addEventListener("click", function (event) {
-          var target = event.target.closest("[data-close],[data-nav],[data-act],[data-group],[data-step]");
+          var target = event.target.closest("[data-close],[data-nav],[data-act],[data-group],[data-step],[data-pick-cat]");
           if (!target) return;
           if (target.getAttribute("data-nav") === "prev") {
             if (step > 1) { step -= 1; renderStep(); }
@@ -636,6 +749,15 @@
             return;
           }
           if (target.getAttribute("data-close")) { closeModal(); return; }
+          var pickedCat = target.getAttribute("data-pick-cat");
+          if (pickedCat) {
+            if (form.category !== pickedCat) {
+              form.category = pickedCat;
+              form.submenu_id = "";
+              renderStep();
+            }
+            return;
+          }
           if (target.getAttribute("data-act") === "clear-areas") {
             form.area_ids = [];
             form.area_group_ids = [];
@@ -681,7 +803,12 @@
       async function submit(draft) {
         var filters = collectFilters(form);
         if (!form.title.trim()) { ctx.notify("نام کمپین را وارد کنید."); step = 1; renderStep(); return; }
-        var body = { title: form.title.trim(), description: form.description.trim(), filters: filters };
+        var body = {
+          title: form.title.trim(), description: form.description.trim(),
+          category: form.category || "golden",
+          submenu_id: form.submenu_id ? Number(form.submenu_id) : null,
+          filters: filters
+        };
         if (draft) body.draft = true;
         try {
           if (editing) {
@@ -740,8 +867,11 @@
         var item = data.item || {};
         var rows = data.item && data.item.preview_rows ? data.item.preview_rows : [];
         var history = data.history || [];
+        var menuPath = (item.submenu_path && item.submenu_path.length ? item.submenu_path : (item.submenu_title ? [item.submenu_title] : [])).join(" / ");
         body.innerHTML =
           '<div class="cmp-detail-meta">' +
+            metaItem("دسته‌بندی", categoryBadge(item)) +
+            metaItem("منو", menuPath ? esc(menuPath) : "بدون منو (مستقیم زیر دسته)") +
             metaItem("وضعیت", statusBadge(item.status)) +
             metaItem("سازنده", esc(item.created_by_name || item.builder || "—")) +
             metaItem("فایل‌ها", numberFa(item.file_count || 0)) +
@@ -801,18 +931,281 @@
         '</div></div>';
     }
 
+    function openMenusModal() {
+      state.modalOpen = true;
+      var activeCat = (state.categoryFilter && state.categoryFilter !== "all")
+        ? state.categoryFilter : (state.menuCategory || "golden");
+      var editingId = null;
+      var modal = document.createElement("div");
+      modal.className = "cmp-modal-back";
+      modal.innerHTML =
+        '<div class="cmp-modal" role="dialog" aria-modal="true">' +
+          '<div class="cmp-modal-head"><h3>مدیریت منوهای کمپین</h3><button type="button" class="cmp-modal-close" data-close="1">×</button></div>' +
+          '<div class="cmp-modal-body">' +
+            '<div class="cmp-note">منوها زیر هر دسته‌بندی به‌صورت دو سطحی تعریف می‌شوند: کاربر دسته را باز می‌کند، زیرمنوها را می‌بیند و با انتخاب منوی نهایی، کمپین‌های همان منو نمایش داده می‌شود. منوها و کمپین‌های بدون فایل به کاربر نشان داده نمی‌شوند.</div>' +
+            '<div id="cmpMenuCats" class="cmp-cat-picker cmp-menu-cats"></div>' +
+            '<div class="cmp-menu-form">' +
+              '<div class="cmp-form-grid three">' +
+                '<div class="cmp-field"><label>منوی والد</label><select id="cmpMenuParent"></select><div class="hint">برای ساخت منوی سطح اول «بدون والد» را انتخاب کنید.</div></div>' +
+                '<div class="cmp-field"><label>عنوان منو</label><input type="text" id="cmpMenuTitle" maxlength="200" placeholder="مثلاً با بودجه‌ام چی بخرم"></div>' +
+                '<div class="cmp-field"><label>ترتیب نمایش</label><input type="number" id="cmpMenuOrder" min="0" step="1" placeholder="خودکار"></div>' +
+              '</div>' +
+              '<div class="cmp-menu-form-actions">' +
+                '<label class="cmp-check"><input type="checkbox" id="cmpMenuActive" checked><span>فعال (نمایش به کاربر)</span></label>' +
+                '<div class="cmp-actions">' +
+                  '<button type="button" class="btn small" id="cmpMenuSave">افزودن منو</button>' +
+                  '<button type="button" class="btn small ghost" id="cmpMenuCancel" hidden>انصراف از ویرایش</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="cmp-section-title">منوهای این دسته‌بندی</div>' +
+            '<div id="cmpMenuList" class="cmp-menu-list"></div>' +
+          '</div>' +
+          '<div class="cmp-modal-foot"><div class="cmp-foot-actions"><button type="button" class="btn small ghost" data-close="1">بستن</button></div></div>' +
+        '</div>';
+      document.body.appendChild(modal);
+
+      var catsBox = modal.querySelector("#cmpMenuCats");
+      var parentSel = modal.querySelector("#cmpMenuParent");
+      var titleInput = modal.querySelector("#cmpMenuTitle");
+      var orderInput = modal.querySelector("#cmpMenuOrder");
+      var activeInput = modal.querySelector("#cmpMenuActive");
+      var saveBtn = modal.querySelector("#cmpMenuSave");
+      var cancelBtn = modal.querySelector("#cmpMenuCancel");
+      var listBox = modal.querySelector("#cmpMenuList");
+
+      function closeModal() {
+        state.modalOpen = false;
+        if (modal.parentNode) modal.parentNode.removeChild(modal);
+      }
+
+      function byOrder(a, b) { return (a.sort_order || 0) - (b.sort_order || 0) || a.id - b.id; }
+
+      function renderCats() {
+        catsBox.innerHTML = categories().map(function (cat) {
+          var count = submenuList().filter(function (row) { return row.category === cat.value; }).length;
+          return '<button type="button" class="cmp-cat-opt cat-' + esc(cat.value) + (activeCat === cat.value ? " active" : "") + '" data-menu-cat="' + esc(cat.value) + '">' +
+            '<iconify-icon icon="' + categoryIcon(cat.value) + '"></iconify-icon><span>' + esc(cat.label) + '</span>' +
+            (count ? '<em>' + numberFa(count) + '</em>' : '') + '</button>';
+        }).join("");
+      }
+
+      function renderParents(preferred) {
+        var parents = submenuList().filter(function (row) {
+          return row.category === activeCat && !row.parent_id;
+        });
+        var selected = preferred != null ? String(preferred) : (parentSel.value || "");
+        parentSel.innerHTML = '<option value="">بدون والد (منوی سطح اول)</option>' + parents.map(function (row) {
+          return '<option value="' + esc(row.id) + '"' + (String(row.id) === selected ? " selected" : "") + '>' + esc(row.title) + '</option>';
+        }).join("");
+        parentSel.disabled = false;
+      }
+
+      function resetForm() {
+        editingId = null;
+        titleInput.value = "";
+        orderInput.value = "";
+        activeInput.checked = true;
+        saveBtn.textContent = "افزودن منو";
+        cancelBtn.hidden = true;
+        renderParents("");
+      }
+
+      function startEdit(item) {
+        editingId = Number(item.id);
+        titleInput.value = item.title || "";
+        orderInput.value = item.sort_order == null ? "" : String(item.sort_order);
+        activeInput.checked = !!item.is_active;
+        saveBtn.textContent = "ذخیره تغییرات";
+        cancelBtn.hidden = false;
+        renderParents(item.parent_id || "");
+        parentSel.disabled = true;
+        titleInput.focus();
+      }
+
+      function menuRow(item, isChild, siblings, index) {
+        var up = index > 0;
+        var down = index < siblings.length - 1;
+        return '<div class="cmp-menu-row' + (isChild ? " is-child" : "") + '" data-menu-row="' + esc(item.id) + '">' +
+          '<span class="cmp-menu-ic"><iconify-icon icon="' + (isChild ? "lucide:corner-down-left" : "lucide:list-tree") + '"></iconify-icon></span>' +
+          '<div class="cmp-menu-info"><b>' + esc(item.title) + '</b><span>ترتیب ' + numberFa(item.sort_order || 0) + ' · ' + numberFa(item.campaign_count || 0) + ' کمپین متصل</span></div>' +
+          '<span class="cmp-badge ' + (item.is_active ? "active" : "inactive") + '"><span class="cmp-dot"></span>' + (item.is_active ? "فعال" : "غیرفعال") + '</span>' +
+          '<div class="cmp-actions">' +
+            '<button type="button" class="btn small ghost" data-menu-act="up" data-menu-id="' + item.id + '" ' + (up ? "" : "disabled") + ' title="انتقال به بالا">↑</button>' +
+            '<button type="button" class="btn small ghost" data-menu-act="down" data-menu-id="' + item.id + '" ' + (down ? "" : "disabled") + ' title="انتقال به پایین">↓</button>' +
+            '<button type="button" class="btn small ghost" data-menu-act="edit" data-menu-id="' + item.id + '">ویرایش</button>' +
+            (isChild ? "" : '<button type="button" class="btn small ghost" data-menu-act="add-child" data-menu-id="' + item.id + '">+ زیرمنو</button>') +
+            '<button type="button" class="btn small ghost" data-menu-act="toggle" data-menu-id="' + item.id + '">' + (item.is_active ? "غیرفعال‌سازی" : "فعال‌سازی") + '</button>' +
+            '<button type="button" class="btn small danger" data-menu-act="delete" data-menu-id="' + item.id + '">حذف</button>' +
+          '</div>' +
+        '</div>';
+      }
+
+      function renderList() {
+        var items = submenuList().filter(function (row) { return row.category === activeCat; });
+        if (!items.length) {
+          listBox.innerHTML = '<div class="cmp-empty"><b>منویی برای این دسته ساخته نشده است</b>با فرم بالا اولین منو را اضافه کنید؛ کاربر ابتدا دسته و سپس منوها را به‌صورت بازشونده می‌بیند.</div>';
+          return;
+        }
+        var parents = items.filter(function (row) { return !row.parent_id; }).sort(byOrder);
+        var children = items.filter(function (row) { return !!row.parent_id; }).sort(byOrder);
+        var html = "";
+        parents.forEach(function (parent, index) {
+          var kids = children.filter(function (row) { return Number(row.parent_id) === Number(parent.id); }).sort(byOrder);
+          html += '<div class="cmp-menu-node">' + menuRow(parent, false, parents, index);
+          if (kids.length) {
+            html += '<div class="cmp-menu-children">' + kids.map(function (kid, kidIndex) {
+              return menuRow(kid, true, kids, kidIndex);
+            }).join("") + '</div>';
+          }
+          html += '</div>';
+        });
+        children.filter(function (row) {
+          return !parents.some(function (parent) { return Number(parent.id) === Number(row.parent_id); });
+        }).forEach(function (row, index, arr) { html += menuRow(row, true, arr, index); });
+        listBox.innerHTML = html;
+      }
+
+      async function reloadSubmenus() {
+        var data = await call("/submenus", { method: "GET" });
+        if (!state.options) state.options = {};
+        state.options.submenus = data.items || [];
+        renderCats();
+        renderList();
+        await loadList(true);
+      }
+
+      async function moveItem(item, dir) {
+        var siblings = submenuList().filter(function (row) {
+          return row.category === activeCat && (row.parent_id || null) === (item.parent_id || null);
+        }).sort(byOrder);
+        var index = siblings.findIndex(function (row) { return Number(row.id) === Number(item.id); });
+        var target = siblings[index + dir];
+        if (index < 0 || !target) return;
+        var ids = siblings.map(function (row) { return Number(row.id); });
+        var tmp = ids[index];
+        ids[index] = ids[index + dir];
+        ids[index + dir] = tmp;
+        try {
+          for (var i = 0; i < ids.length; i += 1) {
+            var row = siblings.filter(function (entry) { return Number(entry.id) === ids[i]; })[0];
+            if (row && Number(row.sort_order || 0) !== i + 1) {
+              await call("/submenus/" + row.id, { method: "PATCH", body: JSON.stringify({ sort_order: i + 1 }) });
+            }
+          }
+          await reloadSubmenus();
+          renderParents(item.parent_id || "");
+        } catch (error) {
+          ctx.notify(error.message);
+        }
+      }
+
+      async function saveMenu() {
+        var title = titleInput.value.trim();
+        if (title.length < 2) { ctx.notify("عنوان منو را وارد کنید (حداقل ۲ نویسه)."); titleInput.focus(); return; }
+        var payload = { title: title, is_active: !!activeInput.checked };
+        if (orderInput.value.trim() !== "") payload.sort_order = Number(orderInput.value);
+        try {
+          if (editingId) {
+            await call("/submenus/" + editingId, { method: "PATCH", body: JSON.stringify(payload) });
+            ctx.notify("منو ویرایش شد.");
+          } else {
+            payload.category = activeCat;
+            payload.parent_id = parentSel.value ? Number(parentSel.value) : null;
+            await call("/submenus", { method: "POST", body: JSON.stringify(payload) });
+            ctx.notify("منو اضافه شد.");
+          }
+          await reloadSubmenus();
+          resetForm();
+        } catch (error) {
+          ctx.notify(error.message);
+        }
+      }
+
+      modal.addEventListener("click", async function (event) {
+        var target = event.target;
+        if (target === modal) { closeModal(); return; }
+        if (target.closest("[data-close]")) { closeModal(); return; }
+        var catBtn = target.closest("[data-menu-cat]");
+        if (catBtn) {
+          activeCat = catBtn.getAttribute("data-menu-cat") || "golden";
+          state.menuCategory = activeCat;
+          resetForm();
+          renderCats();
+          renderList();
+          return;
+        }
+        var actBtn = target.closest("[data-menu-act]");
+        if (!actBtn) return;
+        var action = actBtn.getAttribute("data-menu-act");
+        var id = Number(actBtn.getAttribute("data-menu-id") || 0);
+        var item = submenuList().filter(function (row) { return Number(row.id) === id; })[0];
+        if (!item) return;
+        if (action === "edit") { startEdit(item); return; }
+        if (action === "add-child") { resetForm(); parentSel.value = String(item.id); titleInput.focus(); return; }
+        if (action === "toggle") {
+          try {
+            await call("/submenus/" + id, { method: "PATCH", body: JSON.stringify({ is_active: !item.is_active }) });
+            await reloadSubmenus();
+            if (editingId === id) { renderParents(item.parent_id || ""); parentSel.disabled = true; }
+          } catch (error) { ctx.notify(error.message); }
+          return;
+        }
+        if (action === "delete") {
+          if (!window.confirm("این منو حذف شود؟ کمپین‌های متصل به آن مستقیماً زیر دسته‌بندی نمایش داده می‌شوند.")) return;
+          try {
+            await call("/submenus/" + id, { method: "DELETE" });
+            ctx.notify("منو حذف شد.");
+            if (editingId === id) resetForm();
+            await reloadSubmenus();
+          } catch (error) { ctx.notify(error.message); }
+          return;
+        }
+        if (action === "up") { await moveItem(item, -1); return; }
+        if (action === "down") { await moveItem(item, 1); return; }
+      });
+      cancelBtn.addEventListener("click", resetForm);
+      saveBtn.addEventListener("click", saveMenu);
+      titleInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") { event.preventDefault(); saveMenu(); }
+      });
+
+      renderCats();
+      resetForm();
+      renderList();
+    }
+
+    function destroy() {
+      clearTimeout(state.timer);
+      if (ctx.root.__cmpClickHandler === handleRootClick) {
+        ctx.root.removeEventListener("click", handleRootClick);
+        ctx.root.__cmpClickHandler = null;
+      }
+      if (ctx.root.__cmpController === controller) ctx.root.__cmpController = null;
+      // Modals live on <body>; drop any left open by the previous mount.
+      document.querySelectorAll(".cmp-modal-back").forEach(function (back) {
+        if (back.parentNode) back.parentNode.removeChild(back);
+      });
+      state.modalOpen = false;
+    }
+
     function mount() {
       skeleton();
       loadOptions().then(function () { loadList(); });
     }
 
-    return { mount: mount };
+    var controller = { mount: mount, destroy: destroy };
+    return controller;
   }
 
   window.AIChatCampaigns = {
     mount: function (root, config) {
       if (!root) return;
+      if (root.__cmpController && typeof root.__cmpController.destroy === "function") {
+        root.__cmpController.destroy();
+      }
       var controller = CampaignController(root, config || {});
+      root.__cmpController = controller;
       controller.mount();
       return controller;
     }

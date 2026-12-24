@@ -3023,7 +3023,13 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     clock: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 7v5l3 2',
     pencil: 'M4 20h4L20 8l-4-4L4 16zM14 6l4 4',
     trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6m4-6v6',
-    shareNodes: 'M15 5a3 3 0 1 0 0 .01M6 12a3 3 0 1 0 0 .01M15 19a3 3 0 1 0 0 .01M8.6 10.6l5.2-3.2M8.6 13.4l5.2 3.2'
+    shareNodes: 'M15 5a3 3 0 1 0 0 .01M6 12a3 3 0 1 0 0 .01M15 19a3 3 0 1 0 0 .01M8.6 10.6l5.2-3.2M8.6 13.4l5.2 3.2',
+    sparkles: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9zM5 15l.8 1.8L7.6 18l-1.8.8L5 21l-.8-2.2L2.4 18l1.8-.8z',
+    building: 'M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M2 21h20M8 7h2m-2 4h2m-2 4h2m4-8h.01m0 4h.01m0 4h.01',
+    home: 'M3 10.5 12 3l9 7.5M5 9.5V21h14V9.5M9.5 21v-6h5v6',
+    store: 'M3 9l1.5-5h15L21 9M4 9v11h16V9M3 9h18M9 20v-5h6v5',
+    villa: 'M3 21h18M5 21V10l7-5 7 5v11M9 21v-4h6v4M9 12h6',
+    chevron: 'M6 9l6 6 6-6'
   };
 
   function icon(key) {
@@ -3974,6 +3980,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         message = {id: 'campaign-' + clean, role: 'assistant', content: text, _campaign: true, _campaignId: clean};
       } else {
         const title = data.title || 'فایل‌های پیشنهادی';
+        const categoryLabel = data.category_label || '';
         const rows = Array.isArray(data.rows) ? data.rows : [];
         const count = faDigits(rows.length);
         if (!rows.length) {
@@ -3985,6 +3992,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
             id: 'campaign-' + clean, role: 'assistant',
             content: title + '\nفایل ' + faDigits(1) + ' از ' + count,
             cards: [rows[0]], _campaign: true, _campaignId: clean, _campaignTitle: title,
+            _campaignCategory: categoryLabel,
             _campaignRows: rows, _campaignIndex: 0
           };
           void api(`c/${encodeURIComponent(clean)}/event`, {method: 'POST', body: JSON.stringify({event_type: 'view'})}).catch(() => {});
@@ -5384,7 +5392,7 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
         }
       } else if (message._campaignTitle) {
         const header = el('header', undefined, 'campaign-heading');
-        header.append(el('span', 'منتخب ملک تبریز'), el('h2', message._campaignTitle),
+        header.append(el('span', message._campaignCategory || 'منتخب ملک تبریز'), el('h2', message._campaignTitle),
           el('small', 'فایل ' + faDigits(message._campaignIndex + 1) + ' از ' + faDigits(message._campaignRows.length)));
         content.replaceChildren(header);
       } else if (message.content) {
@@ -6738,6 +6746,160 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
     return card;
   }
 
+  const CAMPAIGN_CATEGORY_ICON = { golden: 'sparkles', apartment: 'building', house: 'home', shop: 'store', villa: 'villa' };
+  const CAMPAIGN_CATEGORY_ORDER = ['golden', 'apartment', 'house', 'shop', 'villa'];
+  const CAMPAIGN_CATEGORY_LABELS = { golden: 'فایل‌های طلایی', apartment: 'آپارتمان', house: 'خانه و حیاط', shop: 'مغازه', villa: 'ویلا' };
+
+  function campaignIconNode(key) {
+    const box = el('span', undefined, 'cmp-menu-ic');
+    box.append(icon(CAMPAIGN_CATEGORY_ICON[key] || 'building'));
+    return box;
+  }
+
+  function campaignCardsGrid(items) {
+    const wrap = el('div', undefined, 'cmp-campaign-cards');
+    items.forEach((item) => {
+      const card = campaignCard(item);
+      wrap.append(card);
+      window.requestAnimationFrame(() => fitCampaignFacts(card));
+    });
+    return wrap;
+  }
+
+  function campaignResultsBlock(title, items) {
+    const box = el('div', undefined, 'cmp-menu-results');
+    const head = el('div', undefined, 'cmp-results-head');
+    head.append(el('span', 'کمپین‌های «' + title + '»'), el('small', faDigits(items.length) + ' کمپین'));
+    box.append(head, campaignCardsGrid(items));
+    return box;
+  }
+
+  function campaignMenuView(categories) {
+    const root = el('div', undefined, 'cmp-menu');
+    let openCategory = null;
+    let openSubmenu = null;
+    let activeLeaf = null;
+
+    function render() {
+      root.replaceChildren();
+      categories.forEach((cat) => {
+        const isOpen = openCategory === cat.value;
+        const group = el('section', undefined, 'cmp-menu-group cat-' + cat.value + (isOpen ? ' is-open' : ''));
+        const btn = el('button', undefined, 'cmp-menu-cat');
+        btn.type = 'button';
+        btn.setAttribute('aria-expanded', String(isOpen));
+        const adsCount = (cat.campaigns || []).reduce((sum, item) => sum + Number(item.count || 0), 0);
+        const subsAds = (cat.submenus || []).reduce((sum, sub) => {
+          const own = (sub.campaigns || []).reduce((s, item) => s + Number(item.count || 0), 0);
+          const kids = (sub.children || []).reduce((s, child) => s + (child.campaigns || []).reduce((c, item) => c + Number(item.count || 0), 0), 0);
+          return sum + own + kids;
+        }, 0);
+        const text = el('span', undefined, 'cmp-menu-cat-text');
+        text.append(el('b', cat.label), el('small', faDigits(cat.count || 0) + ' کمپین · ' + faDigits(adsCount + subsAds) + ' فایل'));
+        const chev = el('span', undefined, 'cmp-menu-chev');
+        chev.append(icon('chevron'));
+        btn.append(campaignIconNode(cat.value), text, chev);
+        btn.addEventListener('click', () => {
+          if (openCategory === cat.value) {
+            openCategory = null; openSubmenu = null; activeLeaf = null;
+          } else {
+            openCategory = cat.value; openSubmenu = null; activeLeaf = null;
+          }
+          render();
+        });
+        group.append(btn);
+
+        const drop = el('div', undefined, 'cmp-menu-drop');
+        drop.hidden = !isOpen;
+        if (isOpen) {
+          const direct = Array.isArray(cat.campaigns) ? cat.campaigns : [];
+          const submenus = Array.isArray(cat.submenus) ? cat.submenus : [];
+          if (direct.length) {
+            if (submenus.length) drop.append(el('div', 'منتخب‌های این دسته', 'cmp-menu-section-title'));
+            drop.append(campaignCardsGrid(direct));
+          }
+          if (submenus.length) {
+            drop.append(el('div', 'زیرمنوها', 'cmp-menu-section-title'));
+            const list = el('div', undefined, 'cmp-sub-list');
+            submenus.forEach((sub) => {
+              const children = Array.isArray(sub.children) ? sub.children : [];
+              const hasChildren = children.length > 0;
+              const expanded = hasChildren ? openSubmenu === sub.id : activeLeaf === sub.id;
+              const item = el('div', undefined, 'cmp-sub-item' + (expanded ? ' is-open' : ''));
+              const subBtn = el('button', undefined, 'cmp-sub-btn');
+              subBtn.type = 'button';
+              subBtn.setAttribute('aria-expanded', String(expanded));
+              const subText = el('span', undefined, 'cmp-sub-text');
+              subText.append(el('b', sub.title), el('small', faDigits(sub.count || 0) + ' کمپین'));
+              const subChev = el('span', undefined, 'cmp-menu-chev');
+              subChev.append(icon('chevron'));
+              subBtn.append(subText, subChev);
+              subBtn.addEventListener('click', () => {
+                if (hasChildren) {
+                  openSubmenu = openSubmenu === sub.id ? null : sub.id;
+                  activeLeaf = null;
+                } else {
+                  activeLeaf = activeLeaf === sub.id ? null : sub.id;
+                }
+                render();
+              });
+              item.append(subBtn);
+
+              if (hasChildren && openSubmenu === sub.id) {
+                const kidsBox = el('div', undefined, 'cmp-sub-children');
+                children.forEach((child) => {
+                  const childActive = activeLeaf === child.id;
+                  const childWrap = el('div', undefined, 'cmp-sub-child' + (childActive ? ' is-open' : ''));
+                  const childBtn = el('button', undefined, 'cmp-sub-btn is-level2');
+                  childBtn.type = 'button';
+                  childBtn.setAttribute('aria-expanded', String(childActive));
+                  const childText = el('span', undefined, 'cmp-sub-text');
+                  childText.append(el('b', child.title), el('small', faDigits(child.count || 0) + ' کمپین'));
+                  const childChev = el('span', undefined, 'cmp-menu-chev');
+                  childChev.append(icon('chevron'));
+                  childBtn.append(childText, childChev);
+                  childBtn.addEventListener('click', () => {
+                    activeLeaf = activeLeaf === child.id ? null : child.id;
+                    render();
+                  });
+                  childWrap.append(childBtn);
+                  if (childActive) childWrap.append(campaignResultsBlock(child.title, child.campaigns || []));
+                  kidsBox.append(childWrap);
+                });
+                item.append(kidsBox);
+              }
+              if (!hasChildren && activeLeaf === sub.id) {
+                item.append(campaignResultsBlock(sub.title, sub.campaigns || []));
+              }
+              if (hasChildren && activeLeaf === sub.id && (sub.campaigns || []).length) {
+                item.append(campaignResultsBlock(sub.title, sub.campaigns || []));
+              }
+              list.append(item);
+            });
+            drop.append(list);
+          }
+        }
+        group.append(drop);
+        root.append(group);
+      });
+    }
+
+    render();
+    return root;
+  }
+
+  function fallbackCampaignCategories(items) {
+    const map = new Map();
+    items.forEach((item) => {
+      const key = CAMPAIGN_CATEGORY_ORDER.includes(item.category) ? item.category : 'golden';
+      if (!map.has(key)) map.set(key, { value: key, label: item.category_label || CAMPAIGN_CATEGORY_LABELS[key], count: 0, campaigns: [], submenus: [] });
+      const bucket = map.get(key);
+      bucket.campaigns.push(item);
+      bucket.count += 1;
+    });
+    return CAMPAIGN_CATEGORY_ORDER.filter((key) => map.has(key)).map((key) => map.get(key));
+  }
+
   async function renderCampaignsPanel() {
     const box = $('campaign-list');
     if (!box) return;
@@ -6747,19 +6909,18 @@ let budgetOnlyMax = {price: false}; let budgetAnyArea = false;
       const data = await response.json();
       panelFresh.set('campaigns', Date.now());
       const items = Array.isArray(data && data.items) ? data.items : [];
+      let categories = Array.isArray(data && data.categories) ? data.categories : [];
+      if (!categories.length && items.length) categories = fallbackCampaignCategories(items);
+      categories = categories.filter((cat) => Number(cat.count || 0) > 0 || (cat.campaigns || []).length > 0 || (cat.submenus || []).length > 0);
       box.replaceChildren();
-      if (!items.length) {
+      if (!items.length || !categories.length) {
         const emptyBox = el('div', undefined, 'tab-empty');
         emptyBox.append(el('b', 'در حال حاضر کمپین فعالی وجود ندارد'));
         emptyBox.append(el('span', 'به‌زودی کمپین‌ها و پیشنهادهای ویژه در این بخش نمایش داده می‌شوند.', 'tab-card-sub'));
         box.append(emptyBox);
         return;
       }
-      items.forEach((item) => {
-        const card = campaignCard(item);
-        box.append(card);
-        window.requestAnimationFrame(() => fitCampaignFacts(card));
-      });
+      box.append(campaignMenuView(categories));
     } catch (e) {
       box.replaceChildren();
       const errBox = el('div', undefined, 'tab-empty');

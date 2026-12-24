@@ -222,6 +222,10 @@
     document.title = (payload.title || "فایل‌های پیشنهادی") + " | ملک تبریز";
     if (payload.description) { descEl.textContent = payload.description; descEl.hidden = false; }
     filtersEl.textContent = "";
+    if (payload.category_label) {
+      var catChip = el("span", "cp-chip cp-chip-cat", payload.category_label);
+      filtersEl.appendChild(catChip);
+    }
     (payload.filter_labels || []).forEach(function (label) { filtersEl.appendChild(el("span", "cp-chip", label)); });
     metaEl.textContent = "";
     if (payload.count) {

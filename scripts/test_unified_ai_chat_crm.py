@@ -518,6 +518,73 @@ class UnifiedHttpScenario(unittest.TestCase):
         data = resp.json()
         self.assertTrue(data.get("ok"))
         self.assertIsInstance(data.get("items"), list)
+        self.assertIsInstance(data.get("categories"), list)
+
+    def test_campaign_category_submenu_menu_tree(self):
+        from ai_chat.core.ai_chat_crm_campaigns import CampaignService, CAMPAIGN_CATEGORIES
+        from ai_chat.core.ai_chat_crm_data import campaigns
+        from sqlalchemy import update, select
+        root = Path(self.temporary.name)
+        engine = create_engine("sqlite:///" + str(root / "campaign-menu.sqlite3"))
+        self.addCleanup(engine.dispose)
+        service = CampaignService(engine)
+        actor = {"username": "admin", "name": "مدیر"}
+        self.assertEqual([c["value"] for c in CAMPAIGN_CATEGORIES],
+                         ["golden", "apartment", "house", "shop", "villa"])
+        parent = service.create_submenu(actor, {"category": "apartment", "title": "با بودجه‌ام چی بخرم"})["item"]
+        child_good = service.create_submenu(actor, {"category": "apartment", "title": "زیر ۳ میلیارد",
+                                                    "parent_id": parent["id"]})["item"]
+        child_empty = service.create_submenu(actor, {"category": "apartment", "title": "۳ تا ۵ میلیارد",
+                                                     "parent_id": parent["id"]})["item"]
+        service.create_submenu(actor, {"category": "apartment", "title": "منوی خالی"})
+        house = service.create_submenu(actor, {"category": "house", "title": "حیاط‌دار"})["item"]
+
+        def make(title, category, submenu_id, code):
+            return service.create(actor, {
+                "title": title, "category": category, "submenu_id": submenu_id,
+                "filters": {"mode": "codes", "codes": [code]},
+            }, draft=True)["item"]
+
+        zero = make("کمپین بدون فایل", "apartment", child_empty["id"], "2002")
+        good = make("کمپین آپارتمان بودجه", "apartment", child_good["id"], "2001")
+        make("کمپین خانه", "house", house["id"], "2003")
+        make("کمپین طلایی", "golden", None, "2004")
+        # A parent submenu with children cannot take campaigns directly.
+        with self.assertRaises(Exception):
+            make("کمپین نامعتبر", "apartment", parent["id"], "2005")
+        with engine.begin() as conn:
+            conn.execute(update(campaigns).values(status="active", is_active=True,
+                                                  cache_status="ready", cache_count=1))
+        with engine.begin() as conn:
+            shorts = {r["id"]: r["short_id"] for r in conn.execute(select(campaigns)).mappings().all()}
+
+        def fake_read(bot_id, short_id, filters, env="production"):
+            if short_id == shorts[zero["id"]]:
+                return ("ready_empty", [], {})
+            return ("ready", [{"code": "1"}], {})
+
+        with patch("core.search_link_cache.read_snapshot_rows", side_effect=fake_read):
+            items = service.public_list()
+            self.assertEqual([i["title"] for i in items], ["کمپین طلایی", "کمپین خانه", "کمپین آپارتمان بودجه"])
+            menu = service.public_menu(items)
+            self.assertEqual([c["value"] for c in menu], ["golden", "apartment", "house"])
+            apartment = menu[1]
+            self.assertEqual(apartment["count"], 1)
+            self.assertEqual(len(apartment["submenus"]), 1)
+            self.assertEqual(apartment["submenus"][0]["title"], "با بودجه‌ام چی بخرم")
+            self.assertEqual([k["title"] for k in apartment["submenus"][0]["children"]], ["زیر ۳ میلیارد"])
+            self.assertEqual(apartment["submenus"][0]["children"][0]["campaigns"][0]["short_id"],
+                             shorts[good["id"]])
+        listed = service.list(category="house")
+        self.assertEqual([i["title"] for i in listed["items"]], ["کمپین خانه"])
+        self.assertEqual(listed["summary"]["by_category"]["house"], 1)
+        # Deleting a parent with children is blocked; leaf deletion detaches campaigns.
+        with self.assertRaises(Exception):
+            service.delete_submenu(actor, parent["id"])
+        service.update_submenu(actor, child_good["id"], {"is_active": False})
+        self.assertFalse(service.submenus()["items"][1]["is_active"])
+        service.delete_submenu(actor, child_good["id"])
+        self.assertIsNone(service._row_by_id(good["id"])["submenu_id"])
 
 
 if __name__ == "__main__":

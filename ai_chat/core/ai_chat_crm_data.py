@@ -1913,6 +1913,7 @@ def cc_cards_map(db, codes=None) -> tuple:
             "price": price,
             "price_text": cc_toman(price) or (str(card.get("price_text") or "").strip() or "قیمت ثبت نشده"),
             "image": images[0] if images else None,
+            "images": [str(x) for x in images if str(x or "").strip()][:12],
             "rooms": card.get("rooms"),
             "space": space,
             "space_text": _measure_range(space, space) or (str(card.get("space_text") or "").strip() or None),

@@ -86,7 +86,11 @@ def requirements_text(req, area_names=None) -> str:
 
 
 def _property_view(cards: dict, code: str = "", props=None) -> dict:
-    """Readable card for a property code (never exposes the raw code as label)."""
+    """Readable card for a property code (never exposes the raw code as label).
+
+    Carries every human field the panel needs (size, rooms, floor, build type,
+    images) so an advisor can see the whole file, not just a title and price.
+    """
     first = {}
     if isinstance(props, list) and props and isinstance(props[0], dict):
         first = props[0]
@@ -100,12 +104,20 @@ def _property_view(cards: dict, code: str = "", props=None) -> dict:
                   or str(first.get("price_text") or "").strip() or "قیمت ثبت نشده")
     space_text = card.get("space_text") or str(first.get("space_text") or "").strip() or ""
     image = card.get("image")
+    images = list(card.get("images") or [])
     if not image:
         imgs = first.get("images") or []
         image = imgs[0] if imgs else None
+    if not images:
+        images = [str(x) for x in (first.get("images") or []) if str(x or "").strip()]
+    rooms = card.get("rooms") if card.get("rooms") is not None else first.get("rooms")
+    rooms_text = _fa(str(rooms)) if rooms not in (None, "", 0) else ""
+    floor_text = str(card.get("floor_text") or first.get("floor_text") or "").strip()
+    build_type = str(card.get("build_type") or first.get("build_type") or "").strip()
     return {"title": title, "area": area, "price_text": price_text,
-            "space_text": space_text, "image": image, "code": code}
-
+            "space_text": space_text, "image": image, "code": code,
+            "images": images, "rooms_text": rooms_text, "floor_text": floor_text,
+            "build_type": build_type}
 
 def _tidy_visit(v: dict) -> dict:
     """Drop placeholder property fields so the card never shows filler text."""
@@ -125,10 +137,36 @@ def _clean_note_body(body: str) -> str:
     return text.strip()
 
 
+CONSENT_FA = {
+    "advisor_share": "اشتراک با مشاور", "phone_contact": "تماس تلفنی",
+    "marketing": "پیام‌های بازاریابی", "profiling": "تحلیل علاقه‌مندی",
+}
+
+
+def _activity_detail_fa(a: dict) -> str:
+    """Human sentence for an activity row (never raw ids)."""
+    det = a.get("details") or {}
+    if not isinstance(det, dict):
+        return ""
+    bits = []
+    if det.get("property_title"):
+        bits.append("فایل: " + str(det.get("property_title")))
+    if det.get("property_code"):
+        bits.append("کد فایل: " + str(det.get("property_code")))
+    if det.get("note"):
+        bits.append(str(det.get("note"))[:200])
+    if det.get("kind"):
+        bits.append("نوع: " + str(det.get("kind")))
+    if det.get("amount"):
+        bits.append("مبلغ: " + str(det.get("amount")))
+    return "، ".join(bits)
+
+
 def _customer_info(directory: dict, customer_id: str) -> dict:
     info = directory.get(str(customer_id or "")) or {}
     cid = str(customer_id or "")
     code = info.get("customer_code") or cc_short_code("م", cid) if cid else ""
+    consents = list(info.get("consents") or [])
     return {
         "customer_id": cid,
         "customer_code": code,
@@ -137,6 +175,9 @@ def _customer_info(directory: dict, customer_id: str) -> dict:
         "phone": info.get("phone"),
         "phone_status": info.get("phone_status") or "not_recorded",
         "mobile_verified": bool(info.get("mobile_verified")),
+        "is_anonymous": bool(info.get("is_anonymous")) if "is_anonymous" in info else not bool(info.get("name")),
+        "consents": consents,
+        "consents_text": "، ".join(CONSENT_FA.get(c, "") for c in consents if CONSENT_FA.get(c)) or "ثبت نشده",
     }
 
 
@@ -284,9 +325,20 @@ class AdvisorView:
             visits = []
             for v in profile.get("visits") or []:
                 e = by_id.get(v.get("visit_id"), {})
+                prop_views = []
+                seen_codes = set()
+                for p in v.get("properties") or []:
+                    code = str((p or {}).get("code") or "") if isinstance(p, dict) else ""
+                    view = _property_view(cards, code, [p] if isinstance(p, dict) else None)
+                    key = view.get("code") or view.get("title")
+                    if key in seen_codes:
+                        continue
+                    seen_codes.add(key)
+                    prop_views.append(view)
                 visits.append({
                     **v, **e,
                     "purchase_timing": v.get("purchase_timing"),
+                    "properties": prop_views,
                     "can_record_result": e.get("status") in ("assigned", "scheduled", "pending"),
                 })
             demands = []
@@ -314,22 +366,36 @@ class AdvisorView:
                  "visit_assigned": "تخصیص بازدید به مشاور", "visit_completed": "ثبت نتیجه بازدید",
                  "properties_suggested": "معرفی فایل ملکی", "property_liked": "پسندیدن فایل توسط مشتری",
                  "conversation_started": "شروع گفتگو"}, a.get("action"), "فعالیت"),
-                "created_at": a.get("created_at")} for a in profile.get("activities") or []][:12]
+                "detail_fa": _activity_detail_fa(a),
+                "created_at": a.get("created_at")} for a in profile.get("activities") or []]
         finally:
             db.close()
         info = _customer_info(directory, customer_id)
+        # Demand summary sentence for every request (used by the profile cards)
+        for d in demands:
+            d.setdefault("summary", requirements_text(d.get("requirements") or {}, area_names))
         profile.update({
+            "conversation_count": len(profile.get("conversations") or []),
+            "visits_count": len(visits),
+            "demands_count": len(demands),
+            "liked_count": len(ads_view["liked"]),
+            "suggested_count": len(ads_view["suggested"]),
             "display_name": info["display_name"],
             "customer_code": info["customer_code"],
             "name": info["name"],
             "phone": info["phone"],
             "phone_status": info["phone_status"],
             "mobile_verified": info["mobile_verified"],
+            "is_anonymous": info.get("is_anonymous", False),
+            "consents": info.get("consents") or [],
+            "consents_text": info.get("consents_text") or "ثبت نشده",
             "demand_requests": demands,
             "visits": visits,
             "suggested_ads": ads_view,
             "activity_feed": activities,
         })
+        # Full activity history (newest first) for the customer profile timeline.
+        profile["activity_history"] = activities
         return {**base, "profile": profile}
 
     # -- visits --------------------------------------------------------
@@ -420,6 +486,8 @@ class AdvisorView:
             out.append({
                 "sale_id": item.get("sale_id"),
                 "created_at": item.get("created_at"),
+                "updated_at": item.get("updated_at"),
+                "conversation_id": item.get("conversation_id"),
                 "stage_key": stage,
                 "stage_fa": SALE_STAGE_FA.get(stage, "ثبت اولیه"),
                 "stage_group": "closed" if stage in _SALE_CLOSED else ("won" if stage == "deal" else "active"),
@@ -428,10 +496,17 @@ class AdvisorView:
                 "property_label": sale.get("sell_property_label") or _fa_from_map(PROPERTY_TYPE_FA, sale.get("sell_property_type"), "فایل ملکی"),
                 "property_type_fa": _fa_from_map(PROPERTY_TYPE_FA, sale.get("sell_property_type"), "ملک"),
                 "area_text": area_text,
+                "areas": areas,
                 "price_text": item.get("price") or "نیازمند کارشناسی قیمت",
+                "price_min_text": cc_toman(sale.get("sell_price_min")) or "",
+                "price_max_text": cc_toman(sale.get("sell_price_max")) or "",
+                "price_unknown": bool(sale.get("sell_price_unknown")),
+                "budget_min_text": cc_toman(sale.get("sell_budget_min")) or "",
+                "budget_max_text": cc_toman(sale.get("sell_budget_max")) or "",
                 "specs_text": str(sale.get("sell_specs") or "").strip(),
                 "specs_list": specs_list,
                 "timing": sale.get("sell_timing") or "ثبت نشده",
+                "delivery": item.get("delivery") or "",
                 "purchase": purchase_view,
                 "customer": info,
             })

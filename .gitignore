@@ -69,3 +69,6 @@ scripts/publish.config.psd1
 # ==================== Release checkpoints ====================
 *.orig
 *.rej
+
+# ==================== Cleanup quarantine (safe to delete) ====================
+_cleanup_quarantine/

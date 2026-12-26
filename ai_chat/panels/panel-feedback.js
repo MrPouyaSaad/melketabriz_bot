@@ -30,13 +30,41 @@ function feedback(page, text, retry) {
   box.hidden = !text;
   box.textContent = text;
   if (retry) {
+    // The panel reloads on its own (see `api`); only offer a manual retry
+    // when the automatic retries are exhausted.
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn small ghost';
-    button.textContent = 'تلاش دوباره';
+    button.textContent = 'بارگذاری دوباره';
+    button.hidden = true;
     button.onclick = () => go(page.id.slice(5));
     box.append(button);
+    box._retry = button;
   }
+}
+
+
+// Quick, silent retries for transient failures so the advisor never has to
+// press "try again" by hand. Reads retry on network/5xx; writes retry once on
+// a network error only (never on 4xx).
+async function fetchWithRetry(path, opts, controller, write) {
+  const attempts = write ? 2 : 3;
+  let lastError;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      const r = await fetch(path, {...opts, headers:{...H,...opts.headers}, cache:'no-store', signal:controller.signal});
+      if (!write && r.status >= 500 && i < attempts - 1) {
+        await new Promise(res => setTimeout(res, 250 * (i + 1)));
+        continue;
+      }
+      return r;
+    } catch (error) {
+      lastError = error;
+      if (controller.signal.aborted || i === attempts - 1) throw error;
+      await new Promise(res => setTimeout(res, 250 * (i + 1)));
+    }
+  }
+  throw lastError;
 }
 
 const reads = new Map();
@@ -67,13 +95,13 @@ async function api(path, opts = {}) {
     reads.set(key, controller);
   }
   let status = 0;
-  const timer = setTimeout(() => controller.abort(), write ? 45000 : 18000);
+  const timer = setTimeout(() => controller.abort(), write ? 45000 : 25000);
   const pending = setTimeout(() => {
     if (!page.querySelector('[role=alert].request-state:not([hidden])'))
       feedback(page, write ? 'در حال ثبت تغییرات…' : 'در حال دریافت اطلاعات…');
   }, 180);
   try {
-    const r = await fetch(path, {...opts, headers:{...H,...opts.headers}, cache:'no-store', signal:controller.signal});
+    const r = await fetchWithRetry(path, opts, controller, write);
     status = r.status;
     if (r.status === 401) {
       location.replace('/login');
@@ -92,10 +120,22 @@ async function api(path, opts = {}) {
     return {r,d};
   } catch (error) {
     if (!write && reads.get(key) !== controller) return superseded;
-    const message = controller.signal.aborted ? 'پاسخ سرور طول کشید. وضعیت را دوباره بررسی کنید.'
-      : error instanceof TypeError ? 'ارتباط با سرور برقرار نشد.' : error.message;
+    const message = controller.signal.aborted ? 'پاسخ سرور طول کشید. صفحه به‌زودی خودش به‌روز می‌شود.'
+      : error instanceof TypeError ? 'ارتباط با سرور برقرار نشد. صفحه خودش دوباره تلاش می‌کند.'
+      : error.message;
     if (write) toast(message, true);
-    else feedback(page, message, true);
+    else {
+      feedback(page, message, true);
+      const box = page.querySelector(':scope > .request-state');
+      if (box && box._retry) box._retry.hidden = true;
+      // Automatic background recovery: no manual "retry" needed.
+      if (!page._autoReload) {
+        page._autoReload = setTimeout(() => {
+          page._autoReload = null;
+          if (page.classList.contains('active')) openPanelPage(page.id.slice(5));
+        }, 4000);
+      }
+    }
     return {r:{ok:false,status,message},d:{ok:false,detail:message,failed:true}};
   } finally {
     clearTimeout(timer);

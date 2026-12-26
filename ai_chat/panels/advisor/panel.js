@@ -5,6 +5,9 @@ const $=id=>document.getElementById(id);
 const csrf=(document.cookie.split('; ').find(c=>c.startsWith('aiccrm_advisor_csrf='))||'').split('=')[1]||'';
 const H={'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(csrf)};
 const fa=n=>Number(n||0).toLocaleString('fa-IR');
+const TRANSACTION_FA={buy:'خرید',rent:'اجاره',sale:'فروش',mortgage:'رهن',pre_sale:'پیش‌فروش',rent_to_own:'اجاره به شرط تملیک'};
+const PROPERTY_TYPE_FA={apartment:'آپارتمان',villa:'ویلا',house:'خانه ویلایی',land:'زمین',shop:'مغازه',store:'مغازه',office:'دفتر کار',warehouse:'انبار',suite:'سوئیت',garden_villa:'ویلایی',residential:'مسکونی',commercial:'تجاری',pre_sale:'پیش‌فروش',penthouse:'پنت‌هاوس',building:'ساختمان'};
+function toman(v){const n=Number(v||0);if(!isFinite(n)||n<=0)return '';if(n>=1e9)return (n/1e9).toLocaleString('fa-IR',{maximumFractionDigits:2})+' میلیارد تومان';if(n>=1e6)return (n/1e6).toLocaleString('fa-IR',{maximumFractionDigits:1})+' میلیون تومان';return n.toLocaleString('fa-IR')+' تومان'}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const FA_DIGITS='۰۱۲۳۴۵۶۷۸۹',AR_DIGITS='٠١٢٣٤٥٦٧٨٩';
 const toAscii=v=>String(v??'').replace(/[۰-۹٠-٩]/g,d=>{let i=FA_DIGITS.indexOf(d);if(i<0)i=AR_DIGITS.indexOf(d);return String(i)});
@@ -101,6 +104,7 @@ function personRow(c,opts={}){
  else if(c.phone_status==='restricted')meta.push('شماره تماس در دسترس نیست');
  else meta.push('شماره ثبت نشده');
  if(c.mobile_verified)meta.push('موبایل تأییدشده');
+ if(opts.code&&c.customer_code)meta.push(`کد مشتری: ${esc(c.customer_code)}`);
  return `<div class="person-row">${avatar(name)}<div class="person-main"><div class="person-name">${esc(name)}</div><div class="person-meta">${meta.join(' · ')}</div></div>${opts.call===false?'':`<div class="person-actions">${phoneLink(c)}</div>`}</div>`;
 }
 function propertyBlock(p,opts={}){
@@ -108,8 +112,26 @@ function propertyBlock(p,opts={}){
  const meta=[];
  if(p.area)meta.push(`<span><iconify-icon icon="lucide:map-pin"></iconify-icon>${esc(p.area)}</span>`);
  if(p.space_text)meta.push(`<span>${esc(p.space_text)}</span>`);
+ if(p.rooms_text)meta.push(`<span>${esc(p.rooms_text)} اتاق</span>`);
+ if(p.floor_text)meta.push(`<span>طبقه ${esc(p.floor_text)}</span>`);
+ if(p.build_type)meta.push(`<span>${esc(p.build_type)}</span>`);
  if(!opts.priceBig&&p.price_text)meta.push(`<span class="price-text">${esc(p.price_text)}</span>`);
  return `<div class="property-box"><div class="prop-title">${esc(p.title||'فایل ملکی')}</div>${opts.priceBig?`<div class="price-big">${esc(p.price_text||'')}</div>`:''}${meta.length?`<div class="prop-meta">${meta.join('')}</div>`:''}</div>`;
+}
+/* every property of a visit (a visit may cover several files) */
+function visitProperties(v){
+ const list=Array.isArray(v&&v.properties)?v.properties.filter(Boolean):[];
+ if(!list.length){
+  if(!(v&&v.property_title))return '';
+  return propertyBlock({title:v.property_title,area:v.property_area,price_text:v.property_price_text});
+ }
+ if(list.length===1){
+  const p=list[0];
+  return propertyBlock({title:p.title||v.property_title,area:p.area||v.property_area,
+   price_text:p.price_text||v.property_price_text,space_text:p.space_text,
+   rooms_text:p.rooms_text,floor_text:p.floor_text,build_type:p.build_type});
+ }
+ return `<div class="sub-block"><div class="sub-title">${fa(list.length)} فایل برای بازدید</div>${list.map(p=>propertyBlock(p)).join('')}</div>`;
 }
 function propertyChips(items){
  if(!items||!items.length)return '';
@@ -288,11 +310,15 @@ function visitCard(v,opts={}){
  const action=v.can_record_result?`<div class="item-actions"><button class="btn primary" type="button" onclick="openVisitResult('${esc(v.visit_id)}')"><iconify-icon icon="lucide:clipboard-check"></iconify-icon> ثبت نتیجه بازدید</button></div>`:'';
  return `<article class="item-card${opts.priority?' priority':''}">
   <div class="item-head">${pill('بازدید','blue','lucide:calendar-range')}${pill(visitStatusFa(v),tone)}<time>${dtFa(v.requested_at||v.created_at)}</time></div>
-  ${opts.showPerson===false?'':personRow({display_name:v.customer_label,phone:v.phone,phone_status:v.phone_status})}
-  ${propertyBlock({title:v.property_title,area:v.property_area,price_text:v.property_price_text})}
+  ${opts.showPerson===false?'':personRow({display_name:v.customer_label,phone:v.phone,phone_status:v.phone_status,code:v.customer_code})}
+  ${visitProperties(v)}
   <div class="info-grid">
    <div class="info-item"><span class="info-label">زمان بازدید</span><span class="info-value ${v.scheduled_at?'green':''}">${esc(when)}</span></div>
    <div class="info-item"><span class="info-label">مهلت خرید مشتری</span><span class="info-value">${esc(v.purchase_timing||'ثبت نشده')}</span></div>
+   ${v.visit_code?`<div class="info-item"><span class="info-label">کد بازدید</span><span class="info-value">${esc(v.visit_code)}</span></div>`:''}
+   ${v.owner_label?`<div class="info-item"><span class="info-label">مشاور</span><span class="info-value">${esc(v.owner_label)}</span></div>`:''}
+   ${v.completed_at?`<div class="info-item"><span class="info-label">زمان ثبت نتیجه</span><span class="info-value">${dtFa(v.completed_at)}</span></div>`:''}
+   ${v.next_followup_at?`<div class="info-item"><span class="info-label">پیگیری بعدی</span><span class="info-value">${dtFa(v.next_followup_at)}</span></div>`:''}
   </div>
   ${v.schedule_note?`<p class="manager-note">یادداشت هماهنگی: ${esc(v.schedule_note)}</p>`:''}
   ${result}${action}
@@ -321,6 +347,13 @@ function saleCard(s,opts={}){
   <div class="info-grid">
    <div class="info-item"><span class="info-label">مهلت فروش</span><span class="info-value">${esc(s.timing||'ثبت نشده')}</span></div>
    <div class="info-item"><span class="info-label">مشتری</span><span class="info-value">${esc(cust.display_name||'—')}</span></div>
+   <div class="info-item"><span class="info-label">نوع ملک</span><span class="info-value">${esc(s.property_type_fa||'ثبت نشده')}</span></div>
+   <div class="info-item"><span class="info-label">منطقه</span><span class="info-value">${esc(s.area_text||'ثبت نشده')}</span></div>
+   ${s.price_min_text||s.price_max_text?`<div class="info-item"><span class="info-label">بازهٔ قیمت</span><span class="info-value">${esc([s.price_min_text,s.price_max_text].filter(Boolean).join(' تا '))}</span></div>`:''}
+   ${s.price_unknown?`<div class="info-item"><span class="info-label">وضعیت قیمت</span><span class="info-value">نیازمند کارشناسی</span></div>`:''}
+   ${s.budget_min_text||s.budget_max_text?`<div class="info-item"><span class="info-label">بازهٔ بودجه</span><span class="info-value">${esc([s.budget_min_text,s.budget_max_text].filter(Boolean).join(' تا '))}</span></div>`:''}
+   ${cust.customer_code?`<div class="info-item"><span class="info-label">کد مشتری</span><span class="info-value">${esc(cust.customer_code)}</span></div>`:''}
+   ${s.updated_at?`<div class="info-item"><span class="info-label">آخرین به‌روزرسانی</span><span class="info-value">${dtFa(s.updated_at)}</span></div>`:''}
   </div>
   ${purchase}${call}
  </article>`;
@@ -441,7 +474,7 @@ function renderCustomers(){
  el.innerHTML=list.map(c=>{
   const st=c.latest_visit?`<span class="mini-stat">آخرین بازدید: ${esc(visitStatusFa(c.latest_visit))}</span>`:'';
   return `<article class="item-card customer-card" role="button" tabindex="0" onclick="openMyCustomer('${esc(c.customer_id)}')">
-   ${personRow(c,{call:false})}
+   ${personRow(c,{call:false,code:true})}
    ${c.demand_summary?`<p class="demand-line">${esc(c.demand_summary)}</p>`:'<p class="demand-line" style="color:var(--dim)">تقاضایی برای این مشتری ثبت نشده است.</p>'}
    <div class="mini-stats"><span class="mini-stat">${fa(c.demands)} تقاضا</span><span class="mini-stat">${fa(c.visits)} بازدید</span><span class="mini-stat">${fa(c.conversations)} مکالمه</span>${st}</div>
    <div class="item-head" style="margin:10px 0 0"><time>آخرین گفتگو: ${dtFa(c.last_conversation_at)}</time><span class="card-link">مشاهده پرونده <iconify-icon icon="lucide:chevron-left"></iconify-icon></span></div>
@@ -459,24 +492,38 @@ async function openMyCustomer(cid){
  S.profileCustomerId=cid;
  const p=d.profile||{};
  S.profileVisits=p.visits||[];
- const demands=(p.demand_requests||[]).map(x=>`<article class="item-card">
+ const demands=(p.demand_requests||[]).map(x=>{
+   const req=x.requirements||{};
+   const rows=[
+    ['نوع معامله',req.transaction?TRANSACTION_FA[req.transaction]||req.transaction:'ثبت نشده'],
+    ['نوع ملک',req.property_type?PROPERTY_TYPE_FA[req.property_type]||req.property_type:'ثبت نشده'],
+    ['منطقه',(req.area_names||[]).join('، ')||req.area_name||'ثبت نشده'],
+    ['بودجه',[req.budget_min,req.budget_max].some(Boolean)?`${fa(toman(req.budget_min)||'—')} تا ${fa(toman(req.budget_max)||'—')}`:'ثبت نشده'],
+    ['متراژ',(req.area_min||req.area_max)?`${fa(req.area_min||'—')} تا ${fa(req.area_max||'—')} متر`:'ثبت نشده'],
+    ['اتاق',(req.rooms_min||req.rooms_max)?`${fa(req.rooms_min||'—')} تا ${fa(req.rooms_max||'—')} اتاق`:'ثبت نشده'],
+   ].filter(([,v])=>v&&v!=='ثبت نشده');
+   return `<article class="item-card">
    <div class="item-head">${pill('تقاضا','blue','lucide:clipboard-list')}${x.has_matching_files?pill('دارای فایل مناسب','green'):pill('بدون فایل مناسب','orange')}<time>${dtFa(x.created_at)}</time></div>
    <p class="demand-line" style="margin-top:0;color:#E4E4E7;font-size:13.5px">${esc(x.summary||'تقاضای ثبت‌شده')}</p>
-   ${x.suggested_properties&&x.suggested_properties.length?`<div class="spec-chips">${x.suggested_properties.map(pr=>`<span class="spec-chip">${esc([pr.title,pr.area,pr.price_text].filter(Boolean).join(' · '))}</span>`).join('')}</div>`:'<p class="person-meta" style="margin-top:8px">هنوز فایل مناسبی برای این تقاضا پیدا نشده است.</p>'}
-  </article>`).join('')||emptyState('lucide:clipboard-list','تقاضایی برای این مشتری ثبت نشده است');
+   ${rows.length?`<div class="info-grid">${rows.map(([l,v])=>`<div class="info-item"><span class="info-label">${esc(l)}</span><span class="info-value">${esc(v)}</span></div>`).join('')}</div>`:''}
+   ${x.suggested_properties&&x.suggested_properties.length?`<div class="spec-chips">${x.suggested_properties.map(pr=>`<span class="spec-chip">${esc([pr.title,pr.area,pr.space_text,pr.price_text].filter(Boolean).join(' · '))}</span>`).join('')}</div>`:'<p class="person-meta" style="margin-top:8px">هنوز فایل مناسبی برای این تقاضا پیدا نشده است.</p>'}
+  </article>`}).join('')||emptyState('lucide:clipboard-list','تقاضایی برای این مشتری ثبت نشده است');
  const visits=S.profileVisits.length?S.profileVisits.map(v=>visitCard(v,{showPerson:false,priority:v.can_record_result})).join(''):emptyState('lucide:calendar-x','بازدیدی برای این مشتری ثبت نشده است');
  const ads=p.suggested_ads||{};
  const adBlocks=[['فایل‌های معرفی‌شده',ads.suggested],['فایل‌های مشاهده‌شده',ads.seen],['فایل‌های پسندیده‌شده',ads.liked]];
  const adsHtml=adBlocks.some(([,items])=>(items||[]).length)
   ? adBlocks.filter(([,items])=>(items||[]).length).map(([title,items])=>`<div class="section-head" style="margin:6px 2px 2px"><div class="section-title" style="font-size:13px">${title}</div></div>${propertyChips(items)}`).join('')
   : emptyState('lucide:building-2','هنوز فایلی برای این مشتری معرفی نشده است');
- const feed=(p.activity_feed||[]).slice(0,5).map(a=>`<div class="note-row"><div class="note-head">${pill(a.action_fa||'فعالیت','muted')}<time>${dtFa(a.created_at)}</time></div></div>`).join('');
+ const acts=p.activity_feed||[];
+ const feed=acts.map(a=>`<div class="note-row"><div class="note-head">${pill(a.action_fa||'فعالیت','muted')}<time>${dtFa(a.created_at)}</time></div>${a.detail_fa?`<div class="note-body">${esc(a.detail_fa)}</div>`:''}</div>`).join('');
  const el=$('list-customers');
  el.innerHTML=`
   <div class="profile-hero">
    ${avatar(p.display_name)}
    <div class="person-main"><div class="profile-name">${esc(p.display_name||'مشتری')}</div>
-    <div class="profile-meta">${p.phone?`<bdi class="ltr">${esc(p.phone)}</bdi>`:'شماره تماس ثبت نشده'}${p.mobile_verified?' · موبایل تأییدشده':''}${p.customer_code?` · کد مشتری: ${esc(p.customer_code)}`:''}</div></div>
+    <div class="profile-meta">${p.phone?`<bdi class="ltr">${esc(p.phone)}</bdi>`:'شماره تماس ثبت نشده'}${p.mobile_verified?' · موبایل تأییدشده':''}${p.customer_code?` · کد مشتری: ${esc(p.customer_code)}`:''}</div>
+    <div class="mini-stats"><span class="mini-stat">${fa(p.demands_count||0)} تقاضا</span><span class="mini-stat">${fa(p.visits_count||0)} بازدید</span><span class="mini-stat">${fa(p.conversation_count||0)} مکالمه</span><span class="mini-stat">${fa(p.liked_count||0)} فایل پسندیده</span></div>
+    <div class="profile-meta">رضایت‌ها: ${esc(p.consents_text||'ثبت نشده')}</div></div>
    <div class="person-actions">${phoneLink(p)}</div>
   </div>
   <button class="btn small ghost" type="button" data-goto="customers"><iconify-icon icon="lucide:arrow-right"></iconify-icon> بازگشت به فهرست مشتریان</button>
@@ -499,7 +546,7 @@ async function openMyCustomer(cid){
    <div class="field"><label for="scNote">یادداشت برای خودتان (اختیاری)</label><input id="scNote" placeholder="مثلاً مورد علاقه مشتری"></div>
    <button class="btn ghost block" type="submit"><iconify-icon icon="lucide:send"></iconify-icon> اشتراک آگهی</button>
   </form>
-  ${feed?`<div class="section-head"><div class="section-title"><iconify-icon icon="lucide:history"></iconify-icon> آخرین فعالیت‌ها</div></div><div class="card">${feed}</div>`:''}
+  ${feed?`<div class="section-head"><div class="section-title"><iconify-icon icon="lucide:history"></iconify-icon> تاریخچهٔ فعالیت‌ها</div></div><div class="card">${feed}</div>`:''}
  `;
  const of=$('outcomeForm');
  if(of)of.onsubmit=async e=>{

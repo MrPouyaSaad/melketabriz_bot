@@ -41,6 +41,10 @@ DEFAULT_HUMAN_SCOPE = "production-topology-v1"
 RELEASE_SCOPE_FULL = "FULL_RELEASE"
 RELEASE_SCOPE_FEATURE = "FEATURE_RELEASE"
 VALID_SCOPES = {RELEASE_SCOPE_FULL, RELEASE_SCOPE_FEATURE}
+# Units whose stop removes user-facing service.  A feature release stops these
+# last, after the backup and the unit installation, so the stop->start window
+# only covers the atomic switch and the web boot.
+CRITICAL_STOP_UNITS = ("WEB_UNIT", "REPORTER_UNIT")
 
 HUMAN_EVIDENCE_CHECKS = (
     "single_worker_and_scheduler",
@@ -62,8 +66,12 @@ FEATURE_RELEASE_MODULES = {
             "ai_chat/web/ai_chat_app.py",
             "ai_chat/web/ai_chat_routes.py",
             "ai_chat/web/pwa.py",
+            "apps/web/main.py",
+            "bot/share_api.py",
+            "core/web_observability.py",
             "ai_chat/panels/pwa.js",
             "assets/images/web/media/ahmadi/story-frame.png",
+            "assets/images/web/media/ahmadi/story-frame-fati.png",
             "ai_chat/web/static/icon-180.png",
             "ai_chat/web/static/icon-192.png",
             "ai_chat/web/static/icon-512.png",
@@ -151,6 +159,7 @@ FEATURE_RELEASE_MODULES = {
             "ai_chat/web/pwa.py",
             "ai_chat/panels/pwa.js",
             "assets/images/web/media/ahmadi/story-frame.png",
+            "assets/images/web/media/ahmadi/story-frame-fati.png",
             "ai_chat/web/static/icon-180.png",
             "ai_chat/web/static/icon-192.png",
             "ai_chat/web/static/icon-512.png",
@@ -260,6 +269,12 @@ FEATURE_RELEASE_MODULES = {
             "ai_chat/web/templates/ai_chat.html",
             "ai_chat/web/static/css/ai-chat.css",
             "ai_chat/web/static/js/ai-chat.js",
+            "assets/images/web/media/atlas/01-apartment.webp",
+            "assets/images/web/media/atlas/02-villa-courtyard.webp",
+            "assets/images/web/media/atlas/03-shop.webp",
+            "assets/images/web/media/atlas/04-golden-listings.webp",
+            "assets/images/web/media/atlas/05-tabriz-header.webp",
+            "assets/images/web/media/atlas/06-budget-card-motif.webp",
             "ai_chat/core/ai_chat_reporter_access.py",
             "core/security.py",
             "core/db.py",
@@ -818,16 +833,38 @@ def assert_units_backable(config: dict[str, str]) -> None:
             raise ReleaseError(f"prior systemd unit cannot be backed up: {unit}")
 
 
-def stop_units(config: dict[str, str]) -> None:
-    units = _service_units(config)
-    if config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL) == RELEASE_SCOPE_FULL:
-        units = [config["REFRESH_TIMER"], config["REFRESH_SERVICE"], *units]
-    elif FEATURE_RELEASE_MODULES.get(config.get("FEATURE_MODULE", ""), {}).get("pause_link_refresh"):
-        units = [config["REFRESH_TIMER"], *units]
-        run_command(config, "stop-link-refresh-timer", ["systemctl", "stop", config["REFRESH_TIMER"]])
-        refresh_state = _systemd_properties(config, config["REFRESH_SERVICE"])
-        if refresh_state.get("ActiveState") in {"active", "activating", "reloading"} or int(refresh_state.get("MainPID", "0")) != 0:
-            raise ReleaseError("saved-link cache refresh is active; wait for it to finish before deploying")
+def _non_critical_units(config: dict[str, str]) -> list[str]:
+    """Affected units that can stop while the web service keeps serving."""
+    critical = {config[key] for key in CRITICAL_STOP_UNITS if config.get(key)}
+    return [unit for unit in _service_units(config) if unit not in critical]
+
+
+def _critical_units(config: dict[str, str]) -> list[str]:
+    """Affected units whose stop removes user-facing service (web first)."""
+    affected = _service_units(config)
+    return [config[key] for key in CRITICAL_STOP_UNITS if config.get(key) and config[key] in affected]
+
+
+def stop_units(config: dict[str, str], units: list[str] | None = None) -> None:
+    """Stop the affected units, or only the explicit ``units`` subset.
+
+    A feature release calls this twice: first with the non-critical subset
+    (workers/panels, no user impact) before installing units, then with the
+    critical subset (web + reporter) right before the atomic switch.  The
+    link-refresh timer handling belongs to the unfiltered (full) call only.
+    """
+    if units is None:
+        units = _service_units(config)
+        if config.get("RELEASE_SCOPE", RELEASE_SCOPE_FULL) == RELEASE_SCOPE_FULL:
+            units = [config["REFRESH_TIMER"], config["REFRESH_SERVICE"], *units]
+        elif FEATURE_RELEASE_MODULES.get(config.get("FEATURE_MODULE", ""), {}).get("pause_link_refresh"):
+            units = [config["REFRESH_TIMER"], *units]
+            run_command(config, "stop-link-refresh-timer", ["systemctl", "stop", config["REFRESH_TIMER"]])
+            refresh_state = _systemd_properties(config, config["REFRESH_SERVICE"])
+            if refresh_state.get("ActiveState") in {"active", "activating", "reloading"} or int(refresh_state.get("MainPID", "0")) != 0:
+                raise ReleaseError("saved-link cache refresh is active; wait for it to finish before deploying")
+    else:
+        units = list(units)
     for unit in units:
         if unit == config.get("REFRESH_TIMER") and config.get("RELEASE_SCOPE") == RELEASE_SCOPE_FEATURE:
             continue
@@ -1627,7 +1664,12 @@ def start_and_verify(config: dict[str, str], scope: str = RELEASE_SCOPE_FULL,
     worker_started_at = datetime.now(timezone.utc) if scope == RELEASE_SCOPE_FULL else None
     
     # Start affected services
-    for unit in _required_service_units(config):
+    units = _required_service_units(config)
+    if scope == RELEASE_SCOPE_FEATURE and config.get("WEB_UNIT") in units:
+        # The web service defines the outage window: start it first so the
+        # health wait below overlaps the remaining units instead of following them.
+        units = [config["WEB_UNIT"], *[unit for unit in units if unit != config["WEB_UNIT"]]]
+    for unit in units:
         unit_short = unit.split('@')[0].replace('advisor24-', '').replace('.service', '')
         run_command(config, f"start-{unit_short}", ["systemctl", "start", unit])
     
@@ -1745,11 +1787,16 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
     
     backup_dir: Path | None = None
     states = runtime_snapshot(config)
-    writers_stopping = False
+    services_touched = False
     units_changed = False
     try:
-        writers_stopping = True
-        stop_units(config)
+        if scope == RELEASE_SCOPE_FULL:
+            # Full releases keep the original order: stop every writer first.
+            services_touched = True
+            stop_units(config)
+        # Feature releases back up while the web service still serves: pg_dump
+        # is a consistent transactional snapshot and the chat database backup
+        # below uses sqlite3.backup, which is safe on a live database.
         backup_dir = backup(config, previous, plan)
         (backup_dir / "runtime-state.json").write_text(json.dumps(states), encoding="utf-8")
         if scope == RELEASE_SCOPE_FULL:
@@ -1765,8 +1812,19 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
                     source.backup(target)
         if scope == RELEASE_SCOPE_FULL and plan.get("pending"):
             run_command(config, "apply-migrations", [str(release / ".venv/bin/python"), str(release / "deploy/migrate.py"), "--env-file", config["ENV_FILE"], "--apply", "--approval", args.migration_approval], env=pg_env(config))
+        if scope == RELEASE_SCOPE_FEATURE:
+            # Stop the units that serve no user traffic first; the web service
+            # stays up while the new units are installed.
+            non_critical = _non_critical_units(config)
+            if non_critical:
+                services_touched = True
+                stop_units(config, units=non_critical)
         units_changed = True
         install_units(config, release)
+        if scope == RELEASE_SCOPE_FEATURE:
+            # The outage window starts here: web and reporter stop, the switch
+            # is atomic and start_and_verify brings the web service up first.
+            stop_units(config, units=_critical_units(config))
         atomic_switch(config, release)
         start_and_verify(config, scope=scope, feature_module=feature_module,
                          runtime_states=states)
@@ -1775,7 +1833,9 @@ def _deploy_locked(args: argparse.Namespace, config: dict[str, str]) -> int:
         run_preflight(config, release, reviewed_release=reviewed_version,
                       scope=scope, feature_module=feature_module)
     except Exception as exc:
-        if not writers_stopping:
+        if not services_touched and not units_changed:
+            # Nothing was stopped or installed: the previous release is still
+            # serving.  A backup/preparation failure must not create an outage.
             raise
         if not previous:
             raise ReleaseError(f"deployment failed without a prior release: {type(exc).__name__}; manual recovery required") from None

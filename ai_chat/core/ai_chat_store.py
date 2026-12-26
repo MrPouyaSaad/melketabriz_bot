@@ -724,6 +724,173 @@ class ChatStore:
                     msgs = loaded
         return {"messages": msgs, "conversation_id": conversation_id}
 
+    def activate_chat_history(self, token, conversation_id):
+        """Atomically make a past conversation the active one for this session.
+
+        Opening a conversation from history used to be a read-only client-side
+        swap of rendered messages: the backend session stayed bound to the
+        previous conversation (and its central flow state/lease), so the first
+        action after opening an old empty conversation hit a 409 (stale step
+        validation, in-flight lease, or conversation-id mismatch).
+
+        This method rebinds the current session to the requested conversation,
+        clears any stale lease, reconciles central_chat_state with the active
+        conversation id, and resets an empty conversation to the exact fresh
+        route state a new chat gets. The current conversation's messages are
+        preserved in chat_messages so it remains visible in history.
+        """
+        from ai_chat.core.ai_chat_flow import intro_queue, new_state, transition
+
+        now = time.time()
+        sid = self.digest(token)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._history_schema(db) or not self._central_flow_schema(db):
+                raise ChatConflict()
+            if not self._can_use(db, token, CENTRAL_WORKSPACE):
+                raise ChatConflict()
+            if self._history_owned(db, token, conversation_id) is None:
+                raise ChatConflict()
+            cur = db.execute(
+                "SELECT s.messages,c.id,c.customer_id FROM sessions s "
+                "JOIN chat_conversations c ON c.session_id=s.id "
+                "WHERE s.id=? AND s.expires>? AND c.workspace=?",
+                (sid, now, CENTRAL_WORKSPACE),
+            ).fetchone()
+            target = db.execute(
+                "SELECT customer_id FROM chat_conversations WHERE id=? AND workspace=?",
+                (conversation_id, CENTRAL_WORKSPACE),
+            ).fetchone()
+            if not cur or not target:
+                raise ChatConflict()
+            cur_messages, cur_cid, cur_customer = cur
+            target_customer = target[0]
+            try:
+                cur_msgs = json.loads(cur_messages)
+            except (TypeError, ValueError):
+                cur_msgs = []
+            if not isinstance(cur_msgs, list):
+                cur_msgs = []
+            # Keep the outgoing conversation's messages so it stays in history.
+            if cur_cid != conversation_id and cur_msgs and self._messages_table_exists(db):
+                existing = db.execute(
+                    "SELECT count(*) FROM chat_messages WHERE conversation_id=?", (cur_cid,)
+                ).fetchone()[0]
+                if not existing:
+                    self._persist_messages(db, cur_cid, CENTRAL_WORKSPACE, cur_msgs)
+                title_row = db.execute(
+                    "SELECT title FROM chat_conversations WHERE id=?", (cur_cid,)
+                ).fetchone()
+                title = self._history_title(cur_msgs, title_row[0] if title_row else "")
+                db.execute(
+                    "UPDATE chat_conversations SET session_id=NULL, title=? WHERE id=?",
+                    (title, cur_cid),
+                )
+
+            target_state = None
+            owner_sid = db.execute(
+                "SELECT session_id FROM chat_conversations WHERE id=?", (conversation_id,)
+            ).fetchone()[0]
+            if owner_sid == sid:
+                state_row = db.execute(
+                    "SELECT state_json FROM central_chat_state WHERE session_id=?",
+                    (sid,),
+                ).fetchone()
+                if state_row:
+                    try:
+                        target_state = json.loads(state_row[0])
+                    except (TypeError, ValueError):
+                        target_state = None
+            elif owner_sid:
+                # The conversation belonged to another session (e.g. another tab).
+                # Migrate its messages, carry over its flow state, and retire
+                # that stale session so nothing else can write to this thread.
+                state_row = db.execute(
+                    "SELECT state_json FROM central_chat_state WHERE session_id=? AND conversation_id=?",
+                    (owner_sid, conversation_id),
+                ).fetchone()
+                if state_row:
+                    try:
+                        target_state = json.loads(state_row[0])
+                    except (TypeError, ValueError):
+                        target_state = None
+                self._migrate_session_messages(db, owner_sid)
+                db.execute("DELETE FROM central_chat_state WHERE session_id=?", (owner_sid,))
+                db.execute("DELETE FROM sessions WHERE id=?", (owner_sid,))
+
+            msgs = self._load_messages(db, conversation_id) or []
+            for message in msgs:
+                if isinstance(message, dict) and message.get("status") == "generating":
+                    message["status"] = "interrupted"
+            has_user = any(
+                isinstance(m, dict) and m.get("role") == "user"
+                and str(m.get("content") or "").strip()
+                for m in msgs
+            )
+            customer_id = target_customer or cur_customer
+            if not has_user:
+                # An empty old conversation must behave exactly like a healthy
+                # new chat: fresh route state + a single scheduled welcome.
+                msgs = []
+                state = new_state(conversation_id, customer_id)
+                state["intro_queue"] = intro_queue(now)
+                state["intro_started"] = False
+                active, lease = "scripted-intro", now
+                if not target_customer and cur_customer:
+                    db.execute(
+                        "UPDATE chat_conversations SET customer_id=? WHERE id=?",
+                        (cur_customer, conversation_id),
+                    )
+            else:
+                if not (isinstance(target_state, dict)
+                        and target_state.get("conversation_id") == conversation_id):
+                    # A detached conversation lost its session-keyed checkpoint.
+                    # Replay its persisted user turns through the pure state
+                    # machine so the restored step matches the visible thread.
+                    replayed = new_state(conversation_id, customer_id)
+                    replayed["intro_started"] = True
+                    for index, message in enumerate(msgs):
+                        if not isinstance(message, dict) or message.get("role") != "user":
+                            continue
+                        text = str(message.get("content") or "").strip()
+                        if not text:
+                            continue
+                        replayed, _result = transition(
+                            replayed, text,
+                            input_id=str(message.get("id") or f"replay-{index}"),
+                        )
+                    seen_codes = []
+                    for message in msgs:
+                        for card in (message.get("cards") or []) if isinstance(message, dict) else []:
+                            code = str(card.get("code") or "") if isinstance(card, dict) else ""
+                            if code and code not in seen_codes:
+                                seen_codes.append(code)
+                    replayed["sent_property_ids"] = seen_codes
+                    target_state = replayed
+                state = target_state
+                state["conversation_id"] = conversation_id
+                if customer_id and not state.get("customer_id"):
+                    state["customer_id"] = customer_id
+                state["intro_queue"] = []
+                state["last_activity"] = now
+                active, lease = None, 0
+            db.execute(
+                "UPDATE chat_conversations SET session_id=? WHERE id=?",
+                (sid, conversation_id),
+            )
+            db.execute(
+                "UPDATE sessions SET messages=?,active=?,lease=?,expires=? WHERE id=?",
+                (json.dumps(msgs, ensure_ascii=False), active, lease, now + TTL, sid),
+            )
+            db.execute(
+                "INSERT INTO central_chat_state VALUES (?,?,?,?) "
+                "ON CONFLICT(session_id) DO UPDATE SET conversation_id=excluded.conversation_id, "
+                "state_json=excluded.state_json, updated_at=excluded.updated_at",
+                (sid, conversation_id, json.dumps(state, ensure_ascii=False, separators=(",", ":")), now),
+            )
+            self._persist_messages(db, conversation_id, CENTRAL_WORKSPACE, msgs)
+        return {"messages": msgs, "conversation_id": conversation_id}
+
     def central_customer_id(self, token):
         with self.connect() as db:
             row = db.execute("SELECT customer_id FROM chat_conversations WHERE session_id=? AND workspace=?",

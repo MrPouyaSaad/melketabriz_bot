@@ -5,6 +5,13 @@ upstream advisor24_web {
     server 127.0.0.1:8080;
 }
 
+# Optional API access log with request-ID correlation.  Uses $uri only (never
+# $request_uri) because launch URLs carry one-time credentials.  Enable only
+# after operator approval.
+# log_format advisor24_api '$remote_addr "$request_method $uri" $status $body_bytes_sent '
+#                          'rid=$request_id rt=$request_time upstream=$upstream_status';
+# access_log /var/log/nginx/advisor24-api.log advisor24_api;
+
 server {
     listen 80;
     listen [::]:80;
@@ -38,5 +45,18 @@ server {
         proxy_set_header Forwarded "";
         proxy_connect_timeout 5s;
         proxy_read_timeout 90s;
+    }
+
+    # Release maintenance fallback (requires operator approval before rollout).
+    # During the atomic switch, return a structured 503 with Retry-After and
+    # X-Request-ID instead of a raw 502 HTML page so the client shows the
+    # "service updating" state and correlates with the app log.
+    error_page 502 503 504 = @maintenance;
+    location @maintenance {
+        default_type application/json;
+        add_header Retry-After 5 always;
+        add_header X-Request-ID $request_id always;
+        add_header Cache-Control "no-store" always;
+        return 503 '{"error":{"code":"service_updating","message":"سرویس چند لحظه در حال به‌روزرسانی است؛ لطفاً دوباره تلاش کن.","retryable":true,"request_id":"$request_id"}}';
     }
 }

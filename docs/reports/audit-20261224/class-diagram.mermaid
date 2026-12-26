@@ -1,0 +1,94 @@
+%% Advisor24 AI Chat — incremental remediation (2026-12-24)
+%% Structure of the touched server/client units and their contracts.
+
+classDiagram
+    class ReleaseDeployer {
+        +runtime_snapshot(config) dict
+        +backup(config, previous, plan) Path
+        +stop_units(config, units=None) None
+        +install_units(config, release) None
+        +atomic_switch(config, release) None
+        +start_and_verify(config, scope, feature_module, runtime_states) None
+        +restore_units(config, backup_dir) None
+        +restore_runtime(config, states, scope, feature_module) None
+        -CRITICAL_STOP_UNITS tuple
+        -services_touched bool
+        -units_changed bool
+    }
+
+    class ObservabilityMiddleware {
+        +correlation_id(str) str
+        +request.state.request_id str
+        +log_six_routes(request, status, duration_ms) None
+    }
+
+    class AiChatErrorContract {
+        +detail str
+        +error ErrorBody
+    }
+    class ErrorBody {
+        +code str
+        +request_id str
+    }
+
+    class ChatRoute {
+        +message(request) StreamingResponse
+        +register_contact(request) JSONResponse
+        +chat_activity(request) JSONResponse
+        +chat_history_list(request) JSONResponse
+        +campaign_list_public(request) JSONResponse
+        +story_access_me(request) JSONResponse
+        +match_note(state) str
+    }
+
+    class ChatStore {
+        +begin(token, text, retry, workspace, client_message_id) tuple
+        +save(token, messages, answer, final) None
+        +register_contact(token, workspace, name, mobile, encryption_key, index_key, edit) dict
+        +quota(key, maximum, period) None
+    }
+
+    class ShareApiCache {
+        +BOT_SHARE_CACHE_FILE str
+        +RECEIPT_STORAGE_ROOT str
+        +RUNTIME_DATA_ROOT str
+        +_cache_path() Path
+        +_save_cache() None
+        +_warn_once(message) None
+    }
+
+    class FrontendApi {
+        +AIChatApiError error
+        +withRetry(task, options) Promise
+        +classifyError(error) ErrorKind
+        +requestIdFooter(requestId) Node
+    }
+
+    class FrontendFlow {
+        +send(text, retry) Promise
+        +setBusyScope(scope) None
+        +outageBanner(show) None
+        +anchorScroll(target) None
+        +panelState(box, state) None
+        +storyAccessState string
+    }
+
+    class FrontendGallery {
+        +showLightbox(images, index, card, opener) None
+        +buildGallerySlides(track) None
+        +loadLightboxDetails(code, token) Promise
+        +galleryZoom(delta) None
+        +trapFocus(dialog) None
+    }
+
+    ChatRoute --> ChatStore : begin/save/quota
+    ChatRoute --> AiChatErrorContract : raises
+    AiChatErrorContract *-- ErrorBody
+    ObservabilityMiddleware --> AiChatErrorContract : injects request_id
+    ObservabilityMiddleware --> ChatRoute : wraps 6 routes
+    ReleaseDeployer --> ChatRoute : stops/starts web unit
+    FrontendApi --> ChatRoute : HTTP + SSE
+    FrontendFlow --> FrontendApi
+    FrontendGallery --> FrontendApi : details/media
+    FrontendFlow --> FrontendGallery : opens
+    ShareApiCache ..> ReleaseDeployer : must not write into release dir

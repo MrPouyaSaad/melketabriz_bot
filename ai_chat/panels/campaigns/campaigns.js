@@ -28,6 +28,42 @@
       return String(Number(value || 0).toLocaleString("en-US")).replace(/[0-9]/g, function (d) { return FA[+d]; }).replace(/,/g, "٬");
     } catch (e) { return fa(value); }
   }
+  var BUDGET_KEYS = { price_min: true, price_max: true };
+  function isBudgetKey(key) { return !!BUDGET_KEYS[key]; }
+  function latinDigits(value) {
+    return String(value == null ? "" : value).replace(/[۰-۹]/g, function (d) {
+      return String(d.charCodeAt(0) - 0x06f0);
+    }).replace(/[٠-٩]/g, function (d) {
+      return String(d.charCodeAt(0) - 0x0660);
+    });
+  }
+  function formatBudget(value) {
+    var digits = latinDigits(value).replace(/[^0-9]/g, "").replace(/^0+(?=[0-9])/, "");
+    if (!digits) return "";
+    return digits.replace(/\B(?=([0-9]{3})+(?![0-9]))/g, "٬").replace(/[0-9]/g, function (d) {
+      return FA[+d];
+    });
+  }
+  function formatBudgetInput(input) {
+    var value = String(input.value || "");
+    var focused = document.activeElement === input;
+    var caret = input.selectionStart == null ? value.length : input.selectionStart;
+    var digitsBefore = latinDigits(value.slice(0, caret)).replace(/[^0-9]/g, "").length;
+    var formatted = formatBudget(value);
+    if (input.value !== formatted) input.value = formatted;
+    if (focused && typeof input.setSelectionRange === "function") {
+      var pos = 0;
+      if (digitsBefore > 0) {
+        var seen = 0;
+        while (pos < formatted.length && seen < digitsBefore) {
+          if (/[0-9۰-۹]/.test(formatted.charAt(pos))) seen += 1;
+          pos += 1;
+        }
+      }
+      try { input.setSelectionRange(pos, pos); } catch (e) {}
+    }
+    return formatted;
+  }
   function imageProxy(src) {
     if (!src) return "";
     if (String(src).charAt(0) === "/") return src;
@@ -74,7 +110,7 @@
       title: "", description: "", category: "golden", submenu_id: "", codesMode: false, codesText: "",
       trade: "", ptype: "", construct_types: [], deed_types: [],
       area_ids: [], area_group_ids: [], area_all_selected: false,
-      areaSearch: "",
+      areaSearch: "", areaTab: "categories", areaCategory: "",
       price_min: "", price_max: "", space_min: "", space_max: "",
       rooms_min: "", rooms_max: "", floor_min: "", floor_max: "",
       total_floors_min: "", total_floors_max: "", units_min: "", units_max: "",
@@ -100,7 +136,7 @@
       f.area_all_selected = !!filters.area_all_selected;
       ["price_min", "price_max", "space_min", "space_max", "rooms_min", "rooms_max",
         "floor_min", "floor_max", "total_floors_min", "total_floors_max", "units_min", "units_max"].forEach(function (key) {
-        f[key] = filters[key] == null ? "" : String(filters[key]);
+        f[key] = filters[key] == null ? "" : (isBudgetKey(key) ? formatBudget(filters[key]) : String(filters[key]));
       });
       f.construct_types = (filters.construct_types || []).slice();
       f.deed_types = (filters.deed_types || []).slice();
@@ -574,6 +610,15 @@
         }
         if (key === "area_all_selected") {
           form.area_all_selected = !!target.checked;
+          if (form.area_all_selected) {
+            form.area_ids = [];
+            form.area_group_ids = [];
+          }
+          renderStep();
+          return;
+        }
+        if (isBudgetKey(key)) {
+          form[key] = formatBudgetInput(target);
           return;
         }
         form[key] = target.type === "checkbox" ? !!target.checked : target.value;
@@ -591,25 +636,142 @@
         }
       }
 
+      function areaSelectionText() {
+        if (form.area_all_selected) return "سراسر تبریز (بدون محدودیت منطقه) انتخاب شده";
+        return numberFa(form.area_ids.length) + " منطقه انتخاب شده";
+      }
+
+      function addAreaIds(ids) {
+        form.area_ids = form.area_ids || [];
+        (ids || []).forEach(function (id) {
+          id = String(id);
+          if (id && form.area_ids.indexOf(id) === -1) form.area_ids.push(id);
+        });
+        if ((ids || []).length) form.area_all_selected = false;
+      }
+
+      function removeAreaIds(ids) {
+        var removeSet = {};
+        (ids || []).forEach(function (id) { removeSet[String(id)] = true; });
+        form.area_ids = (form.area_ids || []).filter(function (id) { return !removeSet[String(id)]; });
+      }
+
       function updateArea(target) {
-        var value = target.value;
+        var value = String(target.value);
         form.area_ids = form.area_ids || [];
         if (target.checked) {
-          if (form.area_ids.indexOf(value) === -1) form.area_ids.push(value);
+          addAreaIds([value]);
         } else {
           form.area_ids = form.area_ids.filter(function (item) { return item !== value; });
         }
+        var label = target.closest(".cmp-check");
+        if (label) label.classList.toggle("checked", target.checked);
         var selected = modal.querySelector("#cmpAreaSelected");
-        if (selected) selected.textContent = numberFa(form.area_ids.length) + " منطقه انتخاب شده";
+        if (selected) selected.textContent = areaSelectionText();
       }
 
       function toggleGroup(group) {
         var ids = (group.region_ids || []).map(String);
-        ids.forEach(function (id) {
-          if (form.area_ids.indexOf(id) === -1) form.area_ids.push(id);
-        });
-        if (form.area_group_ids.indexOf(group.id) === -1) form.area_group_ids.push(group.id);
+        var allSelected = ids.length > 0 && ids.every(function (id) { return form.area_ids.indexOf(id) !== -1; });
+        if (allSelected) {
+          removeAreaIds(ids);
+          form.area_group_ids = (form.area_group_ids || []).filter(function (id) { return String(id) !== String(group.id); });
+        } else {
+          addAreaIds(ids);
+          if (form.area_group_ids.indexOf(group.id) === -1) form.area_group_ids.push(group.id);
+        }
         renderStep();
+      }
+
+      function regionCategories() {
+        return (state.options && state.options.region_categories) || [];
+      }
+
+      function findRegionCategory(name) {
+        return regionCategories().filter(function (cat) { return cat.name === name; })[0] || null;
+      }
+
+      function setRegionCategorySelected(cat, selected) {
+        if (!cat) return;
+        if (selected) addAreaIds(cat.area_ids || []);
+        else removeAreaIds(cat.area_ids || []);
+        renderStep();
+      }
+
+      function renderAllAreasPane(options, areas, groups, search, filteredAreas) {
+        var searchRow = '<div class="cmp-area-search">' +
+          '<input type="search" data-area-search="1" value="' + esc(form.areaSearch || "") + '" placeholder="جستجوی منطقه یا محله">' +
+          '<button type="button" class="btn small" data-act="select-all-areas">انتخاب همه</button>' +
+          '<button type="button" class="btn small ghost" data-act="clear-areas">پاک کردن</button></div>';
+        var groupsHtml = groups.length
+          ? '<div class="cmp-section-title" style="margin-top:0">گروه‌های مناطق آماده</div><div class="cmp-groups">' + groups.map(function (group) {
+              var ids = (group.region_ids || []).map(String);
+              var active = ids.length > 0 && ids.every(function (id) { return form.area_ids.indexOf(id) !== -1; });
+              return '<button type="button" class="cmp-group-btn' + (active ? " active" : "") + '" data-group="' + group.id + '">' + esc(group.name) + ' (' + numberFa(ids.length) + ')</button>';
+            }).join("") + '</div>'
+          : "";
+        var boxHtml = '<div class="cmp-area-box" id="cmpAreaBox">' + (areas.length
+          ? (filteredAreas.length ? filteredAreas.map(function (area) {
+              var value = String(area.value);
+              var checked = form.area_ids.indexOf(value) !== -1;
+              return '<label class="cmp-check' + (checked ? " checked" : "") + '" data-area-name="' + esc(area.label) + '"><input type="checkbox" data-area="1" value="' + esc(value) + '" ' + (checked ? "checked" : "") + '><span title="' + esc(area.label) + '">' + esc(area.label) + '</span></label>';
+            }).join("") : '<div class="cmp-empty">منطقه‌ای با این جستجو پیدا نشد.</div>')
+          : '<div class="cmp-empty">فهرست مناطق در دسترس نیست.</div>') + '</div>';
+        return searchRow + groupsHtml + boxHtml;
+      }
+
+      function renderCategoriesPane(options) {
+        var cats = regionCategories();
+        if (!cats.length) {
+          return '<div class="cmp-empty">دسته‌بندی مناطق در دسترس نیست؛ از تب «کل مناطق» استفاده کنید.</div>';
+        }
+        var current = form.areaCategory ? findRegionCategory(form.areaCategory) : null;
+        if (current) {
+          var q = String(form.areaSearch || "").toLowerCase();
+          var matched = 0;
+          var itemsHtml = (current.items || []).map(function (item, index) {
+            var ids = (item.area_ids || []).map(String);
+            var chosenCount = ids.filter(function (id) { return form.area_ids.indexOf(id) !== -1; }).length;
+            var checked = ids.length > 0 && chosenCount === ids.length;
+            var partial = chosenCount > 0 && !checked;
+            var hidden = q && String(item.label || "").toLowerCase().indexOf(q) === -1;
+            if (!hidden) matched += 1;
+            var title = ids.length > 1 ? (ids.length + " منطقه در منبع") : (ids.length ? item.label : "در فهرست فعلی منبع یافت نشد");
+            return '<label class="cmp-check' + (checked ? " checked" : "") + (ids.length ? "" : " cmp-area-disabled") + '" data-area-name="' + esc(item.label) + '" style="' + (hidden ? "display:none" : "") + '">' +
+              '<input type="checkbox" data-cat-item="' + index + '" value="' + esc(item.label) + '" ' + (checked ? "checked" : "") + ' ' + (partial ? 'data-indeterminate="1"' : "") + (ids.length ? "" : "disabled") + '>' +
+              '<span title="' + esc(title) + '">' + esc(item.label) + '</span></label>';
+          }).join("");
+          var allIds = (current.area_ids || []).map(String);
+          var selectedCount = allIds.filter(function (id) { return form.area_ids.indexOf(id) !== -1; }).length;
+          var allSelected = allIds.length > 0 && selectedCount === allIds.length;
+          return '<div class="cmp-area-subbar">' +
+              '<button type="button" class="btn small ghost" data-area-back="1">→ بازگشت به دسته‌بندی‌ها</button>' +
+              '<strong style="font-size:13px">' + esc(current.name) + '</strong>' +
+            '</div>' +
+            '<div class="cmp-area-subbar">' +
+              '<span class="cmp-selection" style="margin:0">' + numberFa(selectedCount) + ' از ' + numberFa(allIds.length) + ' منطقهٔ این دسته انتخاب شده</span>' +
+              '<div style="display:flex;gap:6px">' +
+                '<button type="button" class="btn small" data-cat-select="' + esc(current.name) + '">' + (allSelected ? "لغو کل دسته" : "انتخاب کل دسته") + '</button>' +
+                '<button type="button" class="btn small ghost" data-cat-clear="' + esc(current.name) + '">لغو مناطق دسته</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="cmp-area-search"><input type="search" data-area-search="1" value="' + esc(form.areaSearch || "") + '" placeholder="جستجو در مناطق این دسته"></div>' +
+            '<div class="cmp-area-box" id="cmpAreaBox">' + itemsHtml + '</div>' +
+            '<div class="cmp-empty" id="cmpAreaSearchEmpty" style="' + (matched || !current.items.length ? "display:none" : "") + '">منطقه‌ای با این جستجو در این دسته پیدا نشد.</div>';
+        }
+        return '<div class="cmp-note" style="margin-bottom:10px">دسته‌بندی‌های مناطق، همان دسته‌های موجود در AI Chat است. می‌توانید کل یک دسته را انتخاب کنید یا وارد آن شوید مناطق دلخواه را بردارید.</div>' +
+          '<div class="cmp-region-cats">' + cats.map(function (cat) {
+            var ids = (cat.area_ids || []).map(String);
+            var selCount = ids.filter(function (id) { return form.area_ids.indexOf(id) !== -1; }).length;
+            var allSelected = ids.length > 0 && selCount === ids.length;
+            return '<div class="cmp-region-cat-card' + (selCount ? " has-selected" : "") + '">' +
+              '<div class="cmp-region-cat-head"><span class="cmp-region-cat-title">' + esc(cat.name) + '</span><span class="cmp-region-cat-meta">' + numberFa(cat.region_count || (cat.items || []).length) + ' منطقه</span></div>' +
+              '<div class="cmp-region-cat-meta">' + (selCount ? numberFa(selCount) + ' منطقه از این دسته انتخاب شده' : 'هنوز منطقه‌ای از این دسته انتخاب نشده') + '</div>' +
+              '<div class="cmp-region-cat-actions">' +
+                '<button type="button" class="btn small ' + (allSelected ? "ghost" : "") + '" data-cat-toggle="' + esc(cat.name) + '"' + (ids.length ? "" : " disabled") + '>' + (allSelected ? "لغو انتخاب دسته" : "انتخاب کل دسته") + '</button>' +
+                '<button type="button" class="btn small ghost" data-cat-open="' + esc(cat.name) + '">مشاهده و انتخاب مناطق</button>' +
+              '</div></div>';
+          }).join("") + '</div>';
       }
 
       function submenuOptions(category, selected) {
@@ -673,15 +835,14 @@
           var filteredAreas = areas.filter(function (area) {
             return !search || String(area.label || "").toLowerCase().indexOf(search.toLowerCase()) !== -1;
           });
-          html = '<div class="cmp-area-search"><input type="search" data-area-search="1" value="' + esc(form.areaSearch || "") + '" placeholder="جستجوی منطقه یا محله"><button type="button" class="btn small ghost" data-act="clear-areas">پاک کردن</button></div>' +
-            '<div class="cmp-groups">' + groups.map(function (group) {
-              return '<button type="button" class="cmp-group-btn" data-group="' + group.id + '">' + esc(group.name) + ' (' + numberFa((group.region_ids || []).length) + ')</button>';
-            }).join("") + '</div>' +
-            '<div class="cmp-area-box" id="cmpAreaBox">' + (areas.length ? filteredAreas.map(function (area) {
-              return '<label class="cmp-check" data-area-name="' + esc(area.label) + '"><input type="checkbox" data-area="1" value="' + esc(area.value) + '" ' + (form.area_ids.indexOf(String(area.value)) !== -1 ? "checked" : "") + '><span title="' + esc(area.label) + '">' + esc(area.label) + '</span></label>';
-            }).join("") : '<div class="cmp-empty">فهرست مناطق در دسترس نیست.</div>') + '</div>' +
-            '<div class="cmp-selection" id="cmpAreaSelected">' + numberFa(form.area_ids.length) + ' منطقه انتخاب شده</div>' +
-            '<label class="cmp-check" style="margin-top:10px"><input type="checkbox" data-f="area_all_selected" ' + (form.area_all_selected ? "checked" : "") + '><span>انتخاب همه مناطق منبع</span></label>';
+          var areaTab = form.areaTab === "all" ? "all" : "categories";
+          html = '<div class="cmp-area-tabs">' +
+              '<button type="button" class="cmp-area-tab' + (areaTab === "categories" ? " active" : "") + '" data-area-tab="categories"><iconify-icon icon="lucide:layers"></iconify-icon> دسته‌بندی‌ها</button>' +
+              '<button type="button" class="cmp-area-tab' + (areaTab === "all" ? " active" : "") + '" data-area-tab="all"><iconify-icon icon="lucide:map"></iconify-icon> کل مناطق</button>' +
+            '</div>' +
+            (areaTab === "all" ? renderAllAreasPane(options, areas, groups, search, filteredAreas) : renderCategoriesPane(options)) +
+            '<div class="cmp-selection" id="cmpAreaSelected">' + areaSelectionText() + '</div>' +
+            '<label class="cmp-check' + (form.area_all_selected ? " checked" : "") + '" style="margin-top:10px"><input type="checkbox" data-f="area_all_selected" ' + (form.area_all_selected ? "checked" : "") + '><span>بدون محدودیت منطقه (سراسر تبریز)</span></label>';
           if (options.area_source_error) html += '<div class="cmp-error-box">' + esc(options.area_source_error) + '</div>';
         } else if (step === 4) {
           html = '<div class="cmp-form-grid two">' +
@@ -700,44 +861,64 @@
           html = '<div class="cmp-preview-box"><h4>پیش‌نمایش فیلترها</h4><div id="cmpPreviewChips" class="cmp-preview-chips"></div><div id="cmpCountBox" class="cmp-count-box"><span class="cmp-count-val muted">برای شمارش فایل‌های منطبق، دکمهٔ زیر را بزنید.</span></div><button type="button" class="btn small ghost" id="cmpPreviewBtn" style="margin-top:12px">بررسی تعداد فایل‌های منطبق</button></div>';
         }
         body.innerHTML = html;
+        body.querySelectorAll('[data-indeterminate="1"]').forEach(function (input) { input.indeterminate = true; });
         bindStepEvents(body);
         if (step === 6) runPreview();
       }
 
       function rangeField(minKey, maxKey, minLabel, maxLabel) {
-        return '<div class="cmp-field"><label>' + esc(minLabel) + '</label><input type="text" inputmode="numeric" data-f="' + minKey + '" value="' + esc(form[minKey]) + '"></div>' +
-          '<div class="cmp-field"><label>' + esc(maxLabel) + '</label><input type="text" inputmode="numeric" data-f="' + maxKey + '" value="' + esc(form[maxKey]) + '"></div>';
+        var minBudget = isBudgetKey(minKey);
+        var maxBudget = isBudgetKey(maxKey);
+        var budgetAttrs = ' dir="ltr" autocomplete="off" placeholder="مثلاً ۵٬۰۰۰٬۰۰۰٬۰۰۰" data-budget="1"';
+        return '<div class="cmp-field"><label>' + esc(minLabel) + '</label><input type="text" inputmode="numeric"' + (minBudget ? budgetAttrs : '') + ' data-f="' + minKey + '" value="' + esc(form[minKey]) + '"></div>' +
+          '<div class="cmp-field"><label>' + esc(maxLabel) + '</label><input type="text" inputmode="numeric"' + (maxBudget ? budgetAttrs : '') + ' data-f="' + maxKey + '" value="' + esc(form[maxKey]) + '"></div>';
       }
 
       function bindStepEvents(body) {
-        body.addEventListener("change", function (event) {
+        // Assign handlers instead of stacking addEventListener on every renderStep();
+        // otherwise non-idempotent toggles fire multiple times and cancel themselves.
+        body.onchange = function (event) {
           var target = event.target;
           if (target.getAttribute("data-f")) updateField(target);
           if (target.getAttribute("data-multi")) updateMulti(target);
           if (target.getAttribute("data-area")) updateArea(target);
+          if (target.getAttribute("data-cat-item") != null && target.getAttribute("data-cat-item") !== "") {
+            var cat = findRegionCategory(form.areaCategory);
+            var item = cat && (cat.items || [])[Number(target.getAttribute("data-cat-item"))];
+            if (item) {
+              if (target.checked) addAreaIds(item.area_ids || []);
+              else removeAreaIds(item.area_ids || []);
+              renderStep();
+            }
+          }
           if (target.getAttribute("data-feature")) {
             form.features = form.features || {};
             form.features[target.getAttribute("data-feature")] = !!target.checked;
             var label = target.closest(".cmp-check");
             if (label) label.classList.toggle("checked", target.checked);
           }
-        });
-        body.addEventListener("input", function (event) {
+        };
+        body.oninput = function (event) {
           var target = event.target;
           if (target.getAttribute("data-f")) updateField(target);
           if (target.getAttribute("data-area-search")) {
             form.areaSearch = target.value;
             var box = body.querySelector("#cmpAreaBox");
+            var visibleCount = 0;
             if (box) {
               box.querySelectorAll("[data-area-name]").forEach(function (label) {
                 var name = label.getAttribute("data-area-name") || "";
-                label.style.display = !target.value || name.toLowerCase().indexOf(target.value.toLowerCase()) !== -1 ? "" : "none";
+                var show = !target.value || name.toLowerCase().indexOf(target.value.toLowerCase()) !== -1;
+                label.style.display = show ? "" : "none";
+                if (show) visibleCount += 1;
               });
             }
+            var emptyBox = body.querySelector("#cmpAreaSearchEmpty");
+            if (emptyBox) emptyBox.style.display = visibleCount ? "none" : "";
           }
-        });
-        body.addEventListener("click", function (event) {
-          var target = event.target.closest("[data-close],[data-nav],[data-act],[data-group],[data-step],[data-pick-cat]");
+        };
+        body.onclick = function (event) {
+          var target = event.target.closest("[data-close],[data-nav],[data-act],[data-group],[data-step],[data-pick-cat],[data-area-tab],[data-area-back],[data-cat-open],[data-cat-toggle],[data-cat-select],[data-cat-clear]");
           if (!target) return;
           if (target.getAttribute("data-nav") === "prev") {
             if (step > 1) { step -= 1; renderStep(); }
@@ -758,9 +939,60 @@
             }
             return;
           }
+          var areaTabBtn = target.getAttribute("data-area-tab");
+          if (areaTabBtn) {
+            form.areaTab = areaTabBtn === "all" ? "all" : "categories";
+            form.areaCategory = "";
+            form.areaSearch = "";
+            renderStep();
+            return;
+          }
+          if (target.getAttribute("data-area-back")) {
+            form.areaCategory = "";
+            form.areaSearch = "";
+            renderStep();
+            return;
+          }
+          var openCatName = target.getAttribute("data-cat-open");
+          if (openCatName) {
+            form.areaCategory = openCatName;
+            form.areaSearch = "";
+            renderStep();
+            return;
+          }
+          var toggleCatName = target.getAttribute("data-cat-toggle");
+          if (toggleCatName) {
+            var toggleCat = findRegionCategory(toggleCatName);
+            var tIds = ((toggleCat && toggleCat.area_ids) || []).map(String);
+            var tAll = tIds.length > 0 && tIds.every(function (id) { return form.area_ids.indexOf(id) !== -1; });
+            setRegionCategorySelected(toggleCat, !tAll);
+            return;
+          }
+          var selectCatName = target.getAttribute("data-cat-select");
+          if (selectCatName) {
+            var selCat = findRegionCategory(selectCatName);
+            var sIds = ((selCat && selCat.area_ids) || []).map(String);
+            var sAll = sIds.length > 0 && sIds.every(function (id) { return form.area_ids.indexOf(id) !== -1; });
+            setRegionCategorySelected(selCat, !sAll);
+            return;
+          }
+          var clearCatName = target.getAttribute("data-cat-clear");
+          if (clearCatName) {
+            setRegionCategorySelected(findRegionCategory(clearCatName), false);
+            return;
+          }
+          if (target.getAttribute("data-act") === "select-all-areas") {
+            var allSourceIds = ((state.options || {}).areas || []).map(function (a) { return String(a.value); });
+            form.area_ids = [];
+            addAreaIds(allSourceIds);
+            renderStep();
+            return;
+          }
           if (target.getAttribute("data-act") === "clear-areas") {
             form.area_ids = [];
             form.area_group_ids = [];
+            form.area_all_selected = false;
+            form.areaSearch = "";
             renderStep();
             return;
           }
@@ -771,7 +1003,7 @@
             if (group) toggleGroup(group);
           }
           if (target.id === "cmpPreviewBtn") runPreview();
-        });
+        };
       }
 
       async function runPreview() {

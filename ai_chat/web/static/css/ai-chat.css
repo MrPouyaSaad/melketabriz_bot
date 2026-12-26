@@ -6252,49 +6252,51 @@ main::-webkit-scrollbar-track { background: transparent; }
   cursor: pointer;
 }
 .chat-v2 .tab-card-action:active { transform: scale(.98); }
-/* Campaign card: dark card with green title accent, three facts, status/date, white CTA */
+/* Campaign card: theme-native surface, mint accent, compact typographic scale */
 .chat-v2 .campaign-card {
   gap: 0;
-  padding: 18px 16px 16px;
-  border-radius: 22px;
-  border: 1px solid rgba(255, 255, 255, .16);
-  background: linear-gradient(180deg, #0d1117 0%, #080b0f 100%);
-  color: #f8fafc;
-  box-shadow: 0 14px 34px rgba(2, 6, 23, .28);
+  padding: 14px 14px 13px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
 }
 .chat-v2 .campaign-card-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 .chat-v2 .campaign-card-title {
   margin: 0;
-  font-size: 19px;
+  font-size: 16.5px;
   font-weight: 800;
-  line-height: 1.65;
-  color: #fff;
+  line-height: 1.5;
+  color: var(--text);
   text-align: right;
 }
-.chat-v2 .campaign-title-accent { color: #34d399; }
+.chat-v2 .campaign-title-accent { color: var(--green); }
 .chat-v2 .campaign-share {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
-  color: #f1f5f9;
+  color: var(--muted);
   cursor: pointer;
+  transition: background .18s ease, color .18s ease;
 }
-.chat-v2 .campaign-share:hover { background: rgba(255, 255, 255, .08); }
+.chat-v2 .campaign-share:hover { background: var(--soft-2); color: var(--text); }
+.chat-v2 .campaign-share:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .chat-v2 .campaign-card svg {
-  width: 19px;
-  height: 19px;
+  width: 17px;
+  height: 17px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -6304,35 +6306,35 @@ main::-webkit-scrollbar-track { background: transparent; }
 .chat-v2 .campaign-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 14px;
-  padding: 4px 0 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, .12);
+  margin-top: 11px;
+  padding: 2px 0 11px;
+  border-bottom: 1px solid var(--border);
 }
 .chat-v2 .campaign-fact {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
-  padding: 0 5px;
+  padding: 0 4px;
   text-align: center;
-  border-inline-start: 1px solid rgba(255, 255, 255, .14);
+  border-inline-start: 1px solid var(--border);
 }
 .chat-v2 .campaign-fact:first-child { border-inline-start: 0; }
 .chat-v2 .campaign-fact-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  color: #9aa6b8;
-  font-size: 12px;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10.5px;
   font-weight: 500;
 }
-.chat-v2 .campaign-fact-label svg { width: 16px; height: 16px; }
+.chat-v2 .campaign-fact-label svg { width: 14px; height: 14px; }
 .chat-v2 .campaign-fact-value {
-  color: #fff;
-  font-size: 14px;
+  color: var(--text);
+  font-size: 12.5px;
   font-weight: 700;
-  line-height: 1.7;
+  line-height: 1.6;
   white-space: nowrap;
   overflow-wrap: normal;
 }
@@ -6340,32 +6342,32 @@ main::-webkit-scrollbar-track { background: transparent; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 12px;
-  font-size: 12px;
-  color: #dbe3ee;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 10.5px;
+  color: var(--muted);
 }
 .chat-v2 .campaign-status {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  color: #f1f5f9;
+  gap: 6px;
+  color: var(--text);
   font-weight: 600;
 }
 .chat-v2 .campaign-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #22c55e;
-  box-shadow: 0 0 0 4px rgba(34, 197, 94, .16);
+  background: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 16%, transparent);
 }
 .chat-v2 .campaign-updated {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: #b6c0d0;
+  gap: 5px;
+  color: var(--muted);
 }
-.chat-v2 .campaign-updated svg { width: 15px; height: 15px; }
+.chat-v2 .campaign-updated svg { width: 13px; height: 13px; }
 .chat-v2 .campaign-cta {
   align-self: stretch;
   position: relative;
@@ -6373,26 +6375,29 @@ main::-webkit-scrollbar-track { background: transparent; }
   align-items: center;
   justify-content: center;
   width: 100%;
-  margin-top: 14px;
-  padding: 14px 46px;
+  margin-top: 11px;
+  padding: 10px 40px;
   border: 0;
-  border-radius: 16px;
-  background: #fff;
-  color: #0b0f14;
-  font-size: 16px;
-  font-weight: 800;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, .22);
+  border-radius: 12px;
+  background: var(--key);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: none;
+  transition: opacity .16s ease, transform .14s ease;
 }
 .chat-v2 .campaign-cta svg {
   position: absolute;
-  left: 16px;
+  left: 14px;
   top: 50%;
   transform: translateY(-50%);
-  width: 21px;
-  height: 21px;
+  width: 18px;
+  height: 18px;
   stroke-width: 2;
 }
+.chat-v2 .campaign-cta:hover { opacity: .9; }
 .chat-v2 .campaign-cta:active { transform: scale(.99); }
+.chat-v2 .campaign-cta:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .chat-v2 .tab-empty {
   display: flex;
   flex-direction: column;
@@ -6784,6 +6789,16 @@ main::-webkit-scrollbar-track { background: transparent; }
   border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
 }
 .story-preview-image[hidden] { display: none !important; }
+.story-preview-ios-hint {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--key) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--key) 32%, transparent);
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--text);
+}
 .story-preview-view { display: flex; flex-direction: column; gap: 10px; }
 .story-preview-view[hidden] { display: none !important; }
 .story-preview-actions { display: flex; flex-direction: column; gap: 8px; }
@@ -7147,87 +7162,1007 @@ dialog.story-build[open] {
 .story-photos label:has(:checked) {border-color:#eed9aa}
 .story-photos label:focus-within {outline:2px solid white;outline-offset:-4px}
 
-/* ---- Campaign category dropdown menu (user-facing campaigns tab) ---- */
-.chat-v2 .cmp-menu{
-  --cmp-surface:#ffffff;
-  --cmp-surface-2:#f5f7fa;
-  --cmp-border:var(--border);
-  --cmp-divider:var(--border);
-  display:flex;flex-direction:column;gap:10px;
+/* =========================================================
+   ARCHITECTURAL ATLAS — ویترین ملک تبریز (بخش کمپین‌ها)
+   فقط پنل #panel-campaigns؛ سایر بخش‌های گفت‌وگو تغییر نمی‌کنند.
+   ========================================================= */
+.chat-v2 #panel-campaigns {
+  --atlas-bg: #F8F5EF;
+  --atlas-ink: #161B20;
+  --atlas-muted: #5A6068;
+  --atlas-line: #E4DDD2;
+  --atlas-olive: #78886A;
+  --atlas-slate: #7D9AA8;
+  --atlas-amber: #AB7853;
+  --atlas-brown: #956341;
+  --atlas-cream: #F7EFE7;
+  --atlas-radius: 16px;
+  background: var(--atlas-bg);
+  color: var(--atlas-ink);
+  padding: 0 14px calc(96px + env(safe-area-inset-bottom, 0px));
+  font-weight: 400;
 }
-[data-theme="dark"] .chat-v2 .cmp-menu{
-  --cmp-surface:#1c1c1e;
-  --cmp-surface-2:#262628;
-  --cmp-border:rgba(255,255,255,.12);
-  --cmp-divider:rgba(255,255,255,.09);
-  --cmp-drop:#18181a;
-  --cmp-results:rgba(255,255,255,.04);
+[data-theme="dark"] .chat-v2 #panel-campaigns {
+  --atlas-bg: #17191C;
+  --atlas-ink: #F2EFE9;
+  --atlas-muted: #B3B9C1;
+  --atlas-line: #31353B;
+  --atlas-olive: #8DA07E;
+  --atlas-slate: #8FAAB8;
+  --atlas-amber: #C08B64;
+  --atlas-brown: #7E5336;
+  --atlas-cream: #23262A;
 }
-.chat-v2 .cmp-menu-group{
-  --cmp-accent:var(--blue);
-  --cmp-accent-soft:var(--blue-soft);
-  border:1px solid var(--cmp-border);
-  border-radius:20px;
-  background:var(--cmp-surface);
-  box-shadow:var(--shadow-sm);
-  overflow:hidden;
-  transition:border-color .2s ease,box-shadow .2s ease;
+.chat-v2 #panel-campaigns .tab-list {
+  max-width: min(100%, 1040px);
+  margin: 0 auto;
+  gap: 12px;
 }
-.chat-v2 .cmp-menu-group.cat-golden{--cmp-accent:#d97706;--cmp-accent-soft:rgba(245,158,11,.16)}
-.chat-v2 .cmp-menu-group.cat-apartment{--cmp-accent:#2563eb;--cmp-accent-soft:rgba(59,130,246,.14)}
-.chat-v2 .cmp-menu-group.cat-house{--cmp-accent:#059669;--cmp-accent-soft:rgba(16,185,129,.15)}
-.chat-v2 .cmp-menu-group.cat-shop{--cmp-accent:#ea580c;--cmp-accent-soft:rgba(249,115,22,.15)}
-.chat-v2 .cmp-menu-group.cat-villa{--cmp-accent:#7c3aed;--cmp-accent-soft:rgba(139,92,246,.15)}
-[data-theme="dark"] .chat-v2 .cmp-menu-group.cat-golden{--cmp-accent:#fcd34d;--cmp-accent-soft:rgba(245,158,11,.16)}
-[data-theme="dark"] .chat-v2 .cmp-menu-group.cat-apartment{--cmp-accent:#93c5fd;--cmp-accent-soft:rgba(59,130,246,.18)}
-[data-theme="dark"] .chat-v2 .cmp-menu-group.cat-house{--cmp-accent:#6ee7b7;--cmp-accent-soft:rgba(16,185,129,.18)}
-[data-theme="dark"] .chat-v2 .cmp-menu-group.cat-shop{--cmp-accent:#fdba74;--cmp-accent-soft:rgba(249,115,22,.18)}
-[data-theme="dark"] .chat-v2 .cmp-menu-group.cat-villa{--cmp-accent:#c4b5fd;--cmp-accent-soft:rgba(139,92,246,.2)}
-.chat-v2 .cmp-menu-group.is-open{border-color:color-mix(in srgb,var(--cmp-accent) 42%,var(--cmp-border));box-shadow:var(--shadow-md)}
-.chat-v2 .cmp-menu-cat{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;border:0;background:transparent;color:var(--text);text-align:right;cursor:pointer}
-.chat-v2 .cmp-menu-cat:active{background:color-mix(in srgb,var(--text) 6%,transparent)}
-.chat-v2 .cmp-menu-ic{width:42px;height:42px;flex:0 0 auto;display:grid;place-items:center;border-radius:14px;background:var(--cmp-accent-soft,var(--blue-soft));color:var(--cmp-accent,var(--blue))}
-.chat-v2 .cmp-menu-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.chat-v2 .cmp-menu-cat-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.chat-v2 .cmp-menu-cat-text b{font-size:15px;font-weight:700;line-height:1.6}
-.chat-v2 .cmp-menu-cat-text small{font-size:11.5px;color:var(--muted);line-height:1.6}
-.chat-v2 .cmp-menu-chev{display:grid;place-items:center;width:28px;height:28px;flex:0 0 auto;border-radius:9px;color:var(--muted);transition:transform .22s ease,color .2s ease}
-.chat-v2 .cmp-menu-chev svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.chat-v2 .cmp-menu-group.is-open > .cmp-menu-cat .cmp-menu-chev{transform:rotate(180deg);color:var(--cmp-accent)}
-.chat-v2 .cmp-menu-drop{
-  padding:12px 12px 14px;
-  border-top:1px solid var(--cmp-divider);
-  background:var(--cmp-drop,color-mix(in srgb,var(--paper) 90%,var(--cmp-accent-soft)));
-  animation:cmpDrop .22s ease both;
+.chat-v2 #panel-campaigns .panel-empty,
+.chat-v2 #panel-campaigns .panel-error {
+  border-radius: 14px;
+  background: var(--atlas-cream);
+  border-color: var(--atlas-line);
+  color: var(--atlas-ink);
+  font-size: 13px;
+  line-height: 1.8;
 }
-@keyframes cmpDrop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
-.chat-v2 .cmp-menu-section-title{margin:4px 2px 8px;font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.7}
-.chat-v2 .cmp-campaign-cards{display:flex;flex-direction:column;gap:12px}
-.chat-v2 .cmp-sub-list{display:flex;flex-direction:column;gap:8px;margin-top:6px}
-.chat-v2 .cmp-sub-item{border:1px solid var(--cmp-border);border-radius:16px;background:var(--cmp-surface);overflow:hidden}
-.chat-v2 .cmp-sub-item.is-open{border-color:color-mix(in srgb,var(--cmp-accent,var(--blue)) 45%,var(--cmp-border))}
-.chat-v2 .cmp-sub-btn{display:flex;align-items:center;gap:10px;width:100%;padding:11px 13px;border:0;background:transparent;color:var(--text);text-align:right;cursor:pointer;font:inherit}
-.chat-v2 .cmp-sub-btn:hover{background:color-mix(in srgb,var(--text) 5%,transparent)}
-.chat-v2 .cmp-sub-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.chat-v2 .cmp-sub-text b{font-size:13.5px;font-weight:600;line-height:1.7}
-.chat-v2 .cmp-sub-text small{font-size:11px;color:var(--muted);line-height:1.6}
-.chat-v2 .cmp-sub-btn .cmp-menu-chev{width:24px;height:24px}
-.chat-v2 .cmp-sub-btn[aria-expanded="true"]{background:color-mix(in srgb,var(--cmp-accent,var(--blue)) 9%,transparent)}
-.chat-v2 .cmp-sub-btn[aria-expanded="true"] .cmp-menu-chev{transform:rotate(180deg);color:var(--cmp-accent,var(--blue))}
-.chat-v2 .cmp-sub-btn.is-level2{padding-inline-start:24px;background:var(--cmp-surface-2)}
-.chat-v2 .cmp-sub-btn.is-level2[aria-expanded="true"]{background:color-mix(in srgb,var(--cmp-accent,var(--blue)) 9%,transparent)}
-.chat-v2 .cmp-sub-children{border-top:1px solid var(--cmp-divider);display:flex;flex-direction:column}
-.chat-v2 .cmp-sub-child + .cmp-sub-child{border-top:1px dashed var(--cmp-divider)}
-.chat-v2 .cmp-menu-results{padding:10px 12px 12px;border-top:1px solid var(--cmp-divider);background:var(--cmp-results,color-mix(in srgb,var(--blue-soft) 40%,transparent))}
-.chat-v2 .cmp-sub-child .cmp-menu-results{padding:10px 10px 12px;background:transparent}
-.chat-v2 .cmp-results-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
-.chat-v2 .cmp-results-head span{font-size:12px;font-weight:700;color:var(--text)}
-.chat-v2 .cmp-results-head small{font-size:11px;color:var(--muted);white-space:nowrap}
-@media(max-width:420px){
-  .chat-v2 .cmp-menu-cat{padding:11px 12px;gap:10px}
-  .chat-v2 .cmp-menu-ic{width:38px;height:38px;border-radius:12px}
-  .chat-v2 .cmp-menu-drop{padding:10px 9px 12px}
-  .chat-v2 .cmp-menu-results{padding:10px 7px 10px}
-  .chat-v2 .cmp-sub-btn.is-level2{padding-inline-start:16px}
-  .chat-v2 .cmp-sub-btn{padding:10px 11px}
+.chat-v2 #panel-campaigns .panel-error {
+  border-color: #D9A79A;
+  background: #FBF0EC;
+  color: #7C3221;
 }
+[data-theme="dark"] .chat-v2 #panel-campaigns .panel-error {
+  border-color: #74483B;
+  background: #2B1E1A;
+  color: #F4CFC3;
+}
+
+/* --- اسکلت متناسب با ابعاد واقعی کارت‌ها (بدون لودر تمام‌صفحه) --- */
+.chat-v2 #campaign-list.atlas-skeleton .panel-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--atlas-muted);
+}
+.chat-v2 #campaign-list.atlas-skeleton .panel-skeleton-label {
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--atlas-muted);
+}
+.chat-v2 #campaign-list.atlas-skeleton .panel-skeleton-row {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.95 / 1;
+  min-height: 148px;
+  border: 1px solid var(--atlas-line);
+  border-radius: var(--atlas-radius);
+  background: linear-gradient(90deg, #EDE7DC 0%, #F6F2EA 50%, #EDE7DC 100%);
+  background-size: 200% 100%;
+  animation: a24shimmer 1.4s linear infinite;
+}
+[data-theme="dark"] .chat-v2 #campaign-list.atlas-skeleton .panel-skeleton-row {
+  background: linear-gradient(90deg, #202328 0%, #2A2E33 50%, #202328 100%);
+  background-size: 200% 100%;
+}
+.chat-v2 #campaign-list.atlas-skeleton .panel-skeleton-line { display: none; }
+
+/* ---hero خانهٔ کمپین‌ها: تصویر چپ، فضای آزاد کرم راست برای عنوان --- */
+.chat-v2 #panel-campaigns .atlas-home-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  max-width: min(100%, 1040px);
+  margin: 0 auto 6px;
+  aspect-ratio: 768 / 341;
+  min-height: 148px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+  background: var(--atlas-bg) url('/static/media/atlas/05-tabriz-header.webp') center / cover no-repeat;
+  isolation: isolate;
+}
+.chat-v2 #panel-campaigns .atlas-home-hero::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 22%;
+  background: linear-gradient(180deg, transparent, var(--atlas-bg));
+  pointer-events: none;
+  z-index: 1;
+}
+.chat-v2 #panel-campaigns.atlas-detail-open .atlas-home-hero { display: none; }
+.chat-v2 #panel-campaigns .atlas-hero-art { display: none; }
+.chat-v2 #panel-campaigns .atlas-hero-copy {
+  position: relative;
+  z-index: 2;
+  padding: 52px 20px 0;
+  max-width: 74%;
+  direction: rtl;
+  text-align: right;
+}
+.chat-v2 #panel-campaigns .atlas-hero-copy h2 {
+  margin: 0;
+  font-size: clamp(28px, 8.2vw, 42px);
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: 0;
+  color: var(--atlas-ink);
+  text-shadow: none;
+}
+.chat-v2 #panel-campaigns .atlas-hero-copy p {
+  margin: 6px 0 0;
+  font-size: clamp(13px, 3.6vw, 16px);
+  font-weight: 400;
+  line-height: 1.7;
+  color: #3F464E;
+}
+[data-theme="dark"] .chat-v2 #panel-campaigns .atlas-home-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(270deg,
+    rgba(23, 25, 28, .94) 0%,
+    rgba(23, 25, 28, .91) 56%,
+    rgba(23, 25, 28, .88) 80%,
+    rgba(23, 25, 28, .62) 92%,
+    rgba(23, 25, 28, 0) 100%);
+}
+[data-theme="dark"] .chat-v2 #panel-campaigns .atlas-hero-copy p { color: #D4D8DE; }
+
+/* --- منوی اصلی: کارت‌های تمام‌عرض تصویری --- */
+.chat-v2 .cmp-menu.atlas-menu {
+  --atlas-bg: #F8F5EF;
+  --atlas-ink: #161B20;
+  --atlas-muted: #5A6068;
+  --atlas-line: #E4DDD2;
+  --atlas-olive: #78886A;
+  --atlas-cream: #F7EFE7;
+  --atlas-brown: #956341;
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: var(--atlas-ink);
+  font-weight: 400;
+}
+[data-theme="dark"] .chat-v2 .cmp-menu.atlas-menu {
+  --atlas-bg: #17191C;
+  --atlas-ink: #F2EFE9;
+  --atlas-muted: #B3B9C1;
+  --atlas-line: #31353B;
+  --atlas-olive: #8DA07E;
+  --atlas-cream: #23262A;
+  --atlas-brown: #7E5336;
+}
+.chat-v2 .atlas-home {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: atlasFade .2s ease both;
+}
+.chat-v2 .atlas-category-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 148px;
+  max-height: 215px;
+  aspect-ratio: 1.95 / 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--atlas-radius);
+  background: #384046;
+  color: #FFFFFF;
+  text-align: left;
+  direction: ltr;
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .2s ease;
+}
+.chat-v2 .atlas-category-card:hover .atlas-category-bg { transform: scale(1.018); }
+.chat-v2 .atlas-category-card:active { transform: scale(.994); }
+.chat-v2 .atlas-category-card:focus-visible { outline: 2px solid var(--atlas-olive); outline-offset: 2px; }
+.chat-v2 .atlas-category-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center right;
+  transition: transform .2s ease;
+  pointer-events: none;
+}
+.chat-v2 .atlas-category-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(18, 22, 25, .38) 0%, rgba(18, 22, 25, .27) 34%, rgba(18, 22, 25, .06) 68%, rgba(18, 22, 25, .02) 100%);
+}
+.chat-v2 .atlas-category-card.cat-golden .atlas-category-overlay {
+  background: linear-gradient(90deg, rgba(74, 41, 22, .56) 0%, rgba(120, 72, 40, .40) 38%, rgba(171, 120, 83, .10) 74%, rgba(171, 120, 83, .02) 100%);
+}
+.chat-v2 .atlas-category-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 18px 20px;
+}
+.chat-v2 .atlas-category-title {
+  direction: rtl;
+  text-align: right;
+  font-size: clamp(22px, 6.2vw, 29px);
+  font-weight: 800;
+  line-height: 1.25;
+  color: #FFFFFF;
+  text-shadow: none;
+}
+.chat-v2 .atlas-category-count {
+  direction: rtl;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, .94);
+}
+.chat-v2 .atlas-category-arrow {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: 6px;
+  margin-left: -10px;
+  font-size: 22px;
+  line-height: 1;
+  color: #FFFFFF;
+  transition: transform .2s ease;
+}
+.chat-v2 .atlas-category-card:hover .atlas-category-arrow { transform: translateX(-3px); }
+
+/* --- صفحهٔ جزئیات دسته --- */
+.chat-v2 .atlas-detail { animation: atlasFade .2s ease both; }
+.chat-v2 .atlas-detail-head {
+  position: relative;
+  min-height: 152px;
+  padding: 4px 0 12px;
+  overflow: hidden;
+  background: var(--atlas-bg);
+  direction: ltr;
+}
+.chat-v2 .atlas-detail-art {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: right top;
+  opacity: .94;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 42%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 42%, transparent 100%);
+}
+.chat-v2 .atlas-detail-head::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, transparent 44%, var(--atlas-bg) 100%),
+    linear-gradient(to right, var(--atlas-bg) 0%, color-mix(in srgb, var(--atlas-bg) 82%, transparent) 30%, color-mix(in srgb, var(--atlas-bg) 30%, transparent) 58%, transparent 92%);
+}
+.chat-v2 .atlas-detail-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.chat-v2 .atlas-back {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--atlas-ink);
+  cursor: pointer;
+}
+.chat-v2 .atlas-back svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chat-v2 .atlas-detail-copy {
+  direction: rtl;
+  text-align: right;
+  width: fit-content;
+  max-width: 100%;
+}
+.chat-v2 .atlas-detail-title {
+  margin: 0;
+  font-size: clamp(26px, 7.2vw, 34px);
+  font-weight: 800;
+  line-height: 1.28;
+  color: var(--atlas-ink);
+  text-shadow: none;
+}
+.chat-v2 .atlas-detail-count {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--atlas-muted);
+}
+
+/* --- زبانه‌های واقعی زیرمنو --- */
+.chat-v2 .atlas-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px;
+  margin: 6px 0 14px;
+  border: 1px solid var(--atlas-line);
+  border-radius: 14px;
+  background: var(--atlas-bg);
+  box-shadow: none;
+}
+.chat-v2 .atlas-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--atlas-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color .2s ease, color .2s ease;
+}
+.chat-v2 .atlas-tab.is-active { background: var(--atlas-olive); color: #FFFFFF; }
+.chat-v2 .atlas-tab:focus-visible { outline: 2px solid var(--atlas-olive); outline-offset: 2px; }
+/* عنوان واقعی زیرمنو هنگامی که دسته تنها یک زیرمنو دارد (بدون نقش tablist) */
+.chat-v2 .atlas-submenu-label {
+  margin: 6px 0 0;
+  padding: 10px 14px;
+  border: 1px solid var(--atlas-line);
+  border-radius: 12px;
+  background: var(--atlas-bg);
+  direction: rtl;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--atlas-ink);
+  overflow-wrap: anywhere;
+}
+.chat-v2 .atlas-submenu-count {
+  margin: 6px 4px 14px;
+  direction: rtl;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--atlas-muted);
+}
+.chat-v2 .atlas-detail-stage { animation: atlasFade .2s ease both; }
+.chat-v2 .atlas-extra { margin-top: 18px; }
+.chat-v2 .atlas-extra-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--atlas-muted);
+}
+
+/* --- شبکهٔ کاشی‌های کمپین: ۲ ستون موبایل، ۳–۴ ستون دسکتاپ --- */
+.chat-v2 .atlas-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.chat-v2 .atlas-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 218px;
+  border: 1px solid var(--atlas-line);
+  border-radius: var(--atlas-radius);
+  background: var(--atlas-cream);
+  color: var(--atlas-ink);
+  overflow: hidden;
+  direction: ltr;
+  box-shadow: none;
+  transition: transform .2s ease, border-color .2s ease;
+}
+.chat-v2 .atlas-tile:hover { border-color: color-mix(in srgb, var(--atlas-olive) 45%, var(--atlas-line)); }
+.chat-v2 .atlas-tile:active { transform: scale(.992); }
+.chat-v2 .atlas-tile.is-featured {
+  background: var(--atlas-brown);
+  border-color: var(--atlas-brown);
+  color: #FFFFFF;
+}
+.chat-v2 .atlas-tile-motif {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 44%;
+  background: url('/static/media/atlas/06-budget-card-motif.webp') bottom right / auto 100% no-repeat;
+  mix-blend-mode: multiply;
+  opacity: .82;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 46%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 46%);
+}
+[data-theme="dark"] .chat-v2 .atlas-tile-motif { opacity: .55; }
+.chat-v2 .atlas-tile-share {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(22, 27, 32, .1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .62);
+  color: var(--atlas-ink);
+  cursor: pointer;
+  transition: background-color .2s ease;
+}
+.chat-v2 .atlas-tile-share svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chat-v2 .atlas-tile.is-featured .atlas-tile-share {
+  background: rgba(255, 255, 255, .18);
+  border-color: rgba(255, 255, 255, .22);
+  color: #FFFFFF;
+}
+.chat-v2 .atlas-tile-open {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  width: 100%;
+  padding: 14px 16px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.chat-v2 .atlas-tile-open:focus-visible { outline: 2px solid var(--atlas-olive); outline-offset: -3px; border-radius: var(--atlas-radius); }
+.chat-v2 .atlas-tile-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 1;
+  margin-top: 58px;
+  min-width: 0;
+}
+.chat-v2 .atlas-tile-main {
+  display: block;
+  align-self: flex-end;
+  max-width: 100%;
+  direction: rtl;
+  text-align: right;
+  font-size: clamp(28px, 8.4vw, 36px);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: 0;
+  color: inherit;
+  white-space: nowrap;
+}
+.chat-v2 .atlas-tile-main.is-neighborhood-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  align-self: flex-start;
+  font-size: clamp(16px, 4.2vw, 21px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.chat-v2 .atlas-tile-unit {
+  display: block;
+  align-self: flex-end;
+  max-width: 100%;
+  margin-top: 4px;
+  direction: rtl;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: inherit;
+  opacity: .88;
+  overflow-wrap: anywhere;
+}
+.chat-v2 .atlas-tile.is-neighborhood .atlas-tile-unit { align-self: flex-start; text-align: left; }
+.chat-v2 .atlas-tile-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  align-self: stretch;
+  max-width: 100%;
+  margin-top: 6px;
+  direction: rtl;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: inherit;
+  opacity: .95;
+  overflow-wrap: anywhere;
+}
+.chat-v2 .atlas-tile.is-neighborhood .atlas-tile-title { text-align: left; }
+.chat-v2 .atlas-tile-foot {
+  display: flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 14px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: inherit;
+}
+.chat-v2 .atlas-tile-foot > span:last-child { direction: rtl; text-align: right; }
+.chat-v2 .atlas-tile-arrow {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  transition: transform .2s ease;
+}
+.chat-v2 .atlas-tile-arrow svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chat-v2 .atlas-tile-open:hover .atlas-tile-arrow { transform: translateX(-2px); }
+
+@keyframes atlasFade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (min-width: 640px) {
+  .chat-v2 #panel-campaigns { padding: 0 24px calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .chat-v2 .atlas-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .chat-v2 .atlas-tab { font-size: 14px; }
+}
+@media (min-width: 720px) {
+  .chat-v2 .atlas-home {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .chat-v2 #panel-campaigns .atlas-hero-copy { padding: 58px 28px 0; }
+}
+@media (min-width: 960px) {
+  .chat-v2 #panel-campaigns .atlas-hero-copy { padding: 64px 28px 0; }
+  .chat-v2 #panel-campaigns { padding: 0 28px calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .chat-v2 .atlas-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .chat-v2 .atlas-tile-main { font-size: 28px; }
+}
+@media (max-width: 360px) {
+  .chat-v2 .atlas-tiles { gap: 10px; }
+  .chat-v2 .atlas-tile { min-height: 202px; }
+  .chat-v2 .atlas-tile-open { padding: 12px 12px 14px; }
+  .chat-v2 .atlas-tile-main { font-size: 26px; }
+  .chat-v2 .atlas-tile-main.is-neighborhood-name { font-size: 16px; }
+  .chat-v2 .atlas-tile-unit { font-size: 11.5px; }
+  .chat-v2 .atlas-category-content { padding: 14px 16px; }
+  .chat-v2 .atlas-category-title { font-size: 21px; }
+  .chat-v2 .atlas-tab { font-size: 11px; padding: 4px 5px; line-height: 1.3; white-space: normal; }
+}
+@media (min-width: 361px) and (max-width: 420px) {
+  .chat-v2 .atlas-tab { font-size: 10px; padding: 8px 4px; line-height: 1.5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-v2 .atlas-home,
+  .chat-v2 .atlas-detail,
+  .chat-v2 .atlas-detail-stage,
+  .chat-v2 #campaign-list.atlas-skeleton .panel-skeleton-row { animation: none; }
+  .chat-v2 .atlas-category-card,
+  .chat-v2 .atlas-category-bg,
+  .chat-v2 .atlas-category-arrow,
+  .chat-v2 .atlas-tile,
+  .chat-v2 .atlas-tile-share,
+  .chat-v2 .atlas-tab,
+  .chat-v2 .atlas-tile-arrow,
+  .chat-v2 .atlas-tile-open { transition: none; }
+  .chat-v2 .atlas-category-card:active,
+  .chat-v2 .atlas-tile:active,
+  .chat-v2 .atlas-category-card:hover .atlas-category-bg,
+  .chat-v2 .atlas-tile-open:hover .atlas-tile-arrow { transform: none; }
+}
+
+/* =========================================================
+   A24 AUDIT V1 — توکن‌های طراحی (design §3.7)، لایه‌بندی،
+   دسترس‌پذیری و اصلاحات UX. با حذف کلاس a24-audit-v1 از <html>
+   همهٔ این بلوک خاموش می‌شود.
+   ========================================================= */
+:root {
+  --z-header: 30;
+  --z-dock: 40;
+  --z-drawer: 41;
+  --z-toast: 60;
+  --z-stop: 70;
+  --dock-h: 72px;
+  --content-max: 720px;
+  --err-surface: #fdf2f2;
+  --err-border: #f0c2c2;
+  --err-text: #8c1d18;
+  --ok-text: #0b6b4a;
+  --focus-ring: #1f66c9;
+  --tap-min: 44px;
+}
+:root[data-theme="dark"] {
+  --err-surface: #2a1a1d;
+  --err-border: #5a3438;
+  --err-text: #ffd7d7;
+  --ok-text: #7fe0b6;
+  --focus-ring: #8bbcf6;
+}
+
+html.a24-audit-v1 :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* --- لایه‌بندی: header 30 < dock 40 < drawer 41 < toast 60 < stop 70 --- */
+html.a24-audit-v1 .chat-v2 .header { z-index: var(--z-header); }
+html.a24-audit-v1 .chat-v2 .composer-area { z-index: var(--z-dock); }
+html.a24-audit-v1 .chat-v2 .history-backdrop { z-index: var(--z-dock); }
+html.a24-audit-v1 .chat-v2 .history-drawer { z-index: var(--z-drawer); }
+html.a24-audit-v1 .chat-toast { z-index: var(--z-toast); bottom: calc(var(--dock-h) + env(safe-area-inset-bottom, 0px) + 64px); }
+html.a24-audit-v1 .chat-v2 .composer-area:has(>#stop:not([hidden]))>#stop {
+  z-index: var(--z-stop);
+  bottom: calc(var(--dock-h) + env(safe-area-inset-bottom, 0px) + 12px);
+  min-height: 40px;
+}
+html.a24-audit-v1 .chat-v2 .to-bottom { z-index: calc(var(--z-stop) - 2); }
+
+/* --- U12: فضای پایین محتوا به اندازهٔ واقعی dock --- */
+html.a24-audit-v1 .chat-v2 #scroll-area { padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom, 0px) + 12px); }
+html.a24-audit-v1 .chat-v2 .tab-panel { padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom, 0px) + 16px); }
+
+/* --- N02/L07: بنر «سرویس در حال به‌روزرسانی» (غیرمسدودکننده) --- */
+html.a24-audit-v1 .outage-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--dock-h) + env(safe-area-inset-bottom, 0px) + 12px);
+  width: min(calc(100% - 24px), var(--content-max));
+  z-index: calc(var(--z-toast) + 5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--err-border);
+  border-radius: 16px;
+  background: var(--err-surface);
+  color: var(--err-text);
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+  line-height: 1.7;
+}
+html.a24-audit-v1 .outage-banner .outage-text { flex: 1; min-width: 0; }
+
+/* --- P06: دکمهٔ تلاش دوباره خنثی/اصلی، هرگز سبز --- */
+html.a24-audit-v1 .retry-inline {
+  flex: none;
+  min-height: var(--tap-min);
+  min-width: var(--tap-min);
+  padding: 8px 16px;
+  border: 1px solid var(--blue-line);
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: var(--blue-link);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+html.a24-audit-v1 .retry-inline:hover { background: var(--blue); color: var(--on-blue); }
+html.a24-audit-v1 .retry-inline:disabled { opacity: .6; cursor: wait; }
+
+/* --- F03/F04/F05: حالت‌های متمایز پنل --- */
+html.a24-audit-v1 .panel-error,
+html.a24-audit-v1 .panel-empty,
+html.a24-audit-v1 .panel-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+html.a24-audit-v1 .panel-error {
+  border: 1px solid var(--err-border);
+  background: var(--err-surface);
+  color: var(--err-text);
+}
+html.a24-audit-v1 .panel-empty {
+  border: 1px dashed var(--border-2);
+  background: var(--soft);
+  color: var(--muted);
+}
+html.a24-audit-v1 .panel-error b,
+html.a24-audit-v1 .panel-empty b { font-size: 13.5px; font-weight: 700; color: inherit; }
+html.a24-audit-v1 .panel-skeleton { border: 1px solid var(--border); background: var(--soft); color: var(--muted); }
+html.a24-audit-v1 .panel-skeleton-row { display: grid; gap: 8px; width: 100%; }
+html.a24-audit-v1 .panel-skeleton-line {
+  display: block;
+  height: 12px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--sk-1), var(--sk-2), var(--sk-1));
+  background-size: 200% 100%;
+  animation: a24shimmer 1.4s linear infinite;
+}
+html.a24-audit-v1 .panel-skeleton-line.short { width: 55%; }
+@keyframes a24shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  html.a24-audit-v1 .panel-skeleton-line { animation: none; }
+}
+
+/* --- P03: دیالوگ پروفایل — مودال مرکز دسکتاپ / شیت پایین موبایل --- */
+html.a24-audit-v1 .contact-dialog-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+html.a24-audit-v1 .contact-dialog-actions button {
+  min-height: var(--tap-min);
+  flex: 1;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 12px;
+}
+html.a24-audit-v1 .contact-dialog-actions .contact-submit {
+  background: var(--blue);
+  color: var(--on-blue);
+  border-color: var(--blue);
+}
+html.a24-audit-v1 .contact-dialog-actions .contact-cancel {
+  background: var(--soft);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+html.a24-audit-v1 .contact-error { color: var(--err-text); font-size: 12.5px; line-height: 1.8; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 560px) {
+  html.a24-audit-v1 dialog.contact-dialog {
+    position: fixed;
+    inset: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    border-radius: 22px 22px 0 0;
+    border-bottom: 0;
+  }
+  html.a24-audit-v1 dialog.contact-dialog .contact-form {
+    padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* --- L06: انتقال تب فقط opacity، بدون قاب ghost --- */
+html.a24-audit-v1 .chat-v2 .tab-panel { animation: none; }
+html.a24-audit-v1 .chat-v2 .tab-panel:not([hidden]) { animation: a24panelFade 180ms ease both; }
+@keyframes a24panelFade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  html.a24-audit-v1 .chat-v2 .tab-panel:not([hidden]) { animation: none; }
+}
+
+/* --- L08/U06: قرص فعال dock فقط transform/opacity، داخل dock clip شود --- */
+html.a24-audit-v1 .chat-v2 .tabbar { overflow: hidden; }
+html.a24-audit-v1 .chat-v2 .tabbar::before { transition: transform .26s cubic-bezier(.22, .9, .3, 1); }
+html.a24-audit-v1 .chat-v2 .tabbar .tab { min-height: var(--tap-min); min-width: var(--tap-min); }
+html.a24-audit-v1 .chat-v2 .tabbar .tab svg { width: 22px; height: 22px; }
+html.a24-audit-v1 .chat-v2 .tabbar .tab-label { font-size: 12px; line-height: 1.25; opacity: 1; }
+/* P10: برچسب غیرفعال در تم روشن ≥ ۴٫۵:۱ */
+html.a24-audit-v1 .chat-v2 .tabbar .tab:not(.is-active) {
+  opacity: 1;
+  color: var(--soft-text);
+  background: transparent;
+}
+html.a24-audit-v1[data-theme="dark"] .chat-v2 .tabbar .tab:not(.is-active) { color: var(--muted); }
+html.a24-audit-v1 .chat-v2 #history-open { width: var(--tap-min); height: var(--tap-min); min-width: var(--tap-min); }
+
+/* --- U01: فشرده‌سازی هیروی خوش‌آمد تا چهار CTA در دسترس باشند --- */
+html.a24-audit-v1 .chat-v2 .message:has(.portrait) { max-width: min(100%, 320px); }
+html.a24-audit-v1 .chat-v2 .message:has(.portrait) .content { border-radius: 0 0 18px 18px; }
+@media (min-width: 768px) {
+  html.a24-audit-v1 .chat-v2 .message:has(.portrait) { max-width: 400px; }
+}
+
+/* --- C01/C02: سلسله‌مراتب CTA کارت + هدف لمس --- */
+html.a24-audit-v1 .chat-v2 .property-card :is(.visit-card-btn, .like-card-btn, .next-property-btn, .listing-open, .listing-jump) {
+  min-height: var(--tap-min);
+  font-size: 13px;
+}
+html.a24-audit-v1 .chat-v2 .property-card .listing-jump { min-height: 40px; }
+html.a24-audit-v1 .chat-v2 .share-card-icon-btn,
+html.a24-audit-v1 .chat-v2 .card-menu-btn {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  width: var(--tap-min);
+  height: var(--tap-min);
+}
+html.a24-audit-v1 .chat-v2 .visit-card-btn.card-cta-primary { box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 22%, transparent); }
+html.a24-audit-v1 .chat-v2 .next-property-btn.card-cta-secondary { border-color: var(--border-2); }
+html.a24-audit-v1 .chat-v2 .like-card-btn.card-cta-tertiary { border-color: var(--border-2); }
+@media (min-width: 1200px) {
+  html.a24-audit-v1 .chat-v2 .property-card { min-width: 420px; }
+}
+
+/* --- G05: hitbox نقطه‌های گالری + شمارنده --- */
+html.a24-audit-v1 #property-lightbox .pd-dot {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  display: inline-grid;
+  place-items: center;
+  background-clip: content-box;
+  padding: 17px 10px;
+  height: auto;
+}
+html.a24-audit-v1 #property-lightbox .pd-dot.is-active { padding-inline: 12px; }
+html.a24-audit-v1 #property-lightbox .pd-dots { gap: 0; }
+html.a24-audit-v1 #gallery-counter {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  padding: 0 10px;
+}
+
+/* --- G07: هدر چسبان گالری --- */
+html.a24-audit-v1 #property-lightbox .pd-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* --- B04/B05: کنترل‌های فرم بودجه/متراژ --- */
+html.a24-audit-v1 .chat-v2 .budget-range-selector input[type="text"],
+html.a24-audit-v1 .chat-v2 .budget-range-selector input[type="number"],
+html.a24-audit-v1 .chat-v2 .budget-range-selector .br-value-input {
+  min-height: var(--tap-min);
+  font-size: 14px;
+}
+html.a24-audit-v1 .chat-v2 .budget-range-selector input[type="range"] { min-height: var(--tap-min); }
+html.a24-audit-v1 .chat-v2 .budget-range-selector input[type="checkbox"],
+html.a24-audit-v1 .chat-v2 .region-selector input[type="checkbox"] { width: 22px; height: 22px; }
+html.a24-audit-v1 .chat-v2 .budget-range-selector label,
+html.a24-audit-v1 .chat-v2 .region-selector label { min-height: var(--tap-min); display: flex; align-items: center; gap: 8px; }
+html.a24-audit-v1 .chat-v2 .budget-range-selector .br-type-guide,
+html.a24-audit-v1 .chat-v2 .budget-range-selector .br-note,
+html.a24-audit-v1 .chat-v2 .region-selector .region-category-desc,
+html.a24-audit-v1 .chat-v2 .region-selector .region-note {
+  font-size: 12.5px;
+  line-height: 1.85;
+  color: var(--soft-text);
+  opacity: 1;
+}
+
+/* --- R03/R05/R07: چیپ محله، جست‌وجوی محلی، یادداشت گروه‌بندی --- */
+html.a24-audit-v1 .chat-v2 .region-selector .region-btn {
+  min-height: var(--tap-min);
+  padding: 8px 14px;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+html.a24-audit-v1 .chat-v2 .region-selector .region-btn::before {
+  content: "+";
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+  opacity: .85;
+}
+html.a24-audit-v1 .chat-v2 .region-selector .region-btn.is-selected::before { content: "✓"; opacity: 1; }
+html.a24-audit-v1 .chat-v2 .region-selector .region-btn.is-selected {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue-link);
+  font-weight: 700;
+}
+html.a24-audit-v1 .chat-v2 .region-selector .region-grid,
+html.a24-audit-v1 .chat-v2 .region-selector .region-list { gap: 8px; }
+html.a24-audit-v1 .chat-v2 .region-selector .region-search {
+  min-height: var(--tap-min);
+  width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+html.a24-audit-v1 .chat-v2 .region-selector .region-tier-note {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  line-height: 1.85;
+  color: var(--soft-text);
+}
+
+/* --- U04: پیل «پیام جدید» داخل ستون چت --- */
+html.a24-audit-v1 .chat-v2 .to-bottom { left: 50% !important; transform: translateX(-50%); right: auto !important; }
+
+/* =========================================================
+   FIX: یک نشانگر لودینگ داخل چت، بدون لودینگ روی گزینه/کارت/پایین
+   ========================================================= */
+.chat-v2 .message.is-choices-pending .flow-choice.is-pending-click::before,
+.chat-v2 .message.is-choices-pending .flow-choice.is-pending-click .flow-choice-icon::after,
+.flow-choice.is-loading .flow-choice-icon::after {
+  content: none !important;
+  display: none !important;
+  animation: none !important;
+}
+.chat-v2 .message.is-choices-pending .flow-choice.is-pending-click .flow-choice-icon svg,
+.flow-choice.is-loading .flow-choice-icon svg { display: block !important; }
+.flow-choice.is-loading .flow-choice-label { color: inherit !important; }
+.chat-v2 .message.is-responding .mini-mark { animation: none !important; }
+
+/* فضای کافی برای دکمهٔ توقف و نوار پایین تا دکمهٔ انتهای فرم/کارت پنهان نشود */
+html.a24-audit-v1 .chat-v2 #scroll-area {
+  padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom, 0px) + 48px);
+}
+
+/* FIX: ارتفاع چهار دکمهٔ اصلی کارت دقیقاً ۴۴ پیکسل */
+html.a24-audit-v1 .chat-v2 #messages .property-card :is(.visit-card-btn, .like-card-btn, .next-property-btn, .listing-open) {
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+  box-sizing: border-box;
+  line-height: 1.2;
+}
+

@@ -214,6 +214,41 @@ def _area_directory(engine=None) -> tuple[dict[str, str], dict[str, Any]]:
         return {}, {"error": "فهرست مناطق از منبع دریافت نشد.", "stale": True}
 
 
+def _region_category_options(area_map: Mapping[str, str]) -> list[dict[str, Any]]:
+    """AI Chat's existing region categories resolved to source area IDs.
+
+    Uses the exact same REGION_CATEGORIES and display-name aliases as the AI
+    Chat region selector, and the exact (normalized, non-fuzzy) source resolver.
+    Each display label keeps its own resolved IDs so labels that expand to two
+    source neighborhoods (e.g. «منجم قره‌آقاج») toggle all of their IDs together.
+    """
+    try:
+        from ai_chat.core.ai_chat_flow import REGION_CATEGORIES, canonical_region_names
+        from core.area_source import resolve_area_names
+    except Exception:
+        return []
+    directory = [{"id": aid, "name": name} for aid, name in (area_map or {}).items()]
+    categories: list[dict[str, Any]] = []
+    for cat_name, labels in REGION_CATEGORIES.items():
+        items: list[dict[str, Any]] = []
+        cat_ids: list[str] = []
+        for label in labels:
+            canonical = canonical_region_names([label])
+            ids = resolve_area_names(directory, canonical).get("area_ids", []) if directory else []
+            ids = [str(aid) for aid in ids if str(aid)]
+            items.append({"label": label, "area_ids": ids})
+            for aid in ids:
+                if aid not in cat_ids:
+                    cat_ids.append(aid)
+        categories.append({
+            "name": cat_name,
+            "region_count": len(items),
+            "area_ids": cat_ids,
+            "items": items,
+        })
+    return categories
+
+
 def filter_options(engine=None) -> dict[str, Any]:
     """Real Link Builder filter choices for the campaign form."""
     area_map, area_state = _area_directory(engine)
@@ -240,6 +275,7 @@ def filter_options(engine=None) -> dict[str, Any]:
         "categories": [{"value": item["value"], "label": item["label"]} for item in CAMPAIGN_CATEGORIES],
         "areas": [{"value": aid, "label": name} for aid, name in area_map.items()],
         "region_groups": groups,
+        "region_categories": _region_category_options(area_map),
         "area_source_error": area_state.get("error") if not area_map else None,
         "area_source_stale": bool(area_state.get("stale")),
         "unsupported_note": "فیلتر سال ساخت در مسیر جستجوی واقعی منبع پشتیبانی نمی‌شود و در فرم نمایش داده نمی‌شود؛ بقیهٔ گزینه‌ها مطابق لینک‌ساز فعلی است.",
@@ -307,6 +343,9 @@ def validate_filters(engine, payload: dict[str, Any] | None) -> tuple[dict[str, 
                     grouped_ids.append(value)
     if not data.get("area_ids_explicit", True) and grouped_ids:
         area_ids = list(dict.fromkeys(area_ids + grouped_ids))
+    if data.get("area_all_selected"):
+        area_ids = []
+        group_ids = []
     area_map, _ = _area_directory(engine)
     if area_ids:
         try:
@@ -388,7 +427,9 @@ def build_filter_labels(filters: dict[str, Any], area_map: dict[str, str] | None
     if filters.get("ptype"):
         labels.append("نوع ملک: " + _PTYPE_LABELS.get(str(filters["ptype"]), str(filters["ptype"])))
     area_ids = [str(x) for x in (filters.get("area_ids") or []) if str(x)]
-    if area_ids:
+    if filters.get("area_all_selected"):
+        labels.append("مناطق: سراسر تبریز (بدون محدودیت منطقه)")
+    elif area_ids:
         names = [area_map.get(aid) for aid in area_ids]
         if all(names):
             labels.append("مناطق: " + "، ".join(names[:12]) + (" و موارد دیگر" if len(names) > 12 else ""))

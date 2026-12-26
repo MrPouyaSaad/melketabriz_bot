@@ -187,7 +187,8 @@ async def limit(request, operation, maximum, period):
     try:
         await db_call("quota", operation + ":" + ChatStore.digest(address), maximum, period)
     except ChatLimit:
-        raise HTTPException(429, "درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید.", headers={"Retry-After": "60"}) from None
+        raise HTTPException(429, "درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید.",
+                            headers={"Retry-After": "60", "X-Error-Code": "rate_limited"}) from None
 
 
 def check_origin(request):
@@ -257,7 +258,8 @@ async def service_context(request):
 async def session(request, workspace, cookie):
     token = request.cookies.get(cookie, "")
     if len(token) != 43 or not await db_call("read", token, workspace):
-        raise HTTPException(401, "نشست منقضی شده؛ صفحه را تازه کنید.")
+        raise HTTPException(401, "نشست منقضی شده؛ صفحه را تازه کنید.",
+                            headers={"X-Error-Code": "session_expired"})
     return token
 
 
@@ -573,6 +575,28 @@ async def chat_history_open(request: Request, conversation_id: str):
     return JSONResponse(result, headers=HEADERS)
 
 
+@router.post("/ai-chat/organization/history/{conversation_id}/activate")
+@router.post("/ai-chat/history/{conversation_id}/activate")
+async def chat_history_activate(request: Request, conversation_id: str):
+    """Bind this session to a history conversation before continuing the chat."""
+    check_origin(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", conversation_id or ""):
+        raise HTTPException(404, "AI Chat unavailable")
+    token, _ws = await _history_token(request)
+    await limit(request, "history-write", 60, 60)
+    try:
+        result = await db_call("activate_chat_history", token, conversation_id)
+        flow_enabled = bool(
+            os.getenv("AI_CHAT_SCRIPTED_FLOW_ENABLED") == "1"
+            and await db_call("central_flow_ready")
+        )
+        if flow_enabled:
+            await db_call("advance_scripted_intro", token)
+    except ChatConflict:
+        raise HTTPException(404, "این گفت‌وگو در دسترس نیست.") from None
+    return JSONResponse({**result, "activated": True}, headers=HEADERS)
+
+
 @router.get("/ai-chat/organization/activity")
 @router.get("/ai-chat/activity")
 async def chat_activity(request: Request):
@@ -634,7 +658,7 @@ async def shared_similar(request: Request, property_code: str):
     token = await session(request, workspace, cookie)
     contact = await db_call("contact_status", token, workspace)
     if contact["contact_required"]:
-        raise HTTPException(409, "contact_required")
+        raise HTTPException(409, "contact_required", headers={"X-Error-Code": "contact_required"})
     cached = _property_details_cache.get(property_code)
     if cached and cached[0] > time.time():
         payload = cached[1]
@@ -717,7 +741,8 @@ async def register_contact(request: Request):
         if not NAME_RE.fullmatch(name) or len(mobile) > 32:
             raise ValueError
     except (ValueError, TypeError):
-        raise HTTPException(422, "نام یا شمارهٔ موبایل معتبر نیست.") from None
+        raise HTTPException(422, "نام یا شمارهٔ موبایل معتبر نیست.",
+                            headers={"X-Error-Code": "invalid_contact"}) from None
     from ai_chat.core.ai_chat_crm import CRMError
     try:
         result = await db_call("register_contact", token, workspace, name, mobile,
@@ -725,11 +750,14 @@ async def register_contact(request: Request):
                                index_key=AI_CHAT_CONTACT_INDEX_KEY.encode(), edit=data.get("edit") is True)
     except CRMError as exc:
         if exc.detail["code"] == "verified_mobile":
-            raise HTTPException(409, "برای تغییر شماره تأییدشده با پشتیبانی تماس بگیرید.") from None
+            raise HTTPException(409, "برای تغییر شماره تأییدشده با پشتیبانی تماس بگیرید.",
+                                headers={"X-Error-Code": "verified_mobile"}) from None
         if exc.detail["code"] == "contact_conflict":
-            raise HTTPException(409, "امکان ثبت این شماره برای این حساب وجود ندارد.") from None
+            raise HTTPException(409, "امکان ثبت این شماره برای این حساب وجود ندارد.",
+                                headers={"X-Error-Code": "contact_conflict"}) from None
         if exc.detail["code"] in {"invalid_contact", "invalid_name"}:
-            raise HTTPException(422, "نام یا شمارهٔ موبایل معتبر نیست.") from None
+            raise HTTPException(422, "نام یا شمارهٔ موبایل معتبر نیست.",
+                                headers={"X-Error-Code": "invalid_contact"}) from None
         raise HTTPException(409, "اطلاعات تماس برای این نشست قابل ثبت نیست.") from None
     if result.get("mobile_changed") and request.cookies.get(STORY_SESSION_COOKIE):
         return await story_session_logout(request)
@@ -1071,7 +1099,7 @@ async def adopt_shared_property(request: Request, property_code: str):
     token = await session(request, workspace, cookie)
     contact = await db_call("contact_status", token, workspace)
     if contact["contact_required"]:
-        raise HTTPException(409, "contact_required")
+        raise HTTPException(409, "contact_required", headers={"X-Error-Code": "contact_required"})
     cached = _property_details_cache.get(property_code)
     if cached and cached[0] > time.time():
         payload = cached[1]
@@ -1428,6 +1456,48 @@ def _refinement_text(count, liked_count):
             "اگه خونه‌ای به دلت نشست، روی ❤️ **«پسندیدم»** بزن تا پیشنهادهای بعدی بیشتر به سلیقه‌ات نزدیک بشن.")
 
 
+def _fa_digits(value):
+    return str(value).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+
+
+def match_note(answers):
+    """One-line note from server-confirmed filters only; never invent a total count (C11)."""
+    if not isinstance(answers, dict):
+        return ""
+    parts = []
+    areas = answers.get("area_names") or ([answers["area_name"]] if answers.get("area_name") else [])
+    if isinstance(areas, (list, tuple)) and areas:
+        names = [str(a).strip() for a in areas if str(a).strip()]
+        if names:
+            parts.append("منطقهٔ " + "، ".join(names[:3]))
+    budget_min, budget_max = answers.get("budget_min"), answers.get("budget_max")
+    if budget_min or budget_max:
+        def _billion(v):
+            try:
+                return round(float(v) / 1_000_000_000, 1)
+            except (TypeError, ValueError):
+                return None
+        lo, hi = _billion(budget_min), _billion(budget_max)
+        lo_s, hi_s = (_fa_digits(f"{lo:g}") if lo is not None else None,
+                      _fa_digits(f"{hi:g}") if hi is not None else None)
+        if lo_s is not None and hi_s is not None:
+            parts.append(f"بودجهٔ {lo_s} تا {hi_s} میلیارد تومان" if lo != hi
+                         else f"بودجهٔ {hi_s} میلیارد تومان")
+        elif hi_s is not None:
+            parts.append(f"تا {hi_s} میلیارد تومان")
+    area_min, area_max = answers.get("area_min"), answers.get("area_max")
+    if area_min or area_max:
+        if area_min and area_max and area_min != area_max:
+            parts.append(f"متراژ {_fa_digits(area_min)} تا {_fa_digits(area_max)} متر")
+        elif area_max:
+            parts.append(f"تا {_fa_digits(area_max)} متر")
+        elif area_min:
+            parts.append(f"از {_fa_digits(area_min)} متر")
+    if not parts:
+        return ""
+    return "بر اساس " + " و ".join(parts) + "، این گزینه را برایت آوردم."
+
+
 def _precision_text(count, liked_count):
     if liked_count:
         return ("فکر کنم داریم به خونه دلخواهت نزدیک‌تر می‌شیم! 🎯\n\n"
@@ -1506,13 +1576,17 @@ async def message(request: Request):
             await db_call("quota", "global-day", 1000, 86400)
         messages, history, answer = await db_call("begin", token, text, retry, workspace, client_message_id or None)
     except ChatLimit:
-        raise HTTPException(429, "سقف استفاده امروز تکمیل شده است.") from None
+        raise HTTPException(429, "سقف استفاده امروز تکمیل شده است.",
+                            headers={"X-Error-Code": "rate_limited"}) from None
     except ChatConflict as exc:
         if str(exc) == "duplicate_message":
-            raise HTTPException(409, "این پیام قبلاً ثبت شده است؛ گفتگو را تازه‌سازی کنید.") from None
+            raise HTTPException(409, "این پیام قبلاً ثبت شده است؛ گفتگو را تازه‌سازی کنید.",
+                                headers={"X-Error-Code": "duplicate_message"}) from None
         if str(exc) == "contact_required":
-            raise HTTPException(403, "ابتدا نام و شمارهٔ موبایل را ثبت کنید.") from None
-        raise HTTPException(409, "یک پاسخ در حال تولید است یا گفت‌وگو تغییر کرده؛ صفحه را تازه کنید.") from None
+            raise HTTPException(403, "ابتدا نام و شمارهٔ موبایل را ثبت کنید.",
+                                headers={"X-Error-Code": "contact_required"}) from None
+        raise HTTPException(409, "یک پاسخ در حال تولید است یا گفت‌وگو تغییر کرده؛ صفحه را تازه کنید.",
+                            headers={"X-Error-Code": "message_in_flight"}) from None
 
     answer.setdefault("cards", [])
 
@@ -1700,7 +1774,7 @@ async def message(request: Request):
                                     if unshown:
                                         card = unshown[0]
                                         batch = [card]
-                                        batch_note = ""
+                                        batch_note = match_note(answers)
                                         await db_call("record_property_cards", token, CENTRAL_WORKSPACE, [card])
                                         batch_codes = [str(card.get("code"))]
                                         served_buttons = [NEXT_PROPERTY_LABEL, "تغییر بودجه و متراژ", "تغییر منطقه"]
@@ -1832,7 +1906,7 @@ def _story_engine():
 async def story_access(request: Request):
     check_origin(request)
     await limit(request, "story-access", 120, 60)
-    from ai_chat.core.ai_chat_story_access import ensure_schema, session_validate
+    from ai_chat.core.ai_chat_story_access import ensure_schema, session_validate, story_design_for_phone
     eng = _story_engine()
     await run_in_threadpool(ensure_schema, eng)
     phone_q = str(request.query_params.get("phone") or "").strip()
@@ -1843,6 +1917,7 @@ async def story_access(request: Request):
         if sess is not None:
             return JSONResponse({"status": "authenticated", "scope": "story",
                                  "phone": sess["phone"], "bale_user_id": sess["bale_user_id"],
+                                 "story_design": story_design_for_phone(sess["phone"]),
                                  "expires_at": sess["expires_at"]}, headers=HEADERS)
     # optional phone status
     if phone_q:
@@ -1899,7 +1974,7 @@ async def story_access_me(request: Request):
     phone = await _story_phone(request)
     if not phone:
         return JSONResponse({"status": "unregistered"}, headers=HEADERS)
-    from ai_chat.core.ai_chat_story_access import allowlist_get, session_validate
+    from ai_chat.core.ai_chat_story_access import allowlist_get, session_validate, story_design_for_phone
     eng = _story_engine()
     srow = await run_in_threadpool(allowlist_get, eng, phone)
     if srow is None:
@@ -1916,7 +1991,9 @@ async def story_access_me(request: Request):
         sess = await run_in_threadpool(session_validate, eng, token, now)
     if sess is not None and str(sess.get("phone") or "") == phone:
         remaining = int(sess["expires_at"]) - now
-        response = JSONResponse({"status": "allowed", "phone": phone, "expires_in": remaining}, headers=HEADERS)
+        response = JSONResponse({"status": "allowed", "phone": phone,
+                                 "story_design": story_design_for_phone(phone),
+                                 "expires_in": remaining}, headers=HEADERS)
         _set_story_cookie(response, request, token, remaining)
         return response
     return JSONResponse({"status": "verification_required", "phone": phone}, headers=HEADERS)

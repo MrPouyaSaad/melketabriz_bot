@@ -28,6 +28,7 @@ from sqlalchemy.exc import IntegrityError
 
 from core.db import init_db, session_scope
 from core.app_logging import install_database_logging, list_logs, log_context, log_view, new_correlation_id, record_log, redact_log_value, safe_traceback_summary
+from core.web_observability import PERMISSIONS_POLICY, error_response, log_ai_chat_request
 from core.version import ADVISOR24_VERSION
 from core.user_directory import backfill_users, contact_coverage_summary, interaction_count, list_users, list_unmatched_contacts, normalize_digits, owner_candidates, user_detail, user_events
 from core.area_source import AreaSourceError, area_options_for_bot, validate_source_area_ids
@@ -341,10 +342,20 @@ def current_session(session_cookie: Annotated[str | None, Cookie(alias=SESSION_C
     return data
 
 
+@app.exception_handler(HTTPException)
+async def ai_chat_http_error_envelope(request: Request, exc: HTTPException):
+    """Preserve ``detail`` on /ai-chat* errors and add ``error{code,request_id}``."""
+    if request.url.path.startswith("/ai-chat"):
+        return error_response(request, exc)
+    from fastapi.exception_handlers import http_exception_handler
+    return await http_exception_handler(request, exc)
+
+
 @app.middleware("http")
 async def operational_observability(request: Request, call_next):
     supplied_id = request.headers.get("x-request-id", "")
     correlation_id = supplied_id if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", supplied_id) else new_correlation_id()
+    request.state.request_id = correlation_id
     started = time.perf_counter()
     with log_context(correlation_id=correlation_id, service="web"):
         try:
@@ -358,7 +369,9 @@ async def operational_observability(request: Request, call_next):
                        correlation_id=correlation_id, queued=True)
             raise
         status = response.status_code
+        duration_ms = (time.perf_counter() - started) * 1000
         response.headers["X-Request-ID"] = correlation_id
+        log_ai_chat_request(request, correlation_id, status, duration_ms)
         if status >= 500 or status in {403, 429}:
             route = request.scope.get("route")
             route_path = getattr(route, "path", "[unmatched]")
@@ -395,6 +408,7 @@ async def private_data_headers(request: Request, call_next):
     if APP_BASE_URL.startswith("https://"):
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Permissions-Policy"] = PERMISSIONS_POLICY
     if request.url.path.startswith("/miniapp/"):
         # Bale embeds Mini Apps in its web client.  The route's CSP
         # frame-ancestors directive is the allow-list; X-Frame-Options DENY

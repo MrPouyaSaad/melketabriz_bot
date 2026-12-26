@@ -35,6 +35,9 @@ class FeatureTests(unittest.TestCase):
 
     def bundle(self, extra=None, omit=None):
         files = {name: '# fixture\n' for name in r.FEATURE_RELEASE_MODULES['ai_chat']['required_files']}
+        # ai_chat feature now ships apps/web/main.py and observability support files;
+        # give main.py a real FastAPI creation line so integration-point logic applies.
+        files['apps/web/main.py'] = 'from fastapi import FastAPI\napp = FastAPI()\n'
         files['release-manifest.json'] = json.dumps({'protocol':r.PROTOCOL_VERSION, 'version':'advisor24-feature-test',
                                                    'scope':r.RELEASE_SCOPE_FEATURE, 'feature_module':'ai_chat'})
         if omit: files.pop(omit)
@@ -204,6 +207,93 @@ class FeatureTests(unittest.TestCase):
             with self.assertRaises(r.ReleaseError) as caught: r._deploy_locked(args,self.cfg)
         self.assertIn('original-template-failure',str(caught.exception))
         self.assertIn('rollback-health-failure',str(caught.exception))
+
+    def test_critical_stop_units_are_web_and_reporter(self):
+        self.assertEqual(r.CRITICAL_STOP_UNITS, ('WEB_UNIT', 'REPORTER_UNIT'))
+
+    def test_non_critical_and_critical_partition_affected_units(self):
+        self.cfg['FEATURE_MODULE'] = 'ai_chat_crm'
+        affected = r._service_units(self.cfg)
+        non_critical = r._non_critical_units(self.cfg)
+        critical = r._critical_units(self.cfg)
+        self.assertEqual(set(non_critical) | set(critical), set(affected))
+        self.assertFalse(set(non_critical) & set(critical))
+        self.assertEqual(critical, [self.cfg['WEB_UNIT'], self.cfg['REPORTER_UNIT']])
+        self.assertNotIn(self.cfg['WEB_UNIT'], non_critical)
+
+    def test_stop_units_subset_only_stops_requested_units(self):
+        self.cfg['FEATURE_MODULE'] = 'ai_chat_crm'
+        subset = r._non_critical_units(self.cfg)
+        with patch.object(r, 'run_command') as run, \
+             patch.object(r, 'subprocess') as subproc, \
+             patch.object(r, '_systemd_properties', return_value={'LoadState': 'loaded', 'MainPID': '0', 'ActiveState': 'inactive'}):
+            subproc.run.return_value = subprocess.CompletedProcess([], 3)
+            r.stop_units(self.cfg, units=subset)
+        labels = [call.args[1] for call in run.call_args_list]
+        self.assertEqual(len(labels), len(subset))
+        self.assertTrue(all(label.startswith('stop-') for label in labels))
+        for unit in subset:
+            self.assertIn(unit, [call.args[2][2] for call in run.call_args_list])
+
+    def test_feature_release_web_stop_happens_after_backup_and_install(self):
+        self.bundle()
+        candidate = self.root / 'new'; candidate.mkdir()
+        backup = self.root / 'backup'; backup.mkdir()
+        args = argparse.Namespace(archive=str(self.archive), sha256=str(self.checksum),
+                                  release_scope=r.RELEASE_SCOPE_FEATURE, feature_module='ai_chat',
+                                  apply_migrations=False, migration_approval='')
+        labels = []
+        def record(_config, label, _args, **_kwargs):
+            labels.append(label)
+        with ExitStack() as stack:
+            for name in ['validate_storage', 'validate_feature_environment', 'assert_legacy_units_stopped',
+                         'assert_dropins_clear', 'assert_units_backable', 'refresh_automated_evidence',
+                         'run_preflight', 'restore_units', 'backup_storage',
+                         'service_health', 'restore_runtime']:
+                stack.enter_context(patch.object(r, name))
+            stack.enter_context(patch.object(r, 'atomic_switch', side_effect=lambda *a, **k: labels.append('atomic_switch')))
+            stack.enter_context(patch.object(r, 'run_command', side_effect=record))
+            stack.enter_context(patch.object(r, 'command_output', return_value=''))
+            subproc_patch = patch.object(r, 'subprocess')
+            subproc = stack.enter_context(subproc_patch)
+            subproc.run.return_value = subprocess.CompletedProcess([], 3)
+            stack.enter_context(patch.object(r, '_systemd_properties', return_value={'LoadState': 'loaded', 'MainPID': '0', 'ActiveState': 'inactive'}))
+            stack.enter_context(patch.object(r, 'prepare_release', return_value=(candidate, {'version': 'new'}, candidate / '.venv')))
+            stack.enter_context(patch.object(r, 'runtime_snapshot', return_value={self.cfg['WEB_UNIT']: True}))
+            stack.enter_context(patch.object(r, 'backup', side_effect=lambda *a, **k: labels.append('backup') or backup))
+            stack.enter_context(patch.object(r, 'install_units', side_effect=lambda *a, **k: labels.append('install-units')))
+            stack.enter_context(patch.object(r, 'start_and_verify', side_effect=lambda *a, **k: labels.append('start-and-verify')))
+            r._deploy_locked(args, self.cfg)
+        stop_web = labels.index('stop-' + self.cfg['WEB_UNIT'])
+        postgres_backup = labels.index('backup')
+        install = labels.index('install-units')
+        switch = labels.index('atomic_switch')
+        start = labels.index('start-and-verify')
+        self.assertLess(postgres_backup, stop_web)
+        self.assertLess(install, stop_web)
+        self.assertLess(stop_web, switch)
+        self.assertLess(switch, start)
+
+    def test_feature_backup_failure_does_not_create_outage(self):
+        self.bundle()
+        candidate = self.root / 'new'; candidate.mkdir()
+        args = argparse.Namespace(archive=str(self.archive), sha256=str(self.checksum),
+                                  release_scope=r.RELEASE_SCOPE_FEATURE, feature_module='ai_chat',
+                                  apply_migrations=False, migration_approval='')
+        labels = []
+        def record(_config, label, _args, **_kwargs):
+            labels.append(label)
+        with ExitStack() as stack:
+            for name in ['validate_storage', 'validate_feature_environment', 'assert_legacy_units_stopped',
+                         'assert_dropins_clear', 'assert_units_backable', 'refresh_automated_evidence',
+                         'run_preflight', 'runtime_snapshot']:
+                stack.enter_context(patch.object(r, name))
+            stack.enter_context(patch.object(r, 'prepare_release', return_value=(candidate, {'version': 'new'}, candidate / '.venv')))
+            stack.enter_context(patch.object(r, 'run_command', side_effect=record))
+            stack.enter_context(patch.object(r, 'backup', side_effect=r.ReleaseError('backup-failure')))
+            with self.assertRaises(r.ReleaseError):
+                r._deploy_locked(args, self.cfg)
+        self.assertEqual([x for x in labels if x.startswith('stop-') or x.startswith('install-')], [])
 
 
 if __name__=='__main__': unittest.main(verbosity=2)

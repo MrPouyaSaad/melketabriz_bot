@@ -27,6 +27,10 @@ NO_PROXY = {"http": None, "https": None}
 
 _CACHE_FILE = Path(__file__).parent.parent / "share_cache.json"
 _cache: dict[str, str] = {}
+# Once the resolved cache path is unwritable (e.g. a read-only production
+# release directory), disable disk caching entirely and warn only once so the
+# journal does not flood with "[SHARE] cache save failed" on every fetch.
+_cache_disabled = False
 # Formatting is part of the cached Share payload contract.  New writes use a
 # new namespace after a public footer change; the previous namespace remains
 # readable so valid cached responses are not discarded.
@@ -40,26 +44,71 @@ def _log(msg: str):
     record_log(level="ERROR" if any(word in str(msg).lower() for word in ("failed", "error", "timeout")) else "INFO", category="source.share", bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=safe_message)
 
 
+def _cache_candidates() -> list[Path]:
+    """Ordered resolution chain for share_cache.json (explicit first)."""
+    explicit = os.getenv("BOT_SHARE_CACHE_FILE")
+    if explicit:
+        return [Path(explicit)]
+    candidates = []
+    for key in ("BOT_DATA_DIR", "RUNTIME_DATA_ROOT", "RECEIPT_STORAGE_ROOT"):
+        root = os.getenv(key)
+        if root:
+            candidates.append(Path(root) / "share_cache.json")
+    candidates.append(_CACHE_FILE.parent / "runtime_data" / "share_cache.json")
+    return candidates
+
+
+def _cache_path() -> Path:
+    """Return the first writable candidate, or the last one for diagnostics."""
+    candidates = _cache_candidates()
+    for path in candidates:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if os.access(path.parent, os.W_OK):
+                return path
+        except OSError:
+            continue
+    return candidates[-1]
+
+
+def _disable_cache_once(path: Path, exc: Exception) -> None:
+    global _cache_disabled
+    if _cache_disabled:
+        return
+    _cache_disabled = True
+    safe_message = redact_log_value(f"share cache disabled; path not writable: {path}: {exc}", 500)
+    record_log(level="WARNING", category="source.share",
+               bot_id=os.getenv("BOT_RUNTIME_ID") or "tenant_001", message=safe_message)
+
+
 def _load_cache():
     global _cache
-    target = Path(os.getenv("BOT_SHARE_CACHE_FILE", str(_CACHE_FILE)))
-    if target.exists():
+    if _cache_disabled:
+        return
+    for target in _cache_candidates():
+        if not target.exists():
+            continue
         try:
             with open(target, "r", encoding="utf-8") as f:
                 _cache = json.load(f)
+            return
         except Exception as e:
-            _log(f"cache load failed: {e}")
+            _disable_cache_once(target, e)
             _cache = {}
+            return
 
 
 def _save_cache():
+    global _cache_disabled
+    if _cache_disabled:
+        return
+    target = _cache_path()
     try:
-        target = Path(os.getenv("BOT_SHARE_CACHE_FILE", str(_CACHE_FILE)))
         target.parent.mkdir(parents=True, exist_ok=True)
         with open(target, "w", encoding="utf-8") as f:
             json.dump(_cache, f, ensure_ascii=False)
     except Exception as e:
-        _log(f"cache save failed: {e}")
+        _disable_cache_once(target, e)
 
 
 _load_cache()

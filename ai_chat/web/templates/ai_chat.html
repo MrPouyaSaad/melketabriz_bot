@@ -1,5 +1,5 @@
 ﻿<!doctype html>
-<html lang="fa" dir="rtl" data-theme="dark">
+<html lang="fa" dir="rtl" data-theme="dark" class="a24-audit-v1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -13,9 +13,9 @@
   <link rel="icon" type="image/webp" href="/static/media/ahmadi/ahmadi-logo.webp?v=20261220">
   <title>دستیار هوشمند مهندس احمدی | ملک تبریز</title>
   <link rel="preload" href="/static/fonts/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/static/js/ai-chat.js?v=story-88" as="script">
-  <link rel="stylesheet" href="/static/css/ai-chat.css?v=story-82">
-  <script defer src="/static/js/ai-chat.js?v=story-88"></script>
+  <link rel="preload" href="/static/js/ai-chat.js?v=atlas-99" as="script">
+  <link rel="stylesheet" href="/static/css/ai-chat.css?v=atlas-94">
+  <script defer src="/static/js/ai-chat.js?v=atlas-99"></script>
 </head>
 <body class="chat-v2">
   <div class="app">
@@ -30,12 +30,13 @@
       </div>
       <div class="header-actions">
         <!-- FIX: aria-haspopup="dialog" به‌جای "true"؛ aria-expanded="false" اولیه -->
-        <button id="history-open" type="button" title="تاریخچه گفت‌وگو" aria-label="باز کردن تاریخچه گفت‌وگو" aria-haspopup="dialog" aria-expanded="false" aria-controls="history-drawer"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+        <!-- آیکون همبرگری منو (تاریخچهٔ گفت‌وگو) -->
+        <button id="history-open" type="button" title="تاریخچه گفت‌وگو" aria-label="باز کردن تاریخچه گفت‌وگو" aria-haspopup="dialog" aria-expanded="false" aria-controls="history-drawer"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       </div>
     </header>
 
     <div id="history-backdrop" class="history-backdrop" hidden></div>
-    <aside id="history-drawer" class="history-drawer" hidden aria-label="تاریخچه گفت‌وگو">
+    <aside id="history-drawer" class="history-drawer" role="dialog" aria-modal="true" hidden aria-label="تاریخچه گفت‌وگو">
       <div class="history-head">
         <h2><img class="ahmadi-logo" src="/static/media/ahmadi/ahmadi-logo.webp?v=20261220" width="40" height="40" alt="املاک احمدی">تاریخچه گفت‌وگو</h2>
         <button id="history-close" type="button" aria-label="بستن تاریخچه">×</button>
@@ -60,19 +61,19 @@
 
       <div class="main-menu-row">
         <button id="main-menu" type="button" hidden title="منوی اصلی گفت‌وگو" aria-label="بازگشت به منوی اصلی گفت‌وگو">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
           <span>منوی اصلی</span>
         </button>
       </div>
     </main>
 
     <!-- FIX: افزودن role="tabpanel" و id به پنل‌ها -->
-    <section id="panel-campaigns" class="tab-panel" role="tabpanel" hidden aria-labelledby="tab-campaigns">
-      <div class="tab-panel-head">
-        <span class="tab-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 10v4h3l7 5V5L7 10H4z"/><path d="M17.5 9a4.5 4.5 0 0 1 0 6M19.8 6.8a8 8 0 0 1 0 10.4"/></svg></span>
-        <div class="tab-panel-head-text">
-          <h2 id="panel-campaigns-title">کمپین‌ها</h2>
-          <p>کمپین‌های فعال و پیشنهادهای ویژه</p>
+    <section id="panel-campaigns" class="tab-panel atlas-panel" role="tabpanel" hidden aria-labelledby="tab-campaigns">
+      <div class="campaigns-hero atlas-home-hero">
+        <div class="atlas-hero-art" aria-hidden="true"></div>
+        <div class="atlas-hero-copy">
+          <h2 id="panel-campaigns-title">ویترین ملک تبریز</h2>
+          <p>انتخابت رو از اینجا شروع کن</p>
         </div>
       </div>
       <div id="campaign-list" class="tab-list"></div>
@@ -164,15 +165,18 @@
       <input id="contact-name" name="name" autocomplete="name" maxlength="120" required>
       <label for="contact-mobile">شمارهٔ موبایل</label>
       <input id="contact-mobile" name="mobile" inputmode="tel" autocomplete="tel" maxlength="32" required>
-      <button type="button" id="edit-cancel" hidden>انصراف</button>
       <div id="contact-error" class="contact-error" role="alert"></div>
       <p class="contact-dialog-note">این اطلاعات برای پیگیری درخواست ملکی و هماهنگی بازدید در صورت نیاز ثبت می‌شود.</p>
-      <button type="submit">ثبت و شروع چت</button>
+      <!-- P03: ذخیرهٔ Primary و انصراف Secondary کنار هم -->
+      <div class="contact-dialog-actions">
+        <button type="submit" class="contact-submit">ثبت و شروع چت</button>
+        <button type="button" id="edit-cancel" class="contact-cancel" hidden>انصراف</button>
+      </div>
     </form>
   </dialog>
 
   <!-- FIX: aria-labelledby="gallery-title" به‌جای aria-label ثابت -->
-  <dialog id="property-lightbox" class="property-lightbox" aria-labelledby="gallery-title">
+  <dialog id="property-lightbox" class="property-lightbox" role="dialog" aria-modal="true" aria-labelledby="gallery-title">
     <div class="pd-topbar">
       <button id="property-lightbox-close" type="button" aria-label="بازگشت" title="بازگشت"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg></button>
       <div class="pd-topbar-title">دستیار هوشمند مهندس احمدی</div>

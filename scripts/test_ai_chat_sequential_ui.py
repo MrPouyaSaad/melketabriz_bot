@@ -277,9 +277,10 @@ def main():
 
             page.set_viewport_size({"width":375,"height":760})
             cards.first.locator(".listing-open").click()
-            expect(page.locator("#gallery-code")).to_be_visible()
+            # G11/D2: internal listing code is not displayed in the public gallery.
+            expect(page.locator("#gallery-code")).to_be_hidden()
             expect(page.locator("#gallery-title")).to_be_visible()
-            expect(page.locator("#gallery-code .pd-code-value")).to_have_text("۸۱۰۰۰۱")
+            assert page.locator("#gallery-code").inner_text().strip() == "", "internal code leaked in gallery"
             page.wait_for_timeout(700)
             page.screenshot(path=str(OUT / "details-mobile.png"))
             page.keyboard.press("Escape")
@@ -322,11 +323,16 @@ def main():
                 "() => document.querySelector('#visit-dialog')?.open === true",
                 timeout=8000)
             summary_text = page.locator("#visit-dialog-summary").inner_text()
-            # The dialog prints the listing code in Persian digits.
+            # G11/D2: visit summary shows compact property facts (title/price),
+            # not the internal listing code. Note: the summary is a compact
+            # form of the title, not the verbatim card heading.
             latin_summary = "".join(str("۰۱۲۳۴۵۶۷۸۹".index(c)) if c in "۰۱۲۳۴۵۶۷۸۹" else c
                                    for c in summary_text)
-            check("visit dialog opens with the card summary",
-                  second_code in latin_summary, summary_text[:80])
+            has_price = "تومان" in summary_text
+            has_area = "ولیعصر" in summary_text
+            check("visit dialog opens with compact facts and no internal code",
+                  has_price and has_area and second_code not in latin_summary,
+                  f"{summary_text[:80]!r} | code={second_code}")
             page.locator("#visit-dialog-confirm").click()
             expect(page.locator(".message.assistant").last).to_contain_text(
                 "درخواست بازدید", timeout=15000)

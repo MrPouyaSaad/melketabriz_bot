@@ -133,6 +133,19 @@ def ensure_schema(engine) -> None:
 
 _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
+# طرح استوری اختصاصی بر اساس شمارهٔ مجاز (تشخیص خودکار؛ بقیهٔ شماره‌ها «default»).
+# Cléها باید شمارهٔ نرمال‌شده (09xxxxxxxxx) باشند. مقدار، کلید طرح در فرانت‌اند است.
+DEFAULT_STORY_DESIGN = "default"
+SPECIAL_STORY_DESIGN_PHONES = {
+    "09364386426": "fati",
+}
+
+
+def story_design_for_phone(value: Any) -> str:
+    """Return the story template key for a phone number (normalized)."""
+    phone = normalize_phone(value)
+    return SPECIAL_STORY_DESIGN_PHONES.get(phone, DEFAULT_STORY_DESIGN) if phone else DEFAULT_STORY_DESIGN
+
 
 def normalize_phone(value: Any) -> str:
     raw = str(value or "").strip().translate(_PERSIAN_DIGITS)

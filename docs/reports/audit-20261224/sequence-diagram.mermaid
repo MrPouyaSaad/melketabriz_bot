@@ -1,0 +1,48 @@
+%% Advisor24 AI Chat — incremental audit remediation (2026-12-24)
+%% Deploy (feature scope) with rollback, plus frontend pending/error/retry flow.
+
+sequenceDiagram
+    participant R as release.py
+    participant S as systemd
+    participant B as backup_dir
+    participant N as nginx
+    participant U as User browser
+    participant A as FastAPI (ai_chat_routes)
+
+    Note over R,B: فاز ۱ — کار آنلاین‌امن (وب سرویس‌دهنده)
+    R->>S: runtime_snapshot()
+    R->>B: backup() — pg_dump + systemd unit snapshot + production.env
+    R->>B: sqlite3.backup(ai_chat.sqlite3) — online safe
+
+    Note over R,S: فاز ۲ — worker/panel بدون اثر کاربر
+    R->>S: stop_units(subset=NON_WEB)
+    R->>S: install_units() + systemctl daemon-reload
+
+    Note over R,S: فاز ۳ — پنجرهٔ قطعی ≤ 10s
+    R->>S: stop_units([WEB_UNIT, REPORTER_UNIT])
+    R->>R: atomic_switch(new release)  <100ms
+    R->>S: start_and_verify() — WEB_UNIT first
+    S-->>R: /health 200
+
+    alt failure before first stop
+        R->>R: re-raise (services untouched)
+    else failure after units_changed
+        R->>S: stop_units(all)
+        R->>B: restore_units()
+        R->>R: atomic_switch(previous)
+        R->>S: restore_runtime(states) then health verify
+    end
+
+    Note over N,U: پنجرهٔ قطعی از دید کاربر
+    U->>N: POST /ai-chat/messages
+    N-->>U: 503 + Retry-After: 5 + X-Request-ID + JSON {error:{code:"service_updating",retryable:true}}
+    U->>U: outageBanner(true) — فرم دست‌نخورده
+    U->>N: POST /ai-chat/messages (same message_id) after retry
+    N->>A: proxy_pass 127.0.0.1:8080
+    A-->>U: 200 SSE (start/delta/cards/buttons/done)
+    U->>U: state=success
+
+    Note over U,A: retry با idempotency موجود
+    U->>A: POST /ai-chat/messages {message, message_id, batch_token}
+    A-->>U: 409 {detail, error:{code:"duplicate_message",request_id}}
+    U->>A: GET /ai-chat/session (reload real state)
